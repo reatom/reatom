@@ -203,8 +203,6 @@ import { clearStack, context } from '@reatom/core'
 import { mount } from '@reatom/jsx'
 import type { Preview } from '@storybook/html'
 
-import '../src/setup'
-
 let unmountFn: (() => void) | null = null
 
 const preview: Preview = {
@@ -246,7 +244,6 @@ export default preview
 
 Key points:
 
-- **`../src/setup`** is imported at the top to configure the Reatom logger in dev.
 - **`clearStack()`** in `beforeEach` resets the global Reatom stack before each story, preventing state leaking.
 - **`context.start()`** creates an isolated Reatom "frame" (a fresh reactive context) per story.
 - **`mount(container, element)`** from `@reatom/jsx` renders the story's JSX into the DOM. The returned `unmount` function is stored for cleanup when switching stories.

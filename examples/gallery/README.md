@@ -151,7 +151,6 @@ flowchart TB
   Model --> Filesystem[src/filesystem.ts]
   Model --> ImageModel[src/reatomImage.ts]
   ImageModel --> Engine[src/image-engine]
-  App --> Setup[src/setup.ts]
 ```
 
 ## 🎨 Customization

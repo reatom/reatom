@@ -1,5 +1,3 @@
-import './setup'
-
 import { action, wrap } from '@reatom/core'
 import { mount } from '@reatom/jsx'
 
