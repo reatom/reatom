@@ -1,3 +1,5 @@
+import { atom, onEvent } from '@reatom/core'
+
 import { Button, ChoiceButton, IconButton } from '../design-system'
 import { registerGlassSurface } from '../glassSurfaces'
 import { isFileSystemAccessSupported } from '../filesystem'
@@ -16,6 +18,7 @@ import {
 import { pack } from '../themeVars'
 import {
   FilterIcon,
+  FullscreenIcon,
   GalleryMarkIcon,
   GridIcon,
   InstantCameraIcon,
@@ -33,6 +36,40 @@ import {
   toggleFilterPanel,
   toggleSettingsPanel,
 } from './panelState'
+
+const FullscreenToggle = () => {
+  const isFullscreen = atom(false, 'toolbar.isFullscreen')
+  let pending = false
+
+  return (
+    <IconButton
+      label={() => (isFullscreen() ? 'Exit Full Screen' : 'Full Screen')}
+      selected={isFullscreen}
+      disabled={!document.fullscreenEnabled}
+      ref={() => {
+        const syncFullscreen = () => {
+          isFullscreen.set(document.fullscreenElement === document.documentElement)
+        }
+        syncFullscreen()
+        return onEvent(document, 'fullscreenchange', syncFullscreen)
+      }}
+      onClick={() => {
+        if (pending) return
+        pending = true
+        const transition = document.fullscreenElement
+          ? document.exitFullscreen()
+          : document.documentElement.requestFullscreen()
+        transition
+          .catch((error) => console.warn('Unable to toggle full screen', error))
+          .finally(() => {
+            pending = false
+          })
+      }}
+    >
+      <FullscreenIcon />
+    </IconButton>
+  )
+}
 
 export const Toolbar = () => (
   <header
@@ -422,6 +459,7 @@ export const Toolbar = () => (
         <SettingsIcon />
       </IconButton>
 
+      <FullscreenToggle />
       <ThemeToggle />
     </div>
   </header>
