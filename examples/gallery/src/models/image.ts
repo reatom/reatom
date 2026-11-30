@@ -197,6 +197,17 @@ export function reatomGalleryImage(imageSource: ImageFile): GalleryImageModel {
     `${name}.display.isRawPipeline`,
   )
 
+  // Views keep their <img> across demand changes: a remounted element restarts
+  // lazy loading and decoding of the same blob URL, which flashes every tile
+  // when a folder scope is left and re-entered. Off-demand images read the
+  // session cache without connecting (and so restarting) the thumbnail query.
+  const thumbnailPreview = computed(
+    () =>
+      (previewLoadPriority() !== 'off' && imageModel.thumbnail.data()) ||
+      imageModel.thumbnailArtifact(),
+    `${name}.display.thumbnail`,
+  )
+
   const preloadUrl = computed(() => {
     if (isRawPipeline()) {
       return (
@@ -248,6 +259,7 @@ export function reatomGalleryImage(imageSource: ImageFile): GalleryImageModel {
     height,
     display: {
       stage: displayStage,
+      thumbnail: thumbnailPreview,
       source: displaySource,
       element: displayElement,
       preloadUrl,

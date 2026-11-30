@@ -841,6 +841,7 @@ export function reatomImage(
     sizedImage,
     sizedImageLongEdge,
     sizedImageArtifact,
+    thumbnailArtifact,
     thumbnailLongEdge,
     activate,
     deactivate,

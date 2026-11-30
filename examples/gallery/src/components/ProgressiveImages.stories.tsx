@@ -5,8 +5,10 @@ import { expect } from 'storybook/test'
 import { Button } from '../design-system'
 import { createMockImage, mockEmptyFolder } from '../__fixtures__/mockData'
 import {
+  currentFolder,
   currentImages,
   folderTree,
+  includeSubfolders,
   openFolder,
   publishFolderScan,
   resetOpenedFolder,
@@ -17,7 +19,7 @@ import {
 import { StoryWrapper } from '../shared/StoryWrapper'
 import { createMyself, type Locator } from '../shared/test'
 import { loadGalleryState } from '../shared/testSetup'
-import type { ViewMode } from '../types'
+import type { FolderNode, ViewMode } from '../types'
 import { ImageGrid } from './ImageGrid'
 import { GalleryWorkspace } from './GalleryWorkspace'
 
@@ -151,6 +153,86 @@ function progressiveStory(mode: ViewMode): Story {
 export const GridKeepsDecodedImages = progressiveStory('grid')
 export const ListKeepsDecodedImages = progressiveStory('list')
 export const TableKeepsDecodedImages = progressiveStory('table')
+
+function folderScopeStory(mode: ViewMode): Story {
+  const folder = (
+    path: string,
+    names: string[],
+    children: FolderNode[] = [],
+  ): FolderNode => ({
+    ...mockEmptyFolder,
+    name: path.split('/').at(-1) || 'root',
+    path,
+    images: names.map((name) => ({ ...image(name), path })),
+    children,
+    imageCount: names.length,
+  })
+  const tree = folder(
+    '',
+    ['root.png'],
+    [folder('sub', ['sub.png'], [folder('sub/deep', ['deep.png'])])],
+  )
+  const sub = tree.children[0]!
+  const deep = sub.children[0]!
+  const names = ['root.png', 'sub.png', 'deep.png']
+  return {
+    render: () => {
+      loadGalleryState({ tree })
+      viewMode.set(mode)
+      includeSubfolders.setTrue()
+      return (
+        <StoryWrapper>
+          <Button label="Open root" onClick={() => currentFolder.set(tree)} />
+          <Button label="Open sub" onClick={() => currentFolder.set(sub)} />
+          <Button label="Open deep" onClick={() => currentFolder.set(deep)} />
+          <Button
+            label="Toggle subfolders"
+            onClick={() => includeSubfolders.toggle()}
+          />
+          <ImageGrid />
+        </StoryWrapper>
+      )
+    },
+    play: async () => {
+      const originals = new Map<string, HTMLImageElement>()
+      for (const name of names) {
+        const element = (await I.see((canvas) =>
+          canvas.findByRole('img', { name }),
+        )) as HTMLImageElement
+        await waitFor(() => expect(element.naturalWidth).toBeGreaterThan(0))
+        originals.set(name, element)
+      }
+      const open = (label: string) =>
+        I.click((canvas) => canvas.findByRole('button', { name: label }))
+      // Leaving a scope drops preview demand; returning must reuse the same
+      // decoded <img> instead of remounting and reloading the shared preview.
+      for (const label of [
+        'Open sub',
+        'Open deep',
+        'Open sub',
+        'Toggle subfolders',
+        'Open root',
+        'Toggle subfolders',
+      ]) {
+        await open(label)
+      }
+      await waitFor(async () => {
+        for (const [name, original] of originals) {
+          await expect(
+            await I.resolveLocator((canvas) =>
+              canvas.findByRole('img', { name }),
+            ),
+          ).toBe(original)
+          await expect(original.naturalWidth).toBeGreaterThan(0)
+        }
+      })
+    },
+  }
+}
+
+export const GridKeepsImagesAcrossFolderScopes = folderScopeStory('grid')
+export const ListKeepsImagesAcrossFolderScopes = folderScopeStory('list')
+export const TableKeepsImagesAcrossFolderScopes = folderScopeStory('table')
 
 export const FirstThumbnailWhileScanning1200Files: Story = {
   render: () => {

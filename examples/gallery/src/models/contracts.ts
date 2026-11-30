@@ -1,5 +1,6 @@
 import type { Atom, BooleanAtom, Computed } from '@reatom/core'
 
+import type { ThumbnailResult } from '../image-engine'
 import type { ReatomImage } from '../reatomImage'
 import type { FolderNode, ImageFile } from '../types'
 
@@ -13,6 +14,7 @@ export type FolderScanResult = {
 
 export type GalleryImageDisplayModel = {
   stage: Computed<RawDisplayStage>
+  thumbnail: Computed<ThumbnailResult | null>
   source: Computed<{ url: string; orientationBaked: boolean } | null>
   element: Computed<HTMLCanvasElement | HTMLImageElement | null>
   preloadUrl: Computed<string>

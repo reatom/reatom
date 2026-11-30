@@ -38,14 +38,13 @@ export const GridImage = ({ image }: { image: ImageModel }) => {
   const imageName = () => image.source.name
 
   const hasThumbnail = computed(
-    () =>
-      image.previewLoadPriority() !== 'off' && Boolean(image.thumbnail.data()),
+    () => Boolean(image.display.thumbnail()),
     `gridImage.${image.id}.hasThumbnail`,
   )
   const displayImage = () =>
     hasThumbnail() ? (
       <img
-        src={() => image.thumbnail.data()?.url ?? ''}
+        src={() => image.display.thumbnail()?.url ?? ''}
         alt={imageName()}
         loading="lazy"
         css={galleryThumbnailMotionCss}
@@ -53,7 +52,7 @@ export const GridImage = ({ image }: { image: ImageModel }) => {
           resolveImageOrientationStyle(
             image.thumbnailMeta.data()?.exif,
             ignoreExifOrientation(),
-            image.thumbnail.data()?.orientationBaked ||
+            image.display.thumbnail()?.orientationBaked ||
               image.display.isRawPipeline(),
           )
         }

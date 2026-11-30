@@ -12,14 +12,13 @@ import { ImageFavoriteButton, ImageSelectButton } from './ImageControls'
 
 const ListImage = ({ image }: { image: ImageModel }) => {
   const hasThumbnail = computed(
-    () =>
-      image.previewLoadPriority() !== 'off' && Boolean(image.thumbnail.data()),
+    () => Boolean(image.display.thumbnail()),
     `listImage.${image.id}.hasThumbnail`,
   )
   const displayThumbnail = () =>
     hasThumbnail() ? (
       <img
-        src={() => image.thumbnail.data()?.url ?? ''}
+        src={() => image.display.thumbnail()?.url ?? ''}
         alt={image.source.name}
         loading="lazy"
         css={galleryThumbnailMotionCss}

@@ -34,14 +34,13 @@ export const ImageTableRow = ({
   visible: () => boolean
 }) => {
   const hasThumbnail = computed(
-    () =>
-      image.previewLoadPriority() !== 'off' && Boolean(image.thumbnail.data()),
+    () => Boolean(image.display.thumbnail()),
     `tableImage.${image.id}.hasThumbnail`,
   )
   const displayThumbnail = () =>
     hasThumbnail() ? (
       <img
-        src={() => image.thumbnail.data()?.url ?? ''}
+        src={() => image.display.thumbnail()?.url ?? ''}
         alt={image.source.name}
         loading="lazy"
         css={galleryThumbnailMotionCss}
@@ -49,7 +48,7 @@ export const ImageTableRow = ({
           resolveImageOrientationStyle(
             image.meta.data()?.exif,
             ignoreExifOrientation(),
-            image.thumbnail.data()?.orientationBaked ||
+            image.display.thumbnail()?.orientationBaked ||
               image.display.isRawPipeline(),
           )
         }
