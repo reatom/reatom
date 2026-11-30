@@ -1,0 +1,14 @@
+{
+  "name": "Reatom",
+  "description": "State management library for JavaScript with atomic approach, powerful primitives, and framework integrations.",
+  "funding": [
+    {
+      "type": "boosty",
+      "url": "https://boosty.to/reatom"
+    },
+    {
+      "type": "patreon",
+      "url": "https://www.patreon.com/reatom"
+    }
+  ]
+}
