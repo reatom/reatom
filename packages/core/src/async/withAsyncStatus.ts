@@ -8,6 +8,7 @@ import {
   bind,
   type Computed,
   isAction,
+  isError,
   top,
   withMiddleware,
 } from '../core'
@@ -28,7 +29,7 @@ import type {
 export * from './withAsyncStatus.types'
 
 const toError = (value: unknown): Error =>
-  value instanceof Error ? value : new Error(String(value))
+  isError(value) ? value : new Error(String(value))
 
 /**
  * Atom that tracks the detailed status of async operations. Provides boolean
@@ -179,7 +180,7 @@ export const withAsyncStatus =
       getErrorValue() ??
       (rejection != null &&
       !isAbort(rejection) &&
-      !(rejection instanceof Promise)
+      !top().root.isPromise(rejection)
         ? toError(rejection)
         : undefined)
 
@@ -224,7 +225,7 @@ export const withAsyncStatus =
           isAction(target)
             ? getCalls(target).map((call) => call.payload)
             : [(target as Computed)()]
-        ).filter((promise) => promise instanceof Promise)
+        ).filter((promise) => top().root.isPromise(promise))
 
         const targetFrame = _read(target)
         const cacheState = targetFrame && cacheVar.first(targetFrame)

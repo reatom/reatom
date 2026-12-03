@@ -1,5 +1,5 @@
 import type { Atom, AtomState } from '../core'
-import { createAtom, isAtom, withMiddleware } from '../core'
+import { createAtom, isAtom, isMap, withMiddleware } from '../core'
 import { isObject } from '../utils'
 
 type LensKey = string | number | symbol
@@ -23,7 +23,7 @@ const defaultGet = <T, K extends LensKey>(
   parent: T,
   key: K,
 ): LensValue<T, K> => {
-  if (parent instanceof Map) {
+  if (isMap(parent)) {
     return parent.get(key as K) as LensValue<T, K>
   }
   if (Array.isArray(parent)) {
@@ -40,7 +40,7 @@ const defaultSet = <T, K extends LensKey>(
   key: K,
   value: LensValue<T, K>,
 ): T => {
-  if (parent instanceof Map) {
+  if (isMap(parent)) {
     let currentValue = parent.get(key as K)
     if (Object.is(currentValue, value)) return parent
     let next = new Map(parent)

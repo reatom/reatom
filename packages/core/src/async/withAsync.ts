@@ -222,7 +222,8 @@ export let withAsync: {
     }
 
     let {
-      parseError = (e: any) => (e instanceof Error ? e : new Error(String(e))),
+      parseError = (e: any) =>
+        top().root.isError(e) ? e : new Error(String(e)),
       emptyError,
       resetError = 'onCall',
       status = false,
@@ -330,7 +331,7 @@ export let withAsync: {
         promise = state.at(-1)?.payload
       }
 
-      if (!(promise instanceof Promise)) {
+      if (!top().root.isPromise(promise)) {
         throw new ReatomError('promise expected')
       }
 

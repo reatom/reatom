@@ -467,7 +467,7 @@ export let reatomTransaction = ({
 
                 try {
                   let result = next(...params)
-                  if (!('onReject' in target) && result instanceof Promise) {
+                  if (!('onReject' in target) && top().root.isPromise(result)) {
                     result.catch(bind(triggerRollback))
                   }
                   return result

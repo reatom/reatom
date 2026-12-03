@@ -104,7 +104,7 @@ export let withAbort =
         thisController.signal.addEventListener = (type, listener, options) => {
           addEventListener.call(thisController.signal, type, listener, options)
           // abortVar.subscribe
-          if (options instanceof AbortController) {
+          if (top().root.isAbortController(options)) {
             subscriptions++
             options.signal.addEventListener('abort', () => {
               if (--subscriptions === 0) {
@@ -161,7 +161,7 @@ export let withAbort =
         ? state
         : state.at(-1)?.payload
 
-      if (maybePromise instanceof Promise) {
+      if (top().root.isPromise(maybePromise)) {
         let aborted = false
         let wrappedPromise: Promise<any>
         wrappedPromise = new Promise(async (res, rej) => {

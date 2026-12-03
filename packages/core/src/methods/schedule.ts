@@ -1,4 +1,4 @@
-import { _enqueue, type QueueKind } from '../core'
+import { _enqueue, type QueueKind, top } from '../core'
 import { wrap } from './wrap'
 
 /**
@@ -23,7 +23,7 @@ export let schedule = <T>(
       try {
         let result = wrappedFn()
 
-        if (result instanceof Promise) return result.then(res, rej)
+        if (top().root.isPromise(result)) return result.then(res, rej)
 
         res(result)
         return result

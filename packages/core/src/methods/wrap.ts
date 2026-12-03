@@ -70,7 +70,7 @@ export let wrap: {
     } as any
   }
 
-  if (!(target instanceof Promise)) target = Promise.resolve(target) as T
+  if (!root.isPromise(target)) target = Promise.resolve(target) as T
 
   let abortSubscription: undefined | AbortSubscription
   let promise: undefined | Promise<Awaited<T>>

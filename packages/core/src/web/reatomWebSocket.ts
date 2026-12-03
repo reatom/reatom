@@ -1,5 +1,5 @@
 import type { Action, Atom } from '../core'
-import { action, atom, computed, named } from '../core'
+import { action, atom, computed, named, top } from '../core'
 import { withConnectHook } from '../extensions'
 import { abortVar, wrap } from '../methods'
 import type { Unsubscribe } from '../utils'
@@ -187,8 +187,9 @@ export const experimental_reatomWebSocket = <T = any>(
             type: 'message',
           })
         } catch (err) {
-          const errorMessage =
-            err instanceof Error ? err : new Error(String(err))
+          const errorMessage = top().root.isError(err)
+            ? err
+            : new Error(String(err))
           error.set(errorMessage)
           addMessage({
             data: event.data,
@@ -297,7 +298,7 @@ export const experimental_reatomWebSocket = <T = any>(
         }),
       )
     } catch (err) {
-      const errorObj = err instanceof Error ? err : new Error(String(err))
+      const errorObj = top().root.isError(err) ? err : new Error(String(err))
       error.set(errorObj)
       readyState.set('CLOSED')
       socket.set(null)

@@ -81,10 +81,10 @@ export let effect = <T>(cb: () => T, name?: string) => {
     }
 
     let res = cb()
-    if (res instanceof Promise) {
+    let { root } = top()
+    if (root.isPromise(res)) {
       res.catch((error) => {
-        // throw unhandled error
-        if (!isAbort(error) && !(error instanceof Promise)) throw error
+        if (!isAbort(error) && !root.isPromise(error)) throw error
       })
     }
 

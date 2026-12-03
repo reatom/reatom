@@ -2,6 +2,7 @@ import type { Action, Atom, Computed } from '../core'
 import {
   atom,
   computed,
+  isSet,
   named,
   ReatomError,
   withActions,
@@ -12,7 +13,7 @@ import { withToJson } from '../extensions/withToJson'
 
 type StateInit<Value> = Set<Value> | ConstructorParameters<typeof Set<Value>>[0]
 const createSet = <Value>(init: StateInit<Value>) =>
-  init instanceof Set ? init : new Set(init)
+  isSet(init) ? init : new Set(init)
 
 export interface SetAtom<T> extends Atom<Set<T>, [newState: StateInit<T>]> {
   add: Action<[el: T], Set<T>>

@@ -87,9 +87,10 @@ export class AbortVariable extends Variable<
       name: 'abort',
       create: (controller) => {
         let namedController = new ReatomAbortController(top().atom.name)
-        return controller instanceof ReatomAbortController
+        let { root } = top()
+        return root.isReatomAbortController(controller)
           ? controller
-          : controller instanceof AbortController
+          : root.isAbortController(controller)
             ? Object.assign(controller, {
                 name: namedController.name,
                 abort: namedController.abort,
@@ -102,7 +103,7 @@ export class AbortVariable extends Variable<
     this.createAndRun.extend(
       withActionMiddleware(() => (next, ...params) => {
         const result = next(...params)
-        return result instanceof Promise
+        return top().root.isPromise(result)
           ? Object.assign(result, { controller: this.require() })
           : result
       }),

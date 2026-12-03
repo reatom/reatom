@@ -139,8 +139,11 @@ const initUrlAtom = (): UrlAtom =>
           onEvent(window.document.body, 'click', (event) => {
             if (!urlAtom.catchLinks()) return
 
-            let link: HTMLAnchorElement | null =
-              event.target instanceof Element ? event.target.closest('a') : null
+            let link: HTMLAnchorElement | null = top().root.isElement(
+              event.target,
+            )
+              ? event.target.closest('a')
+              : null
 
             if (
               link &&

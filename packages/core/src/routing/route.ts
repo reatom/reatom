@@ -18,6 +18,7 @@ import {
   computed,
   named,
   ReatomError,
+  top,
   withMiddleware,
 } from '../core'
 import { type UrlAtom, urlAtom } from '../web/url'
@@ -35,7 +36,7 @@ import type {
 export type * from './route.types'
 
 function assertPromise<T>(value: T): asserts value is Exclude<T, Promise<any>> {
-  if (value instanceof Promise) {
+  if (top().root.isPromise(value)) {
     throw new Error('Async search validation is not supported')
   }
 }
@@ -411,7 +412,7 @@ const createRouteFactory = (parent: RouteAtom | UrlAtom) => {
       // expose the current result only
       // after the parent loader settles successfully.
       if ('loader' in parent) {
-        if (promise instanceof Promise) promise.catch(noop)
+        if (top().root.isPromise(promise)) promise.catch(noop)
         await wrap(parent.loader())
       }
 

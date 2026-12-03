@@ -1,5 +1,5 @@
 import type { ActionState, AtomLike } from '../core'
-import { isAction, isAtom } from '../core'
+import { isAction, isAtom, isMap, isSet } from '../core'
 import type {
   LinkedList,
   LinkedListSource,
@@ -94,13 +94,13 @@ export const deatomize = <Value>(value: Value): Deatomize<Value> => {
     return res as any
   }
 
-  if (value instanceof Map) {
+  if (isMap(value)) {
     const res = new Map()
     for (const [k, v] of value) res.set(k, deatomize(v))
     return res as any
   }
 
-  if (value instanceof Set) {
+  if (isSet(value)) {
     const res = new Set()
     for (const v of value) res.add(deatomize(v))
     return res as any

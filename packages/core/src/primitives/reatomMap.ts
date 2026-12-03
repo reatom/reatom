@@ -5,6 +5,7 @@ import {
   action,
   atom,
   computed,
+  isMap,
   named,
   ReatomError,
   withActions,
@@ -15,7 +16,7 @@ import { withToJson } from '../extensions/withToJson'
 type StateInit<Key, Value> =
   Map<Key, Value> | ConstructorParameters<typeof Map<Key, Value>>[0]
 const createMap = <Key, Value>(init: StateInit<Key, Value>) =>
-  init instanceof Map ? init : new Map(init)
+  isMap(init) ? init : new Map(init)
 
 export interface MapAtom<Key, Value> extends AtomLike<Map<Key, Value>, []> {
   /**

@@ -150,9 +150,6 @@ type Find<Target extends AtomLike> = (
 
 const NOOP_TIMEOUT_ID = -1 as unknown as ReturnType<typeof setTimeout>
 
-const isPromise = <Value>(value: unknown): value is Promise<Value> =>
-  value instanceof Promise
-
 export interface CacheVarState {
   isCached: boolean
   isSWR: boolean
@@ -333,7 +330,7 @@ export let withCache =
 
     const watchCachePromise = (key: unknown, record: ThisCacheRecord) => {
       const promise = record.promise
-      if (!isPromise<Value>(promise)) return
+      if (!top().root.isPromise<Value>(promise)) return
 
       promise.then(
         bind((value) => {
@@ -382,7 +379,7 @@ export let withCache =
     ) => {
       if (cached) clearTimeout(cached.clearTimeoutId)
 
-      const isAsync = isPromise<Value>(payload)
+      const isAsync = top().root.isPromise<Value>(payload)
       const record: ThisCacheRecord = {
         clearTimeoutId: planCleanup(key),
         isAsync,
@@ -560,7 +557,7 @@ export let withCache =
                 cacheVar.set(
                   cached,
                   true,
-                  isPromise(promise) ? promise : undefined,
+                  top().root.isPromise(promise) ? promise : undefined,
                 )
               }
 
@@ -587,7 +584,7 @@ export let withCache =
             if (shouldSWR && !cached?.promise) {
               setSWRPending(key, cached, params, payload, controller)
             } else {
-              if (isPromise(payload)) payload.catch(noop)
+              if (top().root.isPromise(payload)) payload.catch(noop)
               controller.abort('cache')
               abortVar.set()
             }
@@ -595,7 +592,7 @@ export let withCache =
             cacheVar.set(
               cached,
               shouldSWR && !cached?.promise,
-              shouldSWR && !cached?.promise && isPromise(payload)
+              shouldSWR && !cached?.promise && top().root.isPromise(payload)
                 ? payload
                 : undefined,
             )

@@ -1,6 +1,6 @@
 import type { Action } from '../core'
 import type { Ext } from '../core'
-import { withActionMiddleware } from '../core'
+import { top, withActionMiddleware } from '../core'
 import { wrap } from '../methods'
 
 /**
@@ -32,7 +32,7 @@ export let withSuspenseRetry = <
       try {
         return await wrap(next(...params))
       } catch (error) {
-        if (error instanceof Promise) {
+        if (top().root.isPromise(error)) {
           await wrap(error)
         } else {
           throw error

@@ -77,6 +77,25 @@ pnpm run bench_compare:mem
 BATCHES=30 LIB=core node --expose-gc --import=tsx bench/bench_compare.ts
 ```
 
+### `root.isClass` vs `instanceof` (2026-12-04)
+
+Intel Xeon, 4 CPUs, Node v22.23.5. Same process shape before/after replacing
+core `value instanceof Class` call sites with `root.isClass(value)`.
+
+| Metric | before | after | delta |
+| --- | ---: | ---: | ---: |
+| size-limit `{ atom }` (brotli) | 3.22 kB | 3.40 kB | **+180 B / +5.6%** |
+| size-limit main framework (brotli) | 18.54 kB | 18.69 kB | **+150 B / +0.8%** |
+| ESM `dist/index.js` gzip | 95.95 kB | 96.20 kB | **+0.25 kB** |
+| `bench_profile` 300k diamond, median of 5 | 998.8 ms | 944.1 ms | **−5.5%** |
+| `bench_profile` 300k diamond, min of 5 | 986.1 ms | 915.1 ms | **−7.2%** |
+| `bench_computed:mem` reatom med (300 iter) | 0.03765 ms | 0.04132 ms | noisy (heap 6608 both) |
+
+`bench_profile` is the kernel diamond (`src` via `tsx`). The computed
+cross-library run moved most libraries in the same direction; heap per
+update is unchanged. The atom-only bundle grew because every root guard is
+assigned on `context.start()`'s `RootState`.
+
 ---
 
 ## `bench_dynamic_ab.ts`

@@ -94,6 +94,7 @@ export function take(
 
     un = computed(async () => {
       let isFirstCall = un === undefined
+      let { root } = top()
 
       try {
         let value: any
@@ -109,7 +110,7 @@ export function take(
 
         if (isFirstCall && !map) return
 
-        if (value instanceof Promise) value = await value
+        if (root.isPromise(value)) value = await value
 
         if (map) value = map(value)
 
@@ -120,7 +121,7 @@ export function take(
 
         res(value)
       } catch (error) {
-        if (error instanceof Promise) {
+        if (root.isPromise(error)) {
           error.catch(noop)
         } else if (!isAbort(error)) {
           if (isFirstCall) {
