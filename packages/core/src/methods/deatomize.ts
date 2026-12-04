@@ -1,5 +1,5 @@
 import type { ActionState, AtomLike } from '../core'
-import { isAction, isAtom, isMap, isSet } from '../core'
+import { isAction, isAtom } from '../core'
 import type {
   LinkedList,
   LinkedListSource,
@@ -7,7 +7,7 @@ import type {
 } from '../primitives/reatomLinkedList'
 import { isLinkedListAtom } from '../primitives/reatomLinkedList'
 import type { Rec } from '../utils'
-import { isRec } from '../utils'
+import { isMap, isRec, isSet } from '../utils'
 
 type Primitive = string | number | boolean | null | undefined
 // eslint-disable-next-line @typescript-eslint/no-unsafe-function-type

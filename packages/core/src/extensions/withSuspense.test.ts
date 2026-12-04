@@ -1,8 +1,8 @@
 import { catalog, expect, reatomCatalog, subscribe, test } from 'test'
 
-import { atom, computed, context, isConnected, notify, top } from '../core'
+import { atom, computed, context, isConnected, notify } from '../core'
 import { wrap } from '../methods'
-import { sleep } from '../utils'
+import { isPromise, sleep } from '../utils'
 import { suspense, withSuspense, withSuspenseInit } from './withSuspense'
 
 test('suspense', async () => {
@@ -166,7 +166,7 @@ const suspenseRetry = async (cb: () => unknown) => {
     try {
       return cb()
     } catch (error) {
-      if (top().root.isPromise(error)) await wrap(error)
+      if (isPromise(error)) await wrap(error)
       else throw error
     }
   }
@@ -236,7 +236,7 @@ test('sync-thrown suspense atom healed via .set notifies passive subscribers', a
     try {
       return query()
     } catch (error) {
-      if (top().root.isPromise(error)) return 'PENDING'
+      if (isPromise(error)) return 'PENDING'
       throw error
     }
   })

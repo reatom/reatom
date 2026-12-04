@@ -2,7 +2,7 @@ import type { Action, AtomLike } from '../core'
 import { _createGlobal, action, bind, computed, isAtom, top } from '../core'
 import { withDynamicSubscription } from '../extensions/withDynamicSubscription'
 import type { Fn, Unsubscribe } from '../utils'
-import { isAbort, noop } from '../utils'
+import { isAbort, isPromise, noop } from '../utils'
 import { getCalls } from './ifChanged'
 
 let takeOrdinal = _createGlobal('takeOrdinal', () => ({ n: 0 }))
@@ -94,7 +94,6 @@ export function take(
 
     un = computed(async () => {
       let isFirstCall = un === undefined
-      let { root } = top()
 
       try {
         let value: any
@@ -110,7 +109,7 @@ export function take(
 
         if (isFirstCall && !map) return
 
-        if (root.isPromise(value)) value = await value
+        if (isPromise(value)) value = await value
 
         if (map) value = map(value)
 
@@ -121,7 +120,7 @@ export function take(
 
         res(value)
       } catch (error) {
-        if (root.isPromise(error)) {
+        if (isPromise(error)) {
           error.catch(noop)
         } else if (!isAbort(error)) {
           if (isFirstCall) {

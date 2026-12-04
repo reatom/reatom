@@ -77,10 +77,11 @@ pnpm run bench_compare:mem
 BATCHES=30 LIB=core node --expose-gc --import=tsx bench/bench_compare.ts
 ```
 
-### `root.isClass` vs `instanceof` (2026-12-04)
+### `isClass` helpers vs `instanceof` (2026-12-04)
 
 Intel Xeon, 4 CPUs, Node v22.23.5. Same process shape before/after replacing
-core `value instanceof Class` call sites with `root.isClass(value)`.
+core `value instanceof Class` call sites with exported `isClass` helpers from
+`utils.ts` (first measured with the helpers also assigned onto `RootState`).
 
 | Metric                                     |     before |      after |                  delta |
 | ------------------------------------------ | ---------: | ---------: | ---------------------: |
@@ -93,8 +94,9 @@ core `value instanceof Class` call sites with `root.isClass(value)`.
 
 `bench_profile` is the kernel diamond (`src` via `tsx`). The computed
 cross-library run moved most libraries in the same direction; heap per
-update is unchanged. The atom-only bundle grew because every root guard is
-assigned on `context.start()`'s `RootState`.
+update is unchanged. The first `root.isClass` experiment grew the atom-only
+bundle by assigning every guard on `context.start()`; the current shape keeps
+the helpers as `utils.ts` exports only.
 
 ---
 

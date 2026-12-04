@@ -3,9 +3,17 @@ import { _enqueue, _read, action, top, withMiddleware } from '../core'
 import { memoKey, ReatomAbortController } from '../methods'
 import { abortVar } from '../methods'
 import { _getPrevFrame } from '../methods/context'
-import { throwAbort, throwIfAborted } from '../utils'
-import { type Fn } from '../utils'
-import { isAbort, noop, removeItem } from '../utils'
+import {
+  type Fn,
+  isAbort,
+  isAbortController,
+  isPromise,
+  noop,
+  queueMicrotask,
+  removeItem,
+  throwAbort,
+  throwIfAborted,
+} from '../utils'
 
 export interface AbortExt {
   abort: Action<[reason?: any]>
@@ -104,7 +112,7 @@ export let withAbort =
         thisController.signal.addEventListener = (type, listener, options) => {
           addEventListener.call(thisController.signal, type, listener, options)
           // abortVar.subscribe
-          if (top().root.isAbortController(options)) {
+          if (isAbortController(options)) {
             subscriptions++
             options.signal.addEventListener('abort', () => {
               if (--subscriptions === 0) {
@@ -161,7 +169,7 @@ export let withAbort =
         ? state
         : state.at(-1)?.payload
 
-      if (top().root.isPromise(maybePromise)) {
+      if (isPromise(maybePromise)) {
         let aborted = false
         let wrappedPromise: Promise<any>
         wrappedPromise = new Promise(async (res, rej) => {

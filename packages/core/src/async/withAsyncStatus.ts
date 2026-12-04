@@ -8,7 +8,6 @@ import {
   bind,
   type Computed,
   isAction,
-  isError,
   top,
   withMiddleware,
 } from '../core'
@@ -16,7 +15,7 @@ import { withComputed } from '../extensions'
 import { cacheVar } from '../extensions/withCache'
 import { withMemo } from '../extensions/withMemo'
 import { getCalls, memoKey } from '../methods'
-import { isAbort } from '../utils'
+import { isAbort, isError, isPromise } from '../utils'
 import type { AsyncDataExt } from './withAsyncData'
 import type {
   AsyncStatus,
@@ -178,9 +177,7 @@ export const withAsyncStatus =
 
     const getStatusError = (rejection?: unknown) =>
       getErrorValue() ??
-      (rejection != null &&
-      !isAbort(rejection) &&
-      !top().root.isPromise(rejection)
+      (rejection != null && !isAbort(rejection) && !isPromise(rejection)
         ? toError(rejection)
         : undefined)
 
@@ -225,7 +222,7 @@ export const withAsyncStatus =
           isAction(target)
             ? getCalls(target).map((call) => call.payload)
             : [(target as Computed)()]
-        ).filter((promise) => top().root.isPromise(promise))
+        ).filter((promise) => isPromise(promise))
 
         const targetFrame = _read(target)
         const cacheState = targetFrame && cacheVar.first(targetFrame)

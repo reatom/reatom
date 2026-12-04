@@ -14,8 +14,10 @@ import {
   computed,
   effect,
   isAbort,
+  isAtomInitState,
   isCausedBy,
   isDeepEqual,
+  isPromise,
   isStandardSchema,
   peek,
   reatomArray,
@@ -430,7 +432,7 @@ const runValidation = <State, Value = State>({
     if (isStandardSchema(validateFn)) {
       const task = validateFn['~standard'].validate(state)
 
-      promise = top().root.isPromise(task)
+      promise = isPromise(task)
         ? task.then(wrap(transformStandardSchemaResult))
         : transformStandardSchemaResult(task)
     } else if (validateFn) {
@@ -439,7 +441,7 @@ const runValidation = <State, Value = State>({
 
         if (isStandardSchema(result)) {
           let validatonResult = result['~standard'].validate(state)
-          return top().root.isPromise(validatonResult)
+          return isPromise(validatonResult)
             ? validatonResult.then(wrap(transformStandardSchemaResult))
             : transformStandardSchemaResult(validatonResult)
         }
@@ -462,7 +464,7 @@ const runValidation = <State, Value = State>({
         validation,
       })
 
-      promise = top().root.isPromise(task)
+      promise = isPromise(task)
         ? task.then(wrap(transformResult))
         : transformResult(task)
     } else {
@@ -476,7 +478,7 @@ const runValidation = <State, Value = State>({
     promise = [{ source: 'validation', message: toError(error) }]
   }
 
-  if (top().root.isPromise(promise)) {
+  if (isPromise(promise)) {
     const validationPromise = (async () => {
       try {
         const errors = await wrap(promise)
@@ -625,7 +627,7 @@ export const withBaseField =
             if (
               frame.pubs.length === 1 &&
               frame.pubs[0] === null &&
-              frame.root.isAtomInitState(frame.state)
+              isAtomInitState(frame.state)
             ) {
               frame.state = null
             }

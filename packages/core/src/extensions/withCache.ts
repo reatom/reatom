@@ -21,7 +21,13 @@ import { retryComputed } from '../methods/retry'
 import { variable } from '../methods/variable'
 import type { WithPersistOptions } from '../persist'
 import { type MapAtom, reatomMap } from '../primitives/reatomMap'
-import { isDeepEqual, MAX_SAFE_TIMEOUT, noop, setTimeout } from '../utils'
+import {
+  isDeepEqual,
+  isPromise,
+  MAX_SAFE_TIMEOUT,
+  noop,
+  setTimeout,
+} from '../utils'
 
 export type AsyncAtom = AtomLike<any, any[], Promise<any>>
 
@@ -330,7 +336,7 @@ export let withCache =
 
     const watchCachePromise = (key: unknown, record: ThisCacheRecord) => {
       const promise = record.promise
-      if (!top().root.isPromise<Value>(promise)) return
+      if (!isPromise<Value>(promise)) return
 
       promise.then(
         bind((value) => {
@@ -379,7 +385,7 @@ export let withCache =
     ) => {
       if (cached) clearTimeout(cached.clearTimeoutId)
 
-      const isAsync = top().root.isPromise<Value>(payload)
+      const isAsync = isPromise<Value>(payload)
       const record: ThisCacheRecord = {
         clearTimeoutId: planCleanup(key),
         isAsync,
@@ -557,7 +563,7 @@ export let withCache =
                 cacheVar.set(
                   cached,
                   true,
-                  top().root.isPromise(promise) ? promise : undefined,
+                  isPromise(promise) ? promise : undefined,
                 )
               }
 
@@ -584,7 +590,7 @@ export let withCache =
             if (shouldSWR && !cached?.promise) {
               setSWRPending(key, cached, params, payload, controller)
             } else {
-              if (top().root.isPromise(payload)) payload.catch(noop)
+              if (isPromise(payload)) payload.catch(noop)
               controller.abort('cache')
               abortVar.set()
             }
@@ -592,7 +598,7 @@ export let withCache =
             cacheVar.set(
               cached,
               shouldSWR && !cached?.promise,
-              shouldSWR && !cached?.promise && top().root.isPromise(payload)
+              shouldSWR && !cached?.promise && isPromise(payload)
                 ? payload
                 : undefined,
             )

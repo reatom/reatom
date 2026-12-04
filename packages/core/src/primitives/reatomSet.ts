@@ -2,12 +2,12 @@ import type { Action, Atom, Computed } from '../core'
 import {
   atom,
   computed,
-  isSet,
   named,
   ReatomError,
   withActions,
   withParams,
 } from '../core'
+import { isSet } from '../utils'
 import { withFromJson } from '../extensions/withFromJson'
 import { withToJson } from '../extensions/withToJson'
 

@@ -16,9 +16,9 @@ import {
   isCausedBy,
   isFieldArrayAtom,
   isFieldAtom,
+  isPromise,
   isRec,
   named,
-  top,
   withAbort,
   withAsync,
   withAsyncData,
@@ -619,7 +619,7 @@ export function reatomForm<
       return result
     }
 
-    return top().root.isPromise(validation)
+    return isPromise(validation)
       ? validation.then(wrap(placeErrors))
       : placeErrors(validation)
   }, `${name}.triggerSchemaValidation`).extend(withAbort())
@@ -637,7 +637,7 @@ export function reatomForm<
 
     if (schema) {
       const promise = triggerSchemaValidation()
-      const schemaValidationResult = top().root.isPromise(promise)
+      const schemaValidationResult = isPromise(promise)
         ? await wrap(promise)
         : promise
       if (schemaValidationResult.issues)
@@ -652,7 +652,7 @@ export function reatomForm<
 
     if (validateBeforeSubmit) {
       const promise = validateBeforeSubmit(state)
-      if (top().root.isPromise(promise)) await wrap(promise)
+      if (isPromise(promise)) await wrap(promise)
     }
 
     return state

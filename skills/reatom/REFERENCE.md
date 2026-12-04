@@ -1471,7 +1471,7 @@ Core
 - **bind** for lightweight context binding
 - **context**, **clearStack**, **mock**, **anonymizeNames** for isolation and testing
 - **isAtom**, **isAction**, **isComputed**, **isConnected**, **named** for introspection
-- **root.isPromise**, **root.isError**, **root.isMap**, **root.isSet**, **root.isDate**, **root.isRegExp**, **root.isAbortController**, **root.isReatomAbortController**, **root.isAtomInitState**, **root.isElement** — constructor checks on the current context (`top().root.isPromise(value)` instead of `value instanceof Promise`). `isPromise` accepts both the current-realm `Promise` (including zone.js `ZoneAwarePromise`) and a native / cross-realm promise via `Object.prototype.toString`.
+- **isPromise**, **isError**, **isMap**, **isSet**, **isDate**, **isRegExp**, **isAbortController**, **isReatomAbortController**, **isAtomInitState**, **isElement**, **queueMicrotask** — constructor checks and a captured `queueMicrotask` (`isPromise(value)` instead of `value instanceof Promise`). `isPromise` accepts both the current-realm `Promise` (including zone.js `ZoneAwarePromise`) and a native / cross-realm promise via `Object.prototype.toString`.
 
 Extensions
 

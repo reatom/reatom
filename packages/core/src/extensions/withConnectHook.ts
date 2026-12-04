@@ -1,8 +1,8 @@
 import type { AtomLike, Ext } from '../core'
-import { action, top } from '../core'
+import { action } from '../core'
 import { abortVar, wrap } from '../methods'
 import type { Fn, MaybeUnsubscribe } from '../utils'
-import { isAbort, noop } from '../utils'
+import { isAbort, isPromise, noop } from '../utils'
 import { withAbort } from './withAbort'
 import { withCallHook } from './withChangeHook'
 
@@ -21,7 +21,7 @@ export let withConnectHook =
         try {
           let result = cb(target)
 
-          if (top().root.isPromise(result)) {
+          if (isPromise(result)) {
             result = await wrap(result)
           }
 

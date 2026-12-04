@@ -1,20 +1,15 @@
 import type { AbortExt } from '../extensions'
 import type { ReatomAbortController } from '../methods'
-import { type Fn, isAbort, type Rec, type Unsubscribe } from '../utils'
+import {
+  type Fn,
+  isAbort,
+  isPromise,
+  type Rec,
+  type Unsubscribe,
+} from '../utils'
 import type { Action, ActionState, Ext } from './'
 import { _enqueue, type Extend, extend, isAction, notify } from './'
 import { _createGlobal, ensureReatomGlobal, VERSION } from './globalStore'
-import {
-  isAbortController,
-  isDate,
-  isElement,
-  isError,
-  isMap,
-  isPromise,
-  isRegExp,
-  isReatomAbortController,
-  isSet,
-} from './typeGuards'
 
 /*
 Atom call flow:
@@ -347,23 +342,6 @@ export interface RootState {
    * @param queue - Queue to add the callback to
    */
   pushQueue(cb: Fn, queue: 'hook' | 'compute' | 'cleanup' | 'effect'): void
-
-  /**
-   * Constructor checks shared by every frame in this context. Use
-   * `root.isClass(value)` instead of `value instanceof Class` so call sites
-   * stay monomorphic. Each method is the same function as the exported
-   * `isClass` helper.
-   */
-  isPromise: typeof isPromise
-  isError: typeof isError
-  isMap: typeof isMap
-  isSet: typeof isSet
-  isDate: typeof isDate
-  isRegExp: typeof isRegExp
-  isAbortController: typeof isAbortController
-  isReatomAbortController: typeof isReatomAbortController
-  isAtomInitState(value: unknown): value is AtomInitState
-  isElement: typeof isElement
 
   // Internal
 
@@ -743,7 +721,7 @@ function subscribe(this: AtomLike, userCb?: Fn, errorCb?: Fn) {
   } catch (error) {
     if (errorCb) {
       initError = error
-    } else if (!parentFrame.root.isPromise(error) && !isAbort(error)) {
+    } else if (!isPromise(error) && !isAbort(error)) {
       throw error
     }
   }
@@ -1057,7 +1035,7 @@ export function _cacheImpl(next: Fn, args: null | any[], direct: boolean): any {
   let dirty = frame.pubs[0] === null
   let dependent = frame.pubs.length !== 1
   let subscribed = frame.subs.length !== 0
-  let isInit = frame.root.isAtomInitState(frame.state)
+  let isInit = isAtomInitState(frame.state)
 
   if (
     (meta.processing === 0 && (push || dirty || (dependent && !subscribed))) ||
@@ -1464,17 +1442,6 @@ export let context = _createGlobal('context', (): ContextAtom => {
         pushQueue(cb: Fn, queue: 'hook' | 'compute' | 'effect') {
           this[queue].push(cb)
         },
-
-        isPromise,
-        isError,
-        isMap,
-        isSet,
-        isDate,
-        isRegExp,
-        isAbortController,
-        isReatomAbortController,
-        isAtomInitState,
-        isElement,
 
         frame: undefined as any,
       } satisfies RootState,

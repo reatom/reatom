@@ -5,11 +5,11 @@ import {
   action,
   atom,
   computed,
-  isMap,
   named,
   ReatomError,
   withActions,
 } from '../core'
+import { isMap } from '../utils'
 import { withFromJson } from '../extensions/withFromJson'
 import { withToJson } from '../extensions/withToJson'
 

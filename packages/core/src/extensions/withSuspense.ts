@@ -4,10 +4,11 @@ import {
   _set,
   bind,
   createAtom,
-  isPromise,
+  isAtomInitState,
   top,
   withMiddleware,
 } from '../core'
+import { isPromise } from '../utils'
 import { wrap } from '../methods'
 import { withInit } from './withInit'
 
@@ -136,7 +137,7 @@ export let withSuspense =
           computed: (state) => {
             let promise = target()
 
-            if (!top().root.isPromise(promise)) return promise
+            if (!isPromise(promise)) return promise
 
             let result = settled(promise, promise)
             if (result === promise) {
@@ -298,8 +299,8 @@ export let withSuspenseInit: {
               return next(...params)
             } catch (error) {
               if (
-                frame.root.isPromise(error) &&
-                frame.root.isAtomInitState(initState) &&
+                isPromise(error) &&
+                isAtomInitState(initState) &&
                 frame.state === undefined
               ) {
                 frame.state = initState
@@ -316,14 +317,14 @@ export let withSuspenseInit: {
         try {
           result = cb ? cb(initState, ...params) : initState
         } catch (thrown: unknown) {
-          if (top().root.isPromise(thrown)) {
+          if (isPromise(thrown)) {
             result = thrown
           } else {
             throw thrown
           }
         }
 
-        if (top().root.isPromise(result)) {
+        if (isPromise(result)) {
           throw result.then(
             bind((value) => {
               _set(target, () => value)

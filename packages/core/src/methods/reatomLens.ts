@@ -1,6 +1,6 @@
 import type { Atom, AtomState } from '../core'
-import { createAtom, isAtom, isMap, withMiddleware } from '../core'
-import { isObject } from '../utils'
+import { createAtom, isAtom, withMiddleware } from '../core'
+import { isMap, isObject } from '../utils'
 
 type LensKey = string | number | symbol
 
