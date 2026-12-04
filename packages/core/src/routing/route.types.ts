@@ -2,6 +2,7 @@ import type { StandardSchemaV1 } from '@standard-schema/spec'
 
 import type { AsyncDataExt, Plain, Rec } from '../'
 import type { Action, Atom, Computed } from '../core'
+import type { UrlAtom } from '../web/url'
 
 type MaybeVoid<T> = {} extends T ? T | void : T
 
@@ -880,7 +881,11 @@ export interface RouteExt<
    */
   render: Computed<null | RouteChild>
 
-  parent: RouteAtom | null
+  /**
+   * The route this one was created from, or `urlAtom` for a route created by
+   * the top-level `reatomRoute`.
+   */
+  parent: RouteAtom | UrlAtom
 
   cachedParams: Atom<null | GoParams>
 
