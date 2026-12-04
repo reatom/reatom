@@ -311,6 +311,27 @@ describe('async', () => {
     await wrap(sleep())
     expect(target()).toBe('stored')
   })
+
+  test.fails(
+    'async storage without subscribe does not write a hydrated value back',
+    async () => {
+      const set = vi.fn()
+      const withAsyncPersist = reatomPersist<string>({
+        name: 'hydrateWriteBackStorage',
+        get: () => Promise.resolve(createRecord('stored')),
+        set,
+      })
+
+      const target = atom('initial', 'hydrateWriteBackAtom').extend(
+        withAsyncPersist('hydrate-write-back-key'),
+      )
+
+      expect(target()).toBe('initial')
+      await wrap(sleep())
+      expect(target()).toBe('stored')
+      expect(set).not.toHaveBeenCalled()
+    },
+  )
 })
 
 describe('should not skip double update', () => {
