@@ -95,6 +95,44 @@ test('wrap restores the frame when queueMicrotask is batched', async () => {
   }
 })
 
+test('wrap returns a built-in Promise and restores the frame when global Promise.then is delayed', async () => {
+  let nativePromise: PromiseConstructor = Object.getPrototypeOf(
+    (async () => {})(),
+  ).constructor
+  let originalPromise = globalThis.Promise
+
+  class DelayedPromise<T> extends originalPromise<T> {
+    override then(onFulfilled?: any, onRejected?: any): any {
+      return super.then(
+        onFulfilled &&
+          ((value: T) =>
+            originalPromise.resolve().then(() => onFulfilled(value))),
+        onRejected &&
+          ((error: unknown) =>
+            originalPromise.resolve().then(() => onRejected(error))),
+      )
+    }
+  }
+
+  globalThis.Promise = DelayedPromise as PromiseConstructor
+
+  try {
+    let wrapped = wrap(nativePromise.resolve(1))
+    expect(Object.getPrototypeOf(wrapped).constructor).toBe(nativePromise)
+
+    let count = atom(0, 'delayedPromise.count')
+    await wrap(
+      action(async () => {
+        let value = await wrap(nativePromise.resolve(1))
+        count.set(value)
+      }, 'delayedPromise')(),
+    )
+    expect(count()).toBe(1)
+  } finally {
+    globalThis.Promise = originalPromise
+  }
+})
+
 test('types', () => {
   let onEvent = (cb?: (name: string) => void) => cb
 

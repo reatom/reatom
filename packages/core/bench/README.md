@@ -202,8 +202,8 @@ Constraints (do not relax — they keep the comparison honest):
 
 Requires `pnpm run bench_build_ab` first (`dist-old` + `dist-next`). Node 18+.
 `reatom` is v1001 (`instanceof`); `reatomNext` is this branch (`utils` `isClass`
-helpers + captured `queueMicrotask`). The two bundles use `__REATOM_OLD` /
-`__REATOM_NEXT` so they can share one process.
+helpers, captured `queueMicrotask` for notify, built-in Promise in `wrap`). The
+two bundles use `__REATOM_OLD` / `__REATOM_NEXT` so they can share one process.
 
 ### Results (`bench_computed`)
 
