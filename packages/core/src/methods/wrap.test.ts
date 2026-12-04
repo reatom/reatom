@@ -1,6 +1,6 @@
 import { expect, expectTypeOf, test } from 'test'
 
-import { atom, computed, context } from '../core'
+import { action, atom, computed, context } from '../core'
 import { sleep } from '../utils'
 import { getStackTrace } from './'
 import { wrap } from './wrap'
@@ -71,6 +71,28 @@ test('async frame stack', async () => {
 
   expect(context().pubs).toEqual([null])
   expect(context().subs.length).toBe(0)
+})
+
+test('wrap restores the frame when queueMicrotask is batched', async () => {
+  let originalQueueMicrotask = globalThis.queueMicrotask
+  let pending: Array<() => void> = []
+  globalThis.queueMicrotask = (task) => {
+    pending.push(task)
+  }
+
+  try {
+    let count = atom(0, 'batchedQueueMicrotask.count')
+    await wrap(
+      action(async () => {
+        let value = await wrap(Promise.resolve(1))
+        count.set(value)
+      }, 'batchedQueueMicrotask')(),
+    )
+    expect(count()).toBe(1)
+  } finally {
+    globalThis.queueMicrotask = originalQueueMicrotask
+    for (let task of pending) originalQueueMicrotask(task)
+  }
 })
 
 test('types', () => {

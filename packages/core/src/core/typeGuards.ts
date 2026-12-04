@@ -1,5 +1,6 @@
 export let isPromise = <T = unknown>(value: unknown): value is Promise<T> =>
-  value instanceof Promise
+  value instanceof Promise ||
+  Object.prototype.toString.call(value) === '[object Promise]'
 
 export let isError = (value: unknown): value is Error => value instanceof Error
 

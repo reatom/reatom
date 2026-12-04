@@ -1,3 +1,4 @@
+import { createContext, runInContext } from 'node:vm'
 import { expect, test } from 'test'
 
 import { abortVar, ReatomAbortController } from '../methods'
@@ -34,10 +35,20 @@ test('root type guards match the exported helpers', () => {
 test('root.isPromise', () => {
   let { root } = top()
   let promise = Promise.resolve(1)
+  let foreignPromise = {
+    then() {},
+    [Symbol.toStringTag]: 'Promise',
+  }
 
   expect(root.isPromise(promise)).toBe(true)
+  expect(foreignPromise instanceof Promise).toBe(false)
+  expect(root.isPromise(foreignPromise)).toBe(true)
   expect(root.isPromise({ then() {} })).toBe(false)
   expect(root.isPromise(null)).toBe(false)
+
+  let realmPromise = runInContext('Promise.resolve(1)', createContext())
+  expect(realmPromise instanceof Promise).toBe(false)
+  expect(root.isPromise(realmPromise)).toBe(true)
 })
 
 test('root.isError accepts Error subclasses', () => {
