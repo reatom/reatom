@@ -6,8 +6,9 @@ import { computed } from '../core'
 import { withChangeHook } from '../extensions'
 import { effect, wrap } from '../methods'
 import { sleep } from '../utils'
-import { urlAtom } from '../web/url'
+import { type UrlAtom, urlAtom } from '../web/url'
 import { reatomRoute } from './route'
+import type { RouteAtom } from './route.types'
 
 beforeEach(() => {
   urlAtom.routes = {}
@@ -932,6 +933,15 @@ test('pathless nested route does not treat prefix path as parent subpath', () =>
   authDialogRoute.go({ dialog: 'a' })
   expect(urlAtom().pathname).toBe('/auth')
   expect(urlAtom().search).toBe('?dialog=a')
+})
+
+test('parent of a top-level route is urlAtom', () => {
+  const rootRoute = reatomRoute('a')
+  const childRoute = rootRoute.reatomRoute('b')
+
+  expect(rootRoute.parent).toBe(urlAtom)
+  expect(childRoute.parent).toBe(rootRoute)
+  expectTypeOf(rootRoute.parent).toEqualTypeOf<RouteAtom | UrlAtom>()
 })
 
 test('go.relative navigates from sibling using parent params', async () => {
