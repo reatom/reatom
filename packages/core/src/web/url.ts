@@ -13,6 +13,7 @@ import type { AbortExt } from '../extensions'
 import { withAbort, withInitHook } from '../extensions'
 import type { RouteAtom } from '../routing'
 import type { Rec } from '../utils'
+import { isElement } from '../utils'
 import { onEvent } from './onEvent'
 
 /** URL atom interface that extends the base Atom type. */
@@ -139,8 +140,9 @@ const initUrlAtom = (): UrlAtom =>
           onEvent(window.document.body, 'click', (event) => {
             if (!urlAtom.catchLinks()) return
 
-            let link: HTMLAnchorElement | null =
-              event.target instanceof Element ? event.target.closest('a') : null
+            let link: HTMLAnchorElement | null = isElement(event.target)
+              ? event.target.closest('a')
+              : null
 
             if (
               link &&

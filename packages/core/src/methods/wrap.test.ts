@@ -1,6 +1,6 @@
 import { expect, expectTypeOf, test } from 'test'
 
-import { atom, computed, context } from '../core'
+import { action, atom, computed, context } from '../core'
 import { sleep } from '../utils'
 import { getStackTrace } from './'
 import { wrap } from './wrap'
@@ -71,6 +71,66 @@ test('async frame stack', async () => {
 
   expect(context().pubs).toEqual([null])
   expect(context().subs.length).toBe(0)
+})
+
+test('wrap restores the frame when queueMicrotask is batched', async () => {
+  let originalQueueMicrotask = globalThis.queueMicrotask
+  let pending: Array<() => void> = []
+  globalThis.queueMicrotask = (task) => {
+    pending.push(task)
+  }
+
+  try {
+    let count = atom(0, 'batchedQueueMicrotask.count')
+    await wrap(
+      action(async () => {
+        let value = await wrap(Promise.resolve(1))
+        count.set(value)
+      }, 'batchedQueueMicrotask')(),
+    )
+    expect(count()).toBe(1)
+  } finally {
+    globalThis.queueMicrotask = originalQueueMicrotask
+    for (let task of pending) originalQueueMicrotask(task)
+  }
+})
+
+test('wrap returns a built-in Promise and restores the frame when global Promise.then is delayed', async () => {
+  let nativePromise: PromiseConstructor = Object.getPrototypeOf(
+    (async () => {})(),
+  ).constructor
+  let originalPromise = globalThis.Promise
+
+  class DelayedPromise<T> extends originalPromise<T> {
+    override then(onFulfilled?: any, onRejected?: any): any {
+      return super.then(
+        onFulfilled &&
+          ((value: T) =>
+            originalPromise.resolve().then(() => onFulfilled(value))),
+        onRejected &&
+          ((error: unknown) =>
+            originalPromise.resolve().then(() => onRejected(error))),
+      )
+    }
+  }
+
+  globalThis.Promise = DelayedPromise as PromiseConstructor
+
+  try {
+    let wrapped = wrap(nativePromise.resolve(1))
+    expect(Object.getPrototypeOf(wrapped).constructor).toBe(nativePromise)
+
+    let count = atom(0, 'delayedPromise.count')
+    await wrap(
+      action(async () => {
+        let value = await wrap(nativePromise.resolve(1))
+        count.set(value)
+      }, 'delayedPromise')(),
+    )
+    expect(count()).toBe(1)
+  } finally {
+    globalThis.Promise = originalPromise
+  }
 })
 
 test('types', () => {

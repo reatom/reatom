@@ -8,7 +8,10 @@ async function testAggregateGrowing(
   const mol_wire_lib = await import('mol_wire_lib')
   const { $mol_wire_atom } = mol_wire_lib.default
 
-  const Reatom = await import('../dist')
+  const Reatom =
+    (await import('../dist-old/index.js')) as typeof import('../dist')
+  const ReatomNext =
+    (await import('../dist-next/index.js')) as typeof import('../dist')
 
   const { observable, computed, autorun, configure } = await import('mobx')
   configure({ enforceActions: 'never' })
@@ -28,6 +31,7 @@ async function testAggregateGrowing(
   const molAtoms = [new $mol_wire_atom(`0`, (next: number = 0) => next)]
 
   const ReatomAtoms = [Reatom.atom(0, '')]
+  const ReatomNextAtoms = [ReatomNext.atom(0, '')]
   const mobxAtoms = [observable.box(0, { name: `${0}` })]
   const actAtoms = [act(0)]
   const alienAtoms = [signal(0)]
@@ -40,6 +44,10 @@ async function testAggregateGrowing(
 
   const ReatomAtom = Reatom.computed(
     () => ReatomAtoms.reduce((sum, atom) => sum + atom(), 0),
+    '',
+  )
+  const ReatomNextAtom = ReatomNext.computed(
+    () => ReatomNextAtoms.reduce((sum, atom) => sum + atom(), 0),
     '',
   )
   const mobxAtom = computed(
@@ -55,6 +63,7 @@ async function testAggregateGrowing(
   )
 
   ReatomAtom.subscribe()
+  ReatomNextAtom.subscribe()
   molAtom.sync()
   autorun(() => mobxAtom.get())
   actAtom.subscribe(() => {})
@@ -64,6 +73,7 @@ async function testAggregateGrowing(
   const jotaiUnsub = jotaiStore.sub(jotaiAtom, () => {})
 
   const ReatomLogs = new Array<number>()
+  const ReatomNextLogs = new Array<number>()
   const molLogs = new Array<number>()
   const mobxLogs = new Array<number>()
   const actLogs = new Array<number>()
@@ -99,6 +109,14 @@ async function testAggregateGrowing(
     Reatom.notify()
     ReatomLogs.push(performance.now() - startReatom)
 
+    const startReatomNext = performance.now()
+    for (let j = i; j < batchEnd; j++) {
+      ReatomNextAtoms[method](ReatomNext.atom(j, ''))
+      growingWriteTarget(ReatomNextAtoms).set(j)
+    }
+    ReatomNext.notify()
+    ReatomNextLogs.push(performance.now() - startReatomNext)
+
     const startAct = performance.now()
     for (let j = i; j < batchEnd; j++) {
       actAtoms[method](act(j))
@@ -133,6 +151,7 @@ async function testAggregateGrowing(
       mobxAtom.get(),
       actAtom(),
       ReatomAtom(),
+      ReatomNextAtom(),
       alienAtom(),
       jotaiStore.get(jotaiAtom),
     ]).size > 1
@@ -144,6 +163,7 @@ async function testAggregateGrowing(
           mobx: mobxAtom.get(),
           act: actAtom(),
           Reatom: ReatomAtom(),
+          ReatomNext: ReatomNextAtom(),
           alien: alienAtom(),
           jotai: jotaiStore.get(jotaiAtom),
         }),
@@ -161,6 +181,7 @@ async function testAggregateGrowing(
     mobx: formatLog(mobxLogs),
     act: formatLog(actLogs),
     Reatom: formatLog(ReatomLogs),
+    ReatomNext: formatLog(ReatomNextLogs),
     alien: formatLog(alienLogs),
     jotai: formatLog(jotaiLogs),
   })
@@ -174,7 +195,10 @@ async function testAggregateShrinking(
   const mol_wire_lib = await import('mol_wire_lib')
   const { $mol_wire_atom } = mol_wire_lib.default
 
-  const Reatom = await import('../dist')
+  const Reatom =
+    (await import('../dist-old/index.js')) as typeof import('../dist')
+  const ReatomNext =
+    (await import('../dist-next/index.js')) as typeof import('../dist')
 
   const { observable, computed, autorun, configure } = await import('mobx')
   configure({ enforceActions: 'never' })
@@ -198,6 +222,9 @@ async function testAggregateShrinking(
   const ReatomAtoms = Array.from({ length: count }, (_, i) =>
     Reatom.atom(1, ''),
   )
+  const ReatomNextAtoms = Array.from({ length: count }, (_, i) =>
+    ReatomNext.atom(1, ''),
+  )
   const mobxAtoms = Array.from({ length: count }, (_, i) =>
     observable.box(1, { name: `${i}` }),
   )
@@ -214,6 +241,10 @@ async function testAggregateShrinking(
     () => ReatomAtoms.reduce((sum, atom) => sum + atom(), 0),
     '',
   )
+  const ReatomNextAtom = ReatomNext.computed(
+    () => ReatomNextAtoms.reduce((sum, atom) => sum + atom(), 0),
+    '',
+  )
   const mobxAtom = computed(
     () => mobxAtoms.reduce((sum, atom) => sum + atom.get(), 0),
     { name: `sum` },
@@ -227,6 +258,7 @@ async function testAggregateShrinking(
   )
 
   ReatomAtom.subscribe()
+  ReatomNextAtom.subscribe()
   molAtom.sync()
   autorun(() => mobxAtom.get())
   actAtom.subscribe(() => {})
@@ -236,6 +268,7 @@ async function testAggregateShrinking(
   const jotaiUnsub = jotaiStore.sub(jotaiAtom, () => {})
 
   const ReatomLogs = new Array<number>()
+  const ReatomNextLogs = new Array<number>()
   const molLogs = new Array<number>()
   const mobxLogs = new Array<number>()
   const actLogs = new Array<number>()
@@ -253,6 +286,13 @@ async function testAggregateShrinking(
     }
     Reatom.notify()
     ReatomLogs.push(performance.now() - startReatom)
+
+    const startReatomNext = performance.now()
+    for (let j = i; j < batchEnd; j++) {
+      ReatomNextAtoms[method]()!.set(j)
+    }
+    ReatomNext.notify()
+    ReatomNextLogs.push(performance.now() - startReatomNext)
 
     const startMol = performance.now()
     for (let j = i; j < batchEnd; j++) {
@@ -296,6 +336,7 @@ async function testAggregateShrinking(
     new Set([
       molAtom.sync(),
       ReatomAtom(),
+      ReatomNextAtom(),
       mobxAtom.get(),
       actAtom(),
       alienAtom(),
@@ -307,6 +348,7 @@ async function testAggregateShrinking(
         JSON.stringify({
           mol: molAtom.sync(),
           Reatom: ReatomAtom(),
+          ReatomNext: ReatomNextAtom(),
           mobx: mobxAtom.get(),
           act: actAtom(),
           alien: alienAtom(),
@@ -326,6 +368,7 @@ async function testAggregateShrinking(
     mobx: formatLog(mobxLogs),
     act: formatLog(actLogs),
     Reatom: formatLog(ReatomLogs),
+    ReatomNext: formatLog(ReatomNextLogs),
     alien: formatLog(alienLogs),
     jotai: formatLog(jotaiLogs),
   })
@@ -336,7 +379,10 @@ async function testParent(count: number, batchSize: number = 1) {
   const mol_wire_lib = await import('mol_wire_lib')
   const { $mol_wire_atom } = mol_wire_lib.default
 
-  const Reatom = await import('../dist')
+  const Reatom =
+    (await import('../dist-old/index.js')) as typeof import('../dist')
+  const ReatomNext =
+    (await import('../dist-next/index.js')) as typeof import('../dist')
 
   const { observable, computed, autorun, configure } = await import('mobx')
   configure({ enforceActions: 'never' })
@@ -355,6 +401,7 @@ async function testParent(count: number, batchSize: number = 1) {
   const molAtom = new $mol_wire_atom(`0`, (next: number = 0) => next)
   const molAtoms = []
   const ReatomAtom = Reatom.atom(0, '')
+  const ReatomNextAtom = ReatomNext.atom(0, '')
   const mobxAtom = observable.box(0, { name: `${0}` })
   const actAtom = act(0)
   const actAtoms = []
@@ -373,6 +420,9 @@ async function testParent(count: number, batchSize: number = 1) {
 
       const ReatomDepAtom = Reatom.computed(() => ReatomAtom(), '')
       ReatomDepAtom.subscribe()
+
+      const ReatomNextDepAtom = ReatomNext.computed(() => ReatomNextAtom(), '')
+      ReatomNextDepAtom.subscribe()
 
       const mobxDepAtom = computed(() => mobxAtom.get())
       autorun(() => mobxDepAtom.get())
@@ -394,6 +444,7 @@ async function testParent(count: number, batchSize: number = 1) {
   }
 
   const ReatomLogs = new Array<number>()
+  const ReatomNextLogs = new Array<number>()
   const molLogs = new Array<number>()
   const mobxLogs = new Array<number>()
   const actLogs = new Array<number>()
@@ -410,6 +461,13 @@ async function testParent(count: number, batchSize: number = 1) {
     }
     Reatom.notify()
     ReatomLogs.push(performance.now() - startReatom)
+
+    const startReatomNext = performance.now()
+    for (let j = i - 1; j >= batchStart; j--) {
+      ReatomNextAtom.set(j)
+    }
+    ReatomNext.notify()
+    ReatomNextLogs.push(performance.now() - startReatomNext)
 
     const startMol = performance.now()
     for (let j = i - 1; j >= batchStart; j--) {
@@ -453,6 +511,7 @@ async function testParent(count: number, batchSize: number = 1) {
     new Set([
       molAtom.sync(),
       ReatomAtom(),
+      ReatomNextAtom(),
       mobxAtom.get(),
       actAtom(),
       alienAtom(),
@@ -464,6 +523,7 @@ async function testParent(count: number, batchSize: number = 1) {
         JSON.stringify({
           mol: molAtom.sync(),
           Reatom: ReatomAtom(),
+          ReatomNext: ReatomNextAtom(),
           mobx: mobxAtom.get(),
           act: actAtom(),
           alien: alienAtom(),
@@ -484,6 +544,7 @@ async function testParent(count: number, batchSize: number = 1) {
     mobx: formatLog(mobxLogs),
     act: formatLog(actLogs),
     Reatom: formatLog(ReatomLogs),
+    ReatomNext: formatLog(ReatomNextLogs),
     alien: formatLog(alienLogs),
     jotai: formatLog(jotaiLogs),
   })
@@ -492,7 +553,10 @@ async function testAggregateShuffle(count: number, batchSize: number = 1) {
   const mol_wire_lib = await import('mol_wire_lib')
   const { $mol_wire_atom } = mol_wire_lib.default
 
-  const Reatom = await import('../dist')
+  const Reatom =
+    (await import('../dist-old/index.js')) as typeof import('../dist')
+  const ReatomNext =
+    (await import('../dist-next/index.js')) as typeof import('../dist')
 
   const { observable, computed, autorun, configure } = await import('mobx')
   configure({ enforceActions: 'never' })
@@ -516,6 +580,9 @@ async function testAggregateShuffle(count: number, batchSize: number = 1) {
   const ReatomAtoms = Array.from({ length: count }, (_, i) =>
     Reatom.atom(1, ''),
   )
+  const ReatomNextAtoms = Array.from({ length: count }, (_, i) =>
+    ReatomNext.atom(1, ''),
+  )
   const mobxAtoms = Array.from({ length: count }, (_, i) =>
     observable.box(1, { name: `${i}` }),
   )
@@ -532,6 +599,10 @@ async function testAggregateShuffle(count: number, batchSize: number = 1) {
     () => ReatomAtoms.reduce((sum, atom) => sum + atom(), 0),
     '',
   )
+  const ReatomNextAtom = ReatomNext.computed(
+    () => ReatomNextAtoms.reduce((sum, atom) => sum + atom(), 0),
+    '',
+  )
   const mobxAtom = computed(
     () => mobxAtoms.reduce((sum, atom) => sum + atom.get(), 0),
     { name: `sum` },
@@ -545,6 +616,7 @@ async function testAggregateShuffle(count: number, batchSize: number = 1) {
   )
 
   ReatomAtom.subscribe()
+  ReatomNextAtom.subscribe()
   molAtom.sync()
   autorun(() => mobxAtom.get())
   actAtom.subscribe(() => {})
@@ -554,6 +626,7 @@ async function testAggregateShuffle(count: number, batchSize: number = 1) {
   const jotaiUnsub = jotaiStore.sub(jotaiAtom, () => {})
 
   const ReatomLogs = new Array<number>()
+  const ReatomNextLogs = new Array<number>()
   const molLogs = new Array<number>()
   const mobxLogs = new Array<number>()
   const actLogs = new Array<number>()
@@ -575,6 +648,15 @@ async function testAggregateShuffle(count: number, batchSize: number = 1) {
     }
     Reatom.notify()
     ReatomLogs.push(performance.now() - startReatom)
+
+    const startReatomNext = performance.now()
+    for (let j = 0; j < elementsToProcess; j++) {
+      const randomIndex = Math.floor(Math.random() * ReatomNextAtoms.length)
+      const removed = ReatomNextAtoms.splice(randomIndex, 1)[0]
+      if (removed) removed.set(i + j)
+    }
+    ReatomNext.notify()
+    ReatomNextLogs.push(performance.now() - startReatomNext)
 
     const startMol = performance.now()
     for (let j = 0; j < elementsToProcess; j++) {
@@ -633,6 +715,7 @@ async function testAggregateShuffle(count: number, batchSize: number = 1) {
     new Set([
       molAtom.sync(),
       ReatomAtom(),
+      ReatomNextAtom(),
       mobxAtom.get(),
       actAtom(),
       alienAtom(),
@@ -644,6 +727,7 @@ async function testAggregateShuffle(count: number, batchSize: number = 1) {
         JSON.stringify({
           mol: molAtom.sync(),
           Reatom: ReatomAtom(),
+          ReatomNext: ReatomNextAtom(),
           mobx: mobxAtom.get(),
           act: actAtom(),
           alien: alienAtom(),
@@ -663,6 +747,7 @@ async function testAggregateShuffle(count: number, batchSize: number = 1) {
     mobx: formatLog(mobxLogs),
     act: formatLog(actLogs),
     Reatom: formatLog(ReatomLogs),
+    ReatomNext: formatLog(ReatomNextLogs),
     alien: formatLog(alienLogs),
     jotai: formatLog(jotaiLogs),
   })
@@ -672,7 +757,10 @@ async function testAggregateMiddle(count: number, batchSize: number = 1) {
   const mol_wire_lib = await import('mol_wire_lib')
   const { $mol_wire_atom } = mol_wire_lib.default
 
-  const Reatom = await import('../dist')
+  const Reatom =
+    (await import('../dist-old/index.js')) as typeof import('../dist')
+  const ReatomNext =
+    (await import('../dist-next/index.js')) as typeof import('../dist')
 
   const { observable, computed, autorun, configure } = await import('mobx')
   configure({ enforceActions: 'never' })
@@ -696,6 +784,9 @@ async function testAggregateMiddle(count: number, batchSize: number = 1) {
   const ReatomAtoms = Array.from({ length: count }, (_, i) =>
     Reatom.atom(1, ''),
   )
+  const ReatomNextAtoms = Array.from({ length: count }, (_, i) =>
+    ReatomNext.atom(1, ''),
+  )
   const mobxAtoms = Array.from({ length: count }, (_, i) =>
     observable.box(1, { name: `${i}` }),
   )
@@ -712,6 +803,10 @@ async function testAggregateMiddle(count: number, batchSize: number = 1) {
     () => ReatomAtoms.reduce((sum, atom) => sum + atom(), 0),
     '',
   )
+  const ReatomNextAtom = ReatomNext.computed(
+    () => ReatomNextAtoms.reduce((sum, atom) => sum + atom(), 0),
+    '',
+  )
   const mobxAtom = computed(
     () => mobxAtoms.reduce((sum, atom) => sum + atom.get(), 0),
     { name: `sum` },
@@ -725,6 +820,7 @@ async function testAggregateMiddle(count: number, batchSize: number = 1) {
   )
 
   ReatomAtom.subscribe()
+  ReatomNextAtom.subscribe()
   molAtom.sync()
   autorun(() => mobxAtom.get())
   actAtom.subscribe(() => {})
@@ -734,6 +830,7 @@ async function testAggregateMiddle(count: number, batchSize: number = 1) {
   const jotaiUnsub = jotaiStore.sub(jotaiAtom, () => {})
 
   const ReatomLogs = new Array<number>()
+  const ReatomNextLogs = new Array<number>()
   const molLogs = new Array<number>()
   const mobxLogs = new Array<number>()
   const actLogs = new Array<number>()
@@ -756,6 +853,16 @@ async function testAggregateMiddle(count: number, batchSize: number = 1) {
     }
     Reatom.notify()
     ReatomLogs.push(performance.now() - startReatom)
+
+    const startReatomNext = performance.now()
+    for (let j = 0; j < elementsToProcess; j++) {
+      if (ReatomNextAtoms.length === 0) break
+      const middleIndex = Math.floor(ReatomNextAtoms.length / 2)
+      const removed = ReatomNextAtoms.splice(middleIndex, 1)[0]
+      if (removed) removed.set(i + j)
+    }
+    ReatomNext.notify()
+    ReatomNextLogs.push(performance.now() - startReatomNext)
 
     const startMol = performance.now()
     for (let j = 0; j < elementsToProcess; j++) {
@@ -814,6 +921,7 @@ async function testAggregateMiddle(count: number, batchSize: number = 1) {
     new Set([
       molAtom.sync(),
       ReatomAtom(),
+      ReatomNextAtom(),
       mobxAtom.get(),
       actAtom(),
       alienAtom(),
@@ -825,6 +933,7 @@ async function testAggregateMiddle(count: number, batchSize: number = 1) {
         JSON.stringify({
           mol: molAtom.sync(),
           Reatom: ReatomAtom(),
+          ReatomNext: ReatomNextAtom(),
           mobx: mobxAtom.get(),
           act: actAtom(),
           alien: alienAtom(),
@@ -844,6 +953,7 @@ async function testAggregateMiddle(count: number, batchSize: number = 1) {
     mobx: formatLog(mobxLogs),
     act: formatLog(actLogs),
     Reatom: formatLog(ReatomLogs),
+    ReatomNext: formatLog(ReatomNextLogs),
     alien: formatLog(alienLogs),
     jotai: formatLog(jotaiLogs),
   })

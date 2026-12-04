@@ -3,6 +3,38 @@ import type { StandardSchemaV1 } from '@standard-schema/spec'
 import { _createGlobal } from './core/globalStore'
 import type { SetTimeout } from './setTimeout'
 
+export let { queueMicrotask } = globalThis
+
+export let isPromise = <T = unknown>(value: unknown): value is Promise<T> =>
+  value instanceof Promise ||
+  Object.prototype.toString.call(value) === '[object Promise]'
+
+export let isError = (value: unknown): value is Error => value instanceof Error
+
+export let isMap = <Key = unknown, Value = unknown>(
+  value: unknown,
+): value is Map<Key, Value> => value instanceof Map
+
+export let isSet = <Value = unknown>(value: unknown): value is Set<Value> =>
+  value instanceof Set
+
+export let isDate = (value: unknown): value is Date => value instanceof Date
+
+export let isRegExp = (value: unknown): value is RegExp =>
+  value instanceof RegExp
+
+export let isAbortController = (value: unknown): value is AbortController =>
+  value instanceof AbortController
+
+export let isReatomAbortController = (
+  value: unknown,
+): value is AbortController & { spawned: boolean; name: string } =>
+  isAbortController(value) &&
+  typeof (value as { spawned?: unknown }).spawned === 'boolean'
+
+export let isElement = (value: unknown): value is Element =>
+  typeof Element !== 'undefined' && value instanceof Element
+
 /**
  * Generic function type representing any function that takes any parameters and
  * returns any value. Used throughout Reatom for typing function parameters and
@@ -320,14 +352,15 @@ export const isShallowEqual = (a: any, b: any, is = Object.is) => {
     !isObject(a) ||
     !isObject(b) ||
     a.__proto__ !== b.__proto__ ||
-    a instanceof Error
+    isError(a)
   ) {
     return false
   }
 
   if (Symbol.iterator in a) {
-    let equal: typeof is =
-      a instanceof Map ? (a, b) => is(a[0], b[0]) && is(a[1], b[1]) : is
+    let equal: typeof is = isMap(a)
+      ? (a, b) => is(a[0], b[0]) && is(a[1], b[1])
+      : is
     let aIter = a[Symbol.iterator]()
     let bIter = b[Symbol.iterator]()
     while (true) {
@@ -339,8 +372,8 @@ export const isShallowEqual = (a: any, b: any, is = Object.is) => {
     }
   }
 
-  if (a instanceof Date) return a.getTime() === b.getTime()
-  if (a instanceof RegExp) return String(a) === String(b)
+  if (isDate(a)) return a.getTime() === b.getTime()
+  if (isRegExp(a)) return String(a) === String(b)
 
   for (let k in a) {
     if (k in b === false || !is(a[k], b[k])) {
@@ -669,10 +702,7 @@ export const toStringKey = (thing: any, immutable = true): string => {
 
     if (
       tag !== 'function' &&
-      (tag !== 'object' ||
-        thing === null ||
-        thing instanceof Date ||
-        thing instanceof RegExp)
+      (tag !== 'object' || thing === null || isDate(thing) || isRegExp(thing))
     ) {
       return `[reatom ${tag}]` + thing
     }
@@ -751,8 +781,8 @@ let abortErrorOrdinal = _createGlobal('utils_abortErrorOrdinal', () => ({
  */
 export const toAbortError = (reason: any): AbortError => {
   let options: undefined | ErrorOptions
-  if (reason instanceof Error === false || reason.name !== 'AbortError') {
-    if (reason instanceof Error) {
+  if (!isError(reason) || reason.name !== 'AbortError') {
+    if (isError(reason)) {
       options = { cause: reason }
       reason = reason.message
     } else {
@@ -793,7 +823,7 @@ export const throwIfAborted = (controller?: void | null | AbortController) => {
  * @returns True if the value is an AbortError, false otherwise
  */
 export const isAbort = (thing: any): thing is AbortError =>
-  thing instanceof Error && thing.name === 'AbortError'
+  isError(thing) && thing.name === 'AbortError'
 
 /**
  * Creates and throws an AbortError with the provided message. Optionally aborts

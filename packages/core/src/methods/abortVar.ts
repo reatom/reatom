@@ -6,7 +6,14 @@ import {
   withActionMiddleware,
 } from '../core'
 import type { AbortError, Unsubscribe } from '../utils'
-import { isAbort, throwIfAborted, toAbortError } from '../utils'
+import {
+  isAbort,
+  isAbortController,
+  isPromise,
+  isReatomAbortController,
+  throwIfAborted,
+  toAbortError,
+} from '../utils'
 import { Variable } from './variable'
 import { wrap } from './wrap'
 
@@ -87,9 +94,9 @@ export class AbortVariable extends Variable<
       name: 'abort',
       create: (controller) => {
         let namedController = new ReatomAbortController(top().atom.name)
-        return controller instanceof ReatomAbortController
+        return isReatomAbortController(controller)
           ? controller
-          : controller instanceof AbortController
+          : isAbortController(controller)
             ? Object.assign(controller, {
                 name: namedController.name,
                 abort: namedController.abort,
@@ -102,7 +109,7 @@ export class AbortVariable extends Variable<
     this.createAndRun.extend(
       withActionMiddleware(() => (next, ...params) => {
         const result = next(...params)
-        return result instanceof Promise
+        return isPromise(result)
           ? Object.assign(result, { controller: this.require() })
           : result
       }),

@@ -1,4 +1,4 @@
-import type { Fn } from '../utils'
+import { type Fn, queueMicrotask } from '../utils'
 import { context } from './'
 import { _createGlobal } from './globalStore'
 

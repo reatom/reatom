@@ -11,7 +11,7 @@ import {
 } from '../core'
 import { withCallHook } from '../extensions'
 import type { Fn } from '../utils'
-import { isAbort } from '../utils'
+import { isAbort, isPromise } from '../utils'
 import type { Variable } from './variable'
 import { variable } from './variable'
 
@@ -467,7 +467,7 @@ export let reatomTransaction = ({
 
                 try {
                   let result = next(...params)
-                  if (!('onReject' in target) && result instanceof Promise) {
+                  if (!('onReject' in target) && isPromise(result)) {
                     result.catch(bind(triggerRollback))
                   }
                   return result

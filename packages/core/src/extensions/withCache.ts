@@ -21,7 +21,13 @@ import { retryComputed } from '../methods/retry'
 import { variable } from '../methods/variable'
 import type { WithPersistOptions } from '../persist'
 import { type MapAtom, reatomMap } from '../primitives/reatomMap'
-import { isDeepEqual, MAX_SAFE_TIMEOUT, noop, setTimeout } from '../utils'
+import {
+  isDeepEqual,
+  isPromise,
+  MAX_SAFE_TIMEOUT,
+  noop,
+  setTimeout,
+} from '../utils'
 
 export type AsyncAtom = AtomLike<any, any[], Promise<any>>
 
@@ -149,9 +155,6 @@ type Find<Target extends AtomLike> = (
 ) => { cached?: CacheMapRecord<Target>; key: unknown }
 
 const NOOP_TIMEOUT_ID = -1 as unknown as ReturnType<typeof setTimeout>
-
-const isPromise = <Value>(value: unknown): value is Promise<Value> =>
-  value instanceof Promise
 
 export interface CacheVarState {
   isCached: boolean

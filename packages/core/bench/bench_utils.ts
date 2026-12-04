@@ -51,6 +51,9 @@ const PACKAGE_NAMES: Rec<string> = {
   mol: 'mol_wire_lib',
   preact: '@preact/signals-core',
   reatom: '@reatom/core',
+  reatomNext: '@reatom/core',
+  Reatom: '@reatom/core',
+  ReatomNext: '@reatom/core',
   solid: 'solid-js',
   v4: 'v4',
 }

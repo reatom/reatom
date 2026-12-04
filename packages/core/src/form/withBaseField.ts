@@ -8,15 +8,16 @@ import {
   type AssignerExt,
   type Atom,
   atom,
-  AtomInitState,
   type AtomLike,
   type AtomState,
   type BooleanAtom,
   computed,
   effect,
   isAbort,
+  isAtomInitState,
   isCausedBy,
   isDeepEqual,
+  isPromise,
   isStandardSchema,
   peek,
   reatomArray,
@@ -431,17 +432,16 @@ const runValidation = <State, Value = State>({
     if (isStandardSchema(validateFn)) {
       const task = validateFn['~standard'].validate(state)
 
-      promise =
-        task instanceof Promise
-          ? task.then(wrap(transformStandardSchemaResult))
-          : transformStandardSchemaResult(task)
+      promise = isPromise(task)
+        ? task.then(wrap(transformStandardSchemaResult))
+        : transformStandardSchemaResult(task)
     } else if (validateFn) {
       const transformResult = (result: FieldValidateOptionResult<State>) => {
         if (!result) return []
 
         if (isStandardSchema(result)) {
           let validatonResult = result['~standard'].validate(state)
-          return validatonResult instanceof Promise
+          return isPromise(validatonResult)
             ? validatonResult.then(wrap(transformStandardSchemaResult))
             : transformStandardSchemaResult(validatonResult)
         }
@@ -464,10 +464,9 @@ const runValidation = <State, Value = State>({
         validation,
       })
 
-      promise =
-        task instanceof Promise
-          ? task.then(wrap(transformResult))
-          : transformResult(task)
+      promise = isPromise(task)
+        ? task.then(wrap(transformResult))
+        : transformResult(task)
     } else {
       // a form `schema` validates fields that have no `validate`
       promise = [] as FieldError[]
@@ -479,7 +478,7 @@ const runValidation = <State, Value = State>({
     promise = [{ source: 'validation', message: toError(error) }]
   }
 
-  if (promise instanceof Promise) {
+  if (isPromise(promise)) {
     const validationPromise = (async () => {
       try {
         const errors = await wrap(promise)
@@ -628,7 +627,7 @@ export const withBaseField =
             if (
               frame.pubs.length === 1 &&
               frame.pubs[0] === null &&
-              frame.state instanceof AtomInitState
+              isAtomInitState(frame.state)
             ) {
               frame.state = null
             }

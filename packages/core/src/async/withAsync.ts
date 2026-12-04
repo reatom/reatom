@@ -15,7 +15,7 @@ import {
 import { cacheVar } from '../extensions/withCache'
 import { abortVar, getCalls, ifChanged, reset, retryComputed } from '../methods'
 import type { Fn } from '../utils'
-import { isAbort } from '../utils'
+import { isAbort, isError, isPromise } from '../utils'
 import { type AsyncStatusAtom, withAsyncStatus } from './withAsyncStatus'
 
 let defaultStatus = _createGlobal(
@@ -222,7 +222,7 @@ export let withAsync: {
     }
 
     let {
-      parseError = (e: any) => (e instanceof Error ? e : new Error(String(e))),
+      parseError = (e: any) => (isError(e) ? e : new Error(String(e))),
       emptyError,
       resetError = 'onCall',
       status = false,
@@ -330,7 +330,7 @@ export let withAsync: {
         promise = state.at(-1)?.payload
       }
 
-      if (!(promise instanceof Promise)) {
+      if (!isPromise(promise)) {
         throw new ReatomError('promise expected')
       }
 

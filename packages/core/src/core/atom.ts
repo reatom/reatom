@@ -1,6 +1,12 @@
 import type { AbortExt } from '../extensions'
 import type { ReatomAbortController } from '../methods'
-import { type Fn, isAbort, type Rec, type Unsubscribe } from '../utils'
+import {
+  type Fn,
+  isAbort,
+  isPromise,
+  type Rec,
+  type Unsubscribe,
+} from '../utils'
 import type { Action, ActionState, Ext } from './'
 import { _enqueue, type Extend, extend, isAction, notify } from './'
 import { _createGlobal, ensureReatomGlobal, VERSION } from './globalStore'
@@ -715,7 +721,7 @@ function subscribe(this: AtomLike, userCb?: Fn, errorCb?: Fn) {
   } catch (error) {
     if (errorCb) {
       initError = error
-    } else if (!(error instanceof Promise) && !isAbort(error)) {
+    } else if (!isPromise(error) && !isAbort(error)) {
       throw error
     }
   }
@@ -1029,7 +1035,7 @@ export function _cacheImpl(next: Fn, args: null | any[], direct: boolean): any {
   let dirty = frame.pubs[0] === null
   let dependent = frame.pubs.length !== 1
   let subscribed = frame.subs.length !== 0
-  let isInit = frame.state instanceof AtomInitState
+  let isInit = isAtomInitState(frame.state)
 
   if (
     (meta.processing === 0 && (push || dirty || (dependent && !subscribed))) ||
@@ -1181,6 +1187,9 @@ export class AtomInitState {
     this.initState = initState
   }
 }
+
+export let isAtomInitState = (value: unknown): value is AtomInitState =>
+  value instanceof AtomInitState
 
 export let createAtom: {
   <State>(

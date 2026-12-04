@@ -4,16 +4,17 @@ All kernel / cross-library benches live in this folder. Run from
 `packages/core` via the `package.json` scripts, or directly with `tsx` /
 `node --import=tsx`.
 
-| Script                          | File                  | Purpose                                      |
-| ------------------------------- | --------------------- | -------------------------------------------- |
-| `pnpm run bench_compare`        | `bench_compare.ts`    | Reatom-only A/B scenarios (kernel hot paths) |
-| `pnpm run bench_compare:mem`    | same + `--expose-gc`  | + heap-per-batch                             |
-| `pnpm run bench_dynamic_ab`     | `bench_dynamic_ab.ts` | Reatom-only dynamic dependency lists         |
-| `pnpm run bench_dynamic_ab:mem` | same + `--expose-gc`  | + heap                                       |
-| `pnpm run bench_profile`        | `bench_profile.ts`    | Diamond hot loop for CPU profiling           |
-| `pnpm run bench_computed`       | `bench_computed.ts`   | Cross-library deep-computed comparison       |
-| `pnpm run bench_computed:mem`   | same + `--expose-gc`  | + GC-aware run                               |
-| `pnpm run bench_dynamic`        | `bench_dynamic.ts`    | Cross-library dynamic dependency comparison  |
+| Script                          | File                  | Purpose                                        |
+| ------------------------------- | --------------------- | ---------------------------------------------- |
+| `pnpm run bench_compare`        | `bench_compare.ts`    | Reatom-only A/B scenarios (kernel hot paths)   |
+| `pnpm run bench_compare:mem`    | same + `--expose-gc`  | + heap-per-batch                               |
+| `pnpm run bench_dynamic_ab`     | `bench_dynamic_ab.ts` | Reatom-only dynamic dependency lists           |
+| `pnpm run bench_dynamic_ab:mem` | same + `--expose-gc`  | + heap                                         |
+| `pnpm run bench_profile`        | `bench_profile.ts`    | Diamond hot loop for CPU profiling             |
+| `pnpm run bench_computed`       | `bench_computed.ts`   | Cross-library deep-computed comparison         |
+| `pnpm run bench_computed:mem`   | same + `--expose-gc`  | + GC-aware run                                 |
+| `pnpm run bench_dynamic`        | `bench_dynamic.ts`    | Cross-library dynamic dependency comparison    |
+| `pnpm run bench_build_ab`       | `build-ab.mjs`        | `dist-old` (v1001) + `dist-next` (this branch) |
 
 Env filters shared by the A/B harnesses:
 
@@ -75,6 +76,49 @@ Reproduce:
 pnpm run bench_compare:mem
 # or
 BATCHES=30 LIB=core node --expose-gc --import=tsx bench/bench_compare.ts
+```
+
+### `isClass` helpers vs `instanceof` (2026-12-04)
+
+Intel Xeon, 4 CPUs, Node v22.23.5. Same process shape before/after replacing
+core `value instanceof Class` call sites with exported `isClass` helpers from
+`utils.ts` (first measured with the helpers also assigned onto `RootState`).
+
+| Metric                                     |     before |      after |                  delta |
+| ------------------------------------------ | ---------: | ---------: | ---------------------: |
+| size-limit `{ atom }` (brotli)             |    3.22 kB |    3.40 kB |     **+180 B / +5.6%** |
+| size-limit main framework (brotli)         |   18.54 kB |   18.69 kB |     **+150 B / +0.8%** |
+| ESM `dist/index.js` gzip                   |   95.95 kB |   96.20 kB |           **+0.25 kB** |
+| `bench_profile` 300k diamond, median of 5  |   998.8 ms |   944.1 ms |              **−5.5%** |
+| `bench_profile` 300k diamond, min of 5     |   986.1 ms |   915.1 ms |              **−7.2%** |
+| `bench_computed:mem` reatom med (300 iter) | 0.03765 ms | 0.04132 ms | noisy (heap 6608 both) |
+
+`bench_profile` is the kernel diamond (`src` via `tsx`). The computed
+cross-library run moved most libraries in the same direction; heap per
+update is unchanged. The first `root.isClass` experiment grew the atom-only
+bundle by assigning every guard on `context.start()`; the current shape keeps
+the helpers as `utils.ts` exports only.
+
+### Same-process `reatom` vs `reatomNext` (2026-12-04)
+
+`pnpm run bench_build_ab` writes `dist-old` (v1001 `instanceof`, isolated as
+`__REATOM_OLD`) and `dist-next` (this branch, `__REATOM_NEXT`). Computed
+(`reatom` / `reatomNext`) and dynamic (`Reatom` / `ReatomNext`) load both
+bundles in one process. Intel Xeon, 4 CPUs, Node v22.23.5.
+
+| Bench                                         | Reatom (v1001) | ReatomNext (utils) |                  delta |
+| --------------------------------------------- | -------------: | -----------------: | ---------------------: |
+| `bench_computed:mem` med (300 iter)           |     0.03358 ms |         0.03342 ms |              **−0.5%** |
+| `bench_computed:mem` heap                     |           6608 |               6608 |                   same |
+| `bench_dynamic` overall pos % (higher = fast) |            53% |                60% | **Next closer to 1st** |
+
+On `bench_dynamic`, Next is within ~2% of old at 10k nodes (mixed sign) and
+typically **8–23% faster** at 256–2048 nodes. Reproduce:
+
+```bash
+pnpm run bench_build_ab
+pnpm run bench_computed:mem
+pnpm run bench_dynamic
 ```
 
 ---
@@ -156,7 +200,10 @@ Constraints (do not relax — they keep the comparison honest):
 - A minimum timeout between iterations reduces GC noise (not a perfect
   GC accounting, but the practical alternative).
 
-Requires a built `../dist` (`pnpm run build`). Node 18+.
+Requires `pnpm run bench_build_ab` first (`dist-old` + `dist-next`). Node 18+.
+`reatom` is v1001 (`instanceof`); `reatomNext` is this branch (`utils` `isClass`
+helpers, captured `queueMicrotask` for notify, built-in Promise in `wrap`). The
+two bundles use `__REATOM_OLD` / `__REATOM_NEXT` so they can share one process.
 
 ### Results (`bench_computed`)
 
@@ -202,7 +249,7 @@ Historical chart snapshots (paths relative to this folder):
 <!-- ### Apple_M1 -->
 
 ```bash
-pnpm run build
+pnpm run bench_build_ab
 pnpm run bench_computed
 # or with heap stats:
 pnpm run bench_computed:mem
@@ -217,10 +264,11 @@ pnpm run bench_computed:mem
 
 Cross-library dynamic dependency lists (grow / shrink / shuffle). Same
 spirit as `bench_dynamic_ab`, but against MobX, mol.wire, alien-signals,
-Jotai, Act, etc. Uses `../dist`.
+Jotai, Act, etc. `Reatom` loads `dist-old` (v1001); `ReatomNext` loads
+`dist-next` (this branch).
 
 ```bash
-pnpm run build
+pnpm run bench_build_ab
 pnpm run bench_dynamic
 ```
 

@@ -1,8 +1,11 @@
 import type { Frame } from '../core'
 import { STACK, top } from '../core'
-import { type Fn, throwAbort } from '../utils'
-import { isAbort, noop } from '../utils'
+import { type Fn, isAbort, isPromise, noop, throwAbort } from '../utils'
 import { type AbortSubscription, abortVar } from './abortVar'
+
+let nativePromise: PromiseConstructor = Object.getPrototypeOf(
+  (async () => {})(),
+).constructor
 
 /**
  * Preserves Reatom's reactive context across async boundaries or function
@@ -70,10 +73,15 @@ export let wrap: {
     } as any
   }
 
-  if (!(target instanceof Promise)) target = Promise.resolve(target) as T
+  if (!isPromise(target)) target = nativePromise.resolve(target) as T
 
   let abortSubscription: undefined | AbortSubscription
   let promise: undefined | Promise<Awaited<T>>
+
+  let scheduleNative = async (task: Fn) => {
+    await nativePromise.resolve()
+    task()
+  }
 
   let seal = (cb: Fn) => {
     // prevent unhandled error for abort
@@ -82,13 +90,13 @@ export let wrap: {
       abortSubscription.unsubscribe()
     }
 
-    queueMicrotask(() => void STACK.push(frame))
+    scheduleNative(() => void STACK.push(frame))
     cb()
-    queueMicrotask(() => void STACK.pop())
+    scheduleNative(() => void STACK.pop())
   }
 
   let aborted = false
-  promise = new Promise(async (resolve, reject) => {
+  promise = new nativePromise(async (resolve, reject) => {
     try {
       abortSubscription = abortVar.subscribe((error) => {
         if (promise) {
