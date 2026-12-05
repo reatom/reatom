@@ -376,3 +376,106 @@ describe('sources', () => {
     expect(view.items.name).toBe(`${view.name}.items`)
   })
 })
+
+test('tail insert batches reuse a middle cursor, while prepend and middle insert invalidate it', () => {
+  const { list, numbers } = setup(
+    Array.from({ length: 1000 }, (_, id) => id),
+    800,
+    3,
+  )
+  expect(numbers()).toEqual([800, 801, 802])
+  const first = list().head!
+  const next = first[list.LL_NEXT]
+  let reads = 0
+  Object.defineProperty(first, list.LL_NEXT, {
+    configurable: true,
+    get() {
+      reads++
+      return next
+    },
+  })
+  try {
+    list.batch(() => {
+      list.insertMany([{ n: 1000 }, { n: 1001 }], list().tail)
+      list.insertMany([{ n: 1002 }], list().tail)
+      list.create(1003)
+      list.insertMany([{ n: 1004 }], list().tail)
+    })
+    expect(numbers()).toEqual([800, 801, 802])
+    expect(reads).toBe(0)
+  } finally {
+    Object.defineProperty(first, list.LL_NEXT, {
+      configurable: true,
+      writable: true,
+      value: next,
+    })
+  }
+  list.batch(() => {
+    list.insertMany([{ n: -1 }], null)
+    list.insertMany([{ n: 1005 }], list().tail)
+  })
+  expect(numbers()).toEqual([799, 800, 801])
+  list.insertMany([{ n: -2 }], first)
+  expect(numbers()).toEqual([798, 799, 800])
+})
+
+test('head prepends preserve the linked-list cursor without walking from head', () => {
+  const { list, offset, view, numbers } = setup(
+    Array.from({ length: 1000 }, (_, id) => id),
+    400,
+    3,
+  )
+  expect(numbers()).toEqual([400, 401, 402])
+
+  const nodes = list.array()
+  const prefixSentinel = nodes[10]!
+  const suffixSentinel = nodes[990]!
+  const prefixNext = prefixSentinel[list.LL_NEXT]
+  const suffixPrev = suffixSentinel[list.LL_PREV]
+  let reads = 0
+  Object.defineProperty(prefixSentinel, list.LL_NEXT, {
+    configurable: true,
+    get() {
+      reads++
+      return prefixNext
+    },
+  })
+  Object.defineProperty(suffixSentinel, list.LL_PREV, {
+    configurable: true,
+    get() {
+      reads++
+      return suffixPrev
+    },
+  })
+
+  try {
+    list.insertMany([{ n: -2 }, { n: -1 }], null)
+    expect(numbers()).toEqual([398, 399, 400])
+    expect(reads).toBe(0)
+
+    const itemsBeforeBatch = view().items
+    list.batch(() => {
+      list.insertMany([{ n: -3 }], null)
+      list.insertMany([{ n: -5 }, { n: -4 }], null)
+    })
+    offset.set(offset() + 3)
+    expect(numbers()).toEqual([398, 399, 400])
+    expect(view().items).toBe(itemsBeforeBatch)
+    expect(reads).toBe(0)
+
+    list.insertMany([{ n: 1000 }], nodes[20]!)
+    expect(numbers()).toEqual([397, 398, 399])
+    expect(reads).toBeGreaterThan(0)
+  } finally {
+    Object.defineProperty(prefixSentinel, list.LL_NEXT, {
+      configurable: true,
+      writable: true,
+      value: prefixNext,
+    })
+    Object.defineProperty(suffixSentinel, list.LL_PREV, {
+      configurable: true,
+      writable: true,
+      value: suffixPrev,
+    })
+  }
+})

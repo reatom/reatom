@@ -5,7 +5,7 @@ follow-up that moved the model cache into the map). See [Decision](#decision).
 
 ## The problem
 
-`list.reatomMap(toState).reatomFilter(test).reatomMap(toView)` is the recommended chain. Today a
+`reatomFilter(list.reatomMap(toState), test).reatomMap(toView)` is the recommended chain. Today a
 filter toggle is reported as `remove` / `insert`, so everything after the filter treats a hidden
 row as gone:
 

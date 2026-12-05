@@ -567,6 +567,47 @@ describe('replacement and empty commits', () => {
     expect(list.array().map(({ n }) => n)).toEqual([2, 4])
   })
 
+  test('replacement does not walk the new state and fromJSON rejects current members', () => {
+    const cache = new Map<number, { n: number }>()
+    const list = reatomLinkedList((n: number) => {
+      let node = cache.get(n)
+      if (!node) {
+        node = { n }
+        cache.set(n, node)
+      }
+      return node
+    })
+    list.createMany([[1], [2]])
+
+    const next = list.initiateFromState([{ n: 10 }, { n: 11 }])
+    const head = next.head!
+    const headNext = head[list.LL_NEXT]
+    let reads = 0
+    Object.defineProperty(head, list.LL_NEXT, {
+      configurable: true,
+      get() {
+        reads++
+        return headNext
+      },
+    })
+    try {
+      list.set(next)
+      expect(reads).toBe(0)
+    } finally {
+      Object.defineProperty(head, list.LL_NEXT, {
+        configurable: true,
+        writable: true,
+        value: headNext,
+      })
+    }
+
+    const current = list()
+    const [existing] = list.createMany([[3]])
+    expect(existing).toBe(cache.get(3))
+    expect(() => list.fromJSON?.([3], list())).toThrow('already')
+    expect(list().size).toBe(current.size + 1)
+  })
+
   test('a batch without changes keeps the committed state', () => {
     const list = reatomLinkedList((n: number) => ({ n }))
     const a = list.create(1)

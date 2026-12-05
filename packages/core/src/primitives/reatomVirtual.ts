@@ -11,316 +11,200 @@ import {
 import { effect, wrap } from '../methods'
 import type { Rec, Unsubscribe } from '../utils'
 import { isObject } from '../utils'
-import { isAppendOnly, isLinkedListBatching } from './linkedListBatching'
+import {
+  changesSince,
+  getHeadPrependCount,
+  isAppendOnly,
+  isLinkedListBatching,
+  walkLinkedListIndex,
+} from './linkedListBatching'
 import type { LinkedList, LinkedListSource, LLNode } from './reatomLinkedList'
-import { _reatomArrayLinkedList, isLinkedListAtom } from './reatomLinkedList'
-import type { LinkedListViewSource, ViewAtom } from './reatomView'
-import { reatomView } from './reatomView'
+import {
+  _getLinkedListOrder,
+  _reatomArrayLinkedList,
+  isLinkedListAtom,
+} from './reatomLinkedList'
+import type { LinkedListViewSource, ViewAtom, ViewState } from './reatomView'
 
-/** Where `scrollToIndex` puts the item, like `scrollIntoView({ block })`. */
+/** Alignment for `scrollToIndex` and `scrollToItem`. */
 export type VirtualAlign = 'start' | 'center' | 'end' | 'nearest'
 
 export interface VirtualOptions<Item> {
-  /**
-   * Size of an item along the scroll axis, in the units of `scrollOffset`
-   * (usually CSS pixels). A number or number atom makes every item the same
-   * size; an ordinary function estimates each item. `measure` corrects both.
-   * The estimate of an item is kept while the items before it are the same,
-   * unless the function reads atoms: then it is called for every item on every
-   * change.
-   */
+  /** Uniform size (number or atom) or per-item estimator along the scroll axis. */
   itemSize: number | AtomLike<number, []> | ((item: Item) => number)
-  /** Items rendered beyond each edge of the viewport. Defaults to `1`. */
+  /** Extra items rendered beyond each viewport edge. Defaults to `1`. */
   overscan?: number
-  /**
-   * Initial `viewportSize`, for a first render before `bindScroller`. Defaults
-   * to `0`.
-   */
+  /** Initial `viewportSize` before `bindScroller`. Defaults to `0`. */
   viewportSize?: number
   /**
-   * Keeps the viewport at the end while `true`. A supplied atom also resumes
-   * following on a native return to the bottom. Defaults to an own paused
-   * atom.
+   * Pins `scrollOffset` to the end while `true`; a supplied atom resumes on
+   * native bottom scroll.
    */
   stickToEnd?: Atom<boolean>
 }
 
-/** Sizes of the spacers that stand in for the items outside the window. */
+/** Spacer sizes before and after the rendered window. */
 export interface VirtualPadding {
   before: number
   after: number
 }
 
+/** First visible item and its pixel offset from `scrollOffset`. */
+export interface VirtualAnchor<Item> {
+  item: Item
+  index: number
+  offset: number
+}
+
 export interface VirtualAtom<Item> extends ViewAtom<Item> {
-  /**
-   * Distance from the start of the content to the start of the viewport.
-   * Clamped to the scrollable range like `element.scrollTop`, so a shrink keeps
-   * the clamped value. Pinned to the end while `stickToEnd` is `true`, and
-   * turning it off keeps that position.
-   */
+  /** Clamped scroll offset; pinned to the end while `stickToEnd` is `true`. */
   scrollOffset: Computed<number>
-  /**
-   * Scrolls to `offset`, like `element.scrollTo({ top })`, and returns the
-   * clamped `scrollOffset`. `bindScroller` calls it on every scroll event.
-   */
+  /** Scrolls to `offset` and returns the clamped `scrollOffset`. */
   scrollTo: Action<[offset: number], number>
-  /** Size of the visible area along the scroll axis. */
+  /** Visible viewport size along the scroll axis. */
   viewportSize: Atom<number>
-  /**
-   * Pins `scrollOffset` to the end, for live logs and chats. A user scroll away
-   * from the end through `bindScroller`, or a `scrollToIndex` before the end,
-   * sets it to `false`. With a supplied `options.stickToEnd`, a native scroll
-   * down to the bottom resumes it; model navigation to the bottom does not
-   * resume a paused list.
-   */
+  /** Keeps `scrollOffset` pinned to the end while `true`. */
   stickToEnd: Atom<boolean>
-  /** Size of the whole content. */
+  /** Total content size along the scroll axis. */
   totalSize: Computed<number>
   /** Spacer sizes before and after the rendered items. */
   padding: Computed<VirtualPadding>
   /**
-   * The `top` and `bottom` of a `position: sticky` element that wraps the
-   * rendered items: `viewportSize - renderedSize`, at most `0`. The rendered
-   * block then sticks to an edge of the viewport instead of scrolling away
-   * while the window is being updated, so a fast scroll never shows a blank
-   * area.
+   * `top`/`bottom` inset for a `position: sticky` wrapper: `min(0, viewportSize
+   *
+   * - RenderedSize)`.
    */
   stickyInset: Computed<number>
   /**
-   * Records the real size of an item, for example from a `ResizeObserver`. When
-   * the item starts above the viewport, `scrollOffset` moves by the difference,
-   * so the visible items stay in place. A rendered item only moves the starts
-   * of the items after it, once for all the measurements of an update; an item
-   * outside the rendered window rebuilds the layout.
+   * Records the measured size of an item, anchoring visible items when above
+   * the viewport.
    */
   measure: Action<[item: Item, size: number], void>
-  /** Scrolls to the item at `index`. `align` defaults to `start`. */
+  /** Scrolls to the item at `index`. `align` defaults to `'start'`. */
   scrollToIndex: Action<[index: number, align?: VirtualAlign], void>
+  /** Scrolls to `item` if present in the source. `align` defaults to `'start'`. */
+  scrollToItem: Action<[item: Item, align?: VirtualAlign], void>
   /**
-   * A linked list of `render(item)` for the window items. An item keeps its
-   * rendered node while it stays in the window, so `@reatom/jsx` moves DOM
-   * nodes instead of recreating them on every scroll step. An item that leaves
-   * the window and comes back is rendered again.
+   * Captures the first visible item (excluding overscan), or `null` if none is
+   * visible.
    */
+  captureAnchor: () => VirtualAnchor<Item> | null
+  /** Restores a captured anchor, falling back to `anchor.index` if removed. */
+  restoreAnchor: Action<[anchor: VirtualAnchor<Item>], void>
+  /** Linked list of `render(item)` for items in the current window. */
   reatomMap: <T extends Rec>(
     render: (item: Item) => T,
     name?: string,
   ) => LinkedListSource<LLNode<T>>
   /**
-   * Connects a vertical scroll container: its scroll position and height feed
-   * the model, and programmatic changes of `scrollOffset` scroll it. Sets
-   * `overflow-anchor: none`, because the model anchors the content itself.
-   * Returns the cleanup, so it fits a JSX `ref` directly.
+   * Connects a vertical scroll element to the virtual model and returns its
+   * cleanup.
    */
   bindScroller: (scroller: HTMLElement) => Unsubscribe
 }
 
-/** Item geometry: uniform arithmetic, or the prefix sums of the sizes. */
-interface VirtualLayout {
+interface SizeLookup {
+  o: WeakMap<object, number>
+  p: Map<unknown, number>
+}
+
+interface MeasuredState extends SizeLookup {
+  estimates: SizeLookup
+  hasMeasured: boolean
+  pending: Map<unknown, undefined | number>
+}
+
+interface CoreState {
+  source: unknown
   count: number
-  total: number
-  /** The size of the unmeasured items, when they all have the same one. */
   uniformSize: undefined | number
-  /** Starts by index, `starts[count]` is the total. A uniform layout has none. */
-  starts: undefined | Float64Array
+  impure: undefined | SizeLookup
+  request: { offset: number }
+  headNode: null | LLNode
+  headIndex: number
+  windowCount: number
+  beforeSize: number
+  windowSize: number
+  totalSize: number
+  scrollOffset: number
+  items: null | ReadonlyArray<unknown>
+  anchorItem: unknown
+  anchorIndex: number
+  anchorOffset: number
 }
 
-/** Sizes and starts by index, with spare capacity for appended items. */
-interface SizeCache {
-  sizes: Float64Array
-  starts: Float64Array
+const UNRESOLVED = Symbol('unresolved')
+const EMPTY: ReadonlyArray<unknown> = Object.freeze([])
+
+const newLookup = (): SizeLookup => ({ o: new WeakMap(), p: new Map() })
+const isWeak = (v: unknown): v is object =>
+  isObject(v) || typeof v === 'function'
+const getSize = (m: SizeLookup, k: unknown) =>
+  isWeak(k) ? m.o.get(k) : m.p.get(k)
+const setSize = (m: SizeLookup, k: unknown, v: number) =>
+  isWeak(k) ? m.o.set(k, v) : m.p.set(k, v)
+const isValidSize = (v: unknown): v is number =>
+  typeof v === 'number' && v >= 0 && v !== Infinity
+const sameItems = (a: ReadonlyArray<unknown>, b: ReadonlyArray<unknown>) =>
+  a.length === b.length && a.every((item, i) => item === b[i])
+const clampAnchor = (offset: number, size: number) => {
+  const c = offset > 0 ? offset : 0
+  return size <= 0 ? 0 : c < size ? c : Math.max(0, size - 1)
 }
 
-/** A layout with what the next one continues from. */
-interface LayoutState extends VirtualLayout {
-  source: unknown
-  /** The source of the previous layout and how many leading items it shares. */
-  base: unknown
-  kept: number
-  /** A uniform layout has none. The next layout takes it over. */
-  cache: undefined | SizeCache
-  /**
-   * An estimate function that reads atoms has to see every item on every change
-   * of them, so only the results of a pure one are kept by index.
-   */
-  isPureEstimate: boolean
+const alignOffset = (
+  start: number,
+  end: number,
+  viewport: number,
+  pos: number,
+  align: VirtualAlign,
+) => {
+  if (align === 'start') return start
+  if (align === 'end') return end - viewport
+  if (align === 'center') return (start + end - viewport) / 2
+  if (start < pos) return start
+  if (end > pos + viewport) return Math.min(start, end - viewport)
+  return undefined
 }
 
-interface RenderedItems {
-  source: unknown
-  offset: number
-  items: ReadonlyArray<unknown>
-  sizes: undefined | Float64Array
+const resolveArrayAnchor = (
+  prev: CoreState,
+  arr: ReadonlyArray<unknown>,
+  count: number,
+) => {
+  const item =
+    prev.anchorItem === UNRESOLVED
+      ? (prev.source as ReadonlyArray<unknown>)[prev.anchorIndex]
+      : prev.anchorItem
+  if (prev.anchorIndex < count && arr[prev.anchorIndex] === item)
+    return prev.anchorIndex
+  const found = arr.indexOf(item)
+  return found >= 0 ? found : Math.min(prev.anchorIndex, count - 1)
 }
-
-interface MeasuredSizes {
-  objects: WeakMap<object, number>
-  primitives: Map<unknown, number>
-  hasUniformDelta: boolean
-  /** Where the rendered items are, to find the index of a measured one. */
-  rendered: undefined | RenderedItems
-  /**
-   * `index, size` pairs of the measurements that the layout has not applied
-   * yet. It takes them, so the array is shared by every state. A measurement of
-   * an item that is not rendered has no index: `-1`.
-   */
-  patches: number[]
-}
-
-interface VirtualWindow {
-  offset: number
-  limit: number
-}
-
-interface ScrollRequest {
-  offset: number
-}
-
-interface ScrollState {
-  offset: number
-  request: ScrollRequest
-  /** The source that the anchor index belongs to. */
-  source: unknown
-  /** Index and start of the first item that starts at or after `offset`. */
-  anchor: number
-  anchorStart: number
-}
-
-/** Start of the item at `index`; `startOf(layout, count)` is the total. */
-const startOf = ({ starts, uniformSize }: VirtualLayout, index: number) =>
-  starts ? starts[index]! : index * uniformSize!
-
-/** The first index that starts after `offset`, or at it unless `isInclusive`. */
-const firstIndexAbove = (
-  { count, starts, uniformSize }: VirtualLayout,
-  offset: number,
-  isInclusive: boolean,
-): number => {
-  if (!starts) {
-    const index = offset / uniformSize!
-    return isInclusive ? Math.floor(index) + 1 : Math.ceil(index)
-  }
-  let low = 0
-  let high = count + 1
-  while (low < high) {
-    const middle = (low + high) >>> 1
-    const start = starts[middle]!
-    if (isInclusive ? start <= offset : start < offset) low = middle + 1
-    else high = middle
-  }
-  return low
-}
-
-/** How many items end at or before `offset`: the first index visible there. */
-const countEndedBy = (layout: VirtualLayout, offset: number) =>
-  Math.min(layout.count, firstIndexAbove(layout, offset, true) - 1)
-
-/** How many items start before `offset`. */
-const countStartedBefore = (layout: VirtualLayout, offset: number) =>
-  Math.min(layout.count, firstIndexAbove(layout, offset, false))
-
-const measuredSizesOf = (
-  sizes: MeasuredSizes,
-  item: unknown,
-): {
-  get: (item: unknown) => undefined | number
-  set: (item: unknown, size: number) => unknown
-} =>
-  isObject(item) || typeof item === 'function'
-    ? (sizes.objects as WeakMap<any, number>)
-    : sizes.primitives
-
-const isSize = (value: unknown): value is number =>
-  typeof value === 'number' && value >= 0 && value !== Infinity
-
-const isSameWindow = (
-  prevWindow: undefined | VirtualWindow,
-  offset: number,
-  limit: number,
-): prevWindow is VirtualWindow =>
-  prevWindow?.offset === offset && prevWindow.limit === limit
 
 /**
- * Virtualized rendering state over a sequence: a `reatomView` window driven by
- * scroll geometry instead of raw indexes.
- *
- * @remarks
- *   The result is the view itself (`virtual()` is `{ items, offset, size }`,
- *   `virtual.items` notifies only when the rendered items change) plus the
- *   geometry to render it: spacer `padding`, `totalSize`, and `stickyInset` for
- *   the inverse sticky technique. The source is the same as for `reatomView`: a
- *   `reatomLinkedList`, a `reatomMap` list, or an atom of an array.
- *
- *   Sizes start from `itemSize` and are corrected by `measure`. With a number or
- *   number atom and no measured differences, every lookup is O(1) arithmetic
- *   and a source change costs nothing beyond the view. Otherwise the sizes are
- *   kept as prefix sums: a scroll costs O(log n), and a change recomputes the
- *   sums after the first changed item, so an append and a measurement of a
- *   rendered item are cheap. Only the items after the first changed one are
- *   estimated again; for a linked list that is an append, any other change
- *   estimates all of them. Measured sizes are kept per item identity, so they
- *   survive filtering and reordering.
- *
- *   The model owns scroll anchoring: while the items before the first visible one
- *   are the same, a change of their sizes moves `scrollOffset` by the same
- *   amount. `bindScroller` turns off the browser's own anchoring, which cannot
- *   tell which of the swapped nodes to keep in place.
- *
- *   Read it outside `list.batch()` of a linked list source, like `reatomView`.
- * @example
- *   const rows = computed(() => flattenTree(tree(), expanded()), 'rows')
- *   const virtual = reatomVirtual(rows, { itemSize: 24, overscan: 6 }, 'rows')
- *
- *   const Rows = () => (
- *   <div ref={virtual.bindScroller} css="overflow-y: auto; height: 100%;">
- *   <div style:height={() => `${virtual.padding().before}px`} />
- *   <div
- *   css="position: sticky;"
- *   style:top={() => `${virtual.stickyInset()}px`}
- *   style:bottom={() => `${virtual.stickyInset()}px`}
- *   >
- *   {virtual.reatomMap((row) => <Row row={row} />)}
- *   </div>
- *   <div style:height={() => `${virtual.padding().after}px`} />
- *   </div>
- *   )
- *
- * @example
- *   // Variable sizes: estimate, then measure what was rendered
- *   const messages = reatomVirtual(
- *     chat.messages,
- *     { itemSize: (message) => (message.text.length > 200 ? 120 : 48) },
- *     'messages',
- *   )
- *   const observer = new ResizeObserver(
- *     wrap((entries) => {
- *       for (const entry of entries) {
- *         messages.measure(messageOf(entry.target), entry.contentRect.height)
- *       }
- *     }),
- *   )
+ * Virtualized rendering state over a sequence driven by scroll geometry,
+ * cursor-based incremental windowing, and built-in identity scroll anchoring.
  */
 export function reatomVirtual<Node extends LLNode>(
   source: LinkedListViewSource<Node>,
   options: VirtualOptions<Node>,
   name?: string,
 ): VirtualAtom<Node>
-
 export function reatomVirtual<Item>(
   source: Computed<ReadonlyArray<Item>>,
   options: VirtualOptions<Item>,
   name?: string,
 ): VirtualAtom<Item>
-
 export function reatomVirtual(
   source: LinkedListViewSource | Computed<ReadonlyArray<unknown>>,
   options: VirtualOptions<unknown>,
   name: string = named(`${source.name}.virtual`),
 ): VirtualAtom<unknown> {
-  const { itemSize, overscan: overscanOption = 1 } = options
+  const { itemSize, overscan: overscanOpt = 1 } = options
   const isUniform = typeof itemSize === 'number' || isAtom(itemSize)
 
-  const readUniformSize = (): number => {
+  const readUniform = (): number => {
     const size = isAtom(itemSize) ? itemSize() : itemSize
     if (typeof size !== 'number' || !(size > 0 && size !== Infinity))
       throw new ReatomError(
@@ -328,421 +212,690 @@ export function reatomVirtual(
       )
     return size
   }
-  // Preserve eager numeric validation without reading a reactive size outside
-  // the layout computed, which owns its dependency and context.
-  if (typeof itemSize === 'number') readUniformSize()
-  if (typeof overscanOption !== 'number' || !(overscanOption >= 0)) {
+  if (typeof itemSize === 'number') readUniform()
+  if (typeof overscanOpt !== 'number' || !(overscanOpt >= 0))
     throw new ReatomError(
-      `The "overscan" of the virtual "${name}" should be a non-negative number, received "${overscanOption}".`,
+      `The "overscan" of the virtual "${name}" should be a non-negative number, received "${overscanOpt}".`,
     )
-  }
-  const overscan = Math.floor(overscanOption)
+  const overscan = Math.floor(overscanOpt)
 
-  const estimateSize = (item: unknown): number =>
-    isUniform ? readUniformSize() : itemSize(item)
-
-  const readNumber = (value: unknown, field: string): number => {
-    if (typeof value !== 'number' || Number.isNaN(value)) {
+  const readNum = (value: unknown, field: string): number => {
+    if (typeof value !== 'number' || Number.isNaN(value))
       throw new ReatomError(
         `The "${field}" of the virtual "${name}" should be a number, received "${String(value)}".`,
       )
-    }
     return value > 0 ? value : 0
   }
 
-  const isLinkedListSource = isLinkedListAtom(source)
+  const isLL = isLinkedListAtom(source)
+  const hasNode = (list: LinkedList, node: unknown): boolean => {
+    if (!isWeak(node)) return false
+    if (typeof (source as LinkedListSource).has === 'function')
+      return (source as LinkedListSource).has(node as LLNode)
+    const prev = (node as LLNode)[list.LL_PREV]
+    return (prev ? prev[list.LL_NEXT] : list.head) === node
+  }
 
+  const viewportSize = atom(options.viewportSize ?? 0, `${name}.viewportSize`)
+  const readViewport = () => readNum(viewportSize(), 'viewportSize')
+  const stickToEnd = options.stickToEnd ?? atom(false, `${name}.stickToEnd`)
+  const scrollRequest = atom({ offset: 0 }, `${name}._scrollRequest`)
   const measured = atom(
-    (): MeasuredSizes => ({
-      objects: new WeakMap(),
-      primitives: new Map(),
-      hasUniformDelta: false,
-      rendered: undefined,
-      patches: [],
+    (): MeasuredState => ({
+      ...newLookup(),
+      estimates: newLookup(),
+      hasMeasured: false,
+      pending: new Map(),
     }),
     `${name}._measured`,
   )
 
-  const layout = computed((prevLayout?: LayoutState): LayoutState => {
-    const sourceState = source()
-    const sizes = measured()
+  const estimate = (
+    ms: MeasuredState,
+    item: unknown,
+    index: number,
+    u: undefined | number,
+    impure?: SizeLookup,
+  ) => {
+    if (u !== undefined) return { size: u, isPure: true }
+    const cached = getSize(impure ?? ms.estimates, item)
+    if (cached !== undefined) return { size: cached, isPure: !impure }
+    const deps = top().pubs.length
+    const size = (itemSize as (item: unknown) => number)(item)
+    if (!isValidSize(size))
+      throw new ReatomError(
+        `The size of the item ${index} in the virtual "${name}" should be a non-negative finite number, received "${String(size)}".`,
+      )
+    const isPure = !impure && top().pubs.length === deps
+    if (isPure) setSize(ms.estimates, item, size)
+    else if (impure) setSize(impure, item, size)
+    return { size, isPure }
+  }
 
-    if (isLinkedListSource && isLinkedListBatching(source)) {
+  const walkSource = (
+    src: unknown,
+    sizeAt: (item: unknown, i: number) => number,
+    match: (item: unknown, i: number, start: number, size: number) => boolean,
+  ) => {
+    let start = 0
+    if (isLL) {
+      const list = src as LinkedList
+      let i = 0
+      for (let n = list.head; n; n = n[list.LL_NEXT], i++) {
+        const size = sizeAt(n, i)
+        if (match(n, i, start, size)) return { node: n, index: i, start, size }
+        start += size
+      }
+      return null
+    }
+    const arr = src as ReadonlyArray<unknown>
+    for (let i = 0; i < arr.length; i++) {
+      const size = sizeAt(arr[i], i)
+      if (match(arr[i], i, start, size))
+        return { node: null as null | LLNode, index: i, start, size }
+      start += size
+    }
+    return null
+  }
+
+  const core = computed((prev?: CoreState): CoreState => {
+    const src = source()
+    const ms = measured()
+    if (isLL && isLinkedListBatching(source))
       throw new ReatomError(
         `Can't compute the virtual "${name}" inside the batching of its linked list.`,
       )
-    }
 
-    const count = isLinkedListSource
-      ? (sourceState as LinkedList).size
-      : (sourceState as ReadonlyArray<unknown>).length
-    const uniformSize = isUniform ? readUniformSize() : undefined
+    const u = isUniform ? readUniform() : undefined
+    const viewport = readViewport()
+    const following = stickToEnd()
+    const request = scrollRequest()
+    const list = isLL ? (src as LinkedList) : null
+    const array = list ? null : (src as ReadonlyArray<unknown>)
+    const count = list ? list.size : array!.length
+    const explicitNav = !prev || prev.request !== request
 
-    // The arrays move to the next layout, so a failed rebuild cannot leave
-    // them half-written in a remembered one.
-    let cache = prevLayout?.cache
-    if (cache) prevLayout!.cache = undefined
-
-    let kept = 0
-    if (prevLayout === undefined) {
-      // nothing to continue from
-    } else if (prevLayout.source === sourceState) {
-      kept = count
-    } else if (isLinkedListSource) {
-      if (
-        isAppendOnly(prevLayout.source as LinkedList, sourceState as LinkedList)
-      )
-        kept = prevLayout.count
-    } else if (cache) {
-      const prevItems = prevLayout.source as ReadonlyArray<unknown>
-      const items = sourceState as ReadonlyArray<unknown>
-      const max = Math.min(prevLayout.count, count)
-      while (kept < max && prevItems[kept] === items[kept]) kept++
-    }
-
-    // The count of leading sizes that are still right, and the first start to
-    // recompute: a measurement of a rendered item only patches its size.
-    let isPureEstimate = prevLayout?.isPureEstimate ?? true
-    let from =
-      cache && isPureEstimate && prevLayout!.uniformSize === uniformSize
-        ? kept
-        : 0
-    let first = from
-    const { rendered, patches } = sizes
-    for (let i = 0; i < patches.length; i += 2) {
-      const index = patches[i]!
-      if (index < 0 || rendered!.source !== prevLayout?.source) {
-        from = first = 0
-      } else if (index < from) {
-        cache!.sizes[index] = patches[i + 1]!
-        first = Math.min(first, index)
-      }
-    }
-    patches.length = 0
-
-    const state = {
-      source: sourceState,
-      base: prevLayout?.source,
-      kept,
-      count,
-      uniformSize,
-    }
-
-    if (uniformSize !== undefined && !sizes.hasUniformDelta) {
+    const finish = (f: Partial<CoreState>): CoreState => {
+      ms.pending.clear()
+      const total = f.totalSize ?? 0
       return {
-        ...state,
-        total: count * uniformSize,
-        starts: undefined,
-        cache: undefined,
-        isPureEstimate,
+        source: src,
+        count,
+        uniformSize: u,
+        request,
+        impure: undefined,
+        headNode: null,
+        headIndex: 0,
+        windowCount: 0,
+        beforeSize: 0,
+        windowSize: 0,
+        scrollOffset: 0,
+        items: EMPTY,
+        anchorItem: undefined,
+        anchorIndex: -1,
+        anchorOffset: 0,
+        ...f,
+        totalSize: total > 0 ? total : 0,
       }
     }
 
-    if (!cache || cache.sizes.length < count) {
-      const capacity = cache ? count + (count >> 1) : count
-      const grown = {
-        sizes: new Float64Array(capacity),
-        starts: new Float64Array(capacity + 1),
-      }
-      if (cache) {
-        grown.sizes.set(cache.sizes.subarray(0, from))
-        grown.starts.set(cache.starts.subarray(0, first + 1))
-      }
-      cache = grown
-    }
-    const { sizes: itemSizes, starts } = cache
+    if (count === 0)
+      return finish({ impure: prev?.impure ? newLookup() : undefined })
 
-    let index = from
-    const { pubs } = top()
-    const dependencies = pubs.length
-    const addItem = (item: unknown) => {
-      const size =
-        measuredSizesOf(sizes, item).get(item) ??
-        uniformSize ??
-        estimateSize(item)
-      if (!isSize(size)) {
-        throw new ReatomError(
-          `The size of the item ${index} in the virtual "${name}" should be a non-negative finite number, received "${String(size)}".`,
+    const prevList = list && prev ? (prev.source as LinkedList) : null
+    const sameSrc = prev?.source === src
+    const changes =
+      list && prevList && !sameSrc ? changesSince(prevList.version, list) : null
+    const appended = !!(
+      list &&
+      prevList &&
+      changes &&
+      isAppendOnly(prevList, list)
+    )
+    const prepended = !appended && changes ? getHeadPrependCount(changes) : -1
+    const anchorOn =
+      !following &&
+      !explicitNav &&
+      prev.anchorIndex >= 0 &&
+      (prev.scrollOffset > 0 || (list !== null && prepended > 0))
+
+    if (u !== undefined && !ms.hasMeasured) {
+      const totalSize = count * u
+      const maxScroll = Math.max(0, totalSize - viewport)
+      let target = following
+        ? maxScroll
+        : explicitNav
+          ? request.offset
+          : prev.scrollOffset
+      if (anchorOn) {
+        let idx = prev.anchorIndex
+        if (!sameSrc) {
+          if (!list) idx = resolveArrayAnchor(prev, array!, count)
+          else if (prepended > 0) idx += prepended
+          else if (!appended)
+            idx = hasNode(list, prev.anchorItem)
+              ? walkSource(
+                  list,
+                  () => 0,
+                  (n) => n === prev.anchorItem,
+                )!.index
+              : Math.min(idx, count - 1)
+        }
+        target = idx * u + clampAnchor(prev.anchorOffset, u)
+      }
+
+      const nextScroll = Math.min(Math.max(0, target), maxScroll)
+      const firstVis = Math.min(count, Math.floor(nextScroll / u))
+      const lastVis = Math.max(
+        firstVis,
+        Math.min(count, Math.ceil((nextScroll + viewport) / u)),
+      )
+      const headIndex = Math.max(0, firstVis - overscan)
+      const windowCount = Math.min(count, lastVis + overscan) - headIndex
+      const hasAnchor = viewport > 0 && firstVis < count
+
+      let headNode: null | LLNode = null
+      let nextItems: null | ReadonlyArray<unknown> = null
+      let anchorItem: unknown = UNRESOLVED
+      if (list) {
+        const shift = !prev?.headNode
+          ? -1
+          : sameSrc || appended
+            ? 0
+            : prepended > 0
+              ? prepended
+              : -1
+        headNode = walkLinkedListIndex(
+          list,
+          headIndex,
+          shift >= 0 ? prev!.headNode : null,
+          shift >= 0 ? prev!.headIndex + shift : 0,
         )
+        const col: unknown[] = []
+        for (
+          let n = headNode;
+          n && col.length < windowCount;
+          n = n[list.LL_NEXT]
+        )
+          col.push(n)
+        nextItems = prev?.items && sameItems(prev.items, col) ? prev.items : col
+        anchorItem = hasAnchor ? col[firstVis - headIndex] : undefined
       }
-      itemSizes[index++] = size
-    }
-    if (!isLinkedListSource) {
-      const items = sourceState as ReadonlyArray<unknown>
-      while (index < count) addItem(items[index])
-    } else if (from < count) {
-      const list = sourceState as LinkedList
-      // The kept nodes of a list are the whole previous one, so the new nodes
-      // follow its tail.
-      let node = from
-        ? (prevLayout!.source as LinkedList).tail![list.LL_NEXT]
-        : list.head
-      for (; node !== null; node = node[list.LL_NEXT]) addItem(node)
-    }
-    if (pubs.length !== dependencies) isPureEstimate = false
-    for (let i = first; i < count; i++) {
-      starts[i + 1] = starts[i]! + itemSizes[i]!
+
+      return finish({
+        headNode,
+        headIndex,
+        windowCount,
+        beforeSize: headIndex * u,
+        windowSize: windowCount * u,
+        totalSize,
+        scrollOffset: nextScroll,
+        items: nextItems,
+        anchorItem,
+        anchorIndex: hasAnchor ? firstVis : -1,
+        anchorOffset: hasAnchor ? Math.max(0, nextScroll - firstVis * u) : 0,
+      })
     }
 
-    return { ...state, total: starts[count]!, starts, cache, isPureEstimate }
-  }, `${name}._layout`)
+    const { pending } = ms
+    let totalSize = 0
+    let impure = prev?.impure ? newLookup() : undefined
+    let cursorValid = false
+    let cursorNode: null | LLNode = null
+    let cursorIndex = 0
+    let cursorStart = 0
+    let anchoredScroll = prev?.scrollOffset ?? 0
 
-  const totalSize = computed(() => layout().total, `${name}.totalSize`)
+    const tryIncremental = () => {
+      if (
+        !prev ||
+        !prev.count ||
+        prev.impure ||
+        prev.uniformSize !== u ||
+        !(list
+          ? sameSrc || appended || (prepended > 0 && prev.headNode)
+          : sameSrc)
+      )
+        return false
 
-  const viewportSize = atom(options.viewportSize ?? 0, `${name}.viewportSize`)
-  const readViewportSize = () => readNumber(viewportSize(), 'viewportSize')
+      let total = prev.totalSize
+      let headIndex = prev.headIndex
+      let beforeSize = prev.beforeSize
+      let anchorIndex = prev.anchorIndex
+      let anchorShrunk: undefined | number
+      let scroll = prev.scrollOffset
+      const inserted =
+        list && !sameSrc && pending.size ? new Set<unknown>() : null
 
-  const stickToEnd = options.stickToEnd ?? atom(false, `${name}.stickToEnd`)
-
-  const maxScrollOffset = computed(
-    () => Math.max(0, totalSize() - readViewportSize()),
-    `${name}._maxScrollOffset`,
-  )
-
-  const requestedScrollOffset = atom<ScrollRequest>(
-    { offset: 0 },
-    `${name}._requestedScrollOffset`,
-  )
-
-  const scrollState = computed((prevState?: ScrollState): ScrollState => {
-    const request = requestedScrollOffset()
-    const current = layout()
-    const { source: sourceState, base, kept, count } = current
-    const max = maxScrollOffset()
-    let offset = max
-    if (!stickToEnd()) {
-      offset = request.offset
-      if (prevState?.request === request) {
-        offset = prevState.offset
-        // Scroll anchoring: while the items before the first visible one are
-        // the same, a change of their sizes moves the offset by the same
-        // amount, so the visible items stay in place.
-        const keptItems =
-          prevState.source === sourceState
-            ? count
-            : prevState.source === base
-              ? kept
-              : 0
-        if (prevState.anchor <= keptItems) {
-          offset += startOf(current, prevState.anchor) - prevState.anchorStart
+      if (list && !sameSrc) {
+        for (const c of changes!) {
+          if (c.kind !== 'insert') continue
+          for (const node of c.nodes) {
+            const mv = getSize(ms, node)
+            const r =
+              mv !== undefined
+                ? { size: mv, isPure: true }
+                : estimate(ms, node, 0, u)
+            if (!r.isPure) return false
+            total += r.size
+            inserted?.add(node)
+            if (prepended > 0) {
+              beforeSize += r.size
+              if (anchorOn) scroll += r.size
+            }
+          }
+        }
+        if (prepended > 0) {
+          headIndex += prepended
+          if (anchorOn) anchorIndex += prepended
         }
       }
-      offset = Math.min(Math.max(0, offset), max)
-    }
-    const anchor = countStartedBefore(current, offset)
-    return {
-      offset,
-      request,
-      source: sourceState,
-      anchor,
-      anchorStart: startOf(current, anchor),
-    }
-  }, `${name}._scrollState`)
 
+      let labels: undefined | WeakMap<LLNode, number>
+      const hit = (delta: number, next: number, idx: number, pre: boolean) => {
+        total += delta
+        if (pre) beforeSize += delta
+        if (!anchorOn) return
+        if (pre || (idx >= 0 && idx < anchorIndex)) scroll += delta
+        else if (idx === anchorIndex) anchorShrunk = next
+      }
+
+      for (const [item, old] of pending) {
+        const next = getSize(ms, item)!
+        if (list) {
+          if (inserted?.has(item) || !hasNode(list, item)) continue
+          let oldSize = old
+          if (oldSize === undefined) {
+            const r = estimate(ms, item, 0, u)
+            if (!r.isPure) return false
+            oldSize = r.size
+          }
+          const delta = next - oldSize
+          if (!delta) continue
+          const winPos = prev.items ? prev.items.indexOf(item) : -1
+          let pre = false
+          if (winPos < 0 && prev.headNode && headIndex > 0) {
+            labels ??= _getLinkedListOrder(source as LinkedListSource)().labels
+            pre =
+              (labels.get(item as LLNode) ?? Infinity) <
+              (labels.get(prev.headNode) ?? -Infinity)
+          }
+          hit(delta, next, winPos >= 0 ? headIndex + winPos : -1, pre)
+        } else {
+          let oldSize = old
+          for (let i = 0; i < count; i++) {
+            if (array![i] !== item) continue
+            if (oldSize === undefined) {
+              const r = estimate(ms, item, i, u)
+              if (!r.isPure) return false
+              oldSize = r.size
+            }
+            hit(next - oldSize, next, i, i < prev.headIndex)
+          }
+        }
+      }
+
+      totalSize = total
+      if (anchorShrunk !== undefined)
+        scroll +=
+          clampAnchor(prev.anchorOffset, anchorShrunk) - prev.anchorOffset
+      anchoredScroll = scroll
+      if (!list || prev.headNode) {
+        cursorValid = true
+        cursorNode = list ? prev.headNode : null
+        cursorIndex = headIndex
+        cursorStart = beforeSize
+      }
+      return true
+    }
+
+    if (!tryIncremental()) {
+      const anchorNode =
+        anchorOn && list && hasNode(list, prev.anchorItem)
+          ? prev.anchorItem
+          : null
+      const anchorIdx = anchorOn
+        ? list
+          ? Math.min(prev.anchorIndex, count - 1)
+          : resolveArrayAnchor(prev, array!, count)
+        : -1
+      walkSource(
+        src,
+        (item, i) => {
+          const mv = getSize(ms, item)
+          if (mv !== undefined) return ((totalSize += mv), mv)
+          const r = estimate(ms, item, i, u, impure)
+          if (!r.isPure && !impure)
+            setSize((impure = newLookup()), item, r.size)
+          return ((totalSize += r.size), r.size)
+        },
+        (item, index, start, size) => {
+          if (
+            anchorOn &&
+            (anchorNode ? item === anchorNode : index === anchorIdx)
+          ) {
+            cursorValid = true
+            cursorNode = list ? (item as LLNode) : null
+            cursorIndex = index
+            cursorStart = start
+            anchoredScroll = start + clampAnchor(prev.anchorOffset, size)
+          }
+          return false
+        },
+      )
+    }
+
+    const sizeAt = (item: unknown, i: number) =>
+      getSize(ms, item) ?? estimate(ms, item, i, u, impure).size
+    const maxScroll = Math.max(0, totalSize - viewport)
+    const target = following
+      ? maxScroll
+      : explicitNav
+        ? request.offset
+        : anchorOn
+          ? anchoredScroll
+          : prev.scrollOffset
+    const nextScroll = Math.min(Math.max(0, target), maxScroll)
+
+    const dC = cursorValid ? Math.abs(nextScroll - cursorStart) : Infinity
+    const dT = totalSize - nextScroll
+    let [idx, pos, node]: [number, number, null | LLNode] =
+      dC <= nextScroll && dC <= dT
+        ? [cursorIndex, cursorStart, cursorNode]
+        : nextScroll <= dT
+          ? [0, 0, list ? list.head : null]
+          : [count, totalSize, null]
+
+    const itemAt = (n: null | LLNode, i: number) => (list ? n : array![i])
+    const prevOf = (n: null | LLNode): LLNode =>
+      n ? n[list!.LL_PREV]! : list!.tail!
+
+    while (idx > 0 && pos > nextScroll) {
+      idx--
+      if (list) node = prevOf(node)
+      pos -= sizeAt(itemAt(node, idx), idx)
+    }
+    if (idx === 0) pos = 0
+    while (idx < count) {
+      const s = sizeAt(itemAt(node, idx), idx)
+      if (pos + s > nextScroll) break
+      pos += s
+      idx++
+      if (list) node = node![list.LL_NEXT]
+    }
+
+    const visIdx = idx
+    const visPos = pos
+    const visNode = node
+    for (let k = 0; k < overscan && idx > 0; k++) {
+      idx--
+      if (list) node = prevOf(node)
+      pos -= sizeAt(itemAt(node, idx), idx)
+    }
+    const headIndex = idx
+    const headNode = node
+    const beforeSize = idx === 0 || pos < 0 ? 0 : pos
+
+    const col: unknown[] = []
+    let windowSize = 0
+    let curPos = beforeSize
+    const push = () => {
+      const item = itemAt(node, idx)
+      const s = sizeAt(item, idx)
+      col.push(item)
+      windowSize += s
+      curPos += s
+      if (list) node = node![list.LL_NEXT]
+      idx++
+    }
+    while (idx < visIdx) push()
+    curPos = visPos
+    while (idx < count && curPos < nextScroll + viewport) push()
+    for (let k = 0; k < overscan && idx < count; k++) push()
+
+    const hasAnchor = viewport > 0 && visIdx < count
+    return finish({
+      impure,
+      headNode: list && headIndex < count ? headNode : null,
+      headIndex,
+      windowCount: col.length,
+      beforeSize,
+      windowSize,
+      totalSize:
+        headIndex === 0 && col.length === count ? windowSize : totalSize,
+      scrollOffset: nextScroll,
+      items: prev?.items && sameItems(prev.items, col) ? prev.items : col,
+      anchorItem: hasAnchor ? itemAt(visNode, visIdx) : undefined,
+      anchorIndex: hasAnchor ? visIdx : -1,
+      anchorOffset: hasAnchor ? Math.max(0, nextScroll - visPos) : 0,
+    })
+  }, `${name}._core`)
+
+  const items = computed((prev?: ReadonlyArray<unknown>) => {
+    const s = core()
+    if (s.items !== null) return s.items
+    const sliced = (s.source as ReadonlyArray<unknown>).slice(
+      s.headIndex,
+      s.headIndex + s.windowCount,
+    )
+    return prev && sameItems(prev, sliced) ? prev : sliced
+  }, `${name}.items`)
+
+  const view = computed((prev?: ViewState<unknown>): ViewState<unknown> => {
+    const s = core()
+    const cur = items()
+    return prev?.items === cur &&
+      prev.offset === s.headIndex &&
+      prev.size === s.count
+      ? prev
+      : { items: cur, offset: s.headIndex, size: s.count }
+  }, name)
+
+  const totalSize = computed(() => core().totalSize, `${name}.totalSize`)
   const scrollOffset = computed(
-    () => scrollState().offset,
+    () => core().scrollOffset,
     `${name}.scrollOffset`,
+  )
+  const padding = computed((prev?: VirtualPadding): VirtualPadding => {
+    const s = core()
+    const before = s.beforeSize
+    const after = Math.max(0, s.totalSize - before - s.windowSize)
+    return prev?.before === before && prev.after === after
+      ? prev
+      : { before, after }
+  }, `${name}.padding`)
+  const stickyInset = computed(
+    () => Math.min(0, readViewport() - core().windowSize),
+    `${name}.stickyInset`,
   )
 
   const scrollTo = action((offset: number) => {
-    requestedScrollOffset.set({ offset: readNumber(offset, 'offset') })
+    scrollRequest.set({ offset: readNum(offset, 'offset') })
     return scrollOffset()
   }, `${name}.scrollTo`)
 
-  const virtualWindow = computed(
-    (prevWindow?: VirtualWindow): VirtualWindow => {
-      const current = layout()
-      const position = scrollOffset()
-      const firstVisible = countEndedBy(current, position)
-      const lastVisible = Math.max(
-        firstVisible,
-        countStartedBefore(current, position + readViewportSize()),
-      )
-      const offset = Math.max(0, firstVisible - overscan)
-      const limit = Math.min(current.count, lastVisible + overscan) - offset
-      return isSameWindow(prevWindow, offset, limit)
-        ? prevWindow
-        : { offset, limit }
-    },
-    `${name}._window`,
-  )
-
-  const view = reatomView(
-    source as Computed<ReadonlyArray<unknown>>,
-    {
-      offset: computed(() => virtualWindow().offset, `${name}._offset`),
-      limit: computed(() => virtualWindow().limit, `${name}._limit`),
-    },
-    name,
-  )
-
-  const padding = computed((prevPadding?: VirtualPadding): VirtualPadding => {
-    const { offset, items } = view()
-    const current = layout()
-    const before = startOf(current, offset)
-    const after = current.total - startOf(current, offset + items.length)
-    return prevPadding?.before === before && prevPadding.after === after
-      ? prevPadding
-      : { before, after }
-  }, `${name}.padding`)
-
-  const stickyInset = computed(() => {
-    const { before, after } = padding()
-    const renderedSize = totalSize() - before - after
-    return Math.min(0, readViewportSize() - renderedSize)
-  }, `${name}.stickyInset`)
-
   const measure = action((item: unknown, size: number) => {
-    if (!isSize(size)) {
+    if (!isValidSize(size))
       throw new ReatomError(
         `The measured size in the virtual "${name}" should be a non-negative finite number, received "${String(size)}".`,
       )
-    }
-    const sizes = measured()
-    const { patches } = sizes
-    const itemSizes = measuredSizesOf(sizes, item)
-    const knownSize = itemSizes.get(item) ?? estimateSize(item)
-
-    // The view gives the index of a rendered item. Only the first measurement
-    // of an update reads it: after that the layout waits for its patches, and
-    // a read would rebuild it for every measurement.
-    const sourceState = source()
-    let { rendered } = sizes
-    if (!patches.length || rendered!.source !== sourceState) {
-      const { offset, items } = view()
-      rendered = {
-        source: sourceState,
-        offset,
-        items,
-        sizes: layout().cache?.sizes,
-      }
-    }
-
-    // The layout is compared too: a repeated item has one measured size, but
-    // each of its places is patched when it is rendered.
-    const pending = patches.length
-    const isChanged = knownSize !== size
-    let isRendered = false
-    for (let i = 0; i < rendered!.items.length; i++) {
-      if (rendered!.items[i] === item) {
-        const index = rendered!.offset + i
-        isRendered = true
-        if (isChanged || (rendered!.sizes && rendered!.sizes[index] !== size)) {
-          patches.push(index, size)
-        }
-      }
-    }
-    if (isChanged && !isRendered) patches.push(-1, size)
-    if (patches.length === pending) return
-
-    // A measured size is a fact about the item, not a state to roll back, so
-    // the maps are shared by every state instead of copied per measurement.
-    itemSizes.set(item, size)
-    measured.set({
-      ...sizes,
-      rendered,
-      hasUniformDelta:
-        sizes.hasUniformDelta || (isUniform && size !== readUniformSize()),
-    })
+    const ms = measured()
+    const prev = getSize(ms, item)
+    if (
+      prev !== undefined
+        ? prev === size
+        : isUniform
+          ? size === readUniform()
+          : getSize(ms.estimates, item) === size
+    )
+      return
+    if (!ms.pending.has(item)) ms.pending.set(item, prev)
+    setSize(ms, item, size)
+    measured.set({ ...ms, hasMeasured: true })
   }, `${name}.measure`)
+
+  const jumpTo = (target: number, total: number) => {
+    const max = Math.max(0, total - readViewport())
+    const clamped = Math.min(Math.max(0, target), max)
+    if (clamped < max && stickToEnd()) stickToEnd.set(false)
+    scrollTo(clamped)
+  }
+
+  const locate = (
+    s: CoreState,
+    index: number,
+    item?: unknown,
+  ): null | { start: number; size: number } => {
+    const ms = measured()
+    const fast = s.uniformSize !== undefined && !ms.hasMeasured
+    const sizeAt = fast
+      ? () => s.uniformSize!
+      : (entry: unknown, i: number) =>
+          getSize(ms, entry) ??
+          estimate(ms, entry, i, s.uniformSize, s.impure).size
+    if (index < 0) {
+      if (!isLL) {
+        index = (s.source as ReadonlyArray<unknown>).indexOf(item)
+        if (index < 0) return null
+      } else {
+        const list = s.source as LinkedList
+        if (!hasNode(list, item)) return null
+        const winPos = s.items ? s.items.indexOf(item) : -1
+        if (winPos < 0) return walkSource(list, sizeAt, (n) => n === item)
+        index = s.headIndex + winPos
+      }
+    }
+    if (fast) return { start: index * s.uniformSize!, size: s.uniformSize! }
+    if (
+      s.items &&
+      index >= s.headIndex &&
+      index < s.headIndex + s.windowCount
+    ) {
+      let start = s.beforeSize
+      for (let i = 0; i < index - s.headIndex; i++)
+        start += sizeAt(s.items[i], s.headIndex + i)
+      return { start, size: sizeAt(s.items[index - s.headIndex], index) }
+    }
+    return walkSource(s.source, sizeAt, (_, i) => i === index)
+  }
+
+  const alignTo = (
+    s: CoreState,
+    loc: null | { start: number; size: number },
+    align: VirtualAlign,
+  ) => {
+    if (!loc) return
+    const target = alignOffset(
+      loc.start,
+      loc.start + loc.size,
+      readViewport(),
+      align === 'nearest' ? s.scrollOffset : 0,
+      align,
+    )
+    if (target !== undefined) jumpTo(target, s.totalSize)
+  }
 
   const scrollToIndex = action(
     (index: number, align: VirtualAlign = 'start') => {
-      const current = layout()
-      if (current.count === 0) return
-      const targetIndex = Math.min(
-        current.count - 1,
-        Math.floor(readNumber(index, 'index')),
-      )
-      const itemStart = startOf(current, targetIndex)
-      const itemEnd = startOf(current, targetIndex + 1)
-      const viewport = readViewportSize()
-      const position = scrollOffset()
-
-      let target: number
-      if (align === 'start') target = itemStart
-      else if (align === 'end') target = itemEnd - viewport
-      else if (align === 'center') target = (itemStart + itemEnd - viewport) / 2
-      else if (itemStart < position) target = itemStart
-      else if (itemEnd > position + viewport) {
-        target = Math.min(itemStart, itemEnd - viewport)
-      } else return
-
-      const max = maxScrollOffset()
-      const clampedTarget = Math.min(Math.max(0, target), max)
-      if (clampedTarget < max && stickToEnd()) stickToEnd.set(false)
-      scrollTo(clampedTarget)
+      const s = core()
+      if (s.count)
+        alignTo(
+          s,
+          locate(s, Math.min(s.count - 1, Math.floor(readNum(index, 'index')))),
+          align,
+        )
     },
     `${name}.scrollToIndex`,
   )
 
+  const scrollToItem = action(
+    (item: unknown, align: VirtualAlign = 'start') => {
+      const s = core()
+      if (s.count) alignTo(s, locate(s, -1, item), align)
+    },
+    `${name}.scrollToItem`,
+  )
+
+  const captureAnchor = (): VirtualAnchor<unknown> | null => {
+    const s = core()
+    if (s.anchorIndex < 0) return null
+    const item =
+      s.anchorItem === UNRESOLVED
+        ? (s.source as ReadonlyArray<unknown>)[s.anchorIndex]
+        : s.anchorItem
+    return { item, index: s.anchorIndex, offset: s.anchorOffset }
+  }
+
+  const restoreAnchor = action((anchor: VirtualAnchor<unknown>) => {
+    const s = core()
+    if (!s.count) return void scrollTo(0)
+    const idx = Math.min(Math.max(0, Math.floor(anchor.index)), s.count - 1)
+    const loc = locate(s, -1, anchor.item) ?? locate(s, idx)!
+    jumpTo(loc.start + clampAnchor(anchor.offset, loc.size), s.totalSize)
+  }, `${name}.restoreAnchor`)
+
   const reatomMap = <T extends Rec>(
     render: (item: unknown) => T,
     mapName: string = named(`${name}.reatomMap`),
-  ) => _reatomArrayLinkedList(view.items, render, mapName)
+  ) => _reatomArrayLinkedList(items, render, mapName)
 
   const bindScroller = (scroller: HTMLElement): Unsubscribe => {
-    const previousOverflowAnchor = scroller.style.overflowAnchor
+    const prevAnchor = scroller.style.overflowAnchor
     scroller.style.overflowAnchor = 'none'
+    let reported = scroller.scrollTop
+    let frame = 0
 
-    let reportedOffset = scroller.scrollTop
-    let alignFrame = 0
-
-    const readViewport = wrap(() => {
-      const height = scroller.clientHeight
-      if (height > 0 && height !== viewportSize()) viewportSize.set(height)
+    const readHeight = wrap(() => {
+      const h = scroller.clientHeight
+      if (h > 0 && h !== viewportSize()) viewportSize.set(h)
     })
 
     const readScroll = wrap(() => {
       const offset = scroller.scrollTop
-      // A native event can acknowledge our last write after newer content has
-      // changed the scroll range. Only a changed DOM position is new input;
-      // an acknowledgement must not cancel following or a pending model scroll.
-      if (offset === reportedOffset) return
-      const towardEnd = offset > reportedOffset
-      reportedOffset = offset
-      const domMaxOffset = scroller.scrollHeight - scroller.clientHeight
-      const atEnd = reportedOffset >= domMaxOffset - 1
-      if (stickToEnd() && !atEnd) {
-        stickToEnd.set(false)
-      } else if (options.stickToEnd && !stickToEnd() && atEnd && towardEnd) {
-        // A shrinking scroll range clamps upward too; it must not resume a
-        // paused list. A changed position toward the end is new native input.
+      if (offset === reported) return
+      const towardEnd = offset > reported
+      reported = offset
+      const atEnd =
+        reported >= scroller.scrollHeight - scroller.clientHeight - 1
+      if (stickToEnd() && !atEnd) stickToEnd.set(false)
+      else if (options.stickToEnd && !stickToEnd() && atEnd && towardEnd)
         stickToEnd.set(true)
-      }
-      if (reportedOffset !== scrollOffset()) scrollTo(reportedOffset)
+      if (reported !== scrollOffset()) scrollTo(reported)
     })
 
-    // Waits for the frame so spacers rendered in the same update already
-    // have their size, otherwise the browser clamps the new scrollTop.
-    const alignScroller = wrap(() => {
+    const align = wrap(() => {
+      frame = 0
       const target = scrollOffset()
-      if (Math.abs(target - reportedOffset) < 1) return
+      if (Math.abs(target - reported) < 1) return
       scroller.scrollTop = target
-      reportedOffset = scroller.scrollTop
+      reported = scroller.scrollTop
     })
 
-    readViewport()
-    const resizeObserver = new ResizeObserver(readViewport)
-    resizeObserver.observe(scroller)
+    readHeight()
+    const observer = new ResizeObserver(readHeight)
+    observer.observe(scroller)
     scroller.addEventListener('scroll', readScroll, { passive: true })
 
-    const alignEffect = effect(() => {
-      scrollOffset()
-      cancelAnimationFrame(alignFrame)
-      alignFrame = requestAnimationFrame(alignScroller)
+    const sync = effect(() => {
+      if (Math.abs(scrollOffset() - reported) < 1) {
+        if (frame) (cancelAnimationFrame(frame), (frame = 0))
+        return
+      }
+      if (frame) cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(align)
     }, `${name}._bindScroller`)
 
     return () => {
-      cancelAnimationFrame(alignFrame)
-      alignEffect.unsubscribe()
-      resizeObserver.disconnect()
+      if (frame) cancelAnimationFrame(frame)
+      sync.unsubscribe()
+      observer.disconnect()
       scroller.removeEventListener('scroll', readScroll)
-      scroller.style.overflowAnchor = previousOverflowAnchor
+      scroller.style.overflowAnchor = prevAnchor
     }
   }
 
   return view.extend(() => ({
+    items,
     scrollOffset,
     scrollTo,
     viewportSize,
@@ -752,6 +905,9 @@ export function reatomVirtual(
     stickyInset,
     measure,
     scrollToIndex,
+    scrollToItem,
+    captureAnchor,
+    restoreAnchor,
     reatomMap,
     bindScroller,
   })) as VirtualAtom<unknown>

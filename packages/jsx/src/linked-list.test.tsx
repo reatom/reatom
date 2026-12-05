@@ -1,14 +1,15 @@
 import {
   atom,
-  type Atom,
   clearStack,
   computed,
   context,
   isConnected,
+  reatomFilter,
   reatomLinkedList,
   sleep,
   withInit,
   wrap,
+  type Atom,
 } from '@reatom/core'
 import { expect, test, vi } from 'vitest'
 
@@ -395,7 +396,8 @@ test('a row shown again through a filter is the same live element', () =>
   context.start(async () => {
     const list = reatomLinkedList((label: string) => ({ label: atom(label) }))
     const isHidden = atom(false, 'isHidden')
-    const visible = list.reatomFilter(
+    const visible = reatomFilter(
+      list,
       computed(() => {
         const hidden = isHidden()
         return (row: { label: Atom<string> }) => !hidden

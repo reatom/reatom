@@ -2,15 +2,16 @@ import { expectTypeOf, test } from 'test'
 
 import type { Computed } from '../core'
 import { atom, computed } from '../core'
-import { deatomize } from '../methods'
-import type { LinkedListSource, LLNode } from './reatomLinkedList'
+import { deatomize, reatomFilter, reatomReduce } from '../methods'
+import type { LLNode, LinkedListSource } from './reatomLinkedList'
 import { reatomLinkedList } from './reatomLinkedList'
 import { reatomView, type ViewAtom } from './reatomView'
 import { reatomVirtual, type VirtualAtom } from './reatomVirtual'
 
 test('readonly derivations preserve inferred node types through every consumer', () => {
   const source = reatomLinkedList((id: number) => ({ id }))
-  const visible = source.reatomFilter(
+  const visible = reatomFilter(
+    source,
     computed(() => (row: { id: number }) => row.id > 0),
   )
   expectTypeOf(visible).toEqualTypeOf<
@@ -24,7 +25,7 @@ test('readonly derivations preserve inferred node types through every consumer',
   expectTypeOf(reatomVirtual(visible, { itemSize: 26 })).toEqualTypeOf<
     VirtualAtom<LLNode<{ id: number }>>
   >()
-  const count = mapped.reatomReduce({
+  const count = reatomReduce(mapped, {
     init: () => 0,
     apply: (previous) => previous,
     rebuild: (_, current) => current.size,
@@ -38,7 +39,7 @@ test('readonly derivations preserve inferred node types through every consumer',
     // @ts-expect-error Derived sources do not expose root actions.
     mapped.create({ value: atom(2) })
     // @ts-expect-error Predicate results must be boolean.
-    source.reatomFilter((row) => row.id)
+    reatomFilter(source, (row) => row.id)
   }
 })
 
@@ -53,7 +54,7 @@ test('change payloads and reduction snapshots are readonly', () => {
     // @ts-expect-error Consumers must not rewrite event kinds.
     change.kind = 'clear'
   }
-  source.reatomReduce({
+  reatomReduce(source, {
     init: () => new Map<number, string>(),
     apply(previous, event, state) {
       // @ts-expect-error Source state is readonly inside reduction callbacks.

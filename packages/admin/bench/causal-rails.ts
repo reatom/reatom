@@ -10,6 +10,7 @@ import {
   atom,
   computed,
   notify,
+  reatomFilter,
   reatomLinkedList,
   reatomVirtual,
 } from '../../core/src/index.ts'
@@ -95,10 +96,14 @@ if (enabled('append')) {
           'bench.source',
         )
         source.createMany(Array.from({ length: count }, (_, id) => [id]))
-        const filtered = source.reatomFilter((row) => {
-          calls++
-          return row.id % 2 === 0
-        }, 'bench.filtered')
+        const filtered = reatomFilter(
+          source,
+          (row) => {
+            calls++
+            return row.id % 2 === 0
+          },
+          'bench.filtered',
+        )
         const virtual = reatomVirtual(
           filtered,
           {
@@ -182,7 +187,7 @@ if (enabled('filter')) {
         )
       }
     }, 'bench.predicate')
-    const filtered = source.reatomFilter(predicate, 'bench.edit-filter')
+    const filtered = reatomFilter(source, predicate, 'bench.edit-filter')
     let allocated = 0
     const mapped = filtered.reatomMap((row) => {
       allocated++

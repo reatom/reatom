@@ -353,7 +353,7 @@ const predicate = computed(() => {
   const min = minimum()
   return (record: { id: number }) => record.id >= min
 }, 'records.predicate')
-const visible = records.reatomFilter(predicate, 'records.visible')
+const visible = reatomFilter(records, predicate, 'records.visible')
 const rows = visible.reatomMap(
   (record) => ({
     record,
@@ -361,7 +361,7 @@ const rows = visible.reatomMap(
   }),
   'records.rows',
 )
-const oddRows = rows.reatomFilter((row) => row.record.id % 2 === 1)
+const oddRows = reatomFilter(rows, (row) => row.record.id % 2 === 1)
 ```
 
 `insertMany(nodes, after)` accepts actual absent nodes, whereas `createMany`
@@ -388,6 +388,9 @@ member. Cached comparison costs O(1); maintaining gap labels costs O(k) for a
 single positional run while space remains, with O(n) reconciliation/relabeling
 fallbacks. Labels are private ordering data, never persistent identifiers.
 
+`reatomFilter` and `reatomReduce` are standalone imports from `@reatom/core`;
+lists do not attach them as methods, so unused derivations can be tree-shaken.
+
 Filters own separate links on the original nodes. Plain predicates are static;
 a computed predicate tracks global configuration and returns a new function when
 membership needs retesting. Evaluating that function is untracked: changing a
@@ -403,7 +406,7 @@ an origin that leaves the list, for example hidden by a filter or dropped by a
 `clear`, and comes back gets the same model, and a JSX model is the same
 element, which resubscribes when it is attached again. A different object with
 the same ID is a different origin. The recommended chain
-`list.reatomMap(toState).reatomFilter(test).reatomMap(toView)` keeps both the row
+`reatomFilter(list.reatomMap(toState), test).reatomMap(toView)` keeps both the row
 state and the row element across filter edits. Nothing is written to the
 origin: the models are collected with the map, or one by one with their
 origins. A map that lives on, over origins that something else keeps (an entity
@@ -418,7 +421,7 @@ These hooks describe list membership, not DOM mount lifetimes.
 `reatomVirtual(...).reatomMap(render)` does not cache: a row that leaves the
 mounted window and comes back is rendered again.
 
-`source.reatomReduce({ init, apply, rebuild }, name?)` returns a computed
+`reatomReduce(source, { init, apply, rebuild }, name?)` returns a computed
 `{ state, version }`. `init()` allocates per context; initial evaluation calls
 `rebuild(init(), source)`. Consecutive commits fold `apply(previous, change,
 finalSource)` in commit order, `clear` included. Skipped commits and a replaced
@@ -545,10 +548,10 @@ directional loading to a View, including a filtered/projected Virtual. Construct
 automatic anchoring before the Virtual's first read:
 
 ```ts
-import { reatomVirtual, withListLoading, withVirtualAnchor } from '@reatom/core'
+import { reatomFilter, reatomVirtual, withListLoading, withVirtualAnchor } from '@reatom/core'
 
 const logs = reatomLogList('production')
-const visible = logs.reatomFilter((row) => row.message.includes('error'))
+const visible = reatomFilter(logs, (row) => row.message.includes('error'))
 const virtual = reatomVirtual(visible, { itemSize: 24, overscan: 6 }).extend(
   withVirtualAnchor(),
   withListLoading(logs.pagination, { prefetch: 10, maxPages: 3 }),

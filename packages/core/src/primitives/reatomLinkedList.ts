@@ -87,24 +87,16 @@ export interface LinkedListSource<
     cb: (node: Node) => T,
     options?: string | LinkedListMapOptions<Node, LLNode<T>>,
   ) => LinkedListSource<LLNode<T>>
-  /**
-   * A plain predicate is static. A computed predicate tracks configuration and
-   * returns a new predicate to invalidate membership. Row evaluation is
-   * untracked.
-   */
-  reatomFilter: (
-    predicate: ((node: Node) => boolean) | Computed<(node: Node) => boolean>,
-    name?: string,
-  ) => LinkedListSource<Node>
-  /** Pure incremental fold. Callbacks must not mutate a published accumulator. */
-  reatomReduce: <T>(
-    options: LinkedListReduceOptions<Node, T>,
-    name?: string,
-  ) => Computed<{ readonly state: T; readonly version: number }>
 }
 
 export interface LinkedListMapOptions<Node extends LLNode, T extends LLNode> {
   name?: string
+  /**
+   * Reuse mapped models when an origin leaves and returns (default `true`). Set
+   * to `false` to evict models on `remove` and `clear` so returning origins get
+   * a fresh model.
+   */
+  cache?: boolean
   /**
    * A model entered the list: a new one, or the cached model of an origin that
    * came back.
@@ -124,19 +116,6 @@ export interface LinkedListMapOptions<Node extends LLNode, T extends LLNode> {
    * instead.
    */
   onClear?: (state: LinkedList<T>) => void
-}
-
-export interface LinkedListReduceOptions<Node extends LLNode, T> {
-  init: () => T
-  apply: (
-    previous: Readonly<T>,
-    change: Readonly<LLChanges<Node>>,
-    source: Readonly<LinkedList<Node>>,
-  ) => T
-  rebuild: (
-    previous: Readonly<T> | undefined,
-    source: Readonly<LinkedList<Node>>,
-  ) => T
 }
 
 export type LinkedListLikeAtom<T extends LinkedList = LinkedList> = Atom<T> &
@@ -160,7 +139,7 @@ export interface LinkedListAtom<
   create: Action<Params, LLNode<Node>>
   createMany: Action<[Array<Params>], Array<LLNode<Node>>>
   remove: Action<[LLNode<Node>], boolean>
-  removeMany: Action<[Array<LLNode<Node>>], number>
+  removeMany: Action<[readonly LLNode<Node>[]], number>
   swap: Action<[a: LLNode<Node>, b: LLNode<Node>], void>
   move: Action<[node: LLNode<Node>, after: null | LLNode<Node>], void>
   clear: Action<[], void>
@@ -215,18 +194,12 @@ const metaOf = (state: LinkedListSymbols) =>
 const rootIds = new WeakMap<object, number>()
 let rootCount = 0
 
-/** A `base` list shares its owner and undo log: they change together. */
-const createLinks = (
-  label: string,
-  base?: LinkedListSymbols,
-): LinkedListSymbols =>
+const createLinks = (label: string): LinkedListSymbols =>
   ({
     LL_PREV: Symbol(`Reatom linked list ${label}prev`),
     LL_NEXT: Symbol(`Reatom linked list ${label}next`),
-    [LL_OWNER]: base
-      ? metaOf(base)[LL_OWNER]
-      : Symbol(`Reatom linked list ${label}owner`),
-    [LL_UNDO]: base ? metaOf(base)[LL_UNDO] : { log: undefined },
+    [LL_OWNER]: Symbol(`Reatom linked list ${label}owner`),
+    [LL_UNDO]: { log: undefined },
   }) as LinkedListSymbols & ListMeta
 
 const emptyList = <Node extends LLNode>(
@@ -362,65 +335,25 @@ const removeLL = <Node extends LLNode>(
 }
 
 const swapLL = <Node extends LLNode>(
-  _state: LinkedList<Node>,
-  _a: Node,
-  _b: Node,
+  state: LinkedList<Node>,
+  a: Node,
+  b: Node,
 ): void => {
-  const state: LinkedList = _state as any
-  const a: LLNode = _a as any
-  const b: LLNode = _b as any
-  const LL_PREV: LL_PREV = state.LL_PREV as any
-  const LL_NEXT: LL_NEXT = state.LL_NEXT as any
-
   if (a === b) return
-
-  if (state.head === b) return swapLL(state, b, a)
-
   metaOf(state)[LL_UNDO].log?.push(swapLL, state, a, b)
-
-  const prevA = a[LL_PREV]
-  const nextA = a[LL_NEXT]
-  const prevB = b[LL_PREV]
-  const nextB = b[LL_NEXT]
-
-  if (nextA === b) {
-    a[LL_NEXT] = nextB
-    b[LL_PREV] = prevA
-    b[LL_NEXT] = a
-    a[LL_PREV] = b
-
-    if (nextB) nextB[LL_PREV] = a
-    if (prevA) prevA[LL_NEXT] = b
-  } else if (nextB === a) {
-    b[LL_NEXT] = nextA
-    a[LL_PREV] = prevB
-    a[LL_NEXT] = b
-    b[LL_PREV] = a
-
-    if (nextA) nextA[LL_PREV] = b
-    if (prevB) prevB[LL_NEXT] = a
+  const prevA = a[state.LL_PREV] as Node | null
+  const prevB = b[state.LL_PREV] as Node | null
+  if (prevB === a) {
+    removeLL(state, a)
+    addLL(state, a, b)
+  } else if (prevA === b) {
+    removeLL(state, b)
+    addLL(state, b, a)
   } else {
-    if (prevA) prevA[LL_NEXT] = b
-    if (nextA) nextA[LL_PREV] = b
-    if (prevB) prevB[LL_NEXT] = a
-    if (nextB) nextB[LL_PREV] = a
-
-    a[LL_PREV] = prevB
-    a[LL_NEXT] = nextB
-    b[LL_PREV] = prevA
-    b[LL_NEXT] = nextA
-  }
-
-  if (state.head === a) {
-    state.head = b
-  } else if (state.head === b) {
-    state.head = a
-  }
-
-  if (state.tail === a) {
-    state.tail = b
-  } else if (state.tail === b) {
-    state.tail = a
+    removeLL(state, a)
+    removeLL(state, b)
+    addLL(state, a, prevB)
+    addLL(state, b, prevA)
   }
 }
 
@@ -482,31 +415,28 @@ const restoreRun = <Node extends LLNode>(
   for (let i = prevs.length; i--;) addLL(state, nodes[i]!, prevs[i]!)
 }
 
-/** Apply a change record: mutators, derived lists and shadows share it. */
-const replayLL = <Node extends LLNode>(
+const recordLL = <Node extends LLNode>(
   state: LinkedList<Node>,
   change: LLChanges<Node>,
 ) => {
   switch (change.kind) {
     case 'insert':
-      return addRun(state, change.nodes, change.after)
+      addRun(state, change.nodes, change.after)
+      break
     case 'move':
       removeRun(state, change.nodes)
-      return addRun(state, change.nodes, change.after)
+      addRun(state, change.nodes, change.after)
+      break
     case 'remove':
-      return removeRun(state, change.nodes)
+      removeRun(state, change.nodes)
+      break
     case 'swap':
-      return swapLL(state, change.a, change.b)
+      swapLL(state, change.a, change.b)
+      break
     case 'clear':
-      return clearLL(state)
+      clearLL(state)
+      break
   }
-}
-
-const recordLL = <Node extends LLNode>(
-  state: LinkedList<Node>,
-  change: LLChanges<Node>,
-) => {
-  replayLL(state, change)
   state.changes.push(change)
 }
 
@@ -530,6 +460,26 @@ const mapChange = <Node extends LLNode, T extends LLNode>(
   }
 }
 
+const placeChain = <Node extends LLNode>(
+  state: LinkedList<Node>,
+  nodes: readonly Node[],
+  after: Node | null,
+) => {
+  for (let i = 0; i < nodes.length; i++) {
+    const node = nodes[i]!
+    if ((after ? after[state.LL_NEXT] : state.head) === node) {
+    } else if (containsLL(state, node)) {
+      recordLL(state, { kind: 'move', nodes: [node], after })
+    } else {
+      const run = [node]
+      while (i + 1 < nodes.length && !containsLL(state, nodes[i + 1]!))
+        run.push(nodes[++i]!)
+      recordLL(state, { kind: 'insert', nodes: run, after })
+    }
+    after = nodes[i]!
+  }
+}
+
 /** Reconcile a reset/predicate edit without removing retained members. */
 const reconcileLL = <Node extends LLNode>(
   state: LinkedList<Node>,
@@ -542,21 +492,7 @@ const reconcileLL = <Node extends LLNode>(
   for (let node = state.head; node; node = node[state.LL_NEXT] as Node | null)
     if (!wanted.has(node)) removed.push(node)
   if (removed.length) recordLL(state, { kind: 'remove', nodes: removed })
-  let after: Node | null = null
-  for (let i = 0; i < desired.length; i++) {
-    const node = desired[i]!
-    if ((after ? after[state.LL_NEXT] : state.head) === node) {
-      // already in place
-    } else if (containsLL(state, node)) {
-      recordLL(state, { kind: 'move', nodes: [node], after })
-    } else {
-      const nodes = [node]
-      while (i + 1 < desired.length && !containsLL(state, desired[i + 1]!))
-        nodes.push(desired[++i]!)
-      recordLL(state, { kind: 'insert', nodes, after })
-    }
-    after = desired[i]!
-  }
+  placeChain(state, desired, null)
 }
 
 export const toArray = <T extends Rec>(
@@ -849,6 +785,15 @@ export function reatomLinkedList<
 
   const batch = action(batchFn, `${name}._batch`)
 
+  const mutator = <Args extends any[], Res>(
+    cb: (...args: Args) => Res,
+    actionName: string,
+  ) =>
+    action(
+      (...args: Args): Res => batchFn(() => cb(...args)),
+      `${name}.${actionName}`,
+    )
+
   const createNodes = (paramsArray: Array<Params>): Array<LLNode<Node>> => {
     const nodes: Array<LLNode<Node>> = []
     // The change and the undo record hold the array being filled. Each node is
@@ -866,66 +811,50 @@ export function reatomLinkedList<
     return nodes
   }
 
-  const create = action(
-    (...params: Params): LLNode<Node> =>
-      batchFn(() => createNodes([params])[0]!),
-    `${name}.create`,
+  const removeNodes = (nodes: readonly LLNode<Node>[]): number => {
+    nodes.forEach(throwNotModel)
+    const removedNodes = [...new Set(nodes)].filter(isInList)
+    if (removedNodes.length)
+      recordLL(STATE!, { kind: 'remove', nodes: removedNodes })
+    return removedNodes.length
+  }
+
+  const create = mutator(
+    (...params: Params): LLNode<Node> => createNodes([params])[0]!,
+    'create',
   )
 
-  const createMany = action(
-    (paramsArray: Array<Params>): Array<LLNode<Node>> =>
-      batchFn(() => createNodes(paramsArray)),
-    `${name}.createMany`,
+  const createMany = mutator(createNodes, 'createMany')
+
+  const remove = mutator(
+    (node: LLNode<Node>): boolean => removeNodes([node]) > 0,
+    'remove',
   )
 
-  const remove = action((node: LLNode<Node>): boolean => {
-    return batchFn(() => {
-      throwNotModel(node)
-      const result = isInList(node)
-      if (result) recordLL(STATE!, { kind: 'remove', nodes: [node] })
-      return result
-    })
-  }, `${name}.remove`)
+  const removeMany = mutator(removeNodes, 'removeMany')
 
-  const removeMany = action((nodes: Array<LLNode<Node>>): number => {
-    return batchFn(() => {
-      nodes.forEach(throwNotModel)
-      const removedNodes = [...new Set(nodes)].filter(isInList)
-      if (removedNodes.length > 0) {
-        recordLL(STATE!, { kind: 'remove', nodes: removedNodes })
-      }
-      return removedNodes.length
-    })
-  }, `${name}.removeMany`)
+  const swap = mutator((a: LLNode<Node>, b: LLNode<Node>): void => {
+    throwNotModel(a)
+    throwNotModel(b)
+    if (!isInList(a) || !isInList(b))
+      throw new ReatomError('Swap requires present nodes.')
+    if (a !== b) recordLL(STATE!, { kind: 'swap', a, b })
+  }, 'swap')
 
-  const swap = action((a: LLNode<Node>, b: LLNode<Node>): void => {
-    return batchFn(() => {
-      throwNotModel(a)
-      throwNotModel(b)
-      if (!isInList(a) || !isInList(b))
-        throw new ReatomError('Swap requires present nodes.')
-
-      if (a !== b) recordLL(STATE!, { kind: 'swap', a, b })
-    })
-  }, `${name}.swap`)
-
-  const move = action(
+  const move = mutator(
     (node: LLNode<Node>, after: null | LLNode<Node>): void => {
-      return batchFn(() => {
-        throwNotModel(node)
-        if (!isInList(node) || (after && !isInList(after)))
-          throw new ReatomError('Move requires present nodes and anchor.')
-
-        if (node !== after && node[LL_PREV] !== after)
-          recordLL(STATE!, { kind: 'move', nodes: [node], after })
-      })
+      throwNotModel(node)
+      if (!isInList(node) || (after && !isInList(after)))
+        throw new ReatomError('Move requires present nodes and anchor.')
+      if (node !== after && node[LL_PREV] !== after)
+        recordLL(STATE!, { kind: 'move', nodes: [node], after })
     },
-    `${name}.move`,
+    'move',
   )
 
-  const clear = action((): void => {
-    return batchFn(() => recordLL(STATE!, { kind: 'clear' }))
-  }, `${name}.clear`)
+  const clear = mutator((): void => {
+    recordLL(STATE!, { kind: 'clear' })
+  }, 'clear')
 
   const find = (cb: (node: LLNode<Node>) => boolean): null | LLNode<Node> => {
     // read the atom anyway to keep the dependency of a calling computed
@@ -954,39 +883,34 @@ export function reatomLinkedList<
       ) as LinkedListAtom<Params, Node, Key>['map'])
     : (undefined as never)
 
-  const insertMany = action(
-    (input: readonly Node[], after: null | LLNode<Node>) =>
-      batchFn(() => {
-        const nodes = [...input] as LLNode<Node>[]
-        if (after && !isInList(after))
-          throw new ReatomError('Insert anchor is not in this list.')
-        throwPresentRun(STATE!, nodes)
-        if (nodes.length) recordLL(STATE!, { kind: 'insert', nodes, after })
-        return nodes
-      }),
-    `${name}.insertMany`,
+  const insertMany = mutator(
+    (input: readonly Node[], after: null | LLNode<Node>) => {
+      const nodes = [...input] as LLNode<Node>[]
+      if (after && !isInList(after))
+        throw new ReatomError('Insert anchor is not in this list.')
+      throwPresentRun(STATE!, nodes)
+      if (nodes.length) recordLL(STATE!, { kind: 'insert', nodes, after })
+      return nodes
+    },
+    'insertMany',
   )
 
-  const moveMany = action(
-    (input: readonly LLNode<Node>[], after: null | LLNode<Node>) =>
-      batchFn(() => {
-        const nodes = [...input]
-        if (after && !isInList(after))
-          throw new ReatomError('Move anchor is not in this list.')
-        if (!nodes.length) return
-        if (new Set(nodes).size !== nodes.length || nodes.includes(after!))
-          throw new ReatomError('Invalid move run or anchor.')
-        for (let i = 0; i < nodes.length; i++) {
-          if (
-            !isInList(nodes[i]!) ||
-            (i && nodes[i - 1]![LL_NEXT] !== nodes[i])
-          )
-            throw new ReatomError('Move requires a contiguous ordered run.')
-        }
-        if (nodes[0]![LL_PREV] !== after)
-          recordLL(STATE!, { kind: 'move', nodes, after })
-      }),
-    `${name}.moveMany`,
+  const moveMany = mutator(
+    (input: readonly LLNode<Node>[], after: null | LLNode<Node>) => {
+      const nodes = [...input]
+      if (after && !isInList(after))
+        throw new ReatomError('Move anchor is not in this list.')
+      if (!nodes.length) return
+      if (new Set(nodes).size !== nodes.length || nodes.includes(after!))
+        throw new ReatomError('Invalid move run or anchor.')
+      for (let i = 0; i < nodes.length; i++) {
+        if (!isInList(nodes[i]!) || (i && nodes[i - 1]![LL_NEXT] !== nodes[i]))
+          throw new ReatomError('Move requires a contiguous ordered run.')
+      }
+      if (nodes[0]![LL_PREV] !== after)
+        recordLL(STATE!, { kind: 'move', nodes, after })
+    },
+    'moveMany',
   )
 
   return linkedList.extend(
@@ -1024,14 +948,13 @@ export function reatomLinkedList<
       __reatomLinkedList: true as const,
     }),
     // A replaced list leaves its nodes linked to each other, so they would
-    // still pass as members: unlink the ones the new state dropped.
+    // still pass as members: unlink the dropped chain. `createLinkedListFromState`
+    // rejects nodes already in the current list, so `prev` and `state` are disjoint.
     withTap((_, prev, state) => {
       if (prev && state !== prev && metaOf(state)[LL_BASE] !== prev.version) {
-        // Links can't tell the lists apart, so membership is by identity.
-        const kept = new Set(toArray(state))
         for (let node = prev.head; node;) {
           const next: null | LLNode<Node> = node[LL_NEXT]
-          if (!kept.has(node)) node[LL_PREV] = node[LL_NEXT] = null
+          node[LL_PREV] = node[LL_NEXT] = null
           node = next
         }
       }
@@ -1043,13 +966,14 @@ export function reatomLinkedList<
         }, 'cleanup')
       }
     }),
-    withFromJson((snapshot) => {
+    withFromJson((snapshot, state) => {
       if (!Array.isArray(snapshot)) {
         throw new ReatomError('Linked list snapshot should be an array.')
       }
 
       return createLinkedListFromSnapshot(
         snapshot.map((value) => [value] as Params),
+        state && inProgress(state),
       )
     }),
     withToJson((state) => toArray(state)),
@@ -1164,78 +1088,108 @@ export const _reatomArrayLinkedList = <Item, T extends Rec>(
 /** Distance between the order labels of appended nodes. */
 const LABEL_GAP = 1024
 
+const orderFactories = new WeakMap<
+  object,
+  () => Computed<{ version: number; labels: WeakMap<any, number> }>
+>()
+
+/** @private */
+export const _getLinkedListOrder = <Node extends LLNode>(
+  source: LinkedListSource<Node>,
+): Computed<{ version: number; labels: WeakMap<Node, number> }> => {
+  const getOrder = orderFactories.get(source)
+  if (!getOrder)
+    throw new ReatomError('Expected a linked list source with order tracking.')
+  return getOrder() as Computed<{
+    version: number
+    labels: WeakMap<Node, number>
+  }>
+}
+
 const linkedListDerivations = <Node extends LLNode>(
   source: LinkedListSource<Node>,
   name: string,
 ) => {
-  // Order maintenance for `compare`: increasing labels with gaps, so a commit
-  // relabels only the runs it touched. Labels are private per-context cache
-  // data, never persistent event identities.
-  const order = computed(
-    (previous?: { version: number; labels: WeakMap<Node, number> }) => {
-      guardList(source)
-      const state = source()
-      const LL_PREV: LL_PREV = state.LL_PREV
-      const LL_NEXT: LL_NEXT = state.LL_NEXT
-      const { version } = state
-      if (previous?.version === version) return previous
-      const changes = changesSince(previous?.version, state)
-      const labels = changes ? previous!.labels : new WeakMap<Node, number>()
-      let isReplayed = !!changes
-      if (changes) {
-        const touched = changes.flatMap((change) =>
-          change.kind === 'clear'
-            ? []
-            : change.kind === 'swap'
-              ? [change.a, change.b]
-              : change.nodes,
-        )
-        for (const node of touched) labels.delete(node)
-        for (const node of touched) {
-          if (labels.has(node) || !containsLL(state, node)) continue
-          // Every present node but the touched ones has a label, so the
-          // unlabeled run around the node ends at labeled neighbors.
-          let first = node
-          let last = node
-          let count = 1
-          for (
-            let prev: Node | null;
-            (prev = first[LL_PREV] as Node | null) && !labels.has(prev);
-            first = prev
-          )
-            count++
-          for (
-            let next: Node | null;
-            (next = last[LL_NEXT] as Node | null) && !labels.has(next);
-            last = next
-          )
-            count++
-          const prev = first[LL_PREV] as Node | null
-          const next = last[LL_NEXT] as Node | null
-          const left = prev ? labels.get(prev)! : 0
-          const right = next
-            ? labels.get(next)!
-            : left + LABEL_GAP * (count + 1)
-          const gap = (right - left) / (count + 1)
-          if (gap < 1 || right > Number.MAX_SAFE_INTEGER) {
-            isReplayed = false
-            break
+  let order:
+    undefined | Computed<{ version: number; labels: WeakMap<Node, number> }>
+
+  const getOrder = () =>
+    (order ??= computed(
+      (previous?: { version: number; labels: WeakMap<Node, number> }) => {
+        guardList(source)
+        const state = source()
+        const LL_PREV: LL_PREV = state.LL_PREV
+        const LL_NEXT: LL_NEXT = state.LL_NEXT
+        const { version } = state
+        if (previous?.version === version) return previous
+        const changes = changesSince(previous?.version, state)
+        let labels = changes ? previous!.labels : new WeakMap<Node, number>()
+        let isReplayed = !!changes
+        if (changes) {
+          const touched: Node[] = []
+          for (const change of changes) {
+            if (change.kind === 'swap') touched.push(change.a, change.b)
+            else if (change.kind === 'insert' || change.kind === 'move')
+              for (const node of change.nodes) touched.push(node)
           }
-          for (let i = 1; i <= count; i++) {
-            labels.set(first, left + gap * i)
-            first = first[LL_NEXT] as Node
+          // Retain labels of removed nodes so internal consumers can compare
+          // their last position in O(1); `WeakMap` collects them with the node.
+          for (const node of touched)
+            if (containsLL(state, node)) labels.delete(node)
+          for (const node of touched) {
+            if (labels.has(node) || !containsLL(state, node)) continue
+            let first = node
+            let last = node
+            let count = 1
+            for (
+              let prev: Node | null;
+              (prev = first[LL_PREV] as Node | null) && !labels.has(prev);
+              first = prev
+            )
+              count++
+            for (
+              let next: Node | null;
+              (next = last[LL_NEXT] as Node | null) && !labels.has(next);
+              last = next
+            )
+              count++
+            const prev = first[LL_PREV] as Node | null
+            const next = last[LL_NEXT] as Node | null
+            const right = next
+              ? labels.get(next)!
+              : (prev ? labels.get(prev)! : 0) + LABEL_GAP * (count + 1)
+            const left = prev
+              ? labels.get(prev)!
+              : next
+                ? right - LABEL_GAP * (count + 1)
+                : 0
+            const gap = (right - left) / (count + 1)
+            if (
+              gap < 1 ||
+              left < -Number.MAX_SAFE_INTEGER ||
+              right > Number.MAX_SAFE_INTEGER
+            ) {
+              isReplayed = false
+              break
+            }
+            for (let i = 1; i <= count; i++) {
+              labels.set(first, left + gap * i)
+              first = first[LL_NEXT] as Node
+            }
           }
         }
-      }
-      if (!isReplayed) {
-        let label = 0
-        for (let node = state.head; node; node = node[LL_NEXT] as Node | null)
-          labels.set(node, (label += LABEL_GAP))
-      }
-      return { version, labels }
-    },
-    `${name}._order`,
-  )
+        if (!isReplayed) {
+          labels = new WeakMap<Node, number>()
+          let label = 0
+          for (let node = state.head; node; node = node[LL_NEXT] as Node | null)
+            labels.set(node, (label += LABEL_GAP))
+        }
+        return { version, labels }
+      },
+      `${name}._order`,
+    ))
+
+  orderFactories.set(source, getOrder)
 
   return {
     has: (node: Node) => {
@@ -1249,20 +1203,19 @@ const linkedListDerivations = <Node extends LLNode>(
         throw new ReatomError(
           `Comparison in "${name}" requires two present linked list nodes.`,
         )
-      const { labels } = order()
+      const { labels } = getOrder()()
       return a === b ? 0 : labels.get(a)! < labels.get(b)! ? -1 : 1
     },
     reatomMap: <T extends Rec>(
       cb: (node: Node) => T,
       options: string | LinkedListMapOptions<Node, LLNode<T>> = {},
     ): LinkedListSource<LLNode<T>> => {
-      const { name: mapName = named(`${name}.reatomMap`), ...hooks } =
-        typeof options === 'string' ? { name: options } : options
+      const {
+        name: mapName = named(`${name}.reatomMap`),
+        cache = true,
+        ...hooks
+      } = typeof options === 'string' ? { name: options } : options
       const links = createLinks('map ')
-      // The models of origins seen by this map, members or not: an origin that
-      // leaves, e.g. hidden by a filter, and comes back gets the same model.
-      // The cache is part of the state, so it is collected with the map, and
-      // an entry with its origin.
       const LL_ORIGIN = Symbol('Reatom linked list map origin')
       type Tagged = Record<symbol, any>
       type Value = LinkedList<LLNode<T>> & {
@@ -1277,9 +1230,19 @@ const linkedListDerivations = <Node extends LLNode>(
         // Only the changes after the last clear survive the commit.
         let from = changes?.length ?? 0
         while (from && changes![from - 1]!.kind !== 'clear') from--
-        const models = previous?.models ?? new WeakMap<Node, LLNode<T>>()
-        // Origins cached by this update, forgotten if it fails.
-        const added: Node[] = []
+        const models =
+          !cache && from
+            ? new WeakMap<Node, LLNode<T>>()
+            : (previous?.models ?? new WeakMap<Node, LLNode<T>>())
+        // Snapshot the prior cache entry of each mutated origin for rollback.
+        const saved = new Map<Node, LLNode<T> | undefined>()
+        const saveOrigin = (origin: Node) => {
+          if (!saved.has(origin)) saved.set(origin, models.get(origin))
+        }
+        const evict = (origin: Node) => {
+          saveOrigin(origin)
+          models.delete(origin)
+        }
         const get = (origin: Node): LLNode<T> => {
           let node = models.get(origin)
           if (!node) {
@@ -1289,7 +1252,7 @@ const linkedListDerivations = <Node extends LLNode>(
               throw new ReatomError(
                 'A linked list mapper must return distinct nodes.',
               )
-            added.push(origin)
+            saveOrigin(origin)
             models.set(origin, node)
             ;(node as Tagged)[LL_ORIGIN] = origin
           }
@@ -1301,15 +1264,28 @@ const linkedListDerivations = <Node extends LLNode>(
             previous,
             { sourceVersion: input.version, models },
             (state) => {
-              if (!changes)
+              if (!changes) {
                 reconcileLL(state, (toArray(input) as Node[]).map(get))
-              else {
+                if (!cache) {
+                  for (const change of state.changes) {
+                    if (change.kind === 'remove') {
+                      for (const node of change.nodes)
+                        evict((node as Tagged)[LL_ORIGIN])
+                    }
+                  }
+                }
+              } else {
                 if (from) {
                   hooks.onClear?.(state)
                   if (state.size) recordLL(state, { kind: 'clear' })
                 }
-                for (let i = from; i < changes.length; i++)
-                  recordLL(state, mapChange(changes[i]!, get))
+                for (let i = from; i < changes.length; i++) {
+                  const change = changes[i]!
+                  recordLL(state, mapChange(change, get))
+                  if (!cache && change.kind === 'remove') {
+                    for (const origin of change.nodes) evict(origin)
+                  }
+                }
               }
 
               for (const change of state.changes) {
@@ -1325,140 +1301,25 @@ const linkedListDerivations = <Node extends LLNode>(
             },
           )
         } catch (error) {
-          for (const origin of added) models.delete(origin)
+          for (const [origin, node] of saved) {
+            if (node === undefined) models.delete(origin)
+            else models.set(origin, node)
+          }
           throw error
         }
       }, mapName)
       return attachList(target, links, source)
     },
-    reatomFilter: (
-      predicate: ((node: Node) => boolean) | Computed<(node: Node) => boolean>,
-      filterName: string = named(`${name}.reatomFilter`),
-    ): LinkedListSource<Node> => {
-      const links = createLinks('filter ')
-      // Replay against our own copy of the source order. The source links
-      // already describe the final commit and cannot locate an old or removed
-      // anchor. The copy is updated in place, the undo log restores it.
-      const shadowLinks = createLinks('filter source ', links)
-      type Value = LinkedList<Node> & {
-        sourceVersion: number
-        shadow: LinkedList<Node>
-        predicate: (node: Node) => boolean
-      }
-      const target = computed((previous?: Value): Value => {
-        guardList(source)
-        const input = source()
-        const test = isAtom(predicate) ? predicate() : predicate
-        if (
-          previous?.sourceVersion === input.version &&
-          previous.predicate === test
-        )
-          return previous
-        const shadow = previous?.shadow ?? emptyList<Node>(shadowLinks)
-        const bookkeeping = {
-          sourceVersion: input.version,
-          shadow,
-          predicate: test,
-        }
-        return deriveList(links, previous, bookkeeping, (state) => {
-          const isVisible = (node: Node) => containsLL(state, node)
-          const isPassed = (node: Node) => peek(test, node)
-          /** The nearest visible node at or before the source node. */
-          const visibleAt = (node: Node | null): Node | null => {
-            while (node && !isVisible(node))
-              node = node[shadowLinks.LL_PREV] as Node | null
-            return node
-          }
-
-          const changes =
-            previous?.predicate === test &&
-            changesSince(previous.sourceVersion, input)
-          if (!changes) {
-            const nodes = toArray(input) as Node[]
-            replayLL(shadow, { kind: 'clear' })
-            replayLL(shadow, { kind: 'insert', nodes, after: null })
-            return reconcileLL(state, nodes.filter(isPassed))
-          }
-          for (const change of changes) {
-            switch (change.kind) {
-              case 'insert': {
-                const after = visibleAt(change.after)
-                replayLL(shadow, change)
-                const nodes = change.nodes.filter(isPassed)
-                if (nodes.length)
-                  recordLL(state, { kind: 'insert', nodes, after })
-                break
-              }
-              case 'remove':
-              case 'move': {
-                const nodes = change.nodes.filter(isVisible)
-                replayLL(shadow, change)
-                if (!nodes.length) break
-                if (change.kind === 'remove')
-                  recordLL(state, { kind: 'remove', nodes })
-                else {
-                  const after = visibleAt(change.after)
-                  if (nodes[0]![links.LL_PREV] !== after)
-                    recordLL(state, { kind: 'move', nodes, after })
-                }
-                break
-              }
-              case 'swap': {
-                const { a, b } = change
-                replayLL(shadow, change)
-                if (isVisible(a) && isVisible(b)) recordLL(state, change)
-                else if (isVisible(a) || isVisible(b)) {
-                  const node = isVisible(a) ? a : b
-                  const after = visibleAt(
-                    node[shadowLinks.LL_PREV] as Node | null,
-                  )
-                  if (node[links.LL_PREV] !== after)
-                    recordLL(state, { kind: 'move', nodes: [node], after })
-                }
-                break
-              }
-              case 'clear':
-                replayLL(shadow, change)
-                if (state.size) recordLL(state, change)
-                break
-            }
-          }
-        })
-      }, filterName)
-      return attachList(target, links, source)
-    },
-    reatomReduce: <T>(
-      options: LinkedListReduceOptions<Node, T>,
-      reduceName: string = named(`${name}.reatomReduce`),
-    ) => {
-      type Value = { state: T; version: number; sourceVersion: number }
-      return computed((previous?: Value): Value => {
-        guardList(source)
-        const input = source()
-        if (previous?.sourceVersion === input.version) return previous
-        const changes = changesSince(previous?.sourceVersion, input)
-        let state: T
-        if (!changes)
-          state = peek(
-            options.rebuild,
-            previous ? previous.state : peek(options.init),
-            input,
-          )
-        else {
-          state = previous!.state
-          for (const change of changes)
-            state = peek(options.apply, state, change, input)
-        }
-        if (previous && state === previous.state) {
-          previous.sourceVersion = input.version
-          return previous
-        }
-        return {
-          state,
-          version: (previous?.version ?? 0) + 1,
-          sourceVersion: input.version,
-        }
-      }, reduceName)
-    },
   }
+}
+
+export {
+  attachList as _attachList,
+  containsLL as _containsLL,
+  createLinks as _createLinks,
+  deriveList as _deriveList,
+  guardList as _guardList,
+  placeChain as _placeChain,
+  reconcileLL as _reconcileLL,
+  recordLL as _recordLL,
 }

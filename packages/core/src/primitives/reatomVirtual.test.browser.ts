@@ -270,3 +270,38 @@ test.each([26, 36])(
     }
   },
 )
+
+test('identity anchoring preserves DOM pixels through prepend and latest user scroll', async () => {
+  const { rows, virtual, scroller, content, dispose } = mountList(1000, ROW)
+  virtual.scrollTo(4005)
+  await wrap(nextFrames())
+  const visibleTop = () =>
+    Array.from(content.children)
+      .find(
+        (node) => node.textContent === String(virtual.captureAnchor()!.item.id),
+      )!
+      .getBoundingClientRect().top - scroller.getBoundingClientRect().top
+  expect(visibleTop()).toBe(-5)
+  rows.set([{ id: -1 }, { id: -2 }, ...rows()])
+  await wrap(nextFrames())
+  expect(scroller.scrollTop).toBe(4045)
+  expect(virtual.captureAnchor()!.item.id).toBe(200)
+  expect(visibleTop()).toBe(-5)
+  expect(content.children.length).toBeLessThanOrEqual(10)
+
+  scroller.scrollTop = 5007
+  scroller.dispatchEvent(new Event('scroll'))
+  const latest = virtual.captureAnchor()!.item
+  rows.set([{ id: -3 }, ...rows()])
+  await wrap(nextFrames())
+  expect(scroller.scrollTop).toBe(5027)
+  expect(virtual.captureAnchor()!.item).toBe(latest)
+  expect(visibleTop()).toBe(-7)
+  expect(content.children.length).toBeLessThanOrEqual(10)
+
+  dispose()
+  const offset = scroller.scrollTop
+  rows.set([{ id: -4 }, ...rows()])
+  await wrap(nextFrames())
+  expect(scroller.scrollTop).toBe(offset)
+})

@@ -187,3 +187,39 @@ model allocations.
   positional cursor fallback costs remain.
 - Follow-ups: bounded-neighbourhood relabeling/predecessor indexes only if measured
   workloads justify their additional structure.
+
+
+# Optional linked-list derivations
+
+## Constraints and audit
+
+“Move reatomFilter and reatomReduce to separate methods” and improve tree-shaking.
+The methods were installed by every root, mapped, and filtered source. Callers
+include core runtime/type tests, JSX list tests, the admin timeline and its
+benchmark. Filtering still returns a source with membership, ordering and mapping;
+reduction still returns a computed `{ state, version }`.
+
+## Directions and decision
+
+1. Keep attached methods in separate files. Rejected: the list factory still
+   references both implementations, preventing dead-code elimination.
+2. Add opt-in extensions. Rejected: each caller must install methods before use.
+3. Export standalone factories. Chosen: `reatomFilter(source, predicate, name?)`
+   and `reatomReduce(source, options, name?)` reuse existing computed values and
+   linked-list operations without a registration protocol or new runtime.
+
+Native array filtering/reduction would copy and scan the whole source on each
+change. These factories retain the existing incremental algorithms. Shared
+intrusive-list operations remain in the list module, with internal `_` exports;
+the list module never imports either optional factory. The fold options type
+lives beside the fold. No compatibility wrapper keeps the old methods reachable.
+
+## Verification
+
+On 2026-12-06, Node 24.21.0 and esbuild 0.28.0 bundled consumers of the built ESM
+package: exporting only `reatomLinkedList` omitted both optional implementations;
+exporting it with `reatomFilter` retained filtering and omitted reduction.
+This checks actual output, rather than relying on source-file boundaries.
+Existing runtime and type tests exercise inferred node/accumulator types,
+composition, replay, batching guards and rollback. Calls and canonical references
+use the standalone factories. No algorithm or predicate tracking semantics changed.

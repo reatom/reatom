@@ -773,7 +773,7 @@ Every structural method records a change: `create`, `createMany`, `insertMany(no
 Root, mapped, and filtered lists share readonly chaining methods. A `reatomMap`
 keeps one model per origin while the map lives, so a row hidden by a filter and shown again is
 the same live element, with its DOM state and handlers:
-`list.reatomMap(toState).reatomFilter(test).reatomMap(toView)`. A virtual window,
+`reatomFilter(list.reatomMap(toState), test).reatomMap(toView)`. A virtual window,
 `reatomVirtual(models, options).reatomMap(render)`, does not cache: it renders
 fresh DOM for rows that come back into the window.
 

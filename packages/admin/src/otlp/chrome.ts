@@ -8,9 +8,11 @@ import {
   peek,
   reatomBoolean,
   reatomForm,
+  reatomReduce,
   wrap,
 } from '@reatom/core'
 
+import { reatomCausalTimeline } from '../causal/model'
 import {
   ADMIN_GANTT_OVERSCAN,
   ADMIN_GANTT_ROW_HEIGHT,
@@ -19,12 +21,20 @@ import {
   reatomGantt,
   reatomGanttRecordSelection,
 } from '../gantt'
+import type { AdminMcpFilter } from '../mcp/types.ts'
 import { ADMIN_FRAME } from '../root'
+import type { FilterMode } from '../types.ts'
+import type { AnalyticsSession } from './analytics.ts'
 import {
+  reatomOtlpAnalytics,
+  type AnalyticsScopeFocus,
+  type OtlpTimelineUnit,
+} from './analyticsModel.ts'
+import {
+  FEED_RENDER_LIMIT,
   buildLastWriteStateTree,
   buildRecordBuckets,
   causeRailNodes,
-  FEED_RENDER_LIMIT,
   groupRecordsByStart,
   recordHistory,
   recordTimeRange,
@@ -33,43 +43,34 @@ import {
   type OtlpGraphDirection,
   type OtlpStateNode,
 } from './bind.ts'
-import { fetchClickHouseExport } from './clickhouse.ts'
 import {
+  buildCalculatorIndex,
   parseCalculator,
   parseFilterCalculator,
-  buildCalculatorIndex,
 } from './calculator.ts'
+import { fetchClickHouseExport } from './clickhouse.ts'
 import {
   applyFilterMode,
   candidateRecords,
   filteredRecords,
+  hasActiveFilter,
   highlightedRecordIds,
   recordMatches,
-  hasActiveFilter,
 } from './filter.ts'
 import {
   isAbortOrSuspense,
   isInProgressRecord,
   syncInProgressRecords,
 } from './inProgress.ts'
-import { mountLogIds, isMountLog } from './mount.ts'
-import { reatomCausalTimeline } from '../causal/model'
 import {
   reatomOtlpStore,
+  type AdminReatomKind,
   type AdminRecord,
   type AdminRecordKind,
-  type AdminReatomKind,
   type OtlpStoreOptions,
 } from './ingest.ts'
-import type { AdminMcpFilter } from '../mcp/types.ts'
-import type { FilterMode } from '../types.ts'
+import { isMountLog, mountLogIds } from './mount.ts'
 import { reatomInvestigationSessions } from './sessionsModel.ts'
-import type { AnalyticsSession } from './analytics.ts'
-import {
-  reatomOtlpAnalytics,
-  type AnalyticsScopeFocus,
-  type OtlpTimelineUnit,
-} from './analyticsModel.ts'
 
 const PREFIX = '_Admin.otlp'
 
@@ -560,9 +561,10 @@ function reatomOtlpAdminModel(options: OtlpAdminOptions) {
     },
     `${PREFIX}.gantt`,
   )
-  const hookFrames = store.recordList.reatomReduce<ReadonlySet<string>>(
+  const hookFrames = reatomReduce(
+    store.recordList,
     {
-      init: () => new Set(),
+      init: (): ReadonlySet<string> => new Set(),
       apply: (previous, change, state) => {
         if (change.kind === 'insert') {
           const hooks = change.nodes.filter(

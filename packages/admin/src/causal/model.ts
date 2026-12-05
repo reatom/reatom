@@ -6,6 +6,7 @@ import {
   effect,
   peek,
   reatomBoolean,
+  reatomFilter,
   reatomLinkedList,
   reatomVirtual,
   type Atom,
@@ -22,22 +23,22 @@ import {
   type reatomOtlpStore,
 } from '../otlp/ingest'
 import {
-  buildCausalGraph,
-  appendCausalGraph,
-  causalAppendIndex,
-  layoutCausalLanes,
-  appendCausalLanes,
-  projectCausalEdges,
-  type CausalEvent,
-  type CausalGraph,
-  type CausalEdge,
-  type CausalLanes,
-} from './graph'
-import {
   groupCausalBuses,
   layoutCausalBuses,
   type CausalBusLayout,
 } from './buses'
+import {
+  appendCausalGraph,
+  appendCausalLanes,
+  buildCausalGraph,
+  causalAppendIndex,
+  layoutCausalLanes,
+  projectCausalEdges,
+  type CausalEdge,
+  type CausalEvent,
+  type CausalGraph,
+  type CausalLanes,
+} from './graph'
 
 export const CAUSAL_ROW_HEIGHT = 26
 
@@ -134,7 +135,7 @@ export function reatomCausalTimeline(
       return (!scope || scope(record)) && test(record)
     }
   }, `${name}.predicate`)
-  const visible = ordered.reatomFilter(prepared, `${name}.visible`)
+  const visible = reatomFilter(ordered, prepared, `${name}.visible`)
   const rangeCache = atom(
     () => ({ version: -1, content: -1, value: null as GanttTime | null }),
     `${name}._range`,
