@@ -1,6 +1,7 @@
 import { describe, expect, expectTypeOf, test } from 'test'
 
 import { _read, atom, computed, notify } from '../core'
+import { isMap } from '../utils'
 import { isCausedBy } from './isCausedBy'
 import { reatomLens } from './reatomLens'
 
@@ -60,7 +61,7 @@ describe('runtime', () => {
     expect(valueAtom()).toBe('value2')
     expect(mapAtom().get('key1')).toBe('value2')
     expect(mapAtom()).not.toBe(initialParent)
-    expect(mapAtom() instanceof Map).toBe(true)
+    expect(isMap(mapAtom())).toBe(true)
   })
 
   test('should track parent changes', () => {

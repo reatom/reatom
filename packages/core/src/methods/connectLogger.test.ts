@@ -1,6 +1,6 @@
 import { expect, test, vi } from 'test'
 
-import { sleep, wrap } from '..'
+import { isError, sleep, wrap } from '..'
 import {
   action,
   atom,
@@ -182,9 +182,7 @@ test('an action that throws is logged with its error', () => {
   expect(errorSpy).not.toHaveBeenCalled()
   expect(titles.filter((title) => title.includes(' failing '))).toHaveLength(1)
   expect(
-    logged.some(
-      (value) => value instanceof Error && value.message === 'failed',
-    ),
+    logged.some((value) => isError(value) && value.message === 'failed'),
   ).toBe(true)
 })
 

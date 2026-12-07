@@ -3,7 +3,7 @@ import { _read, computed, context, named, top } from '../core'
 import { withAbort } from '../extensions'
 import { withDynamicSubscription } from '../extensions/withDynamicSubscription'
 import type { Unsubscribe } from '../utils'
-import { isAbort } from '../utils'
+import { isAbort, isPromise } from '../utils'
 import { getCalls } from './ifChanged'
 import { memo } from './memo'
 
@@ -81,10 +81,9 @@ export let effect = <T>(cb: () => T, name?: string) => {
     }
 
     let res = cb()
-    if (res instanceof Promise) {
+    if (isPromise(res)) {
       res.catch((error) => {
-        // throw unhandled error
-        if (!isAbort(error) && !(error instanceof Promise)) throw error
+        if (!isAbort(error) && !isPromise(error)) throw error
       })
     }
 

@@ -16,6 +16,7 @@ import {
   isCausedBy,
   isFieldArrayAtom,
   isFieldAtom,
+  isPromise,
   isRec,
   named,
   withAbort,
@@ -618,7 +619,7 @@ export function reatomForm<
       return result
     }
 
-    return validation instanceof Promise
+    return isPromise(validation)
       ? validation.then(wrap(placeErrors))
       : placeErrors(validation)
   }, `${name}.triggerSchemaValidation`).extend(withAbort())
@@ -636,8 +637,9 @@ export function reatomForm<
 
     if (schema) {
       const promise = triggerSchemaValidation()
-      const schemaValidationResult =
-        promise instanceof Promise ? await wrap(promise) : promise
+      const schemaValidationResult = isPromise(promise)
+        ? await wrap(promise)
+        : promise
       if (schemaValidationResult.issues)
         throw new Error(
           schemaValidationResult.issues[0]?.message ?? 'Unknown schema error',
@@ -650,7 +652,7 @@ export function reatomForm<
 
     if (validateBeforeSubmit) {
       const promise = validateBeforeSubmit(state)
-      if (promise instanceof Promise) await wrap(promise)
+      if (isPromise(promise)) await wrap(promise)
     }
 
     return state

@@ -1471,6 +1471,7 @@ Core
 - **bind** for lightweight context binding
 - **context**, **clearStack**, **mock**, **anonymizeNames** for isolation and testing
 - **isAtom**, **isAction**, **isComputed**, **isConnected**, **named** for introspection
+- **isPromise**, **isError**, **isMap**, **isSet**, **isDate**, **isRegExp**, **isAbortController**, **isReatomAbortController**, **isAtomInitState**, **isElement**, **queueMicrotask** — constructor checks and a captured `queueMicrotask` for notify / abort scheduling (`isPromise(value)` instead of `value instanceof Promise`). `isPromise` accepts both the current-realm `Promise` (including zone.js `ZoneAwarePromise`) and a native / cross-realm promise via `Object.prototype.toString`. **wrap** does not use that `queueMicrotask` or `new Promise`: it constructs and schedules with the built-in Promise from `Object.getPrototypeOf((async () => {})()).constructor`, so `await wrap(...)` stays same-brand after zone.js replaces `window.Promise`.
 
 Extensions
 

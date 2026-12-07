@@ -63,6 +63,8 @@ typings/
 #
 .DS_Store
 dist/
+dist-old/
+dist-next/
 .cache/
 build/
 .idea/

@@ -16,6 +16,7 @@ import { memoKey } from '../methods/memo'
 import { peek } from '../methods/peek'
 import {
   type Fn,
+  isPromise,
   noop,
   random,
   type Rec,
@@ -201,7 +202,7 @@ export const reatomPersist = <Snapshot = unknown, Options extends Rec = {}>(
 
           let recOrPromise = storage.get({ ...options, cache })
 
-          if (recOrPromise instanceof Promise) {
+          if (isPromise(recOrPromise)) {
             return recOrPromise
               .then(
                 bind((rec) => {
@@ -235,7 +236,7 @@ export const reatomPersist = <Snapshot = unknown, Options extends Rec = {}>(
         try {
           cache.set(options.key, rec)
           const result = storage.set({ ...options, cache }, rec)
-          return result instanceof Promise ? result.catch(handleError) : result
+          return isPromise(result) ? result.catch(handleError) : result
         } catch (error) {
           handleError(error)
           /* ignore */
@@ -245,7 +246,7 @@ export const reatomPersist = <Snapshot = unknown, Options extends Rec = {}>(
         try {
           cache.delete(options.key)
           const result = storage.clear?.({ ...options, cache })
-          return result instanceof Promise ? result.catch(handleError) : result
+          return isPromise(result) ? result.catch(handleError) : result
         } catch (error) {
           handleError(error)
           /* ignore */
@@ -334,7 +335,7 @@ export const reatomPersist = <Snapshot = unknown, Options extends Rec = {}>(
           if (schema) {
             const validation = schema['~standard'].validate(state)
 
-            if (validation instanceof Promise) {
+            if (isPromise(validation)) {
               throw new ReatomError('Async validation is not supported')
             }
 
@@ -379,11 +380,11 @@ export const reatomPersist = <Snapshot = unknown, Options extends Rec = {}>(
               let previous = ref.persistRecord
               ref.persistRecord = persistRecord
 
-              if (persistRecord instanceof Promise) {
+              if (isPromise(persistRecord)) {
                 persistRecord.then(bind(revalidate, frame.root.frame))
               } else if (persistRecord) {
                 frame.state = fromPersistRecord(persistRecord, frame.state)
-              } else if (previous != null && !(previous instanceof Promise)) {
+              } else if (previous != null && !isPromise(previous)) {
                 frame.state = ref.initState
               }
             }
@@ -404,13 +405,13 @@ export const reatomPersist = <Snapshot = unknown, Options extends Rec = {}>(
           target.extend(
             withInit(function withInitPersist(state) {
               let persistRecord = storageAtom().get(getOptions)
-              if (persistRecord instanceof Promise) {
+              if (isPromise(persistRecord)) {
                 persistRecord.then(
                   bind(() => {
                     let resolved = storageAtom().get(getOptions)
                     if (
                       resolved &&
-                      !(resolved instanceof Promise) &&
+                      !isPromise(resolved) &&
                       Object.is(peek(target), state)
                     ) {
                       _set(target, (current: AtomState<Target>) =>

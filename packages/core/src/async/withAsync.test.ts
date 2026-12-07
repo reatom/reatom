@@ -290,3 +290,19 @@ test('atom retry works without cacheParams', async () => {
   expect(onFulfill).toHaveBeenCalledTimes(2)
   expect(catalog.list.error()).toBeUndefined()
 })
+
+test('withAsync accepts a promise that is not instanceof Promise', async () => {
+  let foreignPromise = {
+    then(resolve: (value: number) => void) {
+      resolve(1)
+    },
+    [Symbol.toStringTag]: 'Promise',
+  }
+
+  let run = action(
+    () => foreignPromise as Promise<number>,
+    'foreignPromise',
+  ).extend(withAsync())
+
+  expect(await wrap(run())).toBe(1)
+})

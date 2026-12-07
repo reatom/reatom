@@ -2,12 +2,13 @@ import type { Atom, AtomLike, AtomState, Computed, Ext } from '../core'
 import {
   _createGlobal,
   _set,
-  AtomInitState,
   bind,
   createAtom,
+  isAtomInitState,
   top,
   withMiddleware,
 } from '../core'
+import { isPromise } from '../utils'
 import { wrap } from '../methods'
 import { withInit } from './withInit'
 
@@ -51,7 +52,7 @@ export let settled = <Result, Fallback = undefined>(
   promise: Result | Promise<Result>,
   fallback?: Fallback,
 ): Result | Fallback => {
-  if (promise instanceof Promise === false) return promise
+  if (!isPromise(promise)) return promise
 
   let settled = SUSPENSE.get(promise)
   if (!settled) {
@@ -136,7 +137,7 @@ export let withSuspense =
           computed: (state) => {
             let promise = target()
 
-            if (promise instanceof Promise === false) return promise
+            if (!isPromise(promise)) return promise
 
             let result = settled(promise, promise)
             if (result === promise) {
@@ -298,8 +299,8 @@ export let withSuspenseInit: {
               return next(...params)
             } catch (error) {
               if (
-                error instanceof Promise &&
-                initState instanceof AtomInitState &&
+                isPromise(error) &&
+                isAtomInitState(initState) &&
                 frame.state === undefined
               ) {
                 frame.state = initState
@@ -316,14 +317,14 @@ export let withSuspenseInit: {
         try {
           result = cb ? cb(initState, ...params) : initState
         } catch (thrown: unknown) {
-          if (thrown instanceof Promise) {
+          if (isPromise(thrown)) {
             result = thrown
           } else {
             throw thrown
           }
         }
 
-        if (result instanceof Promise) {
+        if (isPromise(result)) {
           throw result.then(
             bind((value) => {
               _set(target, () => value)

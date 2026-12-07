@@ -7,7 +7,7 @@ import type {
 } from '../primitives/reatomLinkedList'
 import { isLinkedListAtom } from '../primitives/reatomLinkedList'
 import type { Rec } from '../utils'
-import { isRec } from '../utils'
+import { isMap, isRec, isSet } from '../utils'
 
 type Primitive = string | number | boolean | null | undefined
 // eslint-disable-next-line @typescript-eslint/no-unsafe-function-type
@@ -94,13 +94,13 @@ export const deatomize = <Value>(value: Value): Deatomize<Value> => {
     return res as any
   }
 
-  if (value instanceof Map) {
+  if (isMap(value)) {
     const res = new Map()
     for (const [k, v] of value) res.set(k, deatomize(v))
     return res as any
   }
 
-  if (value instanceof Set) {
+  if (isSet(value)) {
     const res = new Set()
     for (const v of value) res.add(deatomize(v))
     return res as any

@@ -2,6 +2,7 @@ import type { Action } from '../core'
 import type { Ext } from '../core'
 import { withActionMiddleware } from '../core'
 import { wrap } from '../methods'
+import { isPromise } from '../utils'
 
 /**
  * Creates a mixin that retries an async action when it fails coz of a
@@ -32,7 +33,7 @@ export let withSuspenseRetry = <
       try {
         return await wrap(next(...params))
       } catch (error) {
-        if (error instanceof Promise) {
+        if (isPromise(error)) {
           await wrap(error)
         } else {
           throw error

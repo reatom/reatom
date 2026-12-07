@@ -402,7 +402,33 @@ const testComputers = setupComputersTest({
   //   return (i) => store.dispatch(a.entry(i))
   // },
   async reatom({ listener, startCreation, endCreation }) {
-    const { atom, computed, notify } = await import('../dist')
+    const { atom, computed, notify } =
+      (await import('../dist-old/index.js')) as typeof import('../dist')
+
+    startCreation()
+
+    const entry = atom(0, '')
+    const a = computed(() => entry(), '')
+    const b = computed(() => a() + 1, '')
+    const c = computed(() => a() + 1, '')
+    const d = computed(() => b() + c(), '')
+    const e = computed(() => d() + 1, '')
+    const f = computed(() => d() + e(), '')
+    const g = computed(() => d() + e(), '')
+    const h = computed(() => f() + g(), '')
+
+    h.subscribe(listener)
+
+    endCreation()
+
+    return (v: number) => {
+      entry.set(v)
+      notify()
+    }
+  },
+  async reatomNext({ listener, startCreation, endCreation }) {
+    const { atom, computed, notify } =
+      (await import('../dist-next/index.js')) as typeof import('../dist')
 
     startCreation()
 

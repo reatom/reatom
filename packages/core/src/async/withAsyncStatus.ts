@@ -15,7 +15,7 @@ import { withComputed } from '../extensions'
 import { cacheVar } from '../extensions/withCache'
 import { withMemo } from '../extensions/withMemo'
 import { getCalls, memoKey } from '../methods'
-import { isAbort } from '../utils'
+import { isAbort, isError, isPromise } from '../utils'
 import type { AsyncDataExt } from './withAsyncData'
 import type {
   AsyncStatus,
@@ -28,7 +28,7 @@ import type {
 export * from './withAsyncStatus.types'
 
 const toError = (value: unknown): Error =>
-  value instanceof Error ? value : new Error(String(value))
+  isError(value) ? value : new Error(String(value))
 
 /**
  * Atom that tracks the detailed status of async operations. Provides boolean
@@ -177,9 +177,7 @@ export const withAsyncStatus =
 
     const getStatusError = (rejection?: unknown) =>
       getErrorValue() ??
-      (rejection != null &&
-      !isAbort(rejection) &&
-      !(rejection instanceof Promise)
+      (rejection != null && !isAbort(rejection) && !isPromise(rejection)
         ? toError(rejection)
         : undefined)
 
@@ -224,7 +222,7 @@ export const withAsyncStatus =
           isAction(target)
             ? getCalls(target).map((call) => call.payload)
             : [(target as Computed)()]
-        ).filter((promise) => promise instanceof Promise)
+        ).filter((promise) => isPromise(promise))
 
         const targetFrame = _read(target)
         const cacheState = targetFrame && cacheVar.first(targetFrame)
