@@ -5,6 +5,7 @@ import { catalog } from 'test'
 
 import { wrap } from '../methods'
 import { type AbortError, isAbort, sleep } from '../utils'
+import { action } from './action'
 import { clearStack, context } from './atom'
 
 clearStack()
@@ -41,5 +42,33 @@ describe('context.reset', () => {
       const error = await wrappedPromise.catch((e) => e)
       expect(isAbort(error)).toBe(true)
       expect((error as AbortError).message).includes('context reset')
+    }))
+
+  test('wrap abort inside an action', async () =>
+    root.run(async () => {
+      const load = action(async () => {
+        await wrap(sleep(10))
+        return 'landed in a dropped store'
+      }, 'load')
+      const promise = load()
+
+      context.reset()
+
+      const error = await promise.catch((e) => e)
+      expect(isAbort(error)).toBe(true)
+      expect((error as AbortError).message).includes('context reset')
+    }))
+
+  test('wrapped callback abort inside an action', () =>
+    root.run(() => {
+      const listen = action(
+        () => wrap(() => 'ran in a dropped store'),
+        'listen',
+      )
+      const callback = listen()
+
+      context.reset()
+
+      expect(callback).toThrow('context reset')
     }))
 })
