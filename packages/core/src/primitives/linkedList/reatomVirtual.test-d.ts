@@ -1,6 +1,6 @@
 import { expectTypeOf, test } from 'test'
 
-import { atom, computed } from '../core'
+import { atom, computed } from '../../core'
 import type { LLNode } from './reatomLinkedList'
 import { reatomLinkedList } from './reatomLinkedList'
 import type { ViewAtom } from './reatomView'

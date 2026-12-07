@@ -121,10 +121,8 @@ const mountRowsApp = (rows: RowsList) => {
 }
 
 const fillRows = (rows: RowsList, count: number) => {
-  rows.batch(() => {
-    rows.clear()
-    rows.createMany(buildRowParams(count))
-  })
+  rows.clear()
+  rows.createMany(buildRowParams(count))
 }
 
 /**

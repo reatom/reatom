@@ -4,8 +4,8 @@ import type {
   LinkedList,
   LinkedListSource,
   LLNode,
-} from '../primitives/reatomLinkedList'
-import { isLinkedListAtom } from '../primitives/reatomLinkedList'
+} from '../primitives/linkedList'
+import { isLinkedListAtom } from '../primitives/linkedList'
 import type { Rec } from '../utils'
 import { isRec } from '../utils'
 

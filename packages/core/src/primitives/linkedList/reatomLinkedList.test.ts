@@ -1,16 +1,16 @@
 import { describe, expect, subscribe, test, vi } from 'test'
 
-import { atom, computed, isAtom, isConnected, notify } from '../core'
-import { withChangeHook } from '../extensions'
-import { deatomize, isCausedBy } from '../methods'
-import { createMemStorage, reatomPersist } from '../persist'
+import { atom, computed, isAtom, isConnected, notify } from '../../core'
+import { withChangeHook } from '../../extensions'
+import { deatomize, isCausedBy } from '../../methods'
+import { createMemStorage, reatomPersist } from '../../persist'
 import type {
   LinkedListSymbols,
   LL_NEXT,
   LL_PREV,
   LLNode,
 } from './reatomLinkedList'
-import { reatomLinkedList, toArray } from './reatomLinkedList'
+import { changesSince, reatomLinkedList, toArray } from './reatomLinkedList'
 
 const validateIntegrity = <T extends LLNode>(
   head: T | null,
@@ -150,56 +150,48 @@ test('should respect node keys even if it is an atom', () => {
   expect(track.mock.lastCall?.[0]).toEqual(['0', '2'])
 })
 
-test('should correctly handle batching and cause tracking', () => {
+test('should track cause for sequential mutations and chain them in one tick', () => {
   const callCause = vi.fn(() =>
-    isCausedBy(list.create)
-      ? 'create'
-      : isCausedBy(list.batch)
-        ? 'batch'
-        : 'unknown',
+    isCausedBy(list.create) ? 'create' : 'unknown',
   )
 
   const list = reatomLinkedList(() => ({})).extend(withChangeHook(callCause))
+  const before = list()
 
   list.create()
+  const middle = list()
+  list.create()
+  expect(changesSince(before.version, list())).toHaveLength(2)
+
   notify()
   expect(callCause).toReturnWith('create')
-
-  list.batch(() => {
-    list.create()
-    list.create()
-  })
-
-  notify()
-  expect(callCause).toReturnWith('batch')
+  expect(middle.changes).toEqual([])
+  expect(changesSince(before.version, list())).toBeNull()
 })
 
-test('should find nodes from the in-progress state inside batch', () => {
+test('should find nodes from the live state across sequential mutations', () => {
   const list = reatomLinkedList((id: string) => ({ id }))
   const a = list.create('a')
   const b = list.create('b')
 
-  list.batch(() => {
-    list.remove(a)
-    expect(list.find((node) => node.id === 'b')).toBe(b)
-    expect(list.find((node) => node === a)).toBeNull()
+  list.remove(a)
+  expect(list.find((node) => node.id === 'b')).toBe(b)
+  expect(list.find((node) => node === a)).toBeNull()
 
-    list.clear()
-    const c = list.create('c')
-    expect(list.find((node) => node === c)).toBe(c)
-    expect(list.find((node) => node === b)).toBeNull()
-  })
+  list.clear()
+  const c = list.create('c')
+  expect(list.find((node) => node === c)).toBe(c)
+  expect(list.find((node) => node === b)).toBeNull()
 
   expect(list.array().map(({ id }) => id)).toEqual(['c'])
 })
 
-test('should track the list for a computed calling find inside batch', () => {
+test('should track the list for a computed calling find', () => {
   const list = reatomLinkedList((id: string) => ({ id }))
   const a = list.create('a')
   const hasA = computed(() => list.find((node) => node.id === 'a') !== null)
 
-  // the first evaluation of the connected computed runs inside the batch
-  const track = list.batch(() => subscribe(hasA))
+  const track = subscribe(hasA)
   expect(track).toHaveBeenLastCalledWith(true)
 
   list.remove(a)
@@ -608,7 +600,7 @@ describe('replacement and empty commits', () => {
     expect(list().size).toBe(current.size + 1)
   })
 
-  test('a batch without changes keeps the committed state', () => {
+  test('no-op mutations keep the committed state', () => {
     const list = reatomLinkedList((n: number) => ({ n }))
     const a = list.create(1)
     const state = list()
@@ -616,7 +608,6 @@ describe('replacement and empty commits', () => {
     const un = list.subscribe(cb)
     cb.mockClear()
 
-    list.batch(() => {})
     list.move(a, null)
     list.removeMany([])
     notify()

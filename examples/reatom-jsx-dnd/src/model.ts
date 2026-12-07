@@ -24,13 +24,11 @@ export const moveUp = action((input: ListElement) => {
 export const count = atom(10, 'count')
 
 export const add = action(() => {
-  list.batch(() => {
-    let target = count()
-    let i = 0
-    while (i++ < target) {
-      list.create(i.toString())
-    }
-  })
+  let target = count()
+  let i = 0
+  while (i++ < target) {
+    list.create(i.toString())
+  }
 
   count.set(10)
 }, 'add')

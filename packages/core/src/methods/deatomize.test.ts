@@ -2,7 +2,7 @@ import { describe, expect, expectTypeOf, test } from 'test'
 
 import { atom, computed } from '../core'
 import { reatomEnum } from '../primitives/reatomEnum'
-import { reatomLinkedList } from '../primitives/reatomLinkedList'
+import { reatomLinkedList } from '../primitives/linkedList'
 import { deatomize } from './deatomize'
 
 describe('runtime', () => {

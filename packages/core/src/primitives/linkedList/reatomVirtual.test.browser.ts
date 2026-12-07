@@ -1,9 +1,9 @@
 import { expect, test } from 'test'
 
-import type { Atom, AtomLike } from '../core'
-import { atom, notify } from '../core'
-import { effect, take, wrap } from '../methods'
-import { rAF } from '../web/rAF'
+import type { Atom, AtomLike } from '../../core'
+import { atom, notify } from '../../core'
+import { effect, take, wrap } from '../../methods'
+import { rAF } from '../../web/rAF'
 import { reatomVirtual } from './reatomVirtual'
 
 const ROW = 20

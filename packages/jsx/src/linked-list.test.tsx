@@ -437,3 +437,33 @@ test('a row shown again through a filter is the same live element', () =>
     expect(clicks).toBe(1)
     element.remove()
   }))
+
+test('multiple same-tick mutations update DOM incrementally without batch()', () =>
+  context.start(async () => {
+    const list = reatomLinkedList((value: number) => <span>{value}</span>)
+    const container = <div>{list}</div>
+    const { unmount } = mount(parent(), container)
+    await wrap(sleep())
+
+    // Clear and populate in the same tick
+    list.clear()
+    const [a, b, c] = list.createMany([[1], [2], [3]])
+    await wrap(sleep())
+    expect(stripJsxCompilerProps(container.innerHTML)).toBe(
+      '<span>1</span><span>2</span><span>3</span>',
+    )
+
+    // Chain remove, move, create, and swap in a single tick
+    list.remove(b!)
+    list.move(c!, null)
+    const d = list.create(4)
+    list.swap(a!, d)
+    await wrap(sleep())
+
+    expect(stripJsxCompilerProps(container.innerHTML)).toBe(
+      '<span>3</span><span>4</span><span>1</span>',
+    )
+    expect([...container.children]).toEqual([c, d, a])
+
+    unmount()
+  }))

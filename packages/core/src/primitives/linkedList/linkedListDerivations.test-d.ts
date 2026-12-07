@@ -1,8 +1,8 @@
 import { expectTypeOf, test } from 'test'
 
-import type { Computed } from '../core'
-import { atom, computed } from '../core'
-import { deatomize, reatomFilter, reatomReduce } from '../methods'
+import type { Computed } from '../../core'
+import { atom, computed } from '../../core'
+import { deatomize, reatomFilter, reatomReduce } from '../../methods'
 import type { LLNode, LinkedListSource } from './reatomLinkedList'
 import { reatomLinkedList } from './reatomLinkedList'
 import { reatomView, type ViewAtom } from './reatomView'

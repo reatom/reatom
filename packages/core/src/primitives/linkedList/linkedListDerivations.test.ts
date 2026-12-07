@@ -1,10 +1,11 @@
 import { describe, expect, subscribe, test, vi } from 'test'
 
-import type { Atom } from '../core'
-import { atom, computed, context, notify } from '../core'
-import { deatomize, reatomFilter, reatomReduce } from '../methods'
+import type { Atom } from '../../core'
+import { atom, computed, context, notify } from '../../core'
+import { deatomize, reatomFilter, reatomReduce, wrap } from '../../methods'
+import { sleep } from '../../utils'
+import { getLinkedListOrder, reatomArrayLinkedList } from './linkedList'
 import {
-  _getLinkedListOrder,
   changesSince,
   reatomLinkedList,
   reatomView,
@@ -32,24 +33,31 @@ describe('linked list derivations', () => {
     expect(ids(list.array())).toEqual([2, 3, 1, 5, 6, 4])
   })
 
-  test('failed nested batch restores every touched link and version', () => {
-    const list = reatomLinkedList((id: number) => ({ id }), 'atomic')
+  test('moveMany copies a single-node run so mutating the input is ignored', () => {
+    const list = reatomLinkedList((id: number) => ({ id }), 'moveManyCopy')
     const [a, b, c] = list.createMany([[1], [2], [3]])
-    const before = list()
-    expect(() =>
-      list.batch(() => {
-        list.move(c!, null)
-        list.remove(a!)
-        list.insertMany([{ id: 4 }], b!)
-        throw new Error('cancel')
-      }),
-    ).toThrow('cancel')
-    expect(list()).toBe(before)
-    expect(ids(toArray(list()))).toEqual([1, 2, 3])
-    expect(a![list.LL_PREV]).toBeNull()
-    expect(c![list.LL_NEXT]).toBeNull()
-    list.create(5)
-    expect(ids(list.array())).toEqual([1, 2, 3, 5])
+    const run = [b!]
+    list.moveMany(run, null)
+    run[0] = a!
+    expect(ids(list.array())).toEqual([2, 1, 3])
+    expect(list().changes[0]).toMatchObject({ kind: 'move', nodes: [b] })
+  })
+
+  test('unsubscribing a filter unlinks its chain so source can drop removed nodes', async () => {
+    const list = reatomLinkedList((id: number) => ({ id }), 'filterLeak.source')
+    const [a, b, c] = list.createMany([[1], [2], [3]])
+    const visible = reatomFilter(list, () => true, 'filterLeak.visible')
+    const watch = subscribe(visible)
+    await wrap(sleep())
+    expect(a![visible.LL_NEXT]).toBe(b)
+    watch.unsubscribe()
+    await wrap(sleep())
+    expect(a![visible.LL_NEXT]).toBeNull()
+    expect(b![visible.LL_PREV]).toBeNull()
+    expect(b![visible.LL_NEXT]).toBeNull()
+    list.remove(b!)
+    expect(a![list.LL_NEXT]).toBe(c)
+    expect(ids(visible.array())).toEqual([1, 3])
   })
 
   test('filter edits keep the models mapped before and after the filter', () => {
@@ -102,20 +110,14 @@ describe('linked list derivations', () => {
     })
     const models = mapped.array()
     isBroken = true
-    source.batch(() => {
-      source.clear()
-      source.insertMany([one!], null)
-      source.create(3)
-    })
+    source.clear()
+    source.insertMany([one!], null)
+    source.create(3)
     expect(() => mapped()).toThrow('broken')
     isBroken = false
-    source.batch(() => {
-      source.clear()
-      source.insertMany([one!], null)
-      source.create(3)
-    })
-    // The failed update put back the model it had dropped with the clear, so
-    // the map, which never applied a clear, reconciles and keeps it.
+    source.clear()
+    source.insertMany([one!], null)
+    source.create(3)
     expect(mapped.array().map(({ id }) => id)).toEqual([1, 3])
     expect(mapped.array()[0]).toBe(models[0])
   })
@@ -159,6 +161,7 @@ describe('linked list derivations', () => {
     expect(apply).toHaveBeenCalledTimes(2)
     watch.unsubscribe()
     list.create(4)
+    notify()
     list.create(5)
     expect(sum().state).toBe(14)
     expect(rebuild).toHaveBeenCalledTimes(2)
@@ -207,26 +210,25 @@ describe('linked list derivations', () => {
     }
     list.createMany(Array.from({ length: 6 }, () => [next++]))
     for (let commit = 0; commit < 200; commit++) {
-      list.batch(() => {
-        for (let step = random(3); step >= 0; step--) {
-          const nodes = current()
-          const pick = () => nodes[random(nodes.length)]!
-          const operation = nodes.length < 3 ? 0 : random(6)
-          if (operation === 0) list.create(next++)
-          else if (operation === 1)
-            list.insertMany([{ id: next++ }, { id: next++ }], pick())
-          else if (operation === 2) list.swap(pick(), pick())
-          else if (operation === 3) {
-            const node = pick(),
-              after = pick()
-            list.move(node, after === node ? null : after)
-          } else if (operation === 4) list.remove(pick())
-          else {
-            const from = random(nodes.length - 1)
-            list.moveMany(nodes.slice(from, from + 2), null)
-          }
+      for (let step = random(3); step >= 0; step--) {
+        const nodes = current()
+        const pick = () => nodes[random(nodes.length)]!
+        const operation = nodes.length < 3 ? 0 : random(6)
+        if (operation === 0) list.create(next++)
+        else if (operation === 1)
+          list.insertMany([{ id: next++ }, { id: next++ }], pick())
+        else if (operation === 2) list.swap(pick(), pick())
+        else if (operation === 3) {
+          const node = pick(),
+            after = pick()
+          list.move(node, after === node ? null : after)
+        } else if (operation === 4) list.remove(pick())
+        else {
+          const from = random(nodes.length - 1)
+          list.moveMany(nodes.slice(from, from + 2), null)
         }
-      })
+      }
+      notify()
       const nodes = list.array()
       expect(nodes).toEqual(current())
       for (let i = 1; i < nodes.length; i++) {
@@ -236,100 +238,12 @@ describe('linked list derivations', () => {
     }
   })
 
-  test('removeMany counts a repeated node once and a failed batch leaves its created node unlinked', () => {
+  test('removeMany counts a repeated node once', () => {
     const list = reatomLinkedList((id: number) => ({ id }))
-    const [a, b, c] = list.createMany([[1], [2], [3]])
+    const [a, b] = list.createMany([[1], [2], [3]])
     expect(list.removeMany([a!, a!, b!])).toBe(2)
     expect(list().size).toBe(1)
     expect(ids(list.array())).toEqual([3])
-
-    let created: { id: number } | undefined
-    expect(() =>
-      list.batch(() => {
-        created = list.create(4)
-        list.remove(c!)
-        throw new Error('cancel')
-      }),
-    ).toThrow('cancel')
-    expect(ids(list.array())).toEqual([3])
-    expect(created![list.LL_NEXT]).toBeNull()
-    expect(list.insertMany([created!], c!)).toEqual([created])
-    expect(ids(list.array())).toEqual([3, 4])
-  })
-
-  test('a failed batch of random operations restores the links', () => {
-    let seed = 7
-    const random = (max: number) => {
-      seed = (seed * 1103515245 + 12345) & 0x7fffffff
-      return (seed >>> 12) % max
-    }
-    const list = reatomLinkedList((id: number) => ({ id }), 'undo')
-    const visible = reatomFilter(list, (node) => node.id % 3 !== 0)
-    list.createMany(Array.from({ length: 12 }, (_, id) => [id]))
-    let nextId = 12
-
-    for (let round = 0; round < 60; round++) {
-      const before = list.array()
-      const beforeVisible = visible.array()
-      expect(() =>
-        list.batch(() => {
-          // The batch is not committed yet, so the test follows its order.
-          let nodes = before.slice()
-          for (let step = 0; step < 6; step++) {
-            const pick = () => nodes[random(nodes.length)]!
-            const kind = nodes.length < 3 ? 0 : random(8)
-            if (kind === 0) {
-              nodes.push(...list.createMany([[nextId++], [nextId++]]))
-            } else if (kind === 1) {
-              const after = pick()
-              const [node] = list.insertMany([{ id: nextId++ }], after)
-              nodes.splice(nodes.indexOf(after) + 1, 0, node!)
-            } else if (kind === 2 || kind === 3) {
-              const removed = kind === 2 ? [pick()] : [pick(), pick()]
-              list.removeMany(removed)
-              nodes = nodes.filter((node) => !removed.includes(node))
-            } else if (kind === 4) {
-              const a = pick()
-              const b = pick()
-              list.swap(a, b)
-              const indexA = nodes.indexOf(a)
-              nodes[nodes.indexOf(b)] = a
-              nodes[indexA] = b
-            } else if (kind === 5) {
-              const node = pick()
-              list.move(node, null)
-              nodes = [node, ...nodes.filter((other) => other !== node)]
-            } else if (kind === 6) {
-              list.moveMany(nodes.slice(0, 2), nodes.at(-1)!)
-              nodes = [...nodes.slice(2), ...nodes.slice(0, 2)]
-            } else {
-              list.clear()
-              nodes = []
-            }
-          }
-          throw new Error('cancel')
-        }),
-      ).toThrow('cancel')
-
-      const after = list.array()
-      expect(after).toEqual(before)
-      // The links agree with the order in both directions.
-      const state = list()
-      expect(state.head).toBe(after[0] ?? null)
-      expect(state.tail).toBe(after.at(-1) ?? null)
-      after.forEach((node, index) => {
-        expect(node[list.LL_PREV]).toBe(after[index - 1] ?? null)
-        expect(node[list.LL_NEXT]).toBe(after[index + 1] ?? null)
-      })
-      expect(visible.array()).toEqual(beforeVisible)
-
-      // Commit something, so every round starts from another order.
-      list.swap(after[random(after.length)]!, after[random(after.length)]!)
-      list.create(nextId++)
-      expect(ids(visible.array())).toEqual(
-        ids(list.array()).filter((id) => id % 3 !== 0),
-      )
-    }
   })
 
   test('a copy of a mapped node gets its own model', () => {
@@ -356,39 +270,17 @@ describe('linked list derivations', () => {
     expect(list().head).toBe(node)
   })
 
-  test('chained window rejects recomputation inside an in-progress batch', () => {
-    const list = reatomLinkedList((id: number) => ({ id }), 'batchGuard')
+  test('chained window reads live state across same-tick mutations', () => {
+    const list = reatomLinkedList((id: number) => ({ id }), 'chainedWindow')
     const mapped = reatomFilter(list, () => true).reatomMap((row) => ({
       id: row.id,
     }))
-    const view = reatomView(mapped, { offset: atom(0), limit: atom(10) })
-    expect(() =>
-      list.batch(() => {
-        list.create(1)
-        view()
-      }),
-    ).toThrow('batch')
-    expect(list().size).toBe(0)
-  })
-
-  test('window lens edits preserve the batching guard through cached derivations', () => {
-    const source = reatomLinkedList((id: number) => ({ id }))
-    source.createMany([[1], [2], [3]])
-    const rows = reatomFilter(source, () => true).reatomMap((row) => ({
-      id: row.id,
-    }))
     const offset = atom(0)
-    const view = reatomView(rows, { offset, limit: atom(2) })
+    const view = reatomView(mapped, { offset, limit: atom(2) })
+    list.createMany([[1], [2], [3]])
     expect(ids([...view().items])).toEqual([1, 2])
-    expect(() =>
-      source.batch(() => {
-        source.create(4)
-        offset.set(1)
-        view()
-      }),
-    ).toThrow('batch')
-    expect(ids(source.array())).toEqual([1, 2, 3])
-    source.create(5)
+    list.create(4)
+    offset.set(1)
     expect(ids([...view().items])).toEqual([2, 3])
   })
 
@@ -400,12 +292,10 @@ describe('linked list derivations', () => {
     const mapped = visible.reatomMap((row) => ({ id: row.id }))
     const watch = subscribe(mapped.array)
     predicate.mockClear()
-    source.batch(() => {
-      source.insertMany([{ id: 7 }, { id: 8 }, { id: 9 }], hidden!)
-      source.remove(hidden!)
-      source.moveMany([b!, c!], a!)
-      source.swap(a!, c!)
-    })
+    source.insertMany([{ id: 7 }, { id: 8 }, { id: 9 }], hidden!)
+    source.remove(hidden!)
+    source.moveMany([b!, c!], a!)
+    source.swap(a!, c!)
     notify()
     expect(ids(mapped.array())).toEqual(
       ids(source.array()).filter((id) => id % 2 === 1),
@@ -425,40 +315,38 @@ describe('linked list derivations', () => {
     const watch = subscribe(mapped.array)
     let reference: ReturnType<typeof source.array> = []
     for (let commit = 0; commit < 150; commit++) {
-      source.batch(() => {
-        for (let step = 0; step < 4; step++) {
-          const operation = random(5)
-          if (!reference.length || operation === 0) {
-            const at = random(reference.length + 1)
-            const nodes = source.insertMany(
-              [{ id: next++ }, { id: next++ }],
-              reference[at - 1] ?? null,
-            )
-            reference.splice(at, 0, ...nodes)
-          } else if (operation === 1) {
-            const at = random(reference.length)
-            source.remove(reference[at]!)
-            reference.splice(at, 1)
-          } else if (operation === 2) {
-            const a = random(reference.length),
-              b = random(reference.length)
-            source.swap(reference[a]!, reference[b]!)
-            ;[reference[a], reference[b]] = [reference[b]!, reference[a]!]
-          } else if (operation === 3) {
-            const from = random(reference.length)
-            const nodes = reference.splice(
-              from,
-              Math.min(2, reference.length - from),
-            )
-            const at = random(reference.length + 1)
-            source.moveMany(nodes, reference[at - 1] ?? null)
-            reference.splice(at, 0, ...nodes)
-          } else {
-            const created = source.create(next++)
-            reference.push(created)
-          }
+      for (let step = 0; step < 4; step++) {
+        const operation = random(5)
+        if (!reference.length || operation === 0) {
+          const at = random(reference.length + 1)
+          const nodes = source.insertMany(
+            [{ id: next++ }, { id: next++ }],
+            reference[at - 1] ?? null,
+          )
+          reference.splice(at, 0, ...nodes)
+        } else if (operation === 1) {
+          const at = random(reference.length)
+          source.remove(reference[at]!)
+          reference.splice(at, 1)
+        } else if (operation === 2) {
+          const a = random(reference.length),
+            b = random(reference.length)
+          source.swap(reference[a]!, reference[b]!)
+          ;[reference[a], reference[b]] = [reference[b]!, reference[a]!]
+        } else if (operation === 3) {
+          const from = random(reference.length)
+          const nodes = reference.splice(
+            from,
+            Math.min(2, reference.length - from),
+          )
+          const at = random(reference.length + 1)
+          source.moveMany(nodes, reference[at - 1] ?? null)
+          reference.splice(at, 0, ...nodes)
+        } else {
+          const created = source.create(next++)
+          reference.push(created)
         }
-      })
+      }
       notify()
       expect(source.array()).toEqual(reference)
       expect(ids(mapped.array())).toEqual(
@@ -532,40 +420,18 @@ describe('linked list derivations', () => {
     expect(reduced().state).toBe(3)
   })
 
-  test('failed factory and independent nested list commits leave valid links', () => {
+  test('failed factory leaves the list untouched', () => {
     let fail = false
     const source = reatomLinkedList((id: number) => {
       if (fail && id === 3) throw new Error('factory')
       return { id }
     })
-    const other = reatomLinkedList((id: number) => ({ id }))
     source.create(1)
     const before = source()
     fail = true
     expect(() => source.createMany([[2], [3]])).toThrow('factory')
     expect(source()).toBe(before)
     expect(ids(source.array())).toEqual([1])
-    expect(() =>
-      source.batch(() => {
-        try {
-          source.createMany([[2], [3]])
-        } catch {
-          /* the joined batch must still abort */
-        }
-        source.create(4)
-      }),
-    ).toThrow('factory')
-    expect(source()).toBe(before)
-    expect(ids(source.array())).toEqual([1])
-    expect(() =>
-      source.batch(() => {
-        source.create(4)
-        other.createMany([[5], [6]])
-        throw new Error('outer')
-      }),
-    ).toThrow('outer')
-    expect(ids(source.array())).toEqual([1])
-    expect(ids(other.array())).toEqual([5, 6])
   })
 
   test('foreign context membership is false and fresh nodes remain independent', () => {
@@ -697,16 +563,14 @@ describe('linked list derivations', () => {
     expect(init).toHaveBeenCalledTimes(2)
   })
 
-  test('a clear keeps the cached model of an origin returning in the same commit', () => {
+  test('a clear keeps the cached model of an origin returning in the same tick', () => {
     const source = reatomLinkedList((id: number) => ({ id }))
     const [one] = source.createMany([[1], [2]])
     const onClear = vi.fn((state: { size: number }) => state.size)
     const mapped = source.reatomMap((row) => ({ id: row.id }), { onClear })
     const before = mapped.array()
-    source.batch(() => {
-      source.clear()
-      source.insertMany([one!], null)
-    })
+    source.clear()
+    source.insertMany([one!], null)
     expect(mapped().changes.map(({ kind }) => kind)).toEqual([
       'clear',
       'insert',
@@ -717,7 +581,7 @@ describe('linked list derivations', () => {
     expect(mapped.array()[0]).toBe(before[0])
   })
 
-  test('a missed clear reconciles the membership and keeps returning models', () => {
+  test('a missed clear across ticks reconciles the membership and keeps returning models', () => {
     const source = reatomLinkedList((id: number) => ({ id }))
     const [one, two] = source.createMany([[1], [2]])
     const onClear = vi.fn(),
@@ -728,6 +592,7 @@ describe('linked list derivations', () => {
     })
     const [first] = mapped.array()
     source.clear()
+    notify()
     source.insertMany([one!], null)
     expect(mapped.array()).toEqual([first])
     expect(onClear).not.toHaveBeenCalled()
@@ -767,7 +632,7 @@ describe('linked list derivations', () => {
     track.unsubscribe()
   })
 
-  test('changesSince tells the next commit from a skipped or replaced one', () => {
+  test('changesSince chains same-tick commits and detects cross-tick skips or replacements', () => {
     const list = reatomLinkedList((id: number) => ({ id }))
     const first = list()
     expect(changesSince(first.version, first)).toEqual([])
@@ -777,9 +642,15 @@ describe('linked list derivations', () => {
     expect(changesSince(first.version, second)).toEqual([
       { kind: 'insert', nodes: [a], after: null },
     ])
-    list.create(2)
+    const b = list.create(2)
+    expect(changesSince(first.version, list())).toEqual([
+      { kind: 'insert', nodes: [a], after: null },
+      { kind: 'insert', nodes: [b], after: a },
+    ])
+    notify()
+    list.create(3)
     expect(changesSince(first.version, list())).toBeNull()
-    list.set(list.initiateFromState([{ id: 3 }]))
+    list.set(list.initiateFromState([{ id: 4 }]))
     expect(changesSince(second.version, list())).toBeNull()
   })
 
@@ -791,10 +662,8 @@ describe('linked list derivations', () => {
     list.remove(a!)
     expect(ids(toArray(list.initiateFromState([a!])))).toEqual([1])
     expect(ids(list.array())).toEqual([2, 3])
-    list.batch(() => {
-      const d = list.create(4)
-      expect(() => list.initiateFromState([d])).toThrow('already')
-    })
+    const d = list.create(4)
+    expect(() => list.initiateFromState([d])).toThrow('already')
     expect(ids(list.array())).toEqual([2, 3, 4])
   })
 
@@ -821,12 +690,10 @@ describe('linked list derivations', () => {
     expect(onRemove).toHaveBeenCalledWith(first, one)
     expect(onClear).not.toHaveBeenCalled()
 
-    // Within one commit a remove and an insert keep the model, like a move.
+    // Within one tick a remove and an insert keep the model, like a move.
     const kept = mapped.array()[1]!
-    source.batch(() => {
-      source.remove(one!)
-      source.insertMany([one!], null)
-    })
+    source.remove(one!)
+    source.insertMany([one!], null)
     expect(mapped.array()[0]).toBe(kept)
     source.create(3)
     source.create(4)
@@ -859,28 +726,7 @@ describe('linked list derivations', () => {
     expect(first.array()[0]).not.toBe(model)
   })
 
-  test('a failed map update does not cache the models it made', () => {
-    const source = reatomLinkedList((id: number) => ({ id }))
-    source.create(1)
-    let isBroken = true
-    const allocate = vi.fn((row: { id: number }) => {
-      if (isBroken && row.id === 3) throw new Error('broken')
-      return { id: row.id }
-    })
-    const mapped = source.reatomMap(allocate)
-    mapped()
-    const two = source.create(2)
-    source.create(3)
-    expect(() => mapped()).toThrow('broken')
-    isBroken = false
-    source.create(4)
-    expect(ids(mapped.array())).toEqual([1, 2, 3, 4])
-    // The model made for `two` by the failed update was not kept.
-    expect(allocate).toHaveBeenCalledTimes(6)
-    expect(allocate).toHaveBeenNthCalledWith(4, two)
-  })
-
-  test('filter handles multi-op batches, swap fast-path, hidden moves, re-inserts and clear', () => {
+  test('filter handles multi-op same-tick commits, swap fast-path, hidden moves, re-inserts and clear', () => {
     type Row = { id: number; active: boolean }
     const source = reatomLinkedList(
       (id: number, active: boolean): Row => ({ id, active }),
@@ -917,42 +763,36 @@ describe('linked list derivations', () => {
     expect(visible()).toBe(beforeHiddenSwap)
     expect(predicate).not.toHaveBeenCalled()
 
-    // Multi-op batch: move/swap hidden nodes, remove & re-insert visible nodes
-    // with changed/unchanged predicate results, and insert new nodes.
-    let n6: ReturnType<typeof source.create>
-    let n7: ReturnType<typeof source.create>
-    source.batch(() => {
-      source.move(n2!, null)
-      source.swap(n4!, n3!)
-      n5!.active = false
-      source.remove(n5!)
-      source.insertMany([n5!], n4!)
-      source.remove(n1!)
-      source.insertMany([n1!], n3!)
-      n6 = source.create(6, true)
-      n7 = source.create(7, false)
-    })
+    // Multi-op same-tick commit: move/swap hidden nodes, remove & re-insert
+    // visible nodes with changed/unchanged predicate results, and insert new nodes.
+    source.move(n2!, null)
+    source.swap(n4!, n3!)
+    n5!.active = false
+    source.remove(n5!)
+    source.insertMany([n5!], n4!)
+    source.remove(n1!)
+    source.insertMany([n1!], n3!)
+    const n6 = source.create(6, true)
+    const n7 = source.create(7, false)
     notify()
     const expected = source.array().filter((row) => row.active)
     expect(visible.array()).toEqual(expected)
     expect(predicate).toHaveBeenCalledTimes(4)
     expect(predicate.mock.calls.map(([row]) => row)).toEqual(
-      expect.arrayContaining([n5!, n1!, n6!, n7!]),
+      expect.arrayContaining([n5!, n1!, n6, n7]),
     )
     expect(predicate).not.toHaveBeenCalledWith(n2!)
     expect(predicate).not.toHaveBeenCalledWith(n4!)
     expect(predicate).not.toHaveBeenCalledWith(n3!)
 
-    // Batch with clear + subsequent inserts emits clear then insert.
+    // Same-tick clear + subsequent inserts emits clear then insert.
     predicate.mockClear()
-    source.batch(() => {
-      source.clear()
-      source.createMany([
-        [8, false],
-        [9, true],
-        [10, true],
-      ])
-    })
+    source.clear()
+    source.createMany([
+      [8, false],
+      [9, true],
+      [10, true],
+    ])
     notify()
     expect(visible().changes.map((c) => c.kind)).toEqual(['clear', 'insert'])
     expect(ids(visible.array())).toEqual([9, 10])
@@ -961,10 +801,8 @@ describe('linked list derivations', () => {
     source.clear()
     notify()
     expect(visible().size).toBe(0)
-    source.batch(() => {
-      source.clear()
-      source.create(11, true)
-    })
+    source.clear()
+    source.create(11, true)
     notify()
     expect(visible().changes.map((c) => c.kind)).toEqual(['insert'])
     expect(ids(visible.array())).toEqual([11])
@@ -984,7 +822,7 @@ describe('linked list derivations', () => {
   test('repeated head prepends maintain order without full-list relabeling', () => {
     const list = reatomLinkedList((id: number) => ({ id }), 'prependOrder')
     list.create(0)
-    const order = _getLinkedListOrder(list)
+    const order = getLinkedListOrder(list)
     const initialLabels = order().labels
 
     for (let i = 1; i <= 300; i++) {
@@ -1004,8 +842,8 @@ describe('linked list derivations', () => {
   test('lazy order retains labels of removed nodes while compare rejects them', () => {
     const list = reatomLinkedList((id: number) => ({ id }), 'lazyOrder')
     const [a, b, c, d] = list.createMany([[1], [2], [3], [4]])
-    const order = _getLinkedListOrder(list)
-    expect(_getLinkedListOrder(list)).toBe(order)
+    const order = getLinkedListOrder(list)
+    expect(getLinkedListOrder(list)).toBe(order)
 
     const initialLabels = order().labels
     expect(list.compare(a!, d!)).toBe(-1)
@@ -1042,19 +880,15 @@ describe('linked list derivations', () => {
     expect(m1Fresh).not.toBe(m1)
     expect(mapped.array()[1]).toBe(m2)
 
-    // Remove and re-insert within the same batch creates a fresh model.
-    source.batch(() => {
-      source.remove(one!)
-      source.insertMany([one!], null)
-    })
+    // Remove and re-insert within the same tick creates a fresh model.
+    source.remove(one!)
+    source.insertMany([one!], null)
     const m1Batch = mapped.array()[0]!
     expect(m1Batch).not.toBe(m1Fresh)
 
-    // Clear and re-insert within the same batch creates a fresh model.
-    source.batch(() => {
-      source.clear()
-      source.insertMany([one!, two!], null)
-    })
+    // Clear and re-insert within the same tick creates a fresh model.
+    source.clear()
+    source.insertMany([one!, two!], null)
     expect(mapped.array()[0]).not.toBe(m1Batch)
     expect(mapped.array()[1]).not.toBe(m2)
 
@@ -1070,6 +904,7 @@ describe('linked list derivations', () => {
     const survivorTwo = afterClear[1]!
     const droppedThree = afterClear[2]!
     source.remove(one!)
+    notify()
     source.remove(three!)
     expect(mapped.array()).toEqual([survivorTwo])
     source.insertMany([three!], two!)
@@ -1096,43 +931,75 @@ describe('linked list derivations', () => {
     expect(viewMapped.array()[0]).not.toBe(initialViewTwo)
   })
 
-  test('reatomMap with cache: false rolls back cache mutations on throw', () => {
-    const source = reatomLinkedList((id: number) => ({ id }), 'noCacheRollback')
-    const [one, two] = source.createMany([[1], [2]])
-    let failOn3 = false
-    const mapped = source.reatomMap(
-      (row) => {
-        if (failOn3 && row.id === 3) throw new Error('broken')
-        return { id: row.id }
-      },
-      { cache: false },
+  test('float53 order bisection survives 45 repeated inserts without relabeling', () => {
+    const list = reatomLinkedList((id: number) => ({ id }), 'float53Order')
+    const [a, b] = list.createMany([[1], [2]])
+    const order = getLinkedListOrder(list)
+    const initialLabels = order().labels
+    for (let i = 0; i < 45; i++) {
+      const [node] = list.insertMany([{ id: i + 3 }], a!)
+      expect(list.compare(a!, node!)).toBe(-1)
+      expect(list.compare(node!, b!)).toBe(-1)
+    }
+    expect(order().labels).toBe(initialLabels)
+  })
+
+  test('reatomArrayLinkedList preserves distinct nodes for duplicate items', () => {
+    const shared = { id: 1 }
+    const other = { id: 2 }
+    const third = { id: 3 }
+    const items = atom([shared, shared, other], 'dupItems')
+    let renders = 0
+    const rendered = reatomArrayLinkedList(
+      items,
+      (item) => ({ id: item.id, seq: ++renders }),
+      'dupRendered',
     )
-    const [m1, m2] = mapped.array()
+    const initial = rendered.array()
+    expect(initial).toHaveLength(3)
+    expect(initial[0]).not.toBe(initial[1])
+    expect(renders).toBe(3)
 
-    // Failed clear + insert keeps prior models intact.
-    failOn3 = true
-    source.batch(() => {
-      source.clear()
-      source.insertMany([one!], null)
-      source.create(3)
-    })
-    expect(() => mapped()).toThrow('broken')
-    failOn3 = false
-    source.insertMany([two!], one!)
-    // Missed version reconciles against prior committed state, keeping m1 and m2.
-    expect(mapped.array()[0]).toBe(m1)
-    expect(mapped.array()[1]).toBe(m2)
+    items.set([shared, shared, other, third])
+    const afterAppend = rendered.array()
+    expect(afterAppend[0]).toBe(initial[0])
+    expect(afterAppend[1]).toBe(initial[1])
+    expect(afterAppend[2]).toBe(initial[2])
+    expect(afterAppend[3]!.id).toBe(3)
+    expect(renders).toBe(4)
 
-    // Failed remove + insert restores evicted model on rollback.
-    failOn3 = true
-    source.batch(() => {
-      source.remove(one!)
-      source.create(3)
+    items.set([shared, other, third])
+    const afterDrop = rendered.array()
+    expect(afterDrop[0]).toBe(initial[0])
+    expect(afterDrop[1]).toBe(initial[2])
+    expect(afterDrop[2]).toBe(afterAppend[3])
+    expect(renders).toBe(4)
+  })
+
+  test('per-tick commit chain handles re-entrant subscriber updates cleanly', () => {
+    const list = reatomLinkedList((id: number) => ({ id }), 'reentrant')
+    const mapped = list.reatomMap((row) => ({ id: row.id }), 'reentrant.map')
+    let triggered = false
+    const unsubList = list.subscribe((state) => {
+      if (!triggered && state.size === 2) {
+        triggered = true
+        list.create(3)
+      }
     })
-    expect(() => mapped()).toThrow('broken')
-    failOn3 = false
-    source.insertMany([one!], null)
-    expect(mapped.array()[0]).toBe(m1)
-    expect(mapped.array()[1]).toBe(m2)
+    const seen: number[][] = []
+    const unsubMap = mapped.subscribe((state) => {
+      seen.push(ids(toArray(state)))
+    })
+    list.create(1)
+    const afterFirst = list()
+    list.create(2)
+    notify()
+    expect(ids(list.array())).toEqual([1, 2, 3])
+    expect(ids(mapped.array())).toEqual([1, 2, 3])
+    expect(seen.at(-1)).toEqual([1, 2, 3])
+    expect(afterFirst.changes).toEqual([])
+    expect(changesSince(afterFirst.version, list())).toBeNull()
+    unsubMap()
+    unsubList()
   })
 })

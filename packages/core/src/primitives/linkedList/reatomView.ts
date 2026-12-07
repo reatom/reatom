@@ -1,12 +1,17 @@
-import type { Computed } from '../core'
-import { computed, named, ReatomError } from '../core'
+import type { Computed } from '../../core'
+import { computed, named, ReatomError } from '../../core'
 import {
-  isLinkedListBatching,
+  isSameItems,
   linkedListCursorShift,
+  sliceLinkedListWindow,
   walkLinkedListIndex,
-} from './linkedListBatching'
-import type { LinkedList, LinkedListSymbols, LLNode } from './reatomLinkedList'
+} from './linkedList'
+import type { LinkedList, LinkedListSource, LLNode } from './reatomLinkedList'
 import { isLinkedListAtom } from './reatomLinkedList'
+
+/** @deprecated Use `LinkedListSource`. */
+export type LinkedListViewSource<Node extends LLNode = LLNode> =
+  LinkedListSource<Node>
 
 /**
  * Atoms that drive a view window. Both fields are required and must be atoms,
@@ -33,11 +38,6 @@ export interface ViewAtom<Item> extends Computed<ViewState<Item>> {
   items: Computed<ReadonlyArray<Item>>
 }
 
-export type LinkedListViewSource<Node extends LLNode = LLNode> = Computed<
-  LinkedList<Node>
-> &
-  LinkedListSymbols & { __reatomLinkedList: true }
-
 const normalizeLensValue = (
   value: unknown,
   field: keyof ViewLens,
@@ -49,12 +49,6 @@ const normalizeLensValue = (
     )
   return value > 0 ? Math.floor(value) : 0
 }
-
-const isSameItems = (
-  prev: ReadonlyArray<unknown>,
-  next: ReadonlyArray<unknown>,
-): boolean =>
-  prev.length === next.length && prev.every((item, i) => item === next[i])
 
 const viewCursors = new WeakMap<
   ViewState<unknown>,
@@ -73,9 +67,8 @@ const viewCursors = new WeakMap<
  *
  *   For linked lists, walking starts from the nearest of `head`, `tail`, or the
  *   previous window cursor. The cursor is preserved across tail appends and
- *   head prepends (shifting its offset by the prepended count). Recomputing
- *   inside `list.batch()` throws. For pixel geometry, overscan, and scroll
- *   anchoring, use `reatomVirtual`.
+ *   head prepends (shifting its offset by the prepended count). For pixel
+ *   geometry, overscan, and scroll anchoring, use `reatomVirtual`.
  * @example
  *   const logs = reatomLinkedList((message: string) => ({ message }), 'logs')
  *   const firstRow = atom(0, 'firstRow')
@@ -87,7 +80,7 @@ const viewCursors = new WeakMap<
  *   )
  */
 export function reatomView<Node extends LLNode>(
-  source: LinkedListViewSource<Node>,
+  source: LinkedListSource<Node>,
   lens: ViewLens,
   name?: string,
 ): ViewAtom<Node>
@@ -99,7 +92,7 @@ export function reatomView<Item>(
 ): ViewAtom<Item>
 
 export function reatomView(
-  source: LinkedListViewSource | Computed<ReadonlyArray<unknown>>,
+  source: LinkedListSource | Computed<ReadonlyArray<unknown>>,
   lens: ViewLens,
   name: string = named(`${source.name}.view`),
 ): ViewAtom<unknown> {
@@ -110,12 +103,6 @@ export function reatomView(
       const sourceState = source()
       const offsetValue = lens.offset()
       const limitValue = lens.limit()
-
-      if (isLinkedListSource && isLinkedListBatching(source)) {
-        throw new ReatomError(
-          `Can't compute the view "${name}" inside the batching of its linked list.`,
-        )
-      }
 
       const requestedOffset = normalizeLensValue(offsetValue, 'offset', name)
       const limit = normalizeLensValue(limitValue, 'limit', name)
@@ -132,7 +119,7 @@ export function reatomView(
         offset = Math.min(requestedOffset, size)
         const prevCursor = prevState && viewCursors.get(prevState)
         const shift = prevCursor
-          ? linkedListCursorShift(prevCursor.list, list)
+          ? linkedListCursorShift(prevCursor.list, list).shift
           : null
         const startNode = walkLinkedListIndex(
           list,
@@ -141,16 +128,7 @@ export function reatomView(
           shift !== null ? prevCursor!.offset + shift : 0,
         )
         if (startNode) nextCursor = { list, offset, node: startNode }
-
-        const windowItems: Array<LLNode> = []
-        for (
-          let node = startNode;
-          node !== null && windowItems.length < limit;
-          node = node[list.LL_NEXT]
-        ) {
-          windowItems.push(node)
-        }
-        items = windowItems
+        items = sliceLinkedListWindow(list, startNode, limit)
       } else {
         const array = sourceState as ReadonlyArray<unknown>
         size = array.length

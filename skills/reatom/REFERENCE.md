@@ -308,8 +308,8 @@ Notes
 - **reatomBoolean** adds **setTrue**, **setFalse**, and **toggle** to keep updates semantic.
 - **reatomEnum** is perfect for literal list union inference in TypeScript.
 - **reatomTimer** is for countdowns like an OTP resend or a session expiry. It ticks only while counting, and flows can `await` it to learn how it ended instead of polling.
-- **reatomView** is a window over a `reatomLinkedList`, a `reatomMap` list, or an array atom: `reatomView(logs, { offset: firstRowAtom, limit: rowsAtom })`. Both lens fields are required atoms. `view()` is `{ items, offset, size }`, and `view.items` stays quiet while the window keeps the same nodes. It does not copy nodes, so row identity survives scrolling. Recomputing it inside `list.batch()` throws.
-- **reatomVirtual** is a `reatomView` driven by scroll geometry, for long scrolling lists: `reatomVirtual(rows, { itemSize: 24, overscan: 6 })`. It is the view itself plus `scrollOffset`, `scrollTo`, `viewportSize`, `padding` (spacer sizes), `totalSize`, and `stickyInset` for a `position: sticky` wrapper that never scrolls into a blank area. `itemSize` is a number or a per-item estimate, and `measure(item, size)` corrects it while keeping the visible items in place. `stickToEnd` (an own atom or one you pass) follows new items until the user scrolls away. `scrollToIndex(index, 'start' | 'center' | 'end' | 'nearest')` aligns like `scrollIntoView`. `reatomMap(render)` keeps a rendered node per item while it stays in the window, and `bindScroller` is a JSX `ref` that connects the scroll container.
+- **reatomView** is a window over a `reatomLinkedList`, a `reatomMap` list, or an array atom: `reatomView(logs, { offset: firstRowAtom, limit: rowsAtom })`. Both lens fields are required atoms. `view()` is `{ items, offset, size }`, and `view.items` stays quiet while the window keeps the same nodes. It does not copy nodes, so row identity survives scrolling, and for linked lists it preserves its cursor across both tail appends and head prepends.
+- **reatomVirtual** is a cursor-based incremental `reatomView` driven by scroll geometry, for long scrolling lists: `reatomVirtual(rows, { itemSize: 24, overscan: 6 })`. It allocates no `Float64Array` prefix-sum table; instead it maintains a tracked window cursor and built-in identity and pixel scroll anchoring across appends, prepends, reorderings, and measurements. It exposes `scrollOffset`, `scrollTo`, `viewportSize`, `padding` (spacer sizes), `totalSize`, and `stickyInset` for a `position: sticky` wrapper that never scrolls into a blank area. `itemSize` is a number, numeric atom, or per-item estimate, and `measure(item, size)` corrects it while anchoring visible items. `stickToEnd` (an own atom or one you pass) follows new items until the user scrolls away. `scrollToIndex(index, align?)` and `scrollToItem(item, align?)` align like `scrollIntoView` (`'start' | 'center' | 'end' | 'nearest'`), while `captureAnchor()` and `restoreAnchor(anchor)` capture and restore visible item/pixel anchors. `reatomMap(render)` keeps a rendered node per item while it stays in the window, and `bindScroller` is a JSX `ref` that connects the scroll container.
 - **clock** is for "now"-dependent UI such as relative times or deadlines. One shared tick drives every reader and stops when nothing is shown. Use **reatomClock** for another interval, `hot` when logic must keep time with nothing subscribed, and `fresh` when a value one tick stale is visible, for example after reopening a panel.
 
 Good practice
@@ -368,19 +368,21 @@ const oddRows = reatomFilter(rows, (row) => row.record.id % 2 === 1)
 accepts factory argument tuples and appends. `after === null` means the head.
 `moveMany` requires present nodes in contiguous source order and an anchor outside
 that run. Both validate before relinking; empty runs and moves already at their
-destination emit no structural change, and a batch without changes keeps the
-committed state. Run validation and writes cost O(k) for k nodes.
+destination emit no structural change. Run validation and writes cost O(k) for k
+nodes.
 
 Every commit publishes `changes`, a log of five kinds: `insert { nodes, after }`
 (`create`/`createMany` record the tail they append to), `remove { nodes }`,
 `move { nodes, after }` for a contiguous run, `swap { a, b }` and `clear`.
-`after === null` is the head. Versions are unique across lists, so
-`changesSince(rememberedVersion, state)` is the only continuity check a consumer
-needs: `[]` for the same state, `state.changes` for the next commit, and `null`
-when commits were skipped or the list was replaced, so rebuild from the links.
-A derived list that a commit leaves unchanged keeps its previous state.
-`initiateFromState` throws for members of the current list: reorder them with
-`move`/`moveMany` inside `batch` instead of replacing the state.
+`after === null` is the head. Versions are unique across lists, and sequential
+mutations within the same tick automatically chain into one incremental commit,
+so `changesSince(rememberedVersion, state)` is the only continuity check a
+consumer needs: `[]` for the same state, the ordered changes for consecutive
+same-tick commits, and `null` when commits from earlier ticks were skipped or
+the list was replaced, so rebuild from the links. A derived list that a commit
+leaves unchanged keeps its previous state. `initiateFromState` throws for
+members of the current list: reorder them with `move`/`moveMany` instead of
+replacing the state.
 
 Each source owns its order: `source.has(node)` checks current membership in O(1),
 and `source.compare(a, b)` returns -1/0/1 for present nodes, throwing for a missing
@@ -391,33 +393,39 @@ fallbacks. Labels are private ordering data, never persistent identifiers.
 `reatomFilter` and `reatomReduce` are standalone imports from `@reatom/core`;
 lists do not attach them as methods, so unused derivations can be tree-shaken.
 
-Filters own separate links on the original nodes. Plain predicates are static;
-a computed predicate tracks global configuration and returns a new function when
-membership needs retesting. Evaluating that function is untracked: changing a
-row atom alone does not retest membership. Include an explicit content revision
-in the prepared computed when row payload edits must invalidate filtering.
-Connected structural replay tests only inserted candidates. Finding a visible
-anchor walks hidden predecessors; predicate edits, reset, and missed versions
-scan the current source in O(n). Retained passing nodes are never removed merely
-to reconcile a predicate edit.
+Filters are no-shadow and incremental: they own separate intrusive links on the
+original nodes without maintaining a shadow copy of the source list. Plain
+predicates are static; a computed predicate tracks global configuration and
+returns a new function when membership needs retesting. Evaluating that function
+is untracked: changing a row atom alone does not retest membership. Include an
+explicit content revision in the prepared computed when row payload edits must
+invalidate filtering. Connected structural replay consumes source `changes`
+incrementally and tests only inserted candidates. Finding a visible anchor walks
+hidden predecessors in the source list; predicate edits, `clear`, and missed
+versions scan the current source in O(n). Retained passing nodes are never
+removed merely to reconcile a predicate edit.
 
-A map makes one model per origin and keeps it in its own state (per context), so
-an origin that leaves the list, for example hidden by a filter or dropped by a
-`clear`, and comes back gets the same model, and a JSX model is the same
-element, which resubscribes when it is attached again. A different object with
-the same ID is a different origin. The recommended chain
+A map makes one model per origin and keeps it in its own state (per context) by
+default (`cache: true`), so an origin that leaves the list, for example hidden
+by a filter or dropped by a `clear`, and comes back gets the same model, and a
+JSX model is the same element, which resubscribes when it is attached again. A
+different object with the same ID is a different origin. The recommended chain
 `reatomFilter(list.reatomMap(toState), test).reatomMap(toView)` keeps both the row
-state and the row element across filter edits. Nothing is written to the
-origin: the models are collected with the map, or one by one with their
-origins. A map that lives on, over origins that something else keeps (an entity
-store, undo history), keeps a model, a whole DOM row for a view map, for each of
-them; create such a map where its rows are used, e.g. in the component, so it
-goes away with them. A failed update does not cache the models it made.
-`onCreate`/`onRemove` describe membership transitions, including a cached model
-coming back, so don't dispose a model in `onRemove`. `onMove`/`onSwap` describe
-order changes, and `onClear` runs when the map replays a `clear`. A map that
-skipped the commit with the clear reconciles with `onRemove`/`onCreate` instead.
-These hooks describe list membership, not DOM mount lifetimes.
+state and the row element across filter edits. Pass `{ cache: false }` in
+`reatomMap(cb, { cache: false, ... })` to evict models on `remove`, `clear`, and
+reconciliation so returning origins create a fresh model and removed origins do
+not retain cached models (useful when origins stay alive elsewhere, such as an
+entity store or undo history). Nothing is written to the origin: cached models
+are collected with the map, or one by one with their origins. A cached map that
+lives on over retained origins keeps a model (a whole DOM row for a view map)
+for each of them; either pass `{ cache: false }` or create the map where its
+rows are used, e.g. in the component, so it goes away with them. A failed update
+does not cache the models it made. `onCreate`/`onRemove` describe membership
+transitions, including a cached model coming back, so don't dispose a model in
+`onRemove` when caching is enabled. `onMove`/`onSwap` describe order changes,
+and `onClear` runs when the map replays a `clear`. A map that skipped the commit
+with the clear reconciles with `onRemove`/`onCreate` instead. These hooks
+describe list membership, not DOM mount lifetimes.
 `reatomVirtual(...).reatomMap(render)` does not cache: a row that leaves the
 mounted window and comes back is rendered again.
 
@@ -434,14 +442,9 @@ state. Change fields and run arrays are readonly for consumers.
 
 Nodes belonging to one list factory cannot be shared across evaluation contexts.
 Use a factory/`initSnapshot` to allocate fresh nodes in each context; reusing an
-`initState` node array across contexts throws before relinking. A thrown root
-`batch` restores touched links and its last committed wrapper. Nested batches of
-that list join the outer transaction; a failed joined operation aborts it even if
-its exception was caught inside the callback. Side effects and other list commits are
-independent. An arbitrary enclosing `withRollback` after a successful list commit
-does not snapshot intrusive links. Old list states are not immutable order
-snapshots. Recomputing a derivation or window inside an in-progress batch throws;
-read `find` to inspect the batch's own pending state.
+`initState` node array across contexts throws before relinking. An arbitrary
+enclosing `withRollback` after a successful list commit does not snapshot
+intrusive links, and old list states are not immutable order snapshots.
 
 ### Bidirectional pagination
 
@@ -543,17 +546,23 @@ but calling it directly is not a page-insertion API.
 
 #### View demand and scroll anchors
 
+`reatomVirtual` is cursor-based and incremental: it maintains no `Float64Array`
+prefix-sum table, uses O(1) arithmetic for unmeasured uniform sizes, updates
+incrementally on tail appends, head prepends, and `measure(item, size)` calls,
+and includes built-in identity and pixel scroll anchoring out of the box.
+`reatomView` similarly preserves its linked-list cursor across both tail appends
+and head prepends (shifting its cursor offset by the prepended count) instead of
+rescanning from the list head.
+
 `withListLoading(pagination, { prefetch: 10, maxPages: 3 })` optionally adds bounded
-directional loading to a View, including a filtered/projected Virtual. Construct
-automatic anchoring before the Virtual's first read:
+directional loading to a View, including a filtered/projected Virtual:
 
 ```ts
-import { reatomFilter, reatomVirtual, withListLoading, withVirtualAnchor } from '@reatom/core'
+import { reatomVirtual, withListLoading } from '@reatom/core'
 
 const logs = reatomLogList('production')
 const visible = reatomFilter(logs, (row) => row.message.includes('error'))
 const virtual = reatomVirtual(visible, { itemSize: 24, overscan: 6 }).extend(
-  withVirtualAnchor(),
   withListLoading(logs.pagination, { prefetch: 10, maxPages: 3 }),
 )
 
@@ -571,19 +580,19 @@ to a Continue control. Empty, filtered-out, and overlap-only pages consume the
 budget rather than draining an unbounded source. Opening a historical position
 and subsequent scrolling choose demand direction from the visible window.
 
-Base Virtual exposes `captureAnchor()` and `restoreAnchor(anchor)` independently
-of automatic anchoring. An anchor is `{ item, index, offset }` for the first
-actually visible entity and its pixel offset, excluding overscan. Capture
-returns `null` with no visible item or a zero-sized viewport. Restore preserves
-fractional offsets, finds the same item when present, and falls back to its
-previous index when removed. Active `stickToEnd` takes priority. Automatic
-anchoring preserves that visible position on prepend and layout changes.
+Built-in scroll anchoring preserves the first visible entity and its fractional
+pixel offset across prepends, insertions/removals above the viewport,
+reorderings, and size measurements whenever scrolled past `0` and not pinned by
+`stickToEnd` (active `stickToEnd` takes priority). `reatomVirtual` also exposes:
 
-For consumers maintaining their own append fast path,
-`isLinkedListAppend(previous, next)` proves append-only changes across one
-consecutive committed version, including tail insertion. Save
-`{ version, head, tail }` values before the update; old list wrappers contain
-mutable node pointers and are not immutable order snapshots.
+- `scrollToItem(item, align?)` — scrolls to a specific item if present in the
+  source (`align` defaults to `'start'`, supports `'start' | 'center' | 'end' | 'nearest'`).
+- `captureAnchor()` — returns `{ item, index, offset }` for the first actually
+  visible entity (excluding overscan), or `null` when nothing is visible or the
+  viewport is zero-sized.
+- `restoreAnchor(anchor)` — restores a captured anchor with fractional pixel
+  offset, locating the same item when present and falling back to `anchor.index`
+  when removed.
 
 #### Route ownership and URL positions
 

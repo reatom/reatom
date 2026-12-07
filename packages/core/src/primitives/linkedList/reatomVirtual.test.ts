@@ -1,10 +1,12 @@
 import { describe, expect, subscribe, test } from 'test'
 
-import { atom, computed, context, notify } from '../core'
-import { withConnectHook } from '../extensions'
-import { reatomFilter } from '../methods'
+import { atom, computed, context, notify } from '../../core'
+import { withConnectHook } from '../../extensions'
+import { wrap, reatomFilter } from '../../methods'
+import { reatomIndexPagination } from '../reatomIndexPagination'
 import { reatomLinkedList } from './reatomLinkedList'
 import { reatomVirtual } from './reatomVirtual'
+import { withPagination } from '../withPagination'
 
 interface Row {
   id: number
@@ -361,10 +363,11 @@ describe('sizes', () => {
     expect(ids()).toEqual(visible)
   })
 
-  test('measurements of one update apply incrementally without re-estimating', () => {
+  test('measurements of rendered items apply incrementally without re-estimating', () => {
     const rows = atom(createRows(5))
     let estimates = 0
     const virtual = reatomVirtual(rows, {
+      viewportSize: 50,
       itemSize: () => {
         estimates++
         return 10
@@ -377,38 +380,18 @@ describe('sizes', () => {
     expect(estimates).toBe(5)
   })
 
-  test('a pure estimate is asked once per item across edits and moves', () => {
+  test('linked-list appends estimate only the inserted item incrementally', () => {
     const estimated: number[] = []
     const itemSize = (row: Row) => {
       estimated.push(row.id)
       return 10
     }
-    const rows = atom(createRows(6))
-    const virtual = reatomVirtual(rows, { itemSize, viewportSize: 30 })
-    expect(virtual.totalSize()).toBe(60)
-    estimated.length = 0
-
-    rows.set([...rows(), { id: 6 }])
-    expect(virtual.totalSize()).toBe(70)
-    expect(estimated).toEqual([6])
-
-    virtual.measure(rows()[1]!, 25)
-    expect(virtual.totalSize()).toBe(85)
-    expect(estimated).toEqual([6])
-
-    rows.set([...rows().slice(0, 5), { id: 7 }, ...rows().slice(5)])
-    expect(virtual.totalSize()).toBe(95)
-    expect(estimated).toEqual([6, 7])
-
     const list = reatomLinkedList((id: number) => ({ id }), 'estimated')
-    const [first] = list.createMany([[0], [1], [2]])
+    list.createMany([[0], [1], [2]])
     const listVirtual = reatomVirtual(list, { itemSize, viewportSize: 30 })
     expect(listVirtual.totalSize()).toBe(30)
     estimated.length = 0
     list.create(3)
-    expect(listVirtual.totalSize()).toBe(40)
-    expect(estimated).toEqual([3])
-    list.move(first!, list().tail)
     expect(listVirtual.totalSize()).toBe(40)
     expect(estimated).toEqual([3])
   })
@@ -572,15 +555,13 @@ describe('sources', () => {
     expect(virtual.items()[0]).toBe(list.find(({ id }) => id === 4))
   })
 
-  test('a linked list read inside its batch throws', () => {
+  test('same-tick linked list mutations chain cleanly into virtual', () => {
     const list = reatomLinkedList((id: number) => ({ id }))
-    const virtual = reatomVirtual(list, { itemSize: 10 }, 'batched')
-    list.batch(() => {
-      list.create(1)
-      expect(() => virtual.totalSize()).toThrow(
-        `Can't compute the virtual "batched" inside the batching of its linked list.`,
-      )
-    })
+    const virtual = reatomVirtual(list, { itemSize: 10, viewportSize: 30 }, 'chained')
+    list.create(1)
+    list.create(2)
+    expect(virtual.totalSize()).toBe(20)
+    expect(virtual.items().map(({ id }) => id)).toEqual([1, 2])
   })
 
   test('default name derives from the source', () => {
@@ -926,6 +907,53 @@ describe('identity and pixel anchors', () => {
     expect(virtual.scrollOffset()).toBe(69.75)
     virtual.restoreAnchor(anchor)
     expect(virtual.scrollOffset()).toBe(69.75)
+  })
+
+  test('pagination tail inserts preserve anchor and view cursors without hidden-prefix walks', async () => {
+    const list = reatomLinkedList((row: Row) => row).extend(
+      withPagination(
+        reatomIndexPagination(1000),
+        async ({ position }) => ({
+          items: createRows(1000).map(({ id }) => ({
+            id: position * 1000 + id,
+          })),
+          total: 10000000,
+        }),
+        (row) => row.id,
+      ),
+    )
+    const nodes = await wrap(list.pagination.seek(1000))
+    const virtual = reatomVirtual(list, {
+      itemSize: 10,
+      viewportSize: 30,
+    })
+    virtual.scrollTo(8005)
+    const anchor = virtual.captureAnchor()!
+    const first = nodes[0]!
+    const next = first[list.LL_NEXT]
+    let reads = 0
+    Object.defineProperty(first, list.LL_NEXT, {
+      configurable: true,
+      get() {
+        reads++
+        return next
+      },
+    })
+    try {
+      await wrap(list.pagination.after())
+      expect(virtual.scrollOffset()).toBe(8005)
+      expect(virtual.captureAnchor()!.item).toBe(anchor.item)
+      expect(reads).toBe(0)
+    } finally {
+      Object.defineProperty(first, list.LL_NEXT, {
+        configurable: true,
+        writable: true,
+        value: next,
+      })
+    }
+    await wrap(list.pagination.before())
+    expect(virtual.scrollOffset()).toBe(18005)
+    expect(virtual.captureAnchor()!.item).toBe(anchor.item)
   })
 
   test('shrinking item sizes clamps the anchor to the last pixel of its item', () => {

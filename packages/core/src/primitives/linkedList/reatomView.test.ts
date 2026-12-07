@@ -1,6 +1,6 @@
 import { describe, expect, subscribe, test } from 'test'
 
-import { atom, computed, notify } from '../core'
+import { atom, computed, notify } from '../../core'
 import type { LLNode } from './reatomLinkedList'
 import { reatomLinkedList } from './reatomLinkedList'
 import { reatomView } from './reatomView'
@@ -268,60 +268,26 @@ describe('memoization', () => {
   })
 })
 
-describe('batching', () => {
-  test('a read inside the batch returns the committed window', () => {
+describe('per-tick chaining', () => {
+  test('same-tick mutations compose cleanly with offset changes', () => {
     const { list, offset, view, numbers } = setup([1, 2, 3], 0, 2)
-    const committed = view()
 
-    list.batch(() => {
-      list.create(0)
-      list.move(
-        list.find(({ n }) => n === 0)!,
-        null,
-      )
-      offset.set(1)
-      expect(view()).toBe(committed)
-    })
+    list.create(0)
+    list.move(
+      list.find(({ n }) => n === 0)!,
+      null,
+    )
+    offset.set(1)
 
     expect(numbers()).toEqual([1, 2])
     expect(view().size).toBe(4)
   })
 
-  const setupFirstReadInsideBatch = () => {
-    const list = reatomLinkedList((n: number) => ({ n }))
-    list.createMany([[1], [2], [3]])
-    const view = reatomView(list, { offset: atom(0), limit: atom(2) }, 'lazy')
-
-    list.batch(() => {
-      list.remove(list.find(({ n }) => n === 1)!)
-      expect(() => view()).toThrow(
-        `Can't compute the view "lazy" inside the batching of its linked list.`,
-      )
-    })
-
-    return { list, view }
-  }
-
-  test('a first read inside the batch throws instead of caching a torn window', () => {
-    const { list, view } = setupFirstReadInsideBatch()
-    list.create(4)
-    expect(view().items.map(({ n }) => n)).toEqual([2, 3])
-  })
-
-  // A computed that reads an atom during that atom's own update keeps the
-  // error until the next change of the atom, `reatomMap` behaves the same.
-  test.fails('recovers right after the batch that threw', () => {
-    const { view } = setupFirstReadInsideBatch()
-    expect(view().items.map(({ n }) => n)).toEqual([2, 3])
-  })
-
-  test('the window settles after the batch', () => {
+  test('the window settles once on notify after clear and recreate', () => {
     const { list, view, numbers } = setup([1, 2, 3], 0, 3)
     const track = subscribe(view.items)
-    list.batch(() => {
-      list.clear()
-      list.createMany([[7], [8]])
-    })
+    list.clear()
+    list.createMany([[7], [8]])
     notify()
     expect(numbers()).toEqual([7, 8])
     expect(track).toHaveBeenCalledTimes(2)
@@ -395,12 +361,10 @@ test('tail insert batches reuse a middle cursor, while prepend and middle insert
     },
   })
   try {
-    list.batch(() => {
-      list.insertMany([{ n: 1000 }, { n: 1001 }], list().tail)
-      list.insertMany([{ n: 1002 }], list().tail)
-      list.create(1003)
-      list.insertMany([{ n: 1004 }], list().tail)
-    })
+    list.insertMany([{ n: 1000 }, { n: 1001 }], list().tail)
+    list.insertMany([{ n: 1002 }], list().tail)
+    list.create(1003)
+    list.insertMany([{ n: 1004 }], list().tail)
     expect(numbers()).toEqual([800, 801, 802])
     expect(reads).toBe(0)
   } finally {
@@ -410,10 +374,8 @@ test('tail insert batches reuse a middle cursor, while prepend and middle insert
       value: next,
     })
   }
-  list.batch(() => {
-    list.insertMany([{ n: -1 }], null)
-    list.insertMany([{ n: 1005 }], list().tail)
-  })
+  list.insertMany([{ n: -1 }], null)
+  list.insertMany([{ n: 1005 }], list().tail)
   expect(numbers()).toEqual([799, 800, 801])
   list.insertMany([{ n: -2 }], first)
   expect(numbers()).toEqual([798, 799, 800])
@@ -454,10 +416,8 @@ test('head prepends preserve the linked-list cursor without walking from head', 
     expect(reads).toBe(0)
 
     const itemsBeforeBatch = view().items
-    list.batch(() => {
-      list.insertMany([{ n: -3 }], null)
-      list.insertMany([{ n: -5 }, { n: -4 }], null)
-    })
+    list.insertMany([{ n: -3 }], null)
+    list.insertMany([{ n: -5 }, { n: -4 }], null)
     offset.set(offset() + 3)
     expect(numbers()).toEqual([398, 399, 400])
     expect(view().items).toBe(itemsBeforeBatch)

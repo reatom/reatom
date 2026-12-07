@@ -1,14 +1,13 @@
-import type { Computed } from '../core'
-import { computed, named } from '../core'
-import { changesSince } from '../primitives/linkedListBatching'
+import type { Computed } from '../../core'
+import { computed, named } from '../../core'
+import { changesSince } from './linkedList'
 import type {
   LLChanges,
   LLNode,
   LinkedList,
   LinkedListSource,
-} from '../primitives/reatomLinkedList'
-import { _guardList as guardList } from '../primitives/reatomLinkedList'
-import { peek } from './peek'
+} from './reatomLinkedList'
+import { peek } from '../../methods/peek'
 
 export interface LinkedListReduceOptions<Node extends LLNode, T> {
   init: () => T
@@ -31,7 +30,6 @@ export const reatomReduce = <Node extends LLNode, T>(
 ): Computed<{ readonly state: T; readonly version: number }> => {
   type Value = { state: T; version: number; sourceVersion: number }
   return computed((previous?: Value): Value => {
-    guardList(source)
     const input = source()
     if (previous?.sourceVersion === input.version) return previous
     const changes = changesSince(previous?.sourceVersion, input)
