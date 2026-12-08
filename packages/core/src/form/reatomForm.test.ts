@@ -375,6 +375,62 @@ describe('fieldArray and array literals as a fieldArray', () => {
   })
 })
 
+// Field arrays are fields too, but `reatomFieldSet` aggregates `focus`,
+// `validation` and `validation.trigger` over `fieldsList()` only, so an
+// array's own state (list structure, array-level `validate`) never reaches
+// the form. v1000 fixed it in 06ae777e ("integrate field arrays into
+// fieldset focus and validation"); v1001 doesn't have that commit.
+// Flip these to `test` when the fix lands.
+describe('fieldArray own state in form aggregates', () => {
+  const tagsField = () =>
+    reatomFieldArray(['reatom'], {
+      validate: ({ state }) =>
+        state.length < 1 ? 'At least one tag' : undefined,
+    })
+
+  test.fails('submit runs the array validate and rejects', async () => {
+    const onSubmit = vi.fn()
+    const form = reatomForm(
+      { tags: tagsField() },
+      { name: 'arrayValidateSubmit', onSubmit },
+    )
+
+    form.fields.tags.clear()
+    await wrap(form.submit().catch(noop))
+
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(form.fields.tags.validation().triggered).toBe(true)
+    expect(form.submit.error()?.message).toBe('At least one tag')
+  })
+
+  test.fails('validation includes array errors', () => {
+    const form = reatomForm({ tags: tagsField() }, 'arrayValidateErrors')
+
+    form.fields.tags.clear()
+    form.fields.tags.validation.trigger()
+
+    expect(form.validation().errors).toMatchObject([
+      { message: 'At least one tag', field: form.fields.tags },
+    ])
+  })
+
+  test.fails('focus includes array dirty and touched', () => {
+    const form = reatomForm(
+      { title: '', tags: reatomFieldArray(['reatom']) },
+      'arrayFocus',
+    )
+
+    form.fields.tags.clear()
+    notify()
+
+    expect(form.fields.tags.focus()).toMatchObject({
+      dirty: true,
+      touched: true,
+    })
+    expect(form.focus()).toMatchObject({ dirty: true, touched: true })
+  })
+})
+
 test('reset', () => {
   const form = reatomForm(
     {
