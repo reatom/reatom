@@ -580,3 +580,58 @@ test('remount after an SSR-hydrated cache hit must render, not throw the cache A
     }),
   )
 })
+
+for (const swr of [false, true]) {
+  test.fails(
+    `a cache hit clears the error of the call before it (swr: ${swr})`,
+    async () => {
+      const name = `withCache.hitResetsError.${swr}`
+
+      let shouldThrow = false
+      const fetchData = action(async (n: number) => {
+        if (shouldThrow) throw new Error(`failed ${n}`)
+        return n
+      }, `${name}.fetch`).extend(
+        withAsyncData({ initState: 0 }),
+        withCache({ swr }),
+      )
+
+      await wrap(fetchData(1))
+
+      shouldThrow = true
+      await wrap(fetchData(2).catch(noop))
+      expect(fetchData.error()?.message).toBe('failed 2')
+
+      // `1` is answered from the cache: its data is back, so `2`'s error must go
+      // with the default `resetError: 'onCall'`, as it does for a call the cache doesn't answer.
+      shouldThrow = false
+      const promise = fetchData(1)
+      expect(fetchData.data()).toBe(1)
+      expect(fetchData.error()).toBeUndefined()
+
+      // With `swr: true` the revalidation succeeds, and the error still stays.
+      await wrap(promise)
+      expect(fetchData.data()).toBe(1)
+      expect(fetchData.error()).toBeUndefined()
+    },
+  )
+}
+
+test('control: a call the cache does not answer clears the error of the call before it', async () => {
+  const name = 'withCache.missResetsError'
+
+  let shouldThrow = true
+  const fetchData = action(async (n: number) => {
+    if (shouldThrow) throw new Error(`failed ${n}`)
+    return n
+  }, `${name}.fetch`).extend(withAsyncData({ initState: 0 }), withCache())
+
+  await wrap(fetchData(1).catch(noop))
+  expect(fetchData.error()?.message).toBe('failed 1')
+
+  shouldThrow = false
+  const promise = fetchData(2)
+  expect(fetchData.error()).toBeUndefined()
+  await wrap(promise)
+  expect(fetchData.data()).toBe(2)
+})
