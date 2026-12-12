@@ -259,21 +259,24 @@ export const SettingsPanel = () => (
       <ThemeModeButton mode="dark" label="Dark" />
       <ThemeModeButton mode="system" label="System" />
     </div>
-    {() =>
-      themePack() === 'glass' && (
-        <div>
-          <Switch
-            label="Animate Glass Background"
-            checked={glassBackgroundAnimation}
-            onToggle={glassBackgroundAnimation.toggle}
-          />
-          <p css="font-size: 12px; color: var(--text-secondary); margin: 0 0 12px;">
-            Uses more power. Pauses when the tab is hidden and respects reduced
-            motion.
-          </p>
-        </div>
-      )
-    }
+    <div
+      data-visible={() => themePack() === 'glass'}
+      css={`
+        &[data-visible='false'] {
+          display: none;
+        }
+      `}
+    >
+      <Switch
+        label="Animate Glass Background"
+        checked={glassBackgroundAnimation}
+        onToggle={glassBackgroundAnimation.toggle}
+      />
+      <p css="font-size: 12px; color: var(--text-secondary); margin: 0 0 12px;">
+        Uses more power. Pauses when the tab is hidden and respects reduced
+        motion.
+      </p>
+    </div>
 
     <div css="display: grid; gap: calc(8px + var(--shadow-clearance, 0px));">
       {THEME_PACKS.map((pack) => (

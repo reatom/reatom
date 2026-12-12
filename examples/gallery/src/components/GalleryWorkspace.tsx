@@ -31,7 +31,6 @@ export const GalleryWorkspace = () => (
       flex: 1;
       overflow: hidden;
       display: flex;
-      transition: margin-right 0.3s cubic-bezier(0.4, 0, 0.2, 1);
     `}
   >
     {() => {
@@ -77,7 +76,6 @@ export const GalleryWorkspace = () => (
                 align-items: center;
                 gap: 10px;
                 min-width: 0;
-                transition: margin-left 0.3s ease;
                 margin-left: max(
                   0px,
                   calc(

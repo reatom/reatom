@@ -40,9 +40,7 @@ const folderSidebarCss = `
   overflow-y: auto;
   overflow-x: hidden;
   padding: 10px;
-  transition:
-    margin-left 180ms ease-out,
-    opacity 180ms ease-out;
+  transition: opacity 180ms ease-out;
   @media (prefers-reduced-motion: reduce) {
     transition: none;
   }

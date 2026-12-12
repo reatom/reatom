@@ -146,7 +146,6 @@ const themeBoundaryCss = `
   background-size: var(--bg-size);
   color: var(--text-primary);
   font-family: var(--font-ui);
-  transition: background 0.3s, color 0.3s;
 
   a {
     color: var(--accent);

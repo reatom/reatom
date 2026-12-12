@@ -168,6 +168,7 @@ export const controlRecipeCss = () => `
   }
 
   [data-ui="button"][data-ui-slot="overlay"][data-ui-surface] {
+    transition: none;
     --_fg: var(--ui-overlay-rest-fg);
     --_bg: var(--ui-overlay-rest-bg);
     --_border: var(--ui-overlay-rest-border);

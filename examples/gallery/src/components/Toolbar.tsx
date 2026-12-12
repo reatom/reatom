@@ -92,7 +92,6 @@ export const Toolbar = () => (
       margin-right: calc(
         var(--chrome-end-inset, 0px) + var(--app-panel-inset, 0px)
       );
-      transition: margin-right 0.3s cubic-bezier(0.4, 0, 0.2, 1);
       background: var(--toolbar-bg);
       background-image: var(--surface-bg-image);
       background-size: var(--surface-bg-size);
@@ -424,31 +423,29 @@ export const Toolbar = () => (
         css="position: relative;"
       >
         <FilterIcon />
-        {() => {
-          const count = activeFilterCount()
-          if (count === 0) return null
-          return (
-            <span
-              aria-hidden="true"
-              css={`
-                position: absolute;
-                top: 2px;
-                right: 2px;
-                width: 14px;
-                height: 14px;
-                font-size: 9px;
-                background: var(--accent);
-                color: var(--accent-contrast);
-                border-radius: var(--radius-round);
-                display: flex;
-                align-items: center;
-                justify-content: center;
-              `}
-            >
-              {count}
-            </span>
-          )
-        }}
+        <span
+          aria-hidden="true"
+          data-visible={() => activeFilterCount() > 0}
+          css={`
+            &[data-visible='false'] {
+              display: none;
+            }
+            position: absolute;
+            top: 2px;
+            right: 2px;
+            width: 14px;
+            height: 14px;
+            font-size: 9px;
+            background: var(--accent);
+            color: var(--accent-contrast);
+            border-radius: var(--radius-round);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+          `}
+        >
+          {activeFilterCount}
+        </span>
       </IconButton>
 
       <IconButton

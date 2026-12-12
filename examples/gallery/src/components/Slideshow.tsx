@@ -102,12 +102,15 @@ export const Slideshow = ({ onControlPress }: SlideshowProps = {}) => {
         `}
       >
         <div
-          style:width={() => `${slideshowProgressPercent()}%`}
+          style:transform={() => `scaleX(${slideshowProgressPercent() / 100})`}
           css={`
             height: 100%;
             background: var(--accent);
             border-radius: var(--radius-round);
-            transition: width 0.05s linear;
+            transform-origin: left;
+            @media (prefers-reduced-motion: no-preference) {
+              transition: transform 0.05s linear;
+            }
           `}
         />
       </div>
