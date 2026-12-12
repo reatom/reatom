@@ -12,18 +12,12 @@ type ThumbnailSlotLease = {
 
 type ThumbnailQueueEntry = {
   priority: () => ThumbnailSlotPriority
-  cancelled: boolean
   grant: () => void
   cancel: (error: Error) => void
 }
 
-const thumbnailQueue: ThumbnailQueueEntry[] = []
+const thumbnailQueue = new Set<ThumbnailQueueEntry>()
 let activeThumbnailJobs = 0
-
-const priorityRank: Record<ThumbnailSlotPriority, number> = {
-  high: 0,
-  background: 1,
-}
 
 function createThumbnailAbortError(signal: AbortSignal): Error {
   if (signal.reason instanceof Error) return signal.reason
@@ -34,26 +28,18 @@ function createThumbnailAbortError(signal: AbortSignal): Error {
 }
 
 function runNextThumbnailJob() {
-  while (
-    activeThumbnailJobs < maxParallelThumbnails &&
-    thumbnailQueue.length > 0
-  ) {
-    for (let index = thumbnailQueue.length - 1; index >= 0; index -= 1) {
-      if (thumbnailQueue[index]!.cancelled) thumbnailQueue.splice(index, 1)
+  while (activeThumbnailJobs < maxParallelThumbnails && thumbnailQueue.size) {
+    // Set iteration preserves FIFO ties. Sample live demand only until the
+    // first foreground job, so a full foreground queue costs one read per slot.
+    let entry: ThumbnailQueueEntry | undefined
+    for (const candidate of thumbnailQueue) {
+      entry ??= candidate
+      if (candidate.priority() === 'high') {
+        entry = candidate
+        break
+      }
     }
-    if (thumbnailQueue.length === 0) return
-    // Sample demand at admission, so promotion never restarts a decode or
-    // needs a subscription for every queued image. Ties preserve FIFO order.
-    let nextIndex = 0
-    for (let index = 1; index < thumbnailQueue.length; index += 1) {
-      if (
-        priorityRank[thumbnailQueue[index]!.priority()] <
-        priorityRank[thumbnailQueue[nextIndex]!.priority()]
-      )
-        nextIndex = index
-    }
-    const [entry] = thumbnailQueue.splice(nextIndex, 1)
-    if (!entry || entry.cancelled) continue
+    if (!entry || !thumbnailQueue.delete(entry)) continue
 
     activeThumbnailJobs += 1
     entry.grant()
@@ -87,15 +73,13 @@ export function acquireThumbnailSlot(
     }
 
     const cancel = (error: Error) => {
-      if (granted || entry.cancelled) return
-      entry.cancelled = true
+      if (!thumbnailQueue.delete(entry)) return
       signal.removeEventListener('abort', abort)
       reject(error)
     }
 
     const entry: ThumbnailQueueEntry = {
       priority: typeof priority === 'function' ? priority : () => priority,
-      cancelled: false,
       grant: () => {
         granted = true
         resolve({ start, release })
@@ -113,7 +97,7 @@ export function acquireThumbnailSlot(
     }
 
     signal.addEventListener('abort', abort, { once: true })
-    thumbnailQueue.push(entry)
+    thumbnailQueue.add(entry)
     runNextThumbnailJob()
   })
 }
@@ -124,9 +108,7 @@ function releaseThumbnailSlot() {
 }
 
 export function shutdownThumbnailQueue(): void {
-  while (thumbnailQueue.length > 0) {
-    const entry = thumbnailQueue.shift()
-    if (!entry || entry.cancelled) continue
+  for (const entry of thumbnailQueue) {
     const error = new Error('Thumbnail queue shut down')
     error.name = 'AbortError'
     entry.cancel(error)

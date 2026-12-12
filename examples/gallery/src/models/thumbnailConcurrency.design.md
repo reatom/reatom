@@ -16,8 +16,8 @@ option is implemented. String priorities remain supported for ordinary callers.
 Ties preserve FIFO order. Canceled entries are removed before readers run.
 `bind` retains the image's Reatom context when native completion releases a lease.
 
-No new scheduler abstraction is needed. The existing array queue owns admission;
-Reatom owns demand and cancellation. Thumbnail option dependencies are captured
+The queue uses an insertion-ordered Set and stops reading priorities at the
+first foreground job. Reatom owns demand and cancellation. Thumbnail option dependencies are captured
 synchronously, while immutable-source queries start only after admission. Demand
 is rechecked before starting a lease because it can disappear while queued.
 

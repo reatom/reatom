@@ -38,3 +38,27 @@ test('queued promotion takes effect without restarting active leases', async () 
   firstLease.release()
   active.forEach((lease) => lease.release())
 })
+
+test('foreground admission skips cancelled jobs and stops at the first high priority', async () => {
+  const active = await Promise.all(
+    Array.from({ length: maxParallelThumbnails }, () =>
+      acquireThumbnailSlot(new AbortController().signal),
+    ),
+  )
+  const cancelled = new AbortController()
+  let reads = 0
+  const read = () => {
+    reads++
+    return 'high' as const
+  }
+  const rejected = acquireThumbnailSlot(cancelled.signal, read)
+  const waiting = Array.from({ length: 256 }, () =>
+    acquireThumbnailSlot(new AbortController().signal, read),
+  )
+  cancelled.abort()
+  await expect(rejected).rejects.toMatchObject({ name: 'AbortError' })
+  active[0]!.release()
+  for (const pending of waiting) (await pending).release()
+  active.forEach((lease) => lease.release())
+  expect(reads).toBe(waiting.length)
+})
