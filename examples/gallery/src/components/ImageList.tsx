@@ -106,7 +106,10 @@ const ListImage = ({ image }: { image: ImageModel }) => {
         >
           {image.source.relativePath || image.source.path}
         </div>
-        <div css="margin-top: 5px; font-size: 12px; color: var(--text-secondary);">
+        <div
+          title={image.display.summaryLabel}
+          css="margin-top: 5px; font-size: 12px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"
+        >
           {image.display.summaryLabel}
         </div>
       </div>

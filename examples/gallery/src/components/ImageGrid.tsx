@@ -26,26 +26,26 @@ const gridEntryCss = `
         --print-color: var(--bauhaus-red);
         --print-shape: circle(50%);
       }
-      :nth-child(3n + 2 of [data-image-slot='visible']) {
+      [data-print='1'] {
         --print-color: var(--bauhaus-blue);
         --print-shape: inset(0);
       }
-      :nth-child(3n + 3 of [data-image-slot='visible']) {
+      [data-print='2'] {
         --print-color: var(--bauhaus-yellow);
         --print-shape: polygon(50% 0, 100% 100%, 0 100%);
       }
     }
   ${pack.container('polaroid')} {
       &:not([data-density='tiny']):not([data-density='micro'])
-        :nth-child(5n + 2 of [data-image-slot='visible']) > :is([data-gap='medium'], [data-gap='large'], [data-gap='xl']) {
+        [data-tilt='1'] > :is([data-gap='medium'], [data-gap='large'], [data-gap='xl']) {
         transform: rotate(-0.55deg);
       }
       &:not([data-density='tiny']):not([data-density='micro'])
-        :nth-child(5n + 4 of [data-image-slot='visible']) > :is([data-gap='medium'], [data-gap='large'], [data-gap='xl']) {
+        [data-tilt='3'] > :is([data-gap='medium'], [data-gap='large'], [data-gap='xl']) {
         transform: rotate(0.65deg);
       }
-      :nth-child(6n + 2 of [data-image-slot='visible']) > [data-gap]::before,
-      :nth-child(6n + 5 of [data-image-slot='visible']) > [data-gap]::before {
+      [data-tape='1'] > [data-gap]::before,
+      [data-tape='4'] > [data-gap]::before {
         content: '';
         position: absolute;
         top: clamp(1px, calc(var(--item-size, 220px) * 0.02), 3px);
@@ -58,14 +58,14 @@ const gridEntryCss = `
         pointer-events: none;
         z-index: 3;
       }
-      &[data-density='micro'] :nth-child(6n + 2 of [data-image-slot='visible']) > [data-gap]::before,
-      &[data-density='micro'] :nth-child(6n + 5 of [data-image-slot='visible']) > [data-gap]::before {
+      &[data-density='micro'] [data-tape='1'] > [data-gap]::before,
+      &[data-density='micro'] [data-tape='4'] > [data-gap]::before {
         display: none;
       }
-      :nth-child(6n + 2 of [data-image-slot='visible']) > [data-gap]::before {
+      [data-tape='1'] > [data-gap]::before {
         transform: translateX(-50%) rotate(-4deg);
       }
-      :nth-child(6n + 5 of [data-image-slot='visible']) > [data-gap]::before {
+      [data-tape='4'] > [data-gap]::before {
         transform: translateX(-50%) rotate(5deg);
       }
     }
@@ -138,8 +138,7 @@ export const ImageGrid = () => (
       width: 100%;
       min-width: 0;
 
-      /* Offscreen cards skip layout. Size every row from the rendered
-         cards so captions don't change the scroll range as they appear. */
+      overflow-anchor: none;
       &[data-view-mode='grid'] {
         grid-auto-rows: 1fr;
       }

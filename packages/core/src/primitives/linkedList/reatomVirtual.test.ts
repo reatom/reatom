@@ -209,6 +209,128 @@ describe('scrollToItem', () => {
   })
 })
 
+describe('uniform grids', () => {
+  test('keeps a restored item in the middle of a row through reflow', () => {
+    const columns = atom(5)
+    const items = atom(createRows(403))
+    const grid = reatomVirtual(items, {
+      columns,
+      itemSize: 100,
+      viewportSize: 250,
+    })
+    grid.scrollTo(4007)
+    const anchor = grid.captureAnchor()!
+    columns.set(3)
+    grid.scrollTo(100)
+    grid.restoreAnchor(anchor)
+    expect(grid.captureAnchor()).toEqual(anchor)
+    columns.set(5)
+    expect(grid.scrollOffset()).toBe(4007)
+    items.set([items()[0]!, ...items()])
+    grid.restoreAnchor(anchor)
+    expect(grid.captureAnchor()).toEqual({ ...anchor, index: 201 })
+  })
+
+  test('keeps an anchor that temporarily moves into the first row', () => {
+    const columns = atom(5)
+    const grid = reatomVirtual(atom(createRows(50)), {
+      columns,
+      itemSize: 100,
+      viewportSize: 200,
+    })
+    grid.scrollTo(100)
+    columns.set(6)
+    expect(grid.scrollOffset()).toBe(0)
+    columns.set(5)
+    expect(grid.scrollOffset()).toBe(100)
+  })
+
+  test('a fractional pitch keeps exact row boundaries on the correct side', () => {
+    const columns = atom(5)
+    const itemSize = atom(100)
+    const grid = reatomVirtual(atom(createRows(403)), {
+      columns,
+      itemSize,
+      viewportSize: 220,
+      overscan: 0,
+    })
+    grid.scrollTo(1900)
+    const anchor = grid.captureAnchor()
+    columns.set(3)
+    itemSize.set(110.01)
+    expect(grid.captureAnchor()).toEqual(anchor)
+    expect(grid().offset).toBe(93)
+    grid.scrollTo(31 * 110.01 - 0.001)
+    expect(grid().offset).toBe(90)
+    grid.scrollTo(0)
+    grid.viewportSize.set(49 * 110.01)
+    expect(grid.items()).toHaveLength(49 * 3)
+  })
+
+  test('keeps an item and its pixel offset through repeated column changes', () => {
+    const items = atom(createRows(403))
+    const columns = atom(5)
+    const height = atom(100)
+    const virtual = reatomVirtual(items, {
+      columns,
+      itemSize: height,
+      viewportSize: 250,
+      overscan: 2,
+    })
+    virtual.scrollTo(4007.5)
+    const anchor = virtual.captureAnchor()
+    expect(anchor).toEqual({ item: items()[200], index: 200, offset: 7.5 })
+    for (const count of [3, 6, 4, 7, 5]) {
+      columns.set(count)
+      height.set(500 / count)
+      expect(virtual.scrollOffset()).toBe(
+        Math.floor(200 / count) * height() + 7.5,
+      )
+      expect(virtual.captureAnchor()).toEqual(anchor)
+      expect(virtual().offset % count).toBe(0)
+    }
+    virtual.scrollToIndex(402)
+    expect(virtual.totalSize()).toBe(8100)
+    expect(virtual().offset).toBe(380)
+    expect(virtual.items()).toEqual(items().slice(380))
+    expect(virtual.padding()).toEqual({ before: 7600, after: 0 })
+    virtual.restoreAnchor(anchor!)
+    expect(virtual.scrollOffset()).toBe(4007.5)
+  })
+
+  test('linked grids navigate by item and anchor by identity after a prepend', () => {
+    const list = reatomLinkedList((id: number) => ({ id }))
+    const nodes = list.createMany(Array.from({ length: 100 }, (_, id) => [id]))
+    const columns = atom(4)
+    const virtual = reatomVirtual(list, {
+      columns,
+      itemSize: 20,
+      viewportSize: 60,
+    })
+    virtual.scrollToItem(nodes[51]!)
+    expect(virtual.scrollOffset()).toBe(240)
+    expect(virtual.captureAnchor()!.item).toBe(nodes[48])
+    columns.set(5)
+    expect(virtual.scrollOffset()).toBe(180)
+    list.insertMany([{ id: -2 }, { id: -1 }], null)
+    expect(virtual.scrollOffset()).toBe(200)
+    expect(virtual.captureAnchor()!.item).toBe(nodes[48])
+  })
+
+  test('rejects invalid grid dimensions and nonuniform measurements', () => {
+    const items = atom(createRows(10))
+    for (const columns of [0, -1, 1.5, Infinity])
+      expect(() => reatomVirtual(items, { columns, itemSize: 10 })).toThrow(
+        /columns/,
+      )
+    const grid = reatomVirtual(items, { columns: 2, itemSize: 10 })
+    expect(() => grid.measure(items()[0]!, 12)).toThrow(/uniform/)
+    expect(() =>
+      reatomVirtual(items, { columns: 2, itemSize: () => 10 })(),
+    ).toThrow(/uniform/)
+  })
+})
+
 describe('sizes', () => {
   test('a uniform number atom updates extents, padding and index alignment', () => {
     const rowHeight = atom(26, 'reactiveSize.rowHeight')
@@ -557,7 +679,11 @@ describe('sources', () => {
 
   test('same-tick linked list mutations chain cleanly into virtual', () => {
     const list = reatomLinkedList((id: number) => ({ id }))
-    const virtual = reatomVirtual(list, { itemSize: 10, viewportSize: 30 }, 'chained')
+    const virtual = reatomVirtual(
+      list,
+      { itemSize: 10, viewportSize: 30 },
+      'chained',
+    )
     list.create(1)
     list.create(2)
     expect(virtual.totalSize()).toBe(20)
@@ -622,7 +748,11 @@ describe('reatomMap', () => {
 })
 
 describe('bindScroller acknowledgements', () => {
-  const setupBinding = (following: boolean | 'default' = true) => {
+  const setupBinding = (
+    following: boolean | 'default' = true,
+    itemSize = atom(20),
+    columns = atom(1),
+  ) => {
     let frameId = 0
     const frames = new Map<number, FrameRequestCallback>()
     let readViewport = () => {}
@@ -656,7 +786,8 @@ describe('bindScroller acknowledgements', () => {
     const virtual = reatomVirtual(
       rows,
       {
-        itemSize: 20,
+        itemSize,
+        columns,
         overscan: 0,
         stickToEnd:
           following === 'default'
@@ -722,6 +853,75 @@ describe('bindScroller acknowledgements', () => {
       expect(virtual.scrollOffset()).toBe(1920)
       frame()
       expect(scroller.scrollTop).toBe(1920)
+    } finally {
+      dispose()
+    }
+  })
+
+  test('a resize preserves a native scroll awaiting event delivery', async () => {
+    const height = atom(40)
+    const { virtual, scroller, frame, scroll, dispose } = setupBinding(
+      false,
+      height,
+    )
+    try {
+      scroller.scrollHeight = 4000
+      scroller.scrollTop = 3005
+      scroll()
+      frame()
+      scroller.scrollTop = 3205
+      height.set(20)
+      notify()
+      await wrap(Promise.resolve())
+      scroll()
+      frame()
+      expect(virtual.captureAnchor()?.index).toBe(80)
+      expect(scroller.scrollTop).toBe(1605)
+    } finally {
+      dispose()
+    }
+  })
+
+  test('rebase uses the latest column count even when the prior offset stayed equal', async () => {
+    const columns = atom(3)
+    const { virtual, scroller, frame, scroll, dispose } = setupBinding(
+      false,
+      atom(40),
+      columns,
+    )
+    try {
+      scroller.scrollTop = 45
+      scroll()
+      frame()
+      columns.set(2)
+      notify()
+      expect(virtual.scrollOffset()).toBe(45)
+      scroller.scrollTop = 85
+      columns.set(1)
+      notify()
+      await wrap(Promise.resolve())
+      scroll()
+      frame()
+      expect(virtual.captureAnchor()?.index).toBe(4)
+      expect(scroller.scrollTop).toBe(165)
+    } finally {
+      dispose()
+    }
+  })
+
+  test('native clamping during reflow preserves the pending anchor correction', () => {
+    const { virtual, scroller, frame, scroll, dispose } = setupBinding(false)
+    try {
+      scroller.scrollTop = 1800
+      scroll()
+      virtual.scrollTo(700)
+      notify()
+      scroller.scrollHeight = 1300
+      scroll()
+      expect(scroller.scrollTop).toBe(1200)
+      expect(virtual.scrollOffset()).toBe(700)
+      frame()
+      expect(scroller.scrollTop).toBe(700)
     } finally {
       dispose()
     }

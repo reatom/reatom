@@ -1,9 +1,10 @@
 import {
-  currentImages,
   tableMinWidth,
   tablePreviewWidth,
   visibleExifColumnNames,
+  visibleImages,
 } from '../model'
+import { reatomImageWindow } from '../models/imageWindow'
 import { reatomList } from '../shared/reatomList'
 import { ImageTableFilters } from './ImageTableFilters'
 import { ImageTableRow } from './ImageTableRow'
@@ -40,7 +41,7 @@ const tableHeaderCellCss = `
 `
 
 export const ImageTable = () => {
-  const rows = reatomList(currentImages, 'gallery.tableRows')
+  const window = reatomImageWindow(true)
   const columns = reatomList(visibleExifColumnNames, 'gallery.tableColumns')
   return (
     <div
@@ -70,9 +71,12 @@ export const ImageTable = () => {
           min-height: 0;
           min-width: 0;
           overflow: auto;
+          overflow-anchor: none;
         `}
       >
         <table
+          aria-rowcount={() => visibleImages().length + 1}
+          ref={(table) => window.bind(table, table.parentElement!)}
           css:min-table-width={() => `${tableMinWidth()}px`}
           css:preview-column-width={() =>
             `${tablePreviewWidth() + previewColumnPadding}px`
@@ -135,7 +139,7 @@ export const ImageTable = () => {
             />
           </colgroup>
           <thead>
-            <tr>
+            <tr aria-rowindex="1">
               <th css={tableHeaderCellCss}>Select</th>
               <th css={tableHeaderCellCss}>Preview</th>
               <th css={tableHeaderCellCss}>File</th>
@@ -153,13 +157,17 @@ export const ImageTable = () => {
             </tr>
           </thead>
           <tbody>
-            {rows.reatomMap(({ value: image }) => (
-              <ImageTableRow
-                image={image}
-                exifColumns={columns}
-                visible={() => image.visible()}
-              />
+            <tr
+              aria-hidden="true"
+              style:height={() => `${window.padding().before}px`}
+            />
+            {window.reatomMap((image) => (
+              <ImageTableRow image={image} exifColumns={columns} />
             ))}
+            <tr
+              aria-hidden="true"
+              style:height={() => `${window.padding().after}px`}
+            />
           </tbody>
         </table>
       </div>

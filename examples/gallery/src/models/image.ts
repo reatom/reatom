@@ -1,10 +1,24 @@
-import { atom, computed, reatomBoolean, withLocalStorage } from '@reatom/core'
+import {
+  type Atom,
+  atom,
+  computed,
+  reatomBoolean,
+  withLocalStorage,
+  withChangeHook,
+  isConnected,
+  peek,
+  withAsyncData,
+  wrap,
+  abortVar,
+  throwAbort,
+} from '@reatom/core'
 
+import { parseImagePreviewMeta } from '../image-engine'
 import { isRawImageFormat } from '../image-engine/types'
 import { formatBytes, formatDate, formatDimensions } from '../imageFormat'
 import { type ReatomImage, reatomImage } from '../reatomImage'
 import type { ImageFile } from '../types'
-import type { GalleryImageModel } from './contracts'
+import type { GalleryImageModel, GalleryImageProperties } from './contracts'
 import {
   filterSizeMax,
   filterSizeMin,
@@ -25,15 +39,230 @@ import {
 } from './lightboxWindow'
 import { loupeImageId, loupeThumbnailTarget } from './loupe'
 import { developRawFullSize, ignoreExifOrientation } from './preferences'
+import { acquireThumbnailSlot } from './thumbnailConcurrency'
 import { activeThumbnailTarget } from './view'
 
-export function reatomGalleryImage(imageSource: ImageFile): GalleryImageModel {
+export function reatomGalleryImage(
+  imageSource: ImageFile,
+  onLoad?: (image: GalleryImageModel) => void,
+): GalleryImageModel {
   const name = `image#${imageSource.relativePath}`
   const previewLoadPriority = atom<'off' | 'high' | 'background'>(
     'off',
     `${name}.previewLoadPriority`,
   )
 
+  const selected = atom(false, `${name}.selected`)
+  const createFavorite = () =>
+    reatomBoolean(false, `${name}.favorite`).extend(
+      withLocalStorage(
+        `gallery.favorite.${imageSource.rootName ?? ''}/${imageSource.relativePath}`,
+      ),
+    )
+
+  const visible = computed(() => {
+    const activeFilterTypes = filterTypes()
+    const query = searchQuery().toLowerCase()
+    const sizeMin = filterSizeMin()
+    const sizeMax = filterSizeMax()
+
+    if (activeFilterTypes.size > 0) {
+      const dotIndex = imageSource.name.lastIndexOf('.')
+      const extension =
+        dotIndex >= 0 ? imageSource.name.slice(dotIndex + 1).toLowerCase() : ''
+      if (!activeFilterTypes.has(extension === 'jpeg' ? 'jpg' : extension))
+        return false
+    }
+    if (query && !imageSource.name.toLowerCase().includes(query)) return false
+    if (sizeMin > 0 || sizeMax < Infinity) {
+      const fileInfo = readFileInfo()
+      if (!fileInfo) return false
+      if (fileInfo.size < sizeMin || fileInfo.size > sizeMax) return false
+    }
+    return true
+  }, `${name}.visible`)
+
+  let favorite: ReturnType<typeof createFavorite> | undefined
+  let pipeline: ReturnType<typeof createPipeline> | undefined
+  let active = true
+  let disposed = false
+  const exifKeys = atom<string[]>([], `${name}.exifKeys`)
+  function media() {
+    if (!pipeline) {
+      pipeline = createPipeline(imageSource, name, previewLoadPriority)
+      pipeline.meta.data.extend(
+        withChangeHook((meta) => {
+          if (meta?.exif) exifKeys.set(Object.keys(meta.exif))
+        }),
+      )
+      if (!disposed) onLoad?.(image)
+      if (disposed) pipeline.dispose()
+      else if (!active) pipeline.deactivate()
+    }
+    return pipeline
+  }
+
+  // Sorting may inspect every file. Keep only the scalar sort keys, without
+  // retaining the file, parsed metadata or decoder graph for each entry.
+  let sortSession: Atom<boolean> | undefined
+  function sortKey<T>(
+    key: string,
+    read: (file: File, signal: AbortSignal) => Promise<T> | T,
+  ) {
+    const enabled = (sortSession ??= atom(
+      active && !disposed,
+      `${name}.sort.active`,
+    ))
+    return computed(async () => {
+      if (!enabled()) throwAbort('inactive image')
+      const signal = abortVar.require().signal
+      const slot = await wrap(acquireThumbnailSlot(signal, 'background'))
+      slot.start()
+      try {
+        const file = await wrap(imageSource.fileHandle.getFile())
+        return await wrap(Promise.resolve(read(file, signal)))
+      } finally {
+        slot.release()
+      }
+    }, `${name}.sort.${key}`).extend(withAsyncData())
+  }
+  const createInfo = () =>
+    sortKey('info', ({ name, size, type, lastModified }) => ({
+      name,
+      size,
+      type,
+      lastModified,
+    }))
+  const createArea = () =>
+    sortKey('area', async (file, signal) => {
+      const meta = await wrap(
+        parseImagePreviewMeta(file, { filename: imageSource.name, signal }),
+      )
+      return meta ? meta.width * meta.height : 0
+    })
+  let info: ReturnType<typeof createInfo> | undefined
+  let area: ReturnType<typeof createArea> | undefined
+  function stopSortKeys() {
+    sortSession?.set(false)
+    info?.abort()
+    area?.abort()
+  }
+  function readFileInfo() {
+    if (imageSource.fileInfo) return imageSource.fileInfo
+    const query = (info ??= createInfo())
+    return query.data() ?? (query.pending() ? undefined : null)
+  }
+  function readArea() {
+    const query = (area ??= createArea())
+    return query.data() ?? (query.pending() ? undefined : 0)
+  }
+
+  // Keep the callable file reader and lazy properties on the same stable
+  // record. Spreading the properties would evaluate every getter at scan time.
+  const record = {
+    id: imageSource.id,
+    source: imageSource,
+    selected,
+    get favorite() {
+      return (favorite ??= createFavorite())
+    },
+    visible,
+    previewLoadPriority,
+    exifKeys,
+    readFileInfo,
+    readArea,
+    releaseMedia() {
+      if (!pipeline) return true
+      if (
+        peek(previewLoadPriority) === 'background' ||
+        isConnected(pipeline.thumbnail.data) ||
+        isConnected(pipeline.display.thumbnail) ||
+        isConnected(pipeline.meta.data) ||
+        isConnected(pipeline.sizedImage.data)
+      )
+        return false
+      pipeline.dispose()
+      pipeline = undefined
+      previewLoadPriority.set('off')
+      return true
+    },
+    get fileInfo() {
+      return media().fileInfo
+    },
+    get meta() {
+      return media().meta
+    },
+    get thumbnailMeta() {
+      return media().thumbnailMeta
+    },
+    get thumbnail() {
+      return media().thumbnail
+    },
+    get thumbnailLongEdge() {
+      return media().thumbnailLongEdge
+    },
+    get thumbnailArtifact() {
+      return media().thumbnailArtifact
+    },
+    get sizedImage() {
+      return media().sizedImage
+    },
+    get sizedImageArtifact() {
+      return media().sizedImageArtifact
+    },
+    get rawDeveloped() {
+      return media().rawDeveloped
+    },
+    get rawDevelopedFullSize() {
+      return media().rawDevelopedFullSize
+    },
+    get rawEmbeddedPreviewImage() {
+      return media().rawEmbeddedPreviewImage
+    },
+    get rawDevelopedImage() {
+      return media().rawDevelopedImage
+    },
+    get fullImage() {
+      return media().fullImage
+    },
+    get width() {
+      return media().width
+    },
+    get height() {
+      return media().height
+    },
+    get display() {
+      return media().display
+    },
+    activate() {
+      if (active || disposed) return
+      active = true
+      sortSession?.set(true)
+      pipeline?.activate()
+    },
+    deactivate() {
+      active = false
+      stopSortKeys()
+      pipeline?.deactivate()
+    },
+    dispose() {
+      disposed = true
+      stopSortKeys()
+      pipeline?.dispose()
+    },
+  } satisfies GalleryImageProperties
+  const image = Object.defineProperties(
+    () => media()(),
+    Object.getOwnPropertyDescriptors(record),
+  ) as GalleryImageModel
+  return image
+}
+
+function createPipeline(
+  imageSource: ImageFile,
+  name: string,
+  previewLoadPriority: GalleryImageModel['previewLoadPriority'],
+) {
   const sizedImageActive = computed(() => {
     if (!lightboxOpen()) return false
     return lightboxSizedImageWindowIds().has(imageSource.id)
@@ -98,35 +327,6 @@ export function reatomGalleryImage(imageSource: ImageFile): GalleryImageModel {
     readDevelopMaxDimension: () => developMaxDimension(),
     readHeicDecodeSupported: () => heicDecodeSupported(),
   })
-
-  const selected = reatomBoolean(false, `${name}.selected`)
-  const favorite = reatomBoolean(false, `${name}.favorite`).extend(
-    withLocalStorage(
-      `gallery.favorite.${imageSource.rootName ?? ''}/${imageSource.relativePath}`,
-    ),
-  )
-
-  const visible = computed(() => {
-    const activeFilterTypes = filterTypes()
-    const query = searchQuery().toLowerCase()
-    const sizeMin = filterSizeMin()
-    const sizeMax = filterSizeMax()
-
-    if (activeFilterTypes.size > 0) {
-      const dotIndex = imageSource.name.lastIndexOf('.')
-      const extension =
-        dotIndex >= 0 ? imageSource.name.slice(dotIndex + 1).toLowerCase() : ''
-      if (!activeFilterTypes.has(extension === 'jpeg' ? 'jpg' : extension))
-        return false
-    }
-    if (query && !imageSource.name.toLowerCase().includes(query)) return false
-    if (sizeMin > 0 || sizeMax < Infinity) {
-      const fileInfo = imageModel.fileInfo.data()
-      if (fileInfo === null) return false
-      if (fileInfo.size < sizeMin || fileInfo.size > sizeMax) return false
-    }
-    return true
-  }, `${name}.visible`)
 
   const width = computed(() => dimensions().width, `${name}.width`)
 
@@ -226,12 +426,6 @@ export function reatomGalleryImage(imageSource: ImageFile): GalleryImageModel {
   )
 
   return imageModel.extend(() => ({
-    id: imageSource.id,
-    source: imageSource,
-    selected,
-    favorite,
-    previewLoadPriority,
-    visible,
     width,
     height,
     display: {

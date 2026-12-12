@@ -81,7 +81,6 @@ export const GridImage = ({ image }: { image: ImageModel }) => {
         overflow: hidden;
         cursor: pointer;
         ${galleryCardMotionCss}
-        content-visibility: auto;
 
         &:focus-visible {
           outline: 3px solid var(--focus-ring);
@@ -93,7 +92,6 @@ export const GridImage = ({ image }: { image: ImageModel }) => {
         }
         &:focus-within {
           --overlay-opacity: 1;
-          content-visibility: visible;
         }
         @media (hover: none) {
           --overlay-opacity: 1;

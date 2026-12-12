@@ -204,6 +204,23 @@ test('an append before acknowledgement of our scroll preserves stickToEnd', asyn
   }
 })
 
+test('a resized row realigns before the next animation frame', async () => {
+  const height = atom(40)
+  const { virtual, scroller, dispose } = mountList(100, height)
+  try {
+    virtual.scrollTo(3005)
+    await wrap(nextFrames())
+    height.set(20)
+    notify()
+    await wrap(Promise.resolve())
+    expect(scroller.scrollTop).toBe(1505)
+    await wrap(nextFrames())
+    expect(virtual.captureAnchor()?.index).toBe(75)
+  } finally {
+    dispose()
+  }
+})
+
 test('a reactive uniform size realigns the rendered tail and follows later appends', async () => {
   const rowHeight = atom(26, 'browserRowHeight')
   const { rows, virtual, scroller, content, dispose } = mountList(

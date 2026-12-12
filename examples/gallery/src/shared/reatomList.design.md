@@ -4,9 +4,9 @@ The gallery renders image rows, filmstrip entries, discovered EXIF filters and
 visible EXIF columns from computed arrays. The arrays contain unique values.
 Their order changes while existing items should keep their mounted elements.
 
-The previous image-row synchronizer already translated arrays into linked-list
-inserts, removals and moves. `reatomList` reuses that algorithm for all four
-consumers. Its source is read inside an effect, its structural writes run in a
+Virtualized image rows use `reatomVirtual.reatomMap()` directly. For the other
+three lists, `reatomList` translates array changes into linked-list inserts,
+removals and moves. Its source is read inside an effect, its structural writes run in a
 named action and its watcher stops when the list disconnects. Components use
 the regular `.reatomMap()` API.
 

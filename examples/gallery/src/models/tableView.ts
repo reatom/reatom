@@ -1,6 +1,7 @@
 import { action, atom, computed } from '@reatom/core'
 
 import { currentImages } from './collection'
+import { imageFilterCount } from './filters'
 import { reatomImageAggregate } from './imageAggregate'
 import { tablePreviewWidth } from './view'
 
@@ -16,10 +17,10 @@ const exifColumnsByGroup = computed(
       'imageTable.exifColumns',
       (group) => {
         const names = new Set<string>()
+        const filtering = imageFilterCount() > 0
         for (const image of group) {
-          if (!image.visible()) continue
-          const exif = image.meta.data()?.exif
-          if (exif) for (const name of Object.keys(exif)) names.add(name)
+          if (filtering && !image.visible()) continue
+          for (const name of image.exifKeys()) names.add(name)
         }
         return names
       },

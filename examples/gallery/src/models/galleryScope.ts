@@ -10,8 +10,10 @@ import {
 } from '@reatom/core'
 import type { FolderNode } from '../types'
 import type { GalleryImageModel } from './contracts'
-import { sortField, sortOrder } from './filters'
+import { imageFilterCount, sortField, sortOrder } from './filters'
 import { isGalleryImageModel, reatomGalleryImage } from './image'
+import { reatomImageAggregate } from './imageAggregate'
+import { maxParallelThumbnails } from './thumbnailConcurrency'
 
 export type GalleryFolderModel = {
   source: FolderNode
@@ -27,6 +29,58 @@ export const activeGalleryScope = atom<GalleryFolderScope | null>(
   null,
   'gallery.activeScope',
 )
+function reatomSortedImages(images: GalleryImageModel[], name: string) {
+  // Start all reads, but only invalidate the sort once every group settles.
+  // Keep the previous order while metadata arrives instead of moving rows
+  // (and their preview demand) on each individual file read.
+  const ready = computed(() => {
+    const dimensions = sortField() === 'dimensions'
+    return reatomImageAggregate(
+      images,
+      `${name}.ready`,
+      (group) => {
+        let settled = true
+        for (const image of group) {
+          const value = dimensions ? image.readArea() : image.readFileInfo()
+          if (value === undefined) settled = false
+        }
+        return settled
+      },
+      (a, b) => a && b,
+    )
+  }, `${name}.groups`)
+
+  return computed((previous = images) => {
+    const field = sortField()
+    const direction = sortOrder() === 'asc' ? 1 : -1
+    if (field === 'name') {
+      return [...images].sort(
+        (a, b) => direction * a.source.name.localeCompare(b.source.name),
+      )
+    }
+    if (!ready()()) return previous
+    const keyed = images.map((image) => {
+      if (field === 'dimensions') return { image, key: image.readArea() ?? 0 }
+      const info = image.readFileInfo()
+      const key =
+        field === 'type'
+          ? (info?.type ?? '')
+          : field === 'date'
+            ? (info?.lastModified ?? 0)
+            : (info?.size ?? 0)
+      return { image, key }
+    })
+    keyed.sort(
+      (a, b) =>
+        direction *
+        (typeof a.key === 'string'
+          ? a.key.localeCompare(String(b.key))
+          : a.key - Number(b.key)),
+    )
+    return keyed.map(({ image }) => image)
+  }, name)
+}
+
 /** A route owns these models, independently of sidebar shells and other routes. */
 export function reatomGalleryFolderScope(
   key: string,
@@ -35,6 +89,14 @@ export function reatomGalleryFolderScope(
 ) {
   const source = atom<FolderNode | null>(null, `galleryScope.${key}.source`)
   const models = new Map<string, GalleryImageModel>()
+  const resident = new Set<GalleryImageModel>()
+  const trimCache = action((keep: Set<GalleryImageModel>) => {
+    for (const image of resident) {
+      if (!keep.has(image) && !demands.has(image) && image.releaseMedia()) {
+        resident.delete(image)
+      }
+    }
+  }, `galleryScope.${key}.trimCache`)
   const folders = new Map<string, GalleryFolderModel>()
   const demands = new Map<GalleryImageModel, Unsubscribe>()
   let connected = false
@@ -46,7 +108,9 @@ export function reatomGalleryFolderScope(
     const images = folder.images.map((file) => {
       let model = models.get(file.id)
       if (!model) {
-        model = isGalleryImageModel(file) ? file : reatomGalleryImage(file)
+        model = isGalleryImageModel(file)
+          ? file
+          : reatomGalleryImage(file, (image) => resident.add(image))
         models.set(file.id, model)
       }
       return model
@@ -55,39 +119,10 @@ export function reatomGalleryFolderScope(
       source: folder,
       images,
       children: recursive ? folder.children.map(createFolder) : [],
-      sortedImages: computed(() => {
-        const field = sortField()
-        const order = sortOrder()
-
-        return [...images].sort((left, right) => {
-          let comparison = 0
-          switch (field) {
-            case 'name':
-              comparison = left.source.name.localeCompare(right.source.name)
-              break
-            case 'size':
-              comparison =
-                (left.fileInfo.data()?.size ?? 0) -
-                (right.fileInfo.data()?.size ?? 0)
-              break
-            case 'date':
-              comparison =
-                (left.fileInfo.data()?.lastModified ?? 0) -
-                (right.fileInfo.data()?.lastModified ?? 0)
-              break
-            case 'type':
-              comparison = (left.fileInfo.data()?.type ?? '').localeCompare(
-                right.fileInfo.data()?.type ?? '',
-              )
-              break
-            case 'dimensions':
-              comparison =
-                left.width() * left.height() - right.width() * right.height()
-              break
-          }
-          return order === 'asc' ? comparison : -comparison
-        })
-      }, `galleryScope.${key}.${folder.path}.sorted`),
+      sortedImages: reatomSortedImages(
+        images,
+        `galleryScope.${key}.${folder.path}.sorted`,
+      ),
     }
     folders.set(folder.path, model)
     return model
@@ -108,8 +143,15 @@ export function reatomGalleryFolderScope(
     demands.delete(image)
     image.previewLoadPriority.set('off')
   }
-  function sync(next: GalleryImageModel[]) {
+  // Start a bounded batch while the view is still measuring its first rows.
+  const previewRange = atom(
+    { start: 0, end: maxParallelThumbnails * 2 },
+    `galleryScope.${key}.previewRange`,
+  ).extend(withChangeHook(() => sync(peek(visibleImages))))
+  function sync(images: GalleryImageModel[]) {
     if (!connected || !enabled || disposed) return
+    const { start, end } = peek(previewRange)
+    const next = images.slice(start, end)
     const present = new Set(next)
     for (const image of demands.keys()) if (!present.has(image)) release(image)
     for (const image of next) {
@@ -118,8 +160,15 @@ export function reatomGalleryFolderScope(
       demands.set(image, image.thumbnail.data.subscribe(noop))
     }
   }
+  const filteredImages = computed(
+    () =>
+      imageFilterCount()
+        ? images().filter((image) => image.visible())
+        : images(),
+    `galleryScope.${key}.filtered`,
+  )
   const visibleImages = computed(
-    () => images().filter((image) => image.visible()),
+    () => filteredImages(),
     `galleryScope.${key}.visible`,
   ).extend(
     withChangeHook(sync),
@@ -152,6 +201,7 @@ export function reatomGalleryFolderScope(
     disposed = true
     deactivate()
     for (const image of models.values()) image.dispose()
+    resident.clear()
     models.clear()
     folders.clear()
     source.set(null)
@@ -164,6 +214,9 @@ export function reatomGalleryFolderScope(
     modelTree,
     images,
     visibleImages,
+    filteredImages,
+    previewRange,
+    trimCache,
     activate,
     deactivate,
     dispose,

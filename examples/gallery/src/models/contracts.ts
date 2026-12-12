@@ -2,7 +2,7 @@ import type { Atom, BooleanAtom, Computed } from '@reatom/core'
 
 import type { ThumbnailResult } from '../image-engine'
 import type { ReatomImage } from '../reatomImage'
-import type { FolderNode, ImageFile } from '../types'
+import type { FolderNode, ImageFile, ImageFileInfo } from '../types'
 
 export type RawDisplayStage = 'thumbnail' | 'embedded' | 'developed'
 
@@ -26,10 +26,33 @@ export type GalleryImageDisplayModel = {
   summaryLabel: Computed<string>
 }
 
-export type GalleryImageModel = ReatomImage & {
+export type GalleryImageProperties = Pick<
+  ReatomImage,
+  | 'fileInfo'
+  | 'meta'
+  | 'thumbnailMeta'
+  | 'thumbnail'
+  | 'thumbnailLongEdge'
+  | 'thumbnailArtifact'
+  | 'sizedImage'
+  | 'sizedImageArtifact'
+  | 'rawDeveloped'
+  | 'rawDevelopedFullSize'
+  | 'rawEmbeddedPreviewImage'
+  | 'rawDevelopedImage'
+  | 'fullImage'
+> & {
+  activate(): void
+  deactivate(): void
+  dispose(): void
+  exifKeys: Atom<string[]>
+  /** Undefined while pending. A failed read settles with null or zero. */
+  readFileInfo(): ImageFileInfo | null | undefined
+  readArea(): number | undefined
+  releaseMedia(): boolean
   id: ImageFile['id']
   source: ImageFile
-  selected: BooleanAtom
+  selected: Atom<boolean>
   favorite: BooleanAtom
   previewLoadPriority: Atom<PreviewLoadPriority>
   visible: Computed<boolean>
@@ -37,5 +60,8 @@ export type GalleryImageModel = ReatomImage & {
   height: Computed<number>
   display: GalleryImageDisplayModel
 }
+
+export type GalleryImageModel = GalleryImageProperties &
+  (() => ReturnType<ReatomImage>)
 
 export type ImageModel = GalleryImageModel

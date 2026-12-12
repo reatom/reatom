@@ -68,3 +68,34 @@ Not applicable here: string detaching, worker highlighting, horizontal virtualiz
 
 - A `measureElement(item)` ref helper with one shared `ResizeObserver`, so variable-size lists need no observer code.
 - A horizontal axis for `bindScroller`.
+
+## Responsive grids and resize anchoring, 2026-12-13
+
+The gallery used a derived array containing only the first image of each row.
+With five columns, image 200 starts a row. With three, the row starts at 198.
+The old anchor disappeared from the derived array, so the fallback kept the old
+row index and displayed a different part of the folder. Rebuilding the array
+also cost a pass over every row on each change in column count.
+
+`reatomVirtual(images, { columns, itemSize: pitch, overscan: 4 })` accepts a
+positive integer or numeric atom for `columns`. The source, window offset and
+navigation indices refer to individual items. Pitch includes the row gap and
+overscan counts whole rows. The uniform path rounds the item count up to include
+a partial final row. It retains the original item's index within the first
+visible row through repeated reflows. Per-item measurements cannot define a
+uniform row pitch, so multiple columns require a uniform size.
+
+The gallery measures CSS tracks, captions, padding and the sticky table header.
+It sets `viewportSize` and calls `bindScroller(element, { observeViewport: false })`.
+The existing Gantt and causal timeline bindings keep automatic observation.
+Browser scroll anchoring cannot identify an item after its node leaves the
+window. Restoring a pixel percentage loses identity after a reorder, and
+manually restoring row starts drifts on successive changes in column count.
+
+Chromium's native clamp to a shorter scroll range used to override the pending
+anchor write. The binding ignores that clamp while a correction is pending.
+Row and column resize corrections run after synchronous spacer updates and
+before paint, with the animation frame still available for delayed layout.
+The core grid tests cover array and linked-list identity, navigation and
+partial rows. The gallery's Virtual Scrolling story checks the same image
+within two pixels on successive frames across an auto-fill breakpoint.

@@ -1,16 +1,22 @@
-import { clearStack, context, peek, wrap } from '@reatom/core'
+import { clearStack, computed, context, peek, wrap } from '@reatom/core'
 import { expect, test, vi } from 'vitest'
 
 import { createMockDirHandle } from '../__fixtures__/fixtureLoader'
 import { createMockImage, mockFolderTree } from '../__fixtures__/mockData'
 import type { ThumbnailResult } from '../image-engine'
 import * as imageEngine from '../image-engine'
+import * as media from '../reatomImage'
 import { loadGalleryState } from '../shared/testSetup'
-import * as collection from './collection'
 import { currentImages, resetGallerySession, visibleImages } from './collection'
 import { openFolder, resetOpenedFolder } from './folderOpen'
+import { sortField } from './filters'
+import { activeGalleryScope } from './galleryScope'
+import { reatomGalleryImage } from './image'
 import { bindBackgroundPreviewLoader } from './previewLoad'
-import { maxParallelThumbnails } from './thumbnailConcurrency'
+import {
+  acquireThumbnailSlot,
+  maxParallelThumbnails,
+} from './thumbnailConcurrency'
 import { viewMode } from './view'
 
 test('background loading advances past a failed image without activating every candidate', async () => {
@@ -24,7 +30,6 @@ test('background loading advances past a failed image without activating every c
     isProgressive: false,
     hasExifThumbnail: false,
   })
-  const scans = vi.spyOn(collection, 'collectAllGalleryImages')
   const load = vi
     .spyOn(imageEngine, 'loadThumbnailWithMeta')
     .mockRejectedValueOnce(new Error('broken image'))
@@ -55,9 +60,7 @@ test('background loading advances past a failed image without activating every c
         await wrap(vi.advanceTimersByTimeAsync(20))
         expect(load).toHaveBeenCalledTimes(2)
         expect(peek(images[1]!.thumbnailLongEdge)).toBeGreaterThan(0)
-        const idleScans = scans.mock.calls.length
         await wrap(vi.advanceTimersByTimeAsync(60_000))
-        expect(scans).toHaveBeenCalledTimes(idleScans)
         expect(load).toHaveBeenCalledTimes(2)
         expect(images.map((image) => image.previewLoadPriority())).toEqual([
           'off',
@@ -206,7 +209,7 @@ test('visible thumbnails load in grid order as soon as the models exist, without
   }
 })
 
-test('1300 background images yield to browser frames instead of draining microtasks', async () => {
+test('a large folder yields between previews and evicts distant media on scroll', async () => {
   clearStack()
   vi.useFakeTimers()
   vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) =>
@@ -227,8 +230,10 @@ test('1300 background images yield to browser frames instead of draining microta
       height: 128,
       source: 'generated',
     })
-  vi.spyOn(imageEngine, 'revokeThumbnail').mockImplementation(() => {})
-  const scans = vi.spyOn(collection, 'collectAllGalleryImages')
+  const revoke = vi
+    .spyOn(imageEngine, 'revokeThumbnail')
+    .mockImplementation(() => {})
+  const create = vi.spyOn(media, 'reatomImage')
   try {
     await context.start(async () => {
       loadGalleryState({
@@ -242,6 +247,11 @@ test('1300 background images yield to browser frames instead of draining microta
         },
       })
       viewMode.setList()
+      const first = currentImages()[0]!
+      first.selected.set(true)
+      expect(create).not.toHaveBeenCalled()
+      const range = activeGalleryScope()!.previewRange
+      range.set({ start: 0, end: 10 })
       const stop = bindBackgroundPreviewLoader()
       try {
         await wrap(vi.advanceTimersByTimeAsync(20))
@@ -249,7 +259,29 @@ test('1300 background images yield to browser frames instead of draining microta
         await wrap(vi.advanceTimersByTimeAsync(160))
         expect(load.mock.calls.length).toBeGreaterThan(1)
         expect(load.mock.calls.length).toBeLessThan(12)
-        expect(scans).toHaveBeenCalledTimes(1)
+        await wrap(vi.advanceTimersByTimeAsync(5000))
+        expect(load).toHaveBeenCalledTimes(74)
+        expect(create).toHaveBeenCalledTimes(74)
+        const oldQuery = first.thumbnail
+        range.set({ start: 1200, end: 1210 })
+        await wrap(vi.advanceTimersByTimeAsync(5000))
+        expect(load).toHaveBeenCalledTimes(74 + 10 + 64 * 2)
+        // This isolated loader has no foreground subscriber, so it fills
+        // the ten mounted items before prefetching the closest neighbors.
+        expect(
+          load.mock.calls.slice(84, 88).map(([file]) => (file as File).name),
+        ).toEqual(
+          [1210, 1199, 1211, 1198].map(
+            (index) => currentImages()[index]!.source.name,
+          ),
+        )
+        expect(revoke).toHaveBeenCalled()
+        range.set({ start: 0, end: 10 })
+        await wrap(vi.advanceTimersByTimeAsync(80))
+        expect(currentImages()[0]).toBe(first)
+        expect(first.selected()).toBe(true)
+        expect(first.thumbnail).not.toBe(oldQuery)
+        expect(first.thumbnailLongEdge()).toBeGreaterThan(0)
         stop()
         const calls = load.mock.calls.length
         await wrap(vi.advanceTimersByTimeAsync(1000))
@@ -411,4 +443,141 @@ test('progressive scans decode multiple previews in parallel before enumeration 
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
   }
+})
+
+test('reading sort keys does not allocate the image pipeline', async () => {
+  clearStack()
+  const create = vi.fn()
+  vi.spyOn(imageEngine, 'parseImagePreviewMeta').mockResolvedValue({
+    width: 1200,
+    height: 800,
+    format: 'jpeg',
+    isProgressive: false,
+    hasExifThumbnail: false,
+  })
+  try {
+    await context.start(async () => {
+      const file = createMockImage({ name: 'photo.jpg', size: 8192 })
+      const image = reatomGalleryImage({ ...file, fileInfo: undefined }, create)
+      const info = computed(() => image.readFileInfo(), 'test.info')
+      const area = computed(() => image.readArea(), 'test.area')
+      const stopInfo = info.subscribe()
+      const stopArea = area.subscribe()
+      try {
+        await wrap(
+          vi.waitFor(
+            wrap(() => {
+              expect(info()?.size).toBe(8192)
+              expect(area()).toBe(960000)
+            }),
+          ),
+        )
+        expect(create).not.toHaveBeenCalled()
+      } finally {
+        stopInfo()
+        stopArea()
+        image.dispose()
+      }
+    })
+  } finally {
+    vi.restoreAllMocks()
+  }
+})
+
+test.each(['deactivate', 'dispose'] as const)(
+  'queued sort keys stop on %s',
+  async (stop) => {
+    clearStack()
+    const leases = await Promise.all(
+      Array.from({ length: maxParallelThumbnails }, () =>
+        acquireThumbnailSlot(new AbortController().signal),
+      ),
+    )
+    try {
+      await context.start(async () => {
+        const source = createMockImage({ name: 'queued.jpg', size: 321 })
+        const read = vi.spyOn(source.fileHandle, 'getFile')
+        const image = reatomGalleryImage({ ...source, fileInfo: undefined })
+        const keys = computed(
+          () => [image.readFileInfo()?.size, image.readArea()],
+          'test.sortKeys',
+        )
+        const unsubscribe = keys.subscribe()
+        await wrap(Promise.resolve())
+        unsubscribe()
+        image[stop]()
+        for (const lease of leases) lease.release()
+        await wrap(new Promise((resolve) => setTimeout(resolve, 10)))
+        expect(read).not.toHaveBeenCalled()
+        if (stop === 'deactivate') {
+          image.activate()
+          const resume = computed(
+            () => image.readFileInfo()?.size,
+            'test.resumedSort',
+          )
+          const unbind = resume.subscribe()
+          try {
+            await wrap(vi.waitFor(wrap(() => expect(resume()).toBe(321))))
+          } finally {
+            unbind()
+            image.dispose()
+          }
+        }
+      })
+    } finally {
+      for (const lease of leases) lease.release()
+      vi.restoreAllMocks()
+    }
+  },
+)
+
+test('metadata sorting keeps the old order until all reads settle, including failures', async () => {
+  clearStack()
+  await context.start(async () => {
+    const pending = Array.from({ length: 3 }, () =>
+      Promise.withResolvers<File>(),
+    )
+    const images = pending.map(({ promise }, index) => {
+      const source = createMockImage({ name: `${index}.jpg` })
+      vi.spyOn(source.fileHandle, 'getFile').mockReturnValue(promise)
+      return { ...source, fileInfo: undefined }
+    })
+    loadGalleryState({
+      tree: {
+        ...mockFolderTree,
+        images,
+        children: [],
+        imageCount: images.length,
+      },
+    })
+    const changes = vi.fn()
+    const stop = currentImages.subscribe(changes)
+    try {
+      const original = currentImages()
+      sortField.set('size')
+      changes.mockClear()
+      pending[0]!.resolve(new File(['abc'], '0.jpg'))
+      await wrap(new Promise((resolve) => setTimeout(resolve, 0)))
+      expect(currentImages()).toBe(original)
+      expect(changes).not.toHaveBeenCalled()
+      pending[1]!.resolve(new File(['a'], '1.jpg'))
+      pending[2]!.reject(new Error('missing'))
+      await wrap(
+        vi.waitFor(
+          wrap(() => {
+            expect(currentImages().map((image) => image.source.name)).toEqual([
+              '2.jpg',
+              '1.jpg',
+              '0.jpg',
+            ])
+          }),
+        ),
+      )
+      expect(changes).toHaveBeenCalledTimes(1)
+    } finally {
+      stop()
+      resetGallerySession()
+      vi.restoreAllMocks()
+    }
+  })
 })

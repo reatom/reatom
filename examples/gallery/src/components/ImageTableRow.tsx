@@ -9,6 +9,7 @@ import {
   openLightbox,
   tablePreviewHeight,
   tablePreviewWidth,
+  visibleIndexMap,
 } from '../model'
 import { ImageFavoriteButton, ImageSelectButton } from './ImageControls'
 
@@ -26,11 +27,9 @@ export const tableCellCss = `
 export const ImageTableRow = ({
   image,
   exifColumns,
-  visible,
 }: {
   image: ImageModel
   exifColumns: LinkedListSource<LLNode<{ value: string }>>
-  visible: () => boolean
 }) => {
   const hasThumbnail = computed(
     () => Boolean(image.display.thumbnail()),
@@ -58,8 +57,8 @@ export const ImageTableRow = ({
   return (
     <tr
       {...focusableRowAttrs(openLabel, () => openLightbox(image))}
+      aria-rowindex={() => (visibleIndexMap().get(image) ?? 0) + 2}
       attr:data-selected={image.selected}
-      style:display={() => (visible() ? 'table-row' : 'none')}
       css:preview-width={() => `${tablePreviewWidth()}px`}
       css:preview-height={() => `${tablePreviewHeight()}px`}
       on:click={() => openLightbox(image)}
@@ -143,12 +142,14 @@ export const ImageTableRow = ({
       </td>
       {exifColumns.reatomMap(({ value: columnName }) => (
         <td css={tableCellCss}>
-          {() => {
-            const exif = image.meta.data()?.exif
-            if (!exif) return ''
-            const raw = exif[columnName] ?? ''
-            return formatExifDisplayValue(columnName, raw, exif)
-          }}
+          <div css="max-height: var(--preview-height); overflow: auto;">
+            {() => {
+              const exif = image.meta.data()?.exif
+              if (!exif) return ''
+              const raw = exif[columnName] ?? ''
+              return formatExifDisplayValue(columnName, raw, exif)
+            }}
+          </div>
         </td>
       ))}
       <td css={tableCellCss}>

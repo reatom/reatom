@@ -1,4 +1,4 @@
-import { clearStack, context } from '@reatom/core'
+import { clearStack, context, wrap } from '@reatom/core'
 import { expect, test, vi } from 'vitest'
 
 import { createMockImage, mockFolderTree } from '../__fixtures__/mockData'
@@ -9,7 +9,7 @@ import { exifColumnNames } from './tableView'
 
 test('EXIF updates reuse other groups and respect filtered images', () => {
   clearStack()
-  context.start(() => {
+  return context.start(async () => {
     const images = Array.from({ length: 65 }, (_, i) =>
       createMockImage({ name: `photo-${i}.jpg` }),
     )
@@ -40,9 +40,11 @@ test('EXIF updates reuse other groups and respect filtered images', () => {
           { ownKeys: enumerate },
         ),
       })
+      await wrap(Promise.resolve())
       expect(exifColumnNames()).toEqual(['Artist', 'Make'])
       enumerate.mockClear()
       last.meta.data.set({ ...meta, exif: { Make: 'Nikon', Model: 'X' } })
+      await wrap(Promise.resolve())
       expect(exifColumnNames()).toEqual(['Artist', 'Make', 'Model'])
       expect(enumerate).not.toHaveBeenCalled()
       searchQuery.set(last.source.name)

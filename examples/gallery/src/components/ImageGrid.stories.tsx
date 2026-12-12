@@ -1,11 +1,21 @@
 import type { Meta, StoryObj } from '@storybook/html'
 
-import { context } from '@reatom/core'
+import { context, top } from '@reatom/core'
 import { expect, userEvent } from 'storybook/test'
 
-import { mockEmptyFolder, mockFolderTree } from '../__fixtures__/mockData'
+import {
+  createMockImage,
+  mockEmptyFolder,
+  mockFolderTree,
+} from '../__fixtures__/mockData'
 import { Button } from '../design-system'
-import { gridColumns, lightboxOpen } from '../model'
+import {
+  gridColumns,
+  lightboxOpen,
+  searchQuery,
+  viewMode,
+  visibleImages,
+} from '../model'
 import { StoryWrapper } from '../shared/StoryWrapper'
 import { createMyself, type Locator } from '../shared/test'
 import { loadGalleryState } from '../shared/testSetup'
@@ -177,5 +187,119 @@ export const TerminalOverlayFocus: Story = {
     await waitForFrame()
     await expect(card.matches(':focus-within')).toBe(true)
     await expect(getComputedStyle(overlay).opacity).toBe('1')
+  },
+}
+
+let galleryFrame: ReturnType<typeof top>
+export const VirtualScrolling: Story = {
+  render: () => {
+    galleryFrame = top()
+    const images = Array.from({ length: 403 }, (_, index) =>
+      createMockImage({ name: `photo-${String(index).padStart(3, '0')}.png` }),
+    )
+    loadGalleryState({
+      tree: {
+        ...mockFolderTree,
+        images,
+        children: [],
+        imageCount: images.length,
+      },
+    })
+    gridColumns.set(4)
+    return (
+      <StoryWrapper>
+        <div
+          data-scrollport
+          style="width: 720px; height: 360px; overflow: auto; padding: 20px;"
+        >
+          <ImageGrid />
+        </div>
+      </StoryWrapper>
+    )
+  },
+  play: async ({ canvasElement }) => {
+    const settle = async () => {
+      for (let frame = 0; frame < 4; frame++) await waitForFrame()
+    }
+    const outer = canvasElement.querySelector<HTMLElement>('[data-scrollport]')!
+    const cards = () => outer.querySelectorAll('[data-selected]')
+    const first = '[aria-label="Open photo-000.png"]'
+    const last = '[aria-label="Open photo-402.png"]'
+    for (const mode of ['grid', 'list', 'table'] as const) {
+      galleryFrame.run(() => viewMode.set(mode))
+      await settle()
+      const port =
+        mode === 'table' ? outer.querySelector('table')!.parentElement! : outer
+      await expect(outer.querySelector(first)).toBeTruthy()
+      await expect(cards().length).toBeLessThan(60)
+      if (mode === 'grid') {
+        galleryFrame.run(() => gridColumns.set(5))
+        await settle()
+        await expect(cards().length % 5).toBe(0)
+      }
+      const height = port.scrollHeight
+      port.scrollTop = height / 2
+      await settle()
+      await expect(outer.querySelector(first)).toBeNull()
+      await expect(
+        outer.querySelector('[aria-label="Open photo-201.png"]'),
+      ).toBeTruthy()
+      if (mode === 'grid') {
+        const top = () => outer.getBoundingClientRect().top + 20
+        const anchor = Array.from(cards()).find(
+          (card) => card.getBoundingClientRect().bottom > top(),
+        )!
+        const label = anchor.getAttribute('aria-label')
+        const position = anchor.getBoundingClientRect().top - top()
+        for (const [width, count] of [
+          [640, 5],
+          [640, 4],
+          [560, 3],
+          [720, 5],
+          [560, 0],
+          [760, 0],
+          [720, 5],
+        ] as const) {
+          galleryFrame.run(() => gridColumns.set(count))
+          if (count === 0 && width === 760) {
+            // Drag through the auto-fill breakpoint without waiting for idle.
+            for (const step of [580, 620, 660, 700, 740]) {
+              outer.style.width = `${step}px`
+              await waitForFrame()
+              const active = outer.querySelector(`[aria-label="${label}"]`)
+              await expect(
+                Math.abs(
+                  active!.getBoundingClientRect().top - top() - position,
+                ),
+              ).toBeLessThan(2)
+            }
+          }
+          outer.style.width = `${width}px`
+          await settle()
+          const item = outer.querySelector(`[aria-label="${label}"]`)
+          await expect(item).toBeTruthy()
+          await expect(
+            Math.abs(item!.getBoundingClientRect().top - top() - position),
+          ).toBeLessThan(2)
+        }
+      }
+      port.scrollTop = height
+      await settle()
+      await expect(outer.querySelector(first)).toBeNull()
+      await expect(outer.querySelector(last)).toBeTruthy()
+      await expect(Math.abs(port.scrollHeight - height)).toBeLessThan(3)
+      await expect(
+        galleryFrame.run(() => visibleImages()[0]!.previewLoadPriority()),
+      ).toBe('off')
+      await expect(
+        galleryFrame.run(() => visibleImages().at(-1)!.previewLoadPriority()),
+      ).toBe('high')
+      galleryFrame.run(() => searchQuery.set('photo-000'))
+      await settle()
+      await expect(cards().length).toBe(1)
+      await expect(outer.querySelector(first)).toBeTruthy()
+      galleryFrame.run(() => searchQuery.set(''))
+      await settle()
+    }
   },
 }

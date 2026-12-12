@@ -29,15 +29,19 @@ export const includeSubfolders = reatomBoolean(true, 'includeSubfolders')
 export const filterSizeMin = atom(0, 'filterSizeMin')
 export const filterSizeMax = atom(Infinity, 'filterSizeMax')
 
-export const activeFilterCount = computed(() => {
+export const imageFilterCount = computed(() => {
   let count = 0
   if (filterTypes().size > 0) count++
   if (filterSizeMin() > 0) count++
   if (filterSizeMax() < Infinity) count++
   if (searchQuery() !== '') count++
-  if (!includeSubfolders()) count++
   return count
-}, 'filters.activeCount')
+}, 'filters.imageCount')
+
+export const activeFilterCount = computed(
+  () => imageFilterCount() + Number(!includeSubfolders()),
+  'filters.activeCount',
+)
 
 export const filterSizeMinKb = computed(() => {
   const value = filterSizeMin()

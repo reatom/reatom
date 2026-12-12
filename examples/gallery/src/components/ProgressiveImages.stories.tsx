@@ -178,10 +178,11 @@ export const GridKeepsScrollHeight: Story = {
     const photos = await I.see((canvas) =>
       canvas.findByRole('region', { name: 'Photos' }),
     )
-    const last = await I.see((canvas) => canvas.findByAltText('photo-195.png'))
+    await I.see((canvas) => canvas.findByAltText('photo-100.png'))
     const height = photos.scrollHeight
     await expect(height).toBeGreaterThan(photos.clientHeight)
     photos.scrollTop = height
+    const last = await I.see((canvas) => canvas.findByAltText('photo-195.png'))
     await waitFor(() =>
       expect((last as HTMLImageElement).naturalWidth).toBeGreaterThan(0),
     )

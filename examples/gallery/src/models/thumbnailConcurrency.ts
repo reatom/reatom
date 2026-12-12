@@ -17,6 +17,9 @@ type ThumbnailQueueEntry = {
 }
 
 const thumbnailQueue = new Set<ThumbnailQueueEntry>()
+// Fixed background reads (including sort metadata) cannot be promoted.
+// Keep them in FIFO order without rescanning the whole folder per grant.
+const foregroundCandidates = new Set<ThumbnailQueueEntry>()
 let activeThumbnailJobs = 0
 
 function createThumbnailAbortError(signal: AbortSignal): Error {
@@ -29,11 +32,8 @@ function createThumbnailAbortError(signal: AbortSignal): Error {
 
 function runNextThumbnailJob() {
   while (activeThumbnailJobs < maxParallelThumbnails && thumbnailQueue.size) {
-    // Set iteration preserves FIFO ties. Sample live demand only until the
-    // first foreground job, so a full foreground queue costs one read per slot.
-    let entry: ThumbnailQueueEntry | undefined
-    for (const candidate of thumbnailQueue) {
-      entry ??= candidate
+    let entry = thumbnailQueue.values().next().value
+    for (const candidate of foregroundCandidates) {
       if (candidate.priority() === 'high') {
         entry = candidate
         break
@@ -41,6 +41,7 @@ function runNextThumbnailJob() {
     }
     if (!entry || !thumbnailQueue.delete(entry)) continue
 
+    foregroundCandidates.delete(entry)
     activeThumbnailJobs += 1
     entry.grant()
   }
@@ -74,6 +75,7 @@ export function acquireThumbnailSlot(
 
     const cancel = (error: Error) => {
       if (!thumbnailQueue.delete(entry)) return
+      foregroundCandidates.delete(entry)
       signal.removeEventListener('abort', abort)
       reject(error)
     }
@@ -98,6 +100,7 @@ export function acquireThumbnailSlot(
 
     signal.addEventListener('abort', abort, { once: true })
     thumbnailQueue.add(entry)
+    if (priority !== 'background') foregroundCandidates.add(entry)
     runNextThumbnailJob()
   })
 }
