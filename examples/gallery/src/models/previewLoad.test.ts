@@ -108,30 +108,30 @@ test('background waits for visible work and stops on unmount', async () => {
       loadGalleryState({
         tree: {
           ...mockFolderTree,
-          images: ['a-visible', 'b-background', 'c-last'].map((name) =>
+          images: Array.from({ length: 65 }, (_, name) =>
             createMockImage({ name: `${name}.jpg` }),
           ),
           children: [],
-          imageCount: 3,
+          imageCount: 65,
         },
       })
       viewMode.setList()
       const images = currentImages()
-      images[0]!.previewLoadPriority.set('high')
+      images.at(-1)!.previewLoadPriority.set('high')
       const stop = bindBackgroundPreviewLoader()
       try {
         await wrap(vi.advanceTimersByTimeAsync(20))
         expect(load).toHaveBeenCalledTimes(1)
-        expect(images[1]!.previewLoadPriority()).toBe('off')
+        expect(images[0]!.previewLoadPriority()).toBe('off')
         finishVisible(result)
         await wrap(vi.advanceTimersByTimeAsync(20))
         expect(load).toHaveBeenCalledTimes(2)
-        expect(images[1]!.previewLoadPriority()).toBe('background')
+        expect(images[0]!.previewLoadPriority()).toBe('background')
         stop()
         finishBackground(result)
         await wrap(vi.advanceTimersByTimeAsync(20))
-        expect(images[1]!.previewLoadPriority()).toBe('off')
-        expect(images[2]!.thumbnailLongEdge()).toBe(0)
+        expect(images[0]!.previewLoadPriority()).toBe('off')
+        expect(images[1]!.thumbnailLongEdge()).toBe(0)
         expect(load).toHaveBeenCalledTimes(2)
       } finally {
         stop()

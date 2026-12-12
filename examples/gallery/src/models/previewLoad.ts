@@ -3,6 +3,9 @@ import { abortVar, effect, isAbort, take, throwAbort, wrap } from '@reatom/core'
 import { yieldToBrowser } from '../yieldToBrowser'
 import { collectAllGalleryImages, folderModelTree } from './collection'
 import type { GalleryImageModel } from './contracts'
+import { reatomImageAggregate } from './imageAggregate'
+
+type PreviewDemand = 'busy' | GalleryImageModel | null
 
 export const bindBackgroundPreviewLoader = () => {
   const failed = new WeakSet<GalleryImageModel>()
@@ -11,38 +14,38 @@ export const bindBackgroundPreviewLoader = () => {
     // Synchronous dependency binds the entire loop to this folder's lifetime.
     const tree = folderModelTree()
     const images = tree ? collectAllGalleryImages(tree) : []
+    const demand = reatomImageAggregate<PreviewDemand>(
+      images,
+      'gallery.previewDemand',
+      (group) => {
+        let first: GalleryImageModel | null = null
+        for (const image of group) {
+          const priority = image.previewLoadPriority()
+          if (priority === 'high' && image.thumbnail.pending() > 0)
+            return 'busy'
+          if (
+            !first &&
+            priority === 'off' &&
+            !completed.has(image) &&
+            !failed.has(image) &&
+            image.thumbnailLongEdge() === 0
+          )
+            first = image
+        }
+        return first
+      },
+      (left, right) => (right === 'busy' ? right : (left ?? right)),
+    )
+    // Keep group dependencies connected between jobs, including while yielding.
+    abortVar.subscribe(demand.subscribe())
     while (true) {
       abortVar.throwIfAborted()
-      // Even immediately settled jobs must let input and rendering run.
       await wrap(yieldToBrowser())
       const { candidate } = await wrap(
         take(
-          () => {
-            if (
-              images.some(
-                (image) =>
-                  image.previewLoadPriority() === 'high' &&
-                  image.thumbnail.pending() > 0,
-              )
-            )
-              return null
-
-            // Selection is pure: foreground images can lose demand before
-            // finishing and must remain eligible for a later background pass.
-            for (const image of images) {
-              if (completed.has(image) || failed.has(image)) continue
-              if (
-                image.thumbnailLongEdge() > 0 ||
-                image.previewLoadPriority() === 'high'
-              )
-                continue
-              if (image.previewLoadPriority() === 'off') {
-                return { candidate: image }
-              }
-            }
-            return null
-          },
-          (next) => next ?? throwAbort(),
+          demand,
+          (next) =>
+            next && next !== 'busy' ? { candidate: next } : throwAbort(),
           'nextPreview',
         ),
       )
