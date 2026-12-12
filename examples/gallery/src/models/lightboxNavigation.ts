@@ -12,10 +12,10 @@ import {
   lightboxNavigationDirection,
   lightboxPanX,
   lightboxPanY,
-  lightboxSizedImageWindowIds,
   lightboxZoom,
   wrapFolderNavigation,
 } from './lightboxState'
+import { lightboxSizedImageWindowIds } from './lightboxWindow'
 import { ensureGalleryImagePreviewHigh } from './previewLoad'
 
 export const resetLightboxPan = action(() => {
@@ -29,7 +29,7 @@ const resetLightboxViewAfterNavigation = action(() => {
   resetLightboxPan()
 }, 'lightbox.resetViewAfterNavigation')
 
-const resolvePreloadTarget = () => {
+const lightboxPreloadTarget = computed(() => {
   const currentImage = lightboxImage()
   if (!currentImage) return null
 
@@ -41,10 +41,10 @@ const resolvePreloadTarget = () => {
     lightboxNavigationDirection(),
     wrapFolderNavigation(),
   )
-}
+}, 'lightbox.preloadTarget')
 
 export const lightboxPreloadImageUrl = computed(() => {
-  const preloadTarget = resolvePreloadTarget()
+  const preloadTarget = lightboxPreloadTarget()
   if (!preloadTarget) return ''
   return preloadTarget.display.preloadUrl()
 }, 'lightbox.preloadImageUrl')
@@ -55,7 +55,7 @@ export const lightboxPreloadImageElement = computed(() => {
   // Let the selected photo become sharp before speculative neighbor decoding
   // competes for CPU and the bitmap budget.
   if (current.sizedImage.pending() > 0) return null
-  const preloadTarget = resolvePreloadTarget()
+  const preloadTarget = lightboxPreloadTarget()
   if (!preloadTarget) return null
 
   preloadTarget.sizedImage.data()
@@ -70,7 +70,7 @@ export const lightboxPreloadImageElement = computed(() => {
 }, 'lightbox.preloadImageElement')
 
 const primeLightboxPreload = action(() => {
-  const preloadTarget = resolvePreloadTarget()
+  const preloadTarget = lightboxPreloadTarget()
   if (preloadTarget) ensureGalleryImagePreviewHigh(preloadTarget)
 }, 'lightbox.primePreload')
 

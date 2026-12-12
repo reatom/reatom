@@ -107,6 +107,31 @@ export const OpenWithImages: Story = {
   },
 }
 
+export const KeepsFilmstripButtonsAcrossNavigation: Story = {
+  ...OpenWithImages,
+  play: async () => {
+    await I.seeLightboxOpen()
+    const thumbnail = await I.see((canvas) =>
+      canvas.findByRole('button', { current: true }),
+    )
+    const label = thumbnail.getAttribute('aria-label')
+    await expect(label).toBeTruthy()
+    await I.goToNextImage()
+    await waitFor(async () => {
+      await expect(
+        await I.resolveLocator((canvas) =>
+          canvas.findByRole('button', { name: label! }),
+        ),
+      ).toBe(thumbnail)
+      await expect(thumbnail).not.toHaveAttribute('aria-current')
+    })
+    const nextThumbnail = await I.see((canvas) =>
+      canvas.findByRole('button', { current: true }),
+    )
+    await expect(nextThumbnail).not.toBe(thumbnail)
+  },
+}
+
 const renderCartoonLightbox = (mode: 'light' | 'dark') => {
   loadGalleryStateWithImageModels({ tree: mockFolderTree })
   const first = currentImages()[0]

@@ -106,16 +106,12 @@ export {
 } from './lightbox'
 export {
   bindLightboxDisplayTargetDebouncer,
-  bindLightboxSizedImageWindowSync,
   lightboxDisplayTarget,
   lightboxFitDisplayTarget,
   lightboxSizedImageWindow,
   resetLightboxDisplayTargetDebouncer,
 } from './lightboxDisplay'
-export {
-  lightboxDebouncedDisplayTarget,
-  lightboxDisplayPreloadCount,
-} from './lightboxDisplayTarget'
+export { lightboxDebouncedDisplayTarget } from './lightboxDisplayTarget'
 export {
   bindLightboxHideControlsAfterInactivity,
   bindLightboxResetSessionOnClose,
@@ -226,3 +222,5 @@ export {
 } from './folderRoute'
 
 export { activeGalleryScope } from './galleryScope'
+
+export { lightboxDisplayPreloadCount } from './lightboxWindow'

@@ -5,7 +5,7 @@ import { createMockImage, mockFolderTree } from '../__fixtures__/mockData'
 import { loadGalleryState } from '../shared/testSetup'
 import { currentImages, resetGallerySession } from './collection'
 import { lightboxPreloadImageElement } from './lightboxNavigation'
-import { lightboxImage, lightboxSizedImageWindowIds } from './lightboxState'
+import { lightboxImage, lightboxOpen } from './lightboxState'
 
 beforeEach(() => clearStack())
 afterEach(() => vi.restoreAllMocks())
@@ -25,7 +25,7 @@ test('neighbor decoding waits for the selected image and does not request a seco
     })
     const [current, next] = currentImages()
     lightboxImage.set(() => current!)
-    lightboxSizedImageWindowIds.set(new Set([current!.id, next!.id]))
+    lightboxOpen.setTrue()
     const currentPending = atom(1, 'test.currentPending')
     vi.spyOn(current!.sizedImage, 'pending').mockImplementation(currentPending)
     const neighbor = vi

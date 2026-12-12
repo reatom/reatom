@@ -147,18 +147,3 @@ export function createLightboxDisplayTargetDebouncer(
 
   return () => syncDebouncedDisplayTarget.unsubscribe()
 }
-
-export function readDebouncedDisplayTarget(
-  immediate: ReturnType<typeof computeDisplayTarget>,
-) {
-  return debouncedDisplayTarget() ?? immediate
-}
-
-export const lightboxDisplayPreloadCount = atom(
-  0,
-  'lightbox.displayPreloadCount',
-)
-
-export function setLightboxDisplayPreloadCount(count: number) {
-  lightboxDisplayPreloadCount.set(count)
-}

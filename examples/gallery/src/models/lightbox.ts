@@ -34,7 +34,6 @@ import { slideshowPlaying } from './slideshow'
 
 export {
   bindLightboxDisplayTargetDebouncer,
-  bindLightboxSizedImageWindowSync,
   lightboxDisplayTarget,
   lightboxFitDisplayTarget,
   lightboxSizedImageWindow,

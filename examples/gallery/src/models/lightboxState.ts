@@ -7,10 +7,6 @@ export const lightboxImage = atom<GalleryImageModel | null>(
   null,
   'lightboxImage',
 )
-export const lightboxSizedImageWindowIds = atom<ReadonlySet<string>>(
-  new Set<string>(),
-  'lightbox.sizedImageWindowIds',
-)
 export const lightboxNavigationDirection = atom<1 | -1>(
   1,
   'lightbox.navigationDirection',

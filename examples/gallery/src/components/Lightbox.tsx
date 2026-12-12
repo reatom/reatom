@@ -2,12 +2,12 @@ import { onEvent, wrap } from '@reatom/core'
 
 import { ChoiceButton, IconButton } from '../design-system'
 import { registerGlassSurface } from '../glassSurfaces'
+import { reatomList } from '../shared/reatomList'
 import { resolveImageOrientationStyle } from '../image-engine/orientation'
 import {
   bindLightboxDisplayTargetDebouncer,
   bindLightboxHideControlsAfterInactivity,
   bindLightboxResetSessionOnClose,
-  bindLightboxSizedImageWindowSync,
   closeLightbox,
   copyLightboxImageAsJpeg,
   downloadLightboxImage,
@@ -257,6 +257,7 @@ const LightboxImageFrame = ({
 )
 
 const LightboxContent = () => {
+  const thumbnails = reatomList(thumbnailWindow, 'lightbox.thumbnails')
   let lightboxElement: HTMLDivElement | null = null
   let lightboxImageElement: HTMLElement | null = null
   let focusFrame: number | null = null
@@ -328,7 +329,6 @@ const LightboxContent = () => {
         const stopHideControls = bindLightboxHideControlsAfterInactivity()
         const stopSessionReset = bindLightboxResetSessionOnClose()
         const stopDisplayTargetDebouncer = bindLightboxDisplayTargetDebouncer()
-        const stopSizedImageWindowSync = bindLightboxSizedImageWindowSync()
         const updateFullscreenState = wrap(() => {
           const fullscreenOpened = document.fullscreenElement === el
           lightboxIsFullscreen.set(fullscreenOpened)
@@ -359,7 +359,6 @@ const LightboxContent = () => {
           stopHideControls()
           stopSessionReset()
           stopDisplayTargetDebouncer()
-          stopSizedImageWindowSync()
           stopFullscreenListener()
           stopBackdropPointer()
           if (focusFrame !== null) cancelAnimationFrame(focusFrame)
@@ -583,56 +582,54 @@ const LightboxContent = () => {
 
       <Slideshow onControlPress={lightboxShowControlsFromPointer} />
 
-      {() => {
-        if (!showLightboxScrubber() || visibleImages().length <= 1) return null
-
-        return (
-          <label
-            id="lightbox-scrubber"
-            ref={registerGlassSurface('viewer')}
-            css={`
-              ${lightboxChromeCss}
-              position: absolute;
-              right: max(
-                16px,
-                calc(
-                  16px + var(--shadow-clearance, 0px) + var(--lightbox-aside)
-                )
-              );
-              bottom: 58px;
-              display: grid;
-              gap: 4px;
-              min-width: min(260px, calc(100vw - 32px));
-              padding: 8px 12px;
-              border: var(--border-width) var(--control-border-style)
-                rgba(255, 255, 255, 0.12);
-              border-radius: var(--radius-md);
-              background: var(--image-overlay);
-              color: #fff;
-              font-size: 11px;
-              z-index: 1020;
-              backdrop-filter: var(--panel-backdrop-filter);
-              box-shadow: var(--glow);
-            `}
-          >
-            <span>Folder position</span>
-            <input
-              type="range"
-              min="0"
-              max={lightboxScrubberMax}
-              step="1"
-              aria-label="Folder position"
-              prop:value={lightboxScrubberValue}
-              on:input={(event: Event) => {
-                if (event.currentTarget instanceof HTMLInputElement) {
-                  openLightboxAtVisibleIndex(event.currentTarget.valueAsNumber)
-                }
-              }}
-              css="accent-color: var(--accent);"
-            />
-          </label>
-        )
-      }}
+      <label
+        id="lightbox-scrubber"
+        data-visible={() =>
+          showLightboxScrubber() && visibleImages().length > 1
+        }
+        ref={registerGlassSurface('viewer')}
+        css={`
+          &[data-visible='false'] {
+            display: none;
+          }
+          ${lightboxChromeCss}
+          position: absolute;
+          right: max(
+            16px,
+            calc(16px + var(--shadow-clearance, 0px) + var(--lightbox-aside))
+          );
+          bottom: 58px;
+          display: grid;
+          gap: 4px;
+          min-width: min(260px, calc(100vw - 32px));
+          padding: 8px 12px;
+          border: var(--border-width) var(--control-border-style)
+            rgba(255, 255, 255, 0.12);
+          border-radius: var(--radius-md);
+          background: var(--image-overlay);
+          color: #fff;
+          font-size: 11px;
+          z-index: 1020;
+          backdrop-filter: var(--panel-backdrop-filter);
+          box-shadow: var(--glow);
+        `}
+      >
+        <span>Folder position</span>
+        <input
+          type="range"
+          min="0"
+          max={lightboxScrubberMax}
+          step="1"
+          aria-label="Folder position"
+          prop:value={lightboxScrubberValue}
+          on:input={(event: Event) => {
+            if (event.currentTarget instanceof HTMLInputElement) {
+              openLightboxAtVisibleIndex(event.currentTarget.valueAsNumber)
+            }
+          }}
+          css="accent-color: var(--accent);"
+        />
+      </label>
 
       <div
         id="lightbox-filmstrip"
@@ -659,52 +656,50 @@ const LightboxContent = () => {
           }
         `}
       >
-        {() =>
-          thumbnailWindow().map((imageNode) => (
-            <ChoiceButton
-              {...lightboxActivation}
-              selection="current"
-              label={() => `View ${imageNode.source.name}`}
-              title={() => `View ${imageNode.source.name}`}
-              selected={() => lightboxImage()?.id === imageNode.id}
-              onClick={() => {
-                const index = visibleIndexMap().get(imageNode)
-                if (index === undefined) return
-                openLightboxAtVisibleIndex(index)
-              }}
-              css={`
-                flex-shrink: 0;
-                padding: 2px;
-                overflow: hidden;
-                opacity: 0.6;
-                &[data-ui-selected='true'] {
+        {thumbnails.reatomMap(({ value: imageNode }) => (
+          <ChoiceButton
+            {...lightboxActivation}
+            selection="current"
+            label={() => `View ${imageNode.source.name}`}
+            title={() => `View ${imageNode.source.name}`}
+            selected={() => lightboxImage()?.id === imageNode.id}
+            onClick={() => {
+              const index = visibleIndexMap().get(imageNode)
+              if (index === undefined) return
+              openLightboxAtVisibleIndex(index)
+            }}
+            css={`
+              flex-shrink: 0;
+              padding: 2px;
+              overflow: hidden;
+              opacity: 0.6;
+              &[data-ui-selected='true'] {
+                opacity: 1;
+              }
+              @media (hover: hover) and (pointer: fine) {
+                &:hover {
                   opacity: 1;
                 }
-                @media (hover: hover) and (pointer: fine) {
-                  &:hover {
-                    opacity: 1;
-                  }
-                }
-              `}
-            >
-              {/* Thumbnail only: falling back to `fullImage.data()` would
+              }
+            `}
+          >
+            {/* Thumbnail only: falling back to `fullImage.data()` would
                   subscribe it and trigger a full-resolution decode for every
                   strip entry whose thumbnail is still loading. */}
-              <img
-                src={() => imageNode.thumbnail.data()?.url ?? ''}
-                alt=""
-                css={`
-                  width: 60px;
-                  height: 40px;
-                  object-fit: cover;
-                  border-radius: inherit;
-                  display: block;
-                `}
-                draggable={false}
-              />
-            </ChoiceButton>
-          ))
-        }
+            <img
+              src={() => imageNode.thumbnail.data()?.url ?? ''}
+              alt=""
+              css={`
+                width: 60px;
+                height: 40px;
+                object-fit: cover;
+                border-radius: inherit;
+                display: block;
+              `}
+              draggable={false}
+            />
+          </ChoiceButton>
+        ))}
       </div>
     </div>
   )

@@ -7,7 +7,6 @@ import {
   activeGalleryScope,
   selectFolder,
   galleryRoute,
-  bindLightboxSizedImageWindowSync,
   clearSelection,
   closeLightbox,
   currentFolder,
@@ -40,7 +39,7 @@ import {
   visibleIndexMap,
   wrapFolderNavigation,
 } from './model'
-import { lightboxSizedImageWindowIds } from './models/lightboxState'
+import { lightboxSizedImageWindowIds } from './models/lightboxWindow'
 import { reatomFolderTreeNodeUi } from './models/navigation'
 import { loadGalleryState } from './shared/testSetup'
 import type { FolderNode, ImageFile } from './types'
@@ -403,21 +402,22 @@ test('openLightbox sets image and opens', () =>
     expect(lightboxImage()).toBe(target)
   }))
 
-test('sized image window sync restarts after lightbox remount', async () => {
+test('sized image window follows closing and reopening the lightbox', async () => {
   await context.start(async () => {
     loadGalleryState({ tree: mockFolderTree })
     const visible = [...visibleIndexMap().keys()]
 
     openLightbox(visible[0]!)
-    const stopFirstSync = bindLightboxSizedImageWindowSync()
+    const stopFirstSync = lightboxSizedImageWindowIds.subscribe(() => {})
     await wrap(Promise.resolve())
     expect(lightboxSizedImageWindowIds().has(visible[0]!.id)).toBe(true)
     stopFirstSync()
 
     closeLightbox()
+    expect(lightboxSizedImageWindowIds().size).toBe(0)
     const lastVisible = visible.at(-1)!
     openLightbox(lastVisible)
-    const stopSecondSync = bindLightboxSizedImageWindowSync()
+    const stopSecondSync = lightboxSizedImageWindowIds.subscribe(() => {})
     await wrap(Promise.resolve())
     expect(lightboxSizedImageWindowIds().has(lastVisible.id)).toBe(true)
     stopSecondSync()

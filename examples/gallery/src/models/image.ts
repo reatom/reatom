@@ -3,7 +3,7 @@ import { atom, computed, reatomBoolean, withLocalStorage } from '@reatom/core'
 import { isRawImageFormat } from '../image-engine/types'
 import { formatBytes, formatDate, formatDimensions } from '../imageFormat'
 import { type ReatomImage, reatomImage } from '../reatomImage'
-import type { ImageFile, ImageFileInfo } from '../types'
+import type { ImageFile } from '../types'
 import type { GalleryImageModel } from './contracts'
 import {
   filterSizeMax,
@@ -15,62 +15,17 @@ import { heicDecodeSupported } from './formatCapability'
 import {
   computeDisplayTarget,
   lightboxDebouncedDisplayTarget,
-  lightboxDisplayPreloadCount,
   resolveLightboxDisplayTargetForImage,
   resolveOrientedMetaDimensions,
 } from './lightboxDisplayTarget'
+import { lightboxImage, lightboxOpen, lightboxZoom } from './lightboxState'
 import {
-  lightboxImage,
-  lightboxOpen,
+  lightboxDisplayPreloadCount,
   lightboxSizedImageWindowIds,
-  lightboxZoom,
-} from './lightboxState'
+} from './lightboxWindow'
 import { loupeImageId, loupeThumbnailTarget } from './loupe'
 import { developRawFullSize, ignoreExifOrientation } from './preferences'
 import { activeThumbnailTarget } from './view'
-
-function matchesVisibleFilters(
-  imageSource: ImageFile,
-  readFileInfo: () => ImageFileInfo | null,
-): boolean {
-  const activeFilterTypes = filterTypes()
-  const query = searchQuery().toLowerCase()
-  const sizeMin = filterSizeMin()
-  const sizeMax = filterSizeMax()
-
-  if (activeFilterTypes.size > 0) {
-    const dotIndex = imageSource.name.lastIndexOf('.')
-    const imageExt =
-      dotIndex >= 0 ? imageSource.name.slice(dotIndex + 1).toLowerCase() : ''
-    const normalizedExt = imageExt === 'jpeg' ? 'jpg' : imageExt
-    if (!activeFilterTypes.has(normalizedExt)) return false
-  }
-
-  if (query && !imageSource.name.toLowerCase().includes(query)) return false
-
-  if (sizeMin > 0 || sizeMax < Infinity) {
-    const fileInfo = readFileInfo()
-    if (fileInfo === null) return false
-    if (fileInfo.size < sizeMin || fileInfo.size > sizeMax) return false
-  }
-
-  return true
-}
-
-function readImageDimensions(imageModel: ReatomImage): {
-  width: number
-  height: number
-} {
-  const meta = imageModel.thumbnailMeta.data()
-  if (!meta) return { width: 0, height: 0 }
-
-  return resolveOrientedMetaDimensions(
-    meta.width,
-    meta.height,
-    meta.exif,
-    ignoreExifOrientation(),
-  )
-}
 
 export function reatomGalleryImage(imageSource: ImageFile): GalleryImageModel {
   const name = `image#${imageSource.relativePath}`
@@ -86,10 +41,21 @@ export function reatomGalleryImage(imageSource: ImageFile): GalleryImageModel {
 
   let imageModel!: ReatomImage
 
+  const dimensions = computed(() => {
+    const meta = imageModel.thumbnailMeta.data()
+    if (!meta) return { width: 0, height: 0 }
+    return resolveOrientedMetaDimensions(
+      meta.width,
+      meta.height,
+      meta.exif,
+      ignoreExifOrientation(),
+    )
+  }, `${name}.dimensions`)
+
   const displayTargetSize = computed(() => {
     if (!sizedImageActive()) return null
 
-    const { width, height } = readImageDimensions(imageModel)
+    const { width, height } = dimensions()
     const isCurrent = lightboxImage()?.id === imageSource.id
     if (isCurrent) {
       return (
@@ -140,20 +106,31 @@ export function reatomGalleryImage(imageSource: ImageFile): GalleryImageModel {
     ),
   )
 
-  const visible = computed(
-    () => matchesVisibleFilters(imageSource, imageModel.fileInfo.data),
-    `${name}.visible`,
-  )
+  const visible = computed(() => {
+    const activeFilterTypes = filterTypes()
+    const query = searchQuery().toLowerCase()
+    const sizeMin = filterSizeMin()
+    const sizeMax = filterSizeMax()
 
-  const width = computed(
-    () => readImageDimensions(imageModel).width,
-    `${name}.width`,
-  )
+    if (activeFilterTypes.size > 0) {
+      const dotIndex = imageSource.name.lastIndexOf('.')
+      const extension =
+        dotIndex >= 0 ? imageSource.name.slice(dotIndex + 1).toLowerCase() : ''
+      if (!activeFilterTypes.has(extension === 'jpeg' ? 'jpg' : extension))
+        return false
+    }
+    if (query && !imageSource.name.toLowerCase().includes(query)) return false
+    if (sizeMin > 0 || sizeMax < Infinity) {
+      const fileInfo = imageModel.fileInfo.data()
+      if (fileInfo === null) return false
+      if (fileInfo.size < sizeMin || fileInfo.size > sizeMax) return false
+    }
+    return true
+  }, `${name}.visible`)
 
-  const height = computed(
-    () => readImageDimensions(imageModel).height,
-    `${name}.height`,
-  )
+  const width = computed(() => dimensions().width, `${name}.width`)
+
+  const height = computed(() => dimensions().height, `${name}.height`)
 
   const displayStage = computed(() => {
     const sizedCanvas = imageModel.sizedImageArtifact()
