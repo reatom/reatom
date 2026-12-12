@@ -1,4 +1,5 @@
 import { Button } from '../design-system'
+import { reatomList } from '../shared/reatomList'
 import {
   exifColumnNames,
   hiddenExifColumns,
@@ -8,61 +9,66 @@ import {
   visibleExifColumnNames,
 } from '../model'
 
-export const ImageTableFilters = () => (
-  <div
-    css={`
-      display: grid;
-      flex-shrink: 0;
-      gap: 10px;
-      padding: 12px;
-      border-bottom: var(--border-width) var(--border-style) var(--card-border);
-      background: var(--surface-glass);
-    `}
-  >
-    <div css="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
-      <span css="font-size: 13px; font-weight: 700; color: var(--text-primary);">
-        EXIF columns
-      </span>
-      <Button
-        appearance="quiet"
-        size="sm"
-        label="Show all"
-        onClick={showAllExifColumns}
-      />
-      <Button
-        appearance="quiet"
-        size="sm"
-        label="Hide all"
-        onClick={hideAllExifColumns}
-      />
-      <span css="font-size: 12px; color: var(--text-muted);">
-        {() =>
-          `${visibleExifColumnNames().length} of ${exifColumnNames().length} shown`
-        }
-      </span>
-    </div>
-
+export const ImageTableFilters = () => {
+  const columns = reatomList(exifColumnNames, 'gallery.columnFilters')
+  return (
     <div
       css={`
-        display: flex;
-        flex-wrap: wrap;
-        gap: 6px;
-        max-height: 116px;
-        overflow-x: hidden;
-        overflow-y: auto;
+        display: grid;
+        flex-shrink: 0;
+        gap: 10px;
+        padding: 12px;
+        border-bottom: var(--border-width) var(--border-style)
+          var(--card-border);
+        background: var(--surface-glass);
       `}
     >
-      {() => {
-        const columnNames = exifColumnNames()
-        if (columnNames.length === 0) {
-          return (
-            <span css="font-size: 12px; color: var(--text-muted);">
-              No EXIF columns found yet
-            </span>
-          )
-        }
+      <div css="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+        <span css="font-size: 13px; font-weight: 700; color: var(--text-primary);">
+          EXIF columns
+        </span>
+        <Button
+          appearance="quiet"
+          size="sm"
+          label="Show all"
+          onClick={showAllExifColumns}
+        />
+        <Button
+          appearance="quiet"
+          size="sm"
+          label="Hide all"
+          onClick={hideAllExifColumns}
+        />
+        <span css="font-size: 12px; color: var(--text-muted);">
+          {() =>
+            `${visibleExifColumnNames().length} of ${exifColumnNames().length} shown`
+          }
+        </span>
+      </div>
 
-        return columnNames.map((columnName) => (
+      <div
+        css={`
+          display: flex;
+          flex-wrap: wrap;
+          gap: 6px;
+          max-height: 116px;
+          overflow-x: hidden;
+          overflow-y: auto;
+        `}
+      >
+        <span
+          data-empty={() => exifColumnNames().length === 0}
+          css={`
+            font-size: 12px;
+            color: var(--text-muted);
+            &[data-empty='false'] {
+              display: none;
+            }
+          `}
+        >
+          No EXIF columns found yet
+        </span>
+        {columns.reatomMap(({ value: columnName }) => (
           <label
             css={`
               display: inline-flex;
@@ -90,8 +96,8 @@ export const ImageTableFilters = () => (
               {columnName}
             </span>
           </label>
-        ))
-      }}
+        ))}
+      </div>
     </div>
-  </div>
-)
+  )
+}

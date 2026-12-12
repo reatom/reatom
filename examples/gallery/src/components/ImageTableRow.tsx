@@ -1,4 +1,4 @@
-import { computed } from '@reatom/core'
+import { computed, type LLNode, type LinkedListSource } from '@reatom/core'
 
 import { focusableRowAttrs } from '../a11y'
 import { formatExifDisplayValue } from '../image-engine/exifDisplay'
@@ -10,7 +10,6 @@ import {
   tablePreviewHeight,
   tablePreviewWidth,
 } from '../model'
-import { galleryFadeInCss, galleryThumbnailMotionCss } from './galleryMotion'
 import { ImageFavoriteButton, ImageSelectButton } from './ImageControls'
 
 export const tableCellCss = `
@@ -30,7 +29,7 @@ export const ImageTableRow = ({
   visible,
 }: {
   image: ImageModel
-  exifColumns: () => string[]
+  exifColumns: LinkedListSource<LLNode<{ value: string }>>
   visible: () => boolean
 }) => {
   const hasThumbnail = computed(
@@ -43,7 +42,6 @@ export const ImageTableRow = ({
         src={() => image.display.thumbnail()?.url ?? ''}
         alt={image.source.name}
         loading="lazy"
-        css={galleryThumbnailMotionCss}
         style:image-orientation={() =>
           resolveImageOrientationStyle(
             image.meta.data()?.exif,
@@ -67,10 +65,6 @@ export const ImageTableRow = ({
       on:click={() => openLightbox(image)}
       css={`
         cursor: pointer;
-        transition:
-          background-color 180ms ease-out,
-          opacity 180ms ease-out;
-        ${galleryFadeInCss}
 
         &:hover {
           background: var(--hover-bg);
@@ -147,18 +141,16 @@ export const ImageTableRow = ({
       <td css={tableCellCss}>
         {() => (image.meta.data()?.hasExifThumbnail ? 'yes' : 'no')}
       </td>
-      {() =>
-        exifColumns().map((columnName) => (
-          <td css={tableCellCss}>
-            {() => {
-              const exif = image.meta.data()?.exif
-              if (!exif) return ''
-              const raw = exif[columnName] ?? ''
-              return formatExifDisplayValue(columnName, raw, exif)
-            }}
-          </td>
-        ))
-      }
+      {exifColumns.reatomMap(({ value: columnName }) => (
+        <td css={tableCellCss}>
+          {() => {
+            const exif = image.meta.data()?.exif
+            if (!exif) return ''
+            const raw = exif[columnName] ?? ''
+            return formatExifDisplayValue(columnName, raw, exif)
+          }}
+        </td>
+      ))}
       <td css={tableCellCss}>
         <ImageFavoriteButton image={image} css="width: 30px; height: 30px;" />
       </td>

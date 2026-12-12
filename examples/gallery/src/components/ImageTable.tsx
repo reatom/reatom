@@ -1,9 +1,10 @@
 import {
+  currentImages,
   tableMinWidth,
   tablePreviewWidth,
   visibleExifColumnNames,
 } from '../model'
-import { reatomFolderImageRows } from './FolderImageTree'
+import { reatomList } from '../shared/reatomList'
 import { ImageTableFilters } from './ImageTableFilters'
 import { ImageTableRow } from './ImageTableRow'
 
@@ -39,7 +40,8 @@ const tableHeaderCellCss = `
 `
 
 export const ImageTable = () => {
-  const { rows, bind } = reatomFolderImageRows()
+  const rows = reatomList(currentImages, 'gallery.tableRows')
+  const columns = reatomList(visibleExifColumnNames, 'gallery.tableColumns')
   return (
     <div
       css={`
@@ -119,15 +121,13 @@ export const ImageTable = () => {
                 width: ${exifThumbColumnWidth}px;
               `}
             />
-            {() =>
-              visibleExifColumnNames().map(() => (
-                <col
-                  css={`
-                    width: ${exifColumnWidth}px;
-                  `}
-                />
-              ))
-            }
+            {columns.reatomMap(() => (
+              <col
+                css={`
+                  width: ${exifColumnWidth}px;
+                `}
+              />
+            ))}
             <col
               css={`
                 width: ${favoriteColumnWidth}px;
@@ -144,21 +144,19 @@ export const ImageTable = () => {
               <th css={tableHeaderCellCss}>Modified</th>
               <th css={tableHeaderCellCss}>Format</th>
               <th css={tableHeaderCellCss}>EXIF thumb</th>
-              {() =>
-                visibleExifColumnNames().map((columnName) => (
-                  <th css={tableHeaderCellCss} title={columnName}>
-                    {columnName}
-                  </th>
-                ))
-              }
+              {columns.reatomMap(({ value: columnName }) => (
+                <th css={tableHeaderCellCss} title={columnName}>
+                  {columnName}
+                </th>
+              ))}
               <th css={tableHeaderCellCss}>Favorite</th>
             </tr>
           </thead>
-          <tbody ref={bind}>
-            {rows.reatomMap(({ image }) => (
+          <tbody>
+            {rows.reatomMap(({ value: image }) => (
               <ImageTableRow
                 image={image}
-                exifColumns={visibleExifColumnNames}
+                exifColumns={columns}
                 visible={() => image.visible()}
               />
             ))}

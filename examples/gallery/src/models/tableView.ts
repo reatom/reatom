@@ -1,6 +1,7 @@
 import { action, atom, computed } from '@reatom/core'
 
 import { currentImages } from './collection'
+import { reatomImageAggregate } from './imageAggregate'
 import { tablePreviewWidth } from './view'
 
 export const hiddenExifColumns = atom(
@@ -8,25 +9,34 @@ export const hiddenExifColumns = atom(
   'imageTable.hiddenExifColumns',
 )
 
+const exifColumnsByGroup = computed(
+  () =>
+    reatomImageAggregate(
+      currentImages(),
+      'imageTable.exifColumns',
+      (group) => {
+        const names = new Set<string>()
+        for (const image of group) {
+          if (!image.visible()) continue
+          const exif = image.meta.data()?.exif
+          if (exif) for (const name of Object.keys(exif)) names.add(name)
+        }
+        return names
+      },
+      (left, right) => new Set([...left, ...right]),
+    ),
+  'imageTable.exifColumnsByGroup',
+)
+
 export const exifColumnNames = computed((previous: string[] = []) => {
-  const columnNames = new Set<string>()
-
-  for (const image of currentImages()) {
-    if (!image.visible()) continue
-
-    const exif = image.meta.data()?.exif
-    if (!exif) continue
-
-    for (const columnName of Object.keys(exif)) {
-      columnNames.add(columnName)
-    }
+  const names = exifColumnsByGroup()()
+  if (
+    names.size === previous.length &&
+    previous.every((name) => names.has(name))
+  ) {
+    return previous
   }
-
-  const next = [...columnNames].sort((left, right) => left.localeCompare(right))
-  return next.length === previous.length &&
-    next.every((name, index) => name === previous[index])
-    ? previous
-    : next
+  return [...names].sort((left, right) => left.localeCompare(right))
 }, 'imageTable.exifColumnNames')
 
 export const visibleExifColumnNames = computed((previous: string[] = []) => {
