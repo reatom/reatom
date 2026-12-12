@@ -36,8 +36,10 @@
     "vitest": "^5.0.4"
   },
   "dependencies": {
+    "@reatom/admin": "workspace:*",
     "@reatom/core": "1001.*.*",
     "@reatom/jsx": "1001.*.*",
+    "@reatom/opentelemetry": "workspace:*",
     "idb-keyval": "^6.3.0",
     "libraw-wasm": "^1.6.0"
   }

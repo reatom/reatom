@@ -395,12 +395,18 @@ importers:
 
   examples/gallery:
     dependencies:
+      '@reatom/admin':
+        specifier: workspace:*
+        version: link:../../packages/admin
       '@reatom/core':
         specifier: 1001.*.*
         version: link:../../packages/core
       '@reatom/jsx':
         specifier: 1001.*.*
         version: link:../../packages/jsx
+      '@reatom/opentelemetry':
+        specifier: workspace:*
+        version: link:../../packages/opentelemetry
       idb-keyval:
         specifier: ^6.3.0
         version: 6.3.0
