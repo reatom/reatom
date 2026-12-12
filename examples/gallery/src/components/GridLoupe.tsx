@@ -89,29 +89,31 @@ export const GridLoupe = () => (
         const current = loupeImage()?.image
         if (!current) return null
 
-        const thumbnail = current.thumbnail.data()
-        const orientationStyle = thumbnail
-          ? resolveImageOrientationStyle(
-              current.thumbnailMeta.data()?.exif,
-              ignoreExifOrientation(),
-              thumbnail.orientationBaked || current.display.isRawPipeline(),
-            )
-          : undefined
-
         return (
           <>
             <div data-loupe-image>
-              {thumbnail ? (
-                <img
-                  src={thumbnail.url}
-                  alt=""
-                  style:image-orientation={orientationStyle}
-                />
-              ) : null}
+              {() => {
+                const thumbnail = current.thumbnail.data()
+                if (!thumbnail) return null
+                return (
+                  <img
+                    src={thumbnail.url}
+                    alt=""
+                    style:image-orientation={resolveImageOrientationStyle(
+                      current.thumbnailMeta.data()?.exif,
+                      ignoreExifOrientation(),
+                      thumbnail.orientationBaked ||
+                        current.display.isRawPipeline(),
+                    )}
+                  />
+                )
+              }}
             </div>
             <div data-loupe-name>{current.source.name}</div>
             <div data-loupe-meta>
-              {`${current.display.dimensionsLabel()} · ${current.display.sizeLabel()}`}
+              {() =>
+                `${current.display.dimensionsLabel()} · ${current.display.sizeLabel()}`
+              }
             </div>
           </>
         )

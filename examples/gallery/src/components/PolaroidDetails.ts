@@ -127,35 +127,35 @@ export const polaroidDetailsCss = `
       letter-spacing: 0;
       margin-top: 2px;
     }
-    [data-gap]:not([data-gap='none'])[data-density='compact'] {
+    [data-density='compact'] [data-gap]:not([data-gap='none']) {
       --card-padding: clamp(2px, calc(var(--item-size, 220px) * 0.055), 9px)
         clamp(2px, calc(var(--item-size, 220px) * 0.055), 9px)
         clamp(6px, calc(var(--item-size, 220px) * 0.2), 24px);
     }
-    [data-gap]:not([data-gap='none'])[data-density='compact'] [data-caption] {
+    [data-density='compact'] [data-gap]:not([data-gap='none']) [data-caption] {
       min-height: 0;
       padding: 5px 4px 1px;
     }
-    [data-gap]:not([data-gap='none'])[data-density='compact'] [data-caption] > div:first-child {
+    [data-density='compact'] [data-gap]:not([data-gap='none']) [data-caption] > div:first-child {
       font-size: 13px;
     }
-    [data-gap]:not([data-gap='none'])[data-density='tiny'],
-    [data-gap]:not([data-gap='none'])[data-density='micro'] {
+    [data-density='tiny'] [data-gap]:not([data-gap='none']),
+    [data-density='micro'] [data-gap]:not([data-gap='none']) {
       --card-padding: clamp(2px, calc(var(--item-size, 220px) * 0.055), 9px)
         clamp(2px, calc(var(--item-size, 220px) * 0.055), 9px)
         clamp(6px, calc(var(--item-size, 220px) * 0.2), 24px);
       --card-hover-transform: translateY(-1px);
     }
-    [data-gap][data-density='tiny'] { box-shadow: 0 3px 6px var(--shadow); }
-    [data-gap][data-density='micro'] { box-shadow: 0 1px 3px var(--shadow); }
-    [data-gap][data-density='tiny']:hover,
-    [data-gap][data-density='tiny']:focus-within { box-shadow: 0 6px 10px var(--shadow-strong); }
-    [data-gap][data-density='micro']:hover,
-    [data-gap][data-density='micro']:focus-within { box-shadow: 0 3px 6px var(--shadow-strong); }
-    [data-gap][data-density='tiny'][data-selected='true'] {
+    [data-density='tiny'] [data-gap] { box-shadow: 0 3px 6px var(--shadow); }
+    [data-density='micro'] [data-gap] { box-shadow: 0 1px 3px var(--shadow); }
+    [data-density='tiny'] [data-gap]:hover,
+    [data-density='tiny'] [data-gap]:focus-within { box-shadow: 0 6px 10px var(--shadow-strong); }
+    [data-density='micro'] [data-gap]:hover,
+    [data-density='micro'] [data-gap]:focus-within { box-shadow: 0 3px 6px var(--shadow-strong); }
+    [data-density='tiny'] [data-gap][data-selected='true'] {
       box-shadow: 0 0 0 2px var(--polaroid-coral), 0 6px 10px var(--shadow-strong);
     }
-    [data-gap][data-density='micro'][data-selected='true'] {
+    [data-density='micro'] [data-gap][data-selected='true'] {
       box-shadow: 0 0 0 2px var(--polaroid-coral), 0 3px 6px var(--shadow-strong);
     }
     #gallery-folder-sidebar {

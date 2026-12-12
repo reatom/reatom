@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/html'
+import { wrap } from '@reatom/core'
 import { waitFor } from '@testing-library/dom'
 import { expect } from 'storybook/test'
 
@@ -154,6 +155,40 @@ export const GridKeepsDecodedImages = progressiveStory('grid')
 export const ListKeepsDecodedImages = progressiveStory('list')
 export const TableKeepsDecodedImages = progressiveStory('table')
 
+export const GridKeepsScrollHeight: Story = {
+  render: () => {
+    const images = Array.from({ length: 96 }, (_, i) =>
+      image(`photo-${100 + i}.png`),
+    )
+    loadGalleryState({
+      tree: { ...mockEmptyFolder, images, imageCount: images.length },
+    })
+    return (
+      <StoryWrapper pack="paper">
+        <section
+          aria-label="Photos"
+          css="width: 860px; height: 340px; overflow: auto;"
+        >
+          <ImageGrid />
+        </section>
+      </StoryWrapper>
+    )
+  },
+  play: async () => {
+    const photos = await I.see((canvas) =>
+      canvas.findByRole('region', { name: 'Photos' }),
+    )
+    const last = await I.see((canvas) => canvas.findByAltText('photo-195.png'))
+    const height = photos.scrollHeight
+    await expect(height).toBeGreaterThan(photos.clientHeight)
+    photos.scrollTop = height
+    await waitFor(() =>
+      expect((last as HTMLImageElement).naturalWidth).toBeGreaterThan(0),
+    )
+    await expect(photos.scrollHeight).toBe(height)
+  },
+}
+
 function folderScopeStory(mode: ViewMode): Story {
   const folder = (
     path: string,
@@ -233,6 +268,85 @@ function folderScopeStory(mode: ViewMode): Story {
 export const GridKeepsImagesAcrossFolderScopes = folderScopeStory('grid')
 export const ListKeepsImagesAcrossFolderScopes = folderScopeStory('list')
 export const TableKeepsImagesAcrossFolderScopes = folderScopeStory('table')
+
+export const TableKeepsExifControlsAndCells: Story = {
+  render: () => {
+    loadGalleryState({
+      tree: { ...mockEmptyFolder, images: [image('b.png')], imageCount: 1 },
+    })
+    viewMode.setTable()
+    const setColumns = async (exif: Record<string, string>) => {
+      const model = currentImages()[0]!
+      await wrap(model.meta())
+      model.meta.data.set({
+        width: 32,
+        height: 24,
+        format: 'png',
+        isProgressive: false,
+        hasExifThumbnail: false,
+        exif,
+      })
+    }
+    return (
+      <StoryWrapper>
+        <Button
+          label="Read artist column"
+          onClick={() => setColumns({ Artist: 'Alice' })}
+        />
+        <Button
+          label="Discover camera column"
+          onClick={() => setColumns({ Artist: 'Alice', Make: 'Camera' })}
+        />
+        <ImageGrid />
+      </StoryWrapper>
+    )
+  },
+  play: async () => {
+    await I.click((canvas) =>
+      canvas.findByRole('button', { name: 'Read artist column' }),
+    )
+    const artist = await I.see((canvas) =>
+      canvas.findByRole('checkbox', { name: 'Artist' }),
+    )
+    const header = await I.see((canvas) =>
+      canvas.findByRole('columnheader', { name: 'Artist' }),
+    )
+    const cell = await I.see((canvas) =>
+      canvas.findByRole('cell', { name: 'Alice' }),
+    )
+    artist.focus()
+    await I.click((canvas) =>
+      canvas.findByRole('button', { name: 'Discover camera column' }),
+    )
+    await I.see((canvas) => canvas.findByRole('checkbox', { name: 'Make' }))
+    await expect(
+      await I.see((canvas) =>
+        canvas.findByRole('checkbox', { name: 'Artist' }),
+      ),
+    ).toBe(artist)
+    await expect(document.activeElement).toBe(artist)
+    await expect(
+      await I.see((canvas) =>
+        canvas.findByRole('columnheader', { name: 'Artist' }),
+      ),
+    ).toBe(header)
+    await expect(
+      await I.see((canvas) => canvas.findByRole('cell', { name: 'Alice' })),
+    ).toBe(cell)
+    await I.click((canvas) => canvas.findByRole('checkbox', { name: 'Make' }))
+    await waitFor(async () => {
+      await expect(
+        await I.see((canvas) => canvas.findByRole('cell', { name: 'Alice' })),
+      ).toBe(cell)
+    })
+    await I.dontSee((canvas) =>
+      canvas.queryByRole('columnheader', { name: 'Make' }),
+    )
+    await I.click((canvas) => canvas.findByRole('checkbox', { name: 'Make' }))
+    await I.see((canvas) => canvas.findByRole('columnheader', { name: 'Make' }))
+    await I.see((canvas) => canvas.findByRole('cell', { name: 'Camera' }))
+  },
+}
 
 export const FirstThumbnailWhileScanning1200Files: Story = {
   render: () => {

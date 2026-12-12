@@ -117,8 +117,11 @@ export const DenseGridKeyboardLoupe: Story = {
       const card = await I.see((canvas) =>
         canvas.findByRole('button', { name: 'Open Hiring plan.jpg' }),
       )
-      await expect(card).toHaveAttribute('data-density', 'micro')
-      await expect(card.querySelector('[data-caption]')).toBeNull()
+      await expect(card.closest('[data-view-mode]')).toHaveAttribute(
+        'data-density',
+        'micro',
+      )
+      await expect(card.querySelector('[data-caption]')).not.toBeVisible()
 
       const beforeGrid = await I.see((canvas) =>
         canvas.findByRole('button', { name: 'Before grid' }),

@@ -3,13 +3,17 @@ import { computed } from '@reatom/core'
 import {
   bindLoupeDismiss,
   gridColumns,
+  imageFit,
   imageGrid,
   openFolder,
+  showFileSizes,
+  showImageNames,
+  themePack,
   viewMode,
   visibleIndexMap,
 } from '../model'
 import { pack } from '../themeVars'
-import { FolderImageTree, VisibleImageSlot } from './FolderImageTree'
+import { FolderImageTree } from './FolderImageTree'
 import { GridImage } from './GridImage'
 import { GridLoupe } from './GridLoupe'
 import { SearchIcon } from './Icons'
@@ -18,32 +22,30 @@ import { ImageTable } from './ImageTable'
 
 const gridEntryCss = `
   ${pack.container('bauhaus')} {
-      [data-mod3] {
+      [data-image-slot='visible'] {
         --print-color: var(--bauhaus-red);
         --print-shape: circle(50%);
       }
-      [data-mod3='1'] {
+      :nth-child(3n + 2 of [data-image-slot='visible']) {
         --print-color: var(--bauhaus-blue);
         --print-shape: inset(0);
       }
-      [data-mod3='2'] {
+      :nth-child(3n + 3 of [data-image-slot='visible']) {
         --print-color: var(--bauhaus-yellow);
         --print-shape: polygon(50% 0, 100% 100%, 0 100%);
       }
     }
   ${pack.container('polaroid')} {
-      [data-mod5='1'] > [data-gap='medium']:not([data-density='tiny']):not([data-density='micro']),
-      [data-mod5='1'] > [data-gap='large']:not([data-density='tiny']):not([data-density='micro']),
-      [data-mod5='1'] > [data-gap='xl']:not([data-density='tiny']):not([data-density='micro']) {
+      &:not([data-density='tiny']):not([data-density='micro'])
+        :nth-child(5n + 2 of [data-image-slot='visible']) > :is([data-gap='medium'], [data-gap='large'], [data-gap='xl']) {
         transform: rotate(-0.55deg);
       }
-      [data-mod5='3'] > [data-gap='medium']:not([data-density='tiny']):not([data-density='micro']),
-      [data-mod5='3'] > [data-gap='large']:not([data-density='tiny']):not([data-density='micro']),
-      [data-mod5='3'] > [data-gap='xl']:not([data-density='tiny']):not([data-density='micro']) {
+      &:not([data-density='tiny']):not([data-density='micro'])
+        :nth-child(5n + 4 of [data-image-slot='visible']) > :is([data-gap='medium'], [data-gap='large'], [data-gap='xl']) {
         transform: rotate(0.65deg);
       }
-      [data-mod6='1'] > [data-gap]::before,
-      [data-mod6='4'] > [data-gap]::before {
+      :nth-child(6n + 2 of [data-image-slot='visible']) > [data-gap]::before,
+      :nth-child(6n + 5 of [data-image-slot='visible']) > [data-gap]::before {
         content: '';
         position: absolute;
         top: clamp(1px, calc(var(--item-size, 220px) * 0.02), 3px);
@@ -56,14 +58,14 @@ const gridEntryCss = `
         pointer-events: none;
         z-index: 3;
       }
-      [data-mod6='1'] > [data-gap][data-density='micro']::before,
-      [data-mod6='4'] > [data-gap][data-density='micro']::before {
+      &[data-density='micro'] :nth-child(6n + 2 of [data-image-slot='visible']) > [data-gap]::before,
+      &[data-density='micro'] :nth-child(6n + 5 of [data-image-slot='visible']) > [data-gap]::before {
         display: none;
       }
-      [data-mod6='1'] > [data-gap]::before {
+      :nth-child(6n + 2 of [data-image-slot='visible']) > [data-gap]::before {
         transform: translateX(-50%) rotate(-4deg);
       }
-      [data-mod6='4'] > [data-gap]::before {
+      :nth-child(6n + 5 of [data-image-slot='visible']) > [data-gap]::before {
         transform: translateX(-50%) rotate(5deg);
       }
     }
@@ -110,6 +112,9 @@ export const ImageGrid = () => (
     }}
     attr:data-view-mode={viewMode}
     attr:data-density={imageGrid.density}
+    attr:data-show-name={showImageNames}
+    attr:data-show-size={showFileSizes}
+    css:image-fit={imageFit}
     css:columns={() => {
       const mode = viewMode()
       if (mode === 'list' || mode === 'table') return '1, minmax(0, 1fr)'
@@ -119,7 +124,13 @@ export const ImageGrid = () => (
       return `${imageGrid.columnCount()}, minmax(0, 1fr)`
     }}
     css:gap={() => `${imageGrid.effectiveGap()}px`}
-    css:item-size={() => `${imageGrid.itemSize()}px`}
+    css:item-size={() => {
+      if (viewMode() !== 'grid') return ''
+      const theme = themePack()
+      return theme === 'glass' || theme === 'polaroid'
+        ? `${imageGrid.itemSize()}px`
+        : ''
+    }}
     css={`
       display: grid;
       grid-template-columns: repeat(var(--columns));
@@ -127,6 +138,11 @@ export const ImageGrid = () => (
       width: 100%;
       min-width: 0;
 
+      /* Offscreen cards skip layout. Size every row from the rendered
+         cards so captions don't change the scroll range as they appear. */
+      &[data-view-mode='grid'] {
+        grid-auto-rows: 1fr;
+      }
       &[data-view-mode='list'] {
         grid-template-columns: minmax(0, 1fr);
       }
@@ -135,6 +151,34 @@ export const ImageGrid = () => (
         grid-template-columns: minmax(0, 1fr);
         height: 100%;
         min-height: 0;
+      }
+      &[data-density='compact'] {
+        --overlay-control-size: 24px;
+        --overlay-control-inset: 6px;
+      }
+      &[data-density='tiny'] {
+        --overlay-control-size: 20px;
+        --overlay-control-inset: 4px;
+      }
+      &[data-density='micro'] {
+        --overlay-control-size: 16px;
+        --overlay-control-inset: 2px;
+        [data-gap]:not(:hover):not(:focus-within)
+          [data-ui-slot='overlay']:is(
+            [aria-pressed='false'],
+            [role='checkbox'][aria-checked='false']
+          ) {
+          opacity: 0;
+        }
+      }
+      &[data-density='tiny'] [data-caption],
+      &[data-density='micro'] [data-caption],
+      &[data-show-name='false'][data-show-size='false'] [data-caption],
+      &[data-density='compact'][data-show-name='false'] [data-caption],
+      &[data-show-name='false'] [data-caption-name],
+      &[data-show-size='false'] [data-caption-size],
+      &:not([data-density='comfortable']) [data-caption-size] {
+        display: none !important;
       }
       ${gridEntryCss}
     `}
@@ -156,11 +200,7 @@ export const ImageGrid = () => (
             <ImageList />
           ) : (
             <FolderImageTree
-              renderImage={(image) => (
-                <VisibleImageSlot image={image}>
-                  <GridImage image={image} />
-                </VisibleImageSlot>
-              )}
+              renderImage={(image) => <GridImage image={image} />}
             />
           )}
         </div>

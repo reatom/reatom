@@ -8,17 +8,12 @@ import {
   gridGap,
   hideLoupe,
   ignoreExifOrientation,
-  imageFit,
   imageGrid,
   openLightbox,
   showFileSizes,
-  showImageNames,
   showLoupe,
 } from '../model'
-import {
-  galleryCardMotionCss,
-  galleryThumbnailMotionCss,
-} from './galleryMotion'
+import { galleryCardMotionCss } from './galleryMotion'
 import { ImageFavoriteButton, ImageSelectButton } from './ImageControls'
 
 const overlayControlCss = `
@@ -34,8 +29,15 @@ const overlayControlCss = `
   }
 `
 
+// Avoid starting file-info reads for hidden size labels.
+const showSizeLabel = computed(
+  () => showFileSizes() && imageGrid.density() === 'comfortable',
+  'gallery.showGridSizeLabel',
+)
+
 export const GridImage = ({ image }: { image: ImageModel }) => {
-  const imageName = () => image.source.name
+  const imageName = image.source.name
+  const { head, tail } = splitFileNameForTruncation(imageName)
 
   const hasThumbnail = computed(
     () => Boolean(image.display.thumbnail()),
@@ -45,9 +47,9 @@ export const GridImage = ({ image }: { image: ImageModel }) => {
     hasThumbnail() ? (
       <img
         src={() => image.display.thumbnail()?.url ?? ''}
-        alt={imageName()}
+        alt={imageName}
         loading="lazy"
-        css={galleryThumbnailMotionCss}
+        decoding="async"
         style:image-orientation={() =>
           resolveImageOrientationStyle(
             image.thumbnailMeta.data()?.exif,
@@ -59,14 +61,13 @@ export const GridImage = ({ image }: { image: ImageModel }) => {
       />
     ) : null
 
-  const openLabel = () => `Open ${imageName()}`
+  const openLabel = () => `Open ${imageName}`
 
   return (
     <div
       {...focusableCardAttrs(openLabel, () => openLightbox(image))}
       attr:data-selected={image.selected}
       attr:data-gap={gridGap}
-      attr:data-density={imageGrid.density}
       css={`
         position: relative;
         min-width: 0;
@@ -81,7 +82,6 @@ export const GridImage = ({ image }: { image: ImageModel }) => {
         cursor: pointer;
         ${galleryCardMotionCss}
         content-visibility: auto;
-        contain-intrinsic-size: var(--item-size, 220px);
 
         &:focus-visible {
           outline: 3px solid var(--focus-ring);
@@ -112,25 +112,6 @@ export const GridImage = ({ image }: { image: ImageModel }) => {
           border-width: 0;
           border-radius: 0;
         }
-        &[data-density='compact'] {
-          --overlay-control-size: 24px;
-          --overlay-control-inset: 6px;
-        }
-        &[data-density='tiny'] {
-          --overlay-control-size: 20px;
-          --overlay-control-inset: 4px;
-        }
-        &[data-density='micro'] {
-          --overlay-control-size: 16px;
-          --overlay-control-inset: 2px;
-        }
-        &[data-density='micro']:not(:hover):not(:focus-within)
-          [data-ui-slot='overlay']:is(
-            [aria-pressed='false'],
-            [role='checkbox'][aria-checked='false']
-          ) {
-          opacity: 0;
-        }
         [data-ui-slot='overlay'] {
           -webkit-backdrop-filter: var(--overlay-slot-filter, none);
           backdrop-filter: var(--overlay-slot-filter, none);
@@ -149,7 +130,6 @@ export const GridImage = ({ image }: { image: ImageModel }) => {
       on:blur={() => hideLoupe()}
     >
       <div
-        css:image-fit={imageFit}
         css={`
           position: absolute;
           inset: var(--card-padding);
@@ -172,7 +152,9 @@ export const GridImage = ({ image }: { image: ImageModel }) => {
           position: absolute;
           inset: 0;
           opacity: var(--overlay-opacity);
-          transition: ${import.meta.env.TEST ? 'none' : 'opacity 0.15s ease'};
+          @media (prefers-reduced-motion: no-preference) {
+            transition: ${import.meta.env.TEST ? 'none' : 'opacity 0.15s ease'};
+          }
           pointer-events: none;
         `}
       >
@@ -199,72 +181,60 @@ export const GridImage = ({ image }: { image: ImageModel }) => {
         />
       </div>
 
-      {() => {
-        const density = imageGrid.density()
-        if (density === 'tiny' || density === 'micro') return null
-
-        const showName = showImageNames()
-        const showSize = showFileSizes() && density !== 'compact'
-        if (!showName && !showSize) return null
-        return (
-          <div
-            attr:data-caption={imageName}
-            css={`
-              position: absolute;
-              right: 0;
-              bottom: 0;
-              left: 0;
-              margin: var(--card-padding);
-              border-radius: 0 0 var(--radius-sm) var(--radius-sm);
-              padding: 8px 10px;
-              background: linear-gradient(
-                to top,
-                var(--image-overlay),
-                rgba(0, 0, 0, 0)
-              );
-            `}
+      <div
+        attr:data-caption={imageName}
+        css={`
+          position: absolute;
+          right: 0;
+          bottom: 0;
+          left: 0;
+          margin: var(--card-padding);
+          border-radius: 0 0 var(--radius-sm) var(--radius-sm);
+          padding: 8px 10px;
+          background: linear-gradient(
+            to top,
+            var(--image-overlay),
+            rgba(0, 0, 0, 0)
+          );
+        `}
+      >
+        <div
+          data-caption-name=""
+          css={`
+            font-size: 12px;
+            font-weight: 500;
+            color: #fff;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+          `}
+        >
+          <span
+            data-name
+            css="display: inline-flex; max-width: 100%; min-width: 0; vertical-align: top;"
           >
-            {showName && (
-              <div
-                css={`
-                  font-size: 12px;
-                  font-weight: 500;
-                  color: #fff;
-                  white-space: nowrap;
-                  overflow: hidden;
-                  text-overflow: ellipsis;
-                `}
-              >
-                <span
-                  data-name
-                  css="display: inline-flex; max-width: 100%; min-width: 0; vertical-align: top;"
-                >
-                  <span
-                    data-name-head
-                    css="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"
-                  >
-                    {() => splitFileNameForTruncation(imageName()).head}
-                  </span>
-                  <span data-name-tail css="flex-shrink: 0; white-space: pre;">
-                    {() => splitFileNameForTruncation(imageName()).tail}
-                  </span>
-                </span>
-              </div>
-            )}
-            {showSize && (
-              <div
-                css={`
-                  font-size: 11px;
-                  color: rgba(255, 255, 255, 0.72);
-                  margin-top: 2px;
-                `}
-              >
-                {image.display.sizeLabel}
-              </div>
-            )}
-          </div>
-        )
-      }}
+            <span
+              data-name-head
+              css="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"
+            >
+              {head}
+            </span>
+            <span data-name-tail css="flex-shrink: 0; white-space: pre;">
+              {tail}
+            </span>
+          </span>
+        </div>
+        <div
+          data-caption-size=""
+          css={`
+            font-size: 11px;
+            color: rgba(255, 255, 255, 0.72);
+            margin-top: 2px;
+          `}
+        >
+          {() => (showSizeLabel() ? image.display.sizeLabel() : '')}
+        </div>
+      </div>
     </div>
   )
 }

@@ -3,11 +3,8 @@ import { computed } from '@reatom/core'
 import { focusableCardAttrs } from '../a11y'
 import type { ImageModel } from '../model'
 import { listPreviewHeight, listPreviewWidth, openLightbox } from '../model'
-import { FolderImageTree, VisibleImageSlot } from './FolderImageTree'
-import {
-  galleryCardMotionCss,
-  galleryThumbnailMotionCss,
-} from './galleryMotion'
+import { FolderImageTree } from './FolderImageTree'
+import { galleryCardMotionCss } from './galleryMotion'
 import { ImageFavoriteButton, ImageSelectButton } from './ImageControls'
 
 const ListImage = ({ image }: { image: ImageModel }) => {
@@ -21,7 +18,6 @@ const ListImage = ({ image }: { image: ImageModel }) => {
         src={() => image.display.thumbnail()?.url ?? ''}
         alt={image.source.name}
         loading="lazy"
-        css={galleryThumbnailMotionCss}
       />
     ) : null
 
@@ -121,11 +117,5 @@ const ListImage = ({ image }: { image: ImageModel }) => {
 }
 
 export const ImageList = () => (
-  <FolderImageTree
-    renderImage={(image) => (
-      <VisibleImageSlot image={image}>
-        <ListImage image={image} />
-      </VisibleImageSlot>
-    )}
-  />
+  <FolderImageTree renderImage={(image) => <ListImage image={image} />} />
 )

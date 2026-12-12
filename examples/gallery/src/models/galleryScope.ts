@@ -27,39 +27,6 @@ export const activeGalleryScope = atom<GalleryFolderScope | null>(
   null,
   'gallery.activeScope',
 )
-function sortImages(images: GalleryImageModel[]): GalleryImageModel[] {
-  const field = sortField()
-  const order = sortOrder()
-
-  return [...images].sort((left, right) => {
-    let comparison = 0
-    switch (field) {
-      case 'name':
-        comparison = left.source.name.localeCompare(right.source.name)
-        break
-      case 'size':
-        comparison =
-          (left.fileInfo.data()?.size ?? 0) - (right.fileInfo.data()?.size ?? 0)
-        break
-      case 'date':
-        comparison =
-          (left.fileInfo.data()?.lastModified ?? 0) -
-          (right.fileInfo.data()?.lastModified ?? 0)
-        break
-      case 'type':
-        comparison = (left.fileInfo.data()?.type ?? '').localeCompare(
-          right.fileInfo.data()?.type ?? '',
-        )
-        break
-      case 'dimensions':
-        comparison =
-          left.width() * left.height() - right.width() * right.height()
-        break
-    }
-    return order === 'asc' ? comparison : -comparison
-  })
-}
-
 /** A route owns these models, independently of sidebar shells and other routes. */
 export function reatomGalleryFolderScope(
   key: string,
@@ -88,10 +55,39 @@ export function reatomGalleryFolderScope(
       source: folder,
       images,
       children: recursive ? folder.children.map(createFolder) : [],
-      sortedImages: computed(
-        () => sortImages(images),
-        `galleryScope.${key}.${folder.path}.sorted`,
-      ),
+      sortedImages: computed(() => {
+        const field = sortField()
+        const order = sortOrder()
+
+        return [...images].sort((left, right) => {
+          let comparison = 0
+          switch (field) {
+            case 'name':
+              comparison = left.source.name.localeCompare(right.source.name)
+              break
+            case 'size':
+              comparison =
+                (left.fileInfo.data()?.size ?? 0) -
+                (right.fileInfo.data()?.size ?? 0)
+              break
+            case 'date':
+              comparison =
+                (left.fileInfo.data()?.lastModified ?? 0) -
+                (right.fileInfo.data()?.lastModified ?? 0)
+              break
+            case 'type':
+              comparison = (left.fileInfo.data()?.type ?? '').localeCompare(
+                right.fileInfo.data()?.type ?? '',
+              )
+              break
+            case 'dimensions':
+              comparison =
+                left.width() * left.height() - right.width() * right.height()
+              break
+          }
+          return order === 'asc' ? comparison : -comparison
+        })
+      }, `galleryScope.${key}.${folder.path}.sorted`),
     }
     folders.set(folder.path, model)
     return model
