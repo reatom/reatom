@@ -76,7 +76,10 @@ export const scheduleClear = (prev: LinkedList, next?: LinkedList) => {
   const { root } = top()
   let clearState = clearStates.get(root)
   if (!clearState)
-    clearStates.set(root, (clearState = { gen: 0, scheduled: false, pending: [] }))
+    clearStates.set(
+      root,
+      (clearState = { gen: 0, scheduled: false, pending: [] }),
+    )
   clearState.pending.push(prev, next)
   clearState.gen++
   if (!clearState.scheduled) {
@@ -111,7 +114,7 @@ export const changesSince = <Node extends LLNode>(
     chain.push(commit.changes)
     if (commit.base === version) {
       const merged: LLChanges<Node>[] = []
-      for (let i = chain.length; i--; ) {
+      for (let i = chain.length; i--;) {
         for (const change of chain[i]!) merged.push(change)
       }
       return merged

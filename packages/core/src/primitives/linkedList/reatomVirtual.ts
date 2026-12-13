@@ -1,5 +1,13 @@
 import type { Action, Atom, AtomLike, Computed } from '../../core'
-import { action, atom, computed, isAtom, named, ReatomError, top } from '../../core'
+import {
+  action,
+  atom,
+  computed,
+  isAtom,
+  named,
+  ReatomError,
+  top,
+} from '../../core'
 import { wrap } from '../../methods'
 import type { Rec, Unsubscribe } from '../../utils'
 import {
@@ -210,7 +218,10 @@ export function reatomVirtual(
   const viewportSize = atom(options.viewportSize ?? 0, `${name}.viewportSize`)
   const readViewport = () => readNum(viewportSize(), 'viewportSize')
   const stickToEnd = options.stickToEnd ?? atom(false, `${name}.stickToEnd`)
-  const scrollRequest = atom<CoreState['request']>({ offset: 0 }, `${name}._scrollRequest`)
+  const scrollRequest = atom<CoreState['request']>(
+    { offset: 0 },
+    `${name}._scrollRequest`,
+  )
   const measured = atom(
     (): MeasuredState => ({
       objects: new WeakMap(),
@@ -284,7 +295,9 @@ export function reatomVirtual(
     const sameSrc = prev?.source === src
     const prevList = list && prev ? (prev.source as LinkedList) : null
     const rel =
-      list && prevList && !sameSrc ? linkedListCursorShift(prevList, list) : null
+      list && prevList && !sameSrc
+        ? linkedListCursorShift(prevList, list)
+        : null
     const appended = !!rel?.appended
     const prepended = rel?.prepended ?? -1
     const changes =
@@ -299,7 +312,10 @@ export function reatomVirtual(
         (prev.columns > 1 && prev.anchorIndex > 0) ||
         (list !== null && prepended > 0))
     const pickScroll = (fallback: number, max: number) =>
-      clampScroll(following ? max : explicitNav ? request.offset : fallback, max)
+      clampScroll(
+        following ? max : explicitNav ? request.offset : fallback,
+        max,
+      )
 
     if (uniform !== undefined && !ms.hasMeasured) {
       const rowCount = Math.ceil(count / columns)
@@ -316,12 +332,17 @@ export function reatomVirtual(
               : appended
                 ? index
                 : hasMember(prev.anchorItem)
-                  ? walk(list, () => 0, (node) => node === prev.anchorItem)!.index
+                  ? walk(
+                      list,
+                      () => 0,
+                      (node) => node === prev.anchorItem,
+                    )!.index
                   : Math.min(index, count - 1)
         }
         anchorIndex = index
         fallback =
-          Math.floor(index / columns) * uniform + clampAnchor(prev.anchorOffset, uniform)
+          Math.floor(index / columns) * uniform +
+          clampAnchor(prev.anchorOffset, uniform)
       }
       const nextScroll = pickScroll(fallback, Math.max(0, totalSize - viewport))
       const firstVis = Math.min(rowCount, rowAt(nextScroll, uniform))
@@ -368,15 +389,20 @@ export function reatomVirtual(
         scrollOffset: nextScroll,
         ...(nextItems && {
           items: nextItems,
-          anchorItem: hasAnchor ? nextItems[anchorIndex - headIndex] : undefined,
+          anchorItem: hasAnchor
+            ? nextItems[anchorIndex - headIndex]
+            : undefined,
         }),
         anchorIndex: hasAnchor ? anchorIndex : -1,
-        anchorOffset: hasAnchor ? Math.max(0, nextScroll - firstVis * uniform) : 0,
+        anchorOffset: hasAnchor
+          ? Math.max(0, nextScroll - firstVis * uniform)
+          : 0,
       })
     }
 
     let totalSize = 0
-    let cursor: null | { node: null | LLNode; index: number; start: number } = null
+    let cursor: null | { node: null | LLNode; index: number; start: number } =
+      null
     let anchoredScroll = prevScroll
     let scanSizes: number[] | undefined
     let insertedSizes: Map<unknown, number> | undefined
@@ -386,7 +412,9 @@ export function reatomVirtual(
       prev.count > 0 &&
       !prev.isReactive &&
       prev.uniformSize === uniform &&
-      (list ? sameSrc || appended || (prepended > 0 && !!prev.headNode) : sameSrc)
+      (list
+        ? sameSrc || appended || (prepended > 0 && !!prev.headNode)
+        : sameSrc)
 
     let incrementalOk = false
     if (canIncremental) {
@@ -406,7 +434,10 @@ export function reatomVirtual(
           if (change.kind !== 'insert') continue
           for (const node of change.nodes) {
             const size = sizeOf(node, 0)
-            if (isReactive) { ok = false; break }
+            if (isReactive) {
+              ok = false
+              break
+            }
             insertedSizes.set(node, size)
             total += size
             inserted?.add(node)
@@ -423,7 +454,12 @@ export function reatomVirtual(
         }
       }
 
-      const applyDelta = (delta: number, next: number, i: number, before: boolean) => {
+      const applyDelta = (
+        delta: number,
+        next: number,
+        i: number,
+        before: boolean,
+      ) => {
         total += delta
         if (before) beforeSize += delta
         if (!anchorOn) return
@@ -437,11 +473,21 @@ export function reatomVirtual(
           if (list) {
             if (inserted?.has(item) || !hasMember(item)) continue
             const pos = prev.items.indexOf(item)
-            if (pos < 0) { ok = false; break }
+            if (pos < 0) {
+              ok = false
+              break
+            }
             const prevSize =
-              old ?? prev.uniformSize ?? prev.windowSizes[pos] ?? estimateItem(item, headIndex + pos)
-            if (isReactive) { ok = false; break }
-            if (next !== prevSize) applyDelta(next - prevSize, next, headIndex + pos, false)
+              old ??
+              prev.uniformSize ??
+              prev.windowSizes[pos] ??
+              estimateItem(item, headIndex + pos)
+            if (isReactive) {
+              ok = false
+              break
+            }
+            if (next !== prevSize)
+              applyDelta(next - prevSize, next, headIndex + pos, false)
           } else {
             let prevSize = old
             for (let i = 0; i < count; i++) {
@@ -449,9 +495,14 @@ export function reatomVirtual(
               const pos = i - prev.headIndex
               prevSize ??=
                 prev.uniformSize ??
-                (pos >= 0 && pos < prev.windowSizes.length ? prev.windowSizes[pos] : undefined) ??
+                (pos >= 0 && pos < prev.windowSizes.length
+                  ? prev.windowSizes[pos]
+                  : undefined) ??
                 estimateItem(item, i)
-              if (isReactive) { ok = false; break }
+              if (isReactive) {
+                ok = false
+                break
+              }
               applyDelta(next - prevSize, next, i, i < prev.headIndex)
             }
             if (!ok) break
@@ -462,10 +513,15 @@ export function reatomVirtual(
       if (ok) {
         totalSize = total
         if (anchorShrunk !== undefined)
-          scroll += clampAnchor(prev.anchorOffset, anchorShrunk) - prev.anchorOffset
+          scroll +=
+            clampAnchor(prev.anchorOffset, anchorShrunk) - prev.anchorOffset
         anchoredScroll = scroll
         if (!list || prev.headNode)
-          cursor = { node: list ? prev.headNode : null, index: headIndex, start: beforeSize }
+          cursor = {
+            node: list ? prev.headNode : null,
+            index: headIndex,
+            start: beforeSize,
+          }
         incrementalOk = true
       }
     }
@@ -473,7 +529,9 @@ export function reatomVirtual(
     if (!incrementalOk) {
       scanSizes = []
       const anchorNode =
-        anchorOn && prev && list && hasMember(prev.anchorItem) ? prev.anchorItem : null
+        anchorOn && prev && list && hasMember(prev.anchorItem)
+          ? prev.anchorItem
+          : null
       const anchorIdx =
         anchorOn && prev
           ? list
@@ -489,7 +547,10 @@ export function reatomVirtual(
           return size
         },
         (item, i, start, size) => {
-          if (anchorOn && (anchorNode ? item === anchorNode : i === anchorIdx)) {
+          if (
+            anchorOn &&
+            (anchorNode ? item === anchorNode : i === anchorIdx)
+          ) {
             cursor = { node: list ? (item as LLNode) : null, index: i, start }
             anchoredScroll = start + clampAnchor(prev?.anchorOffset ?? 0, size)
           }
@@ -547,7 +608,11 @@ export function reatomVirtual(
 
     const [visIndex, visPos, visNode] = [index, pos, node]
     for (let step = 0; step < overscan && index > 0; step++) stepBack()
-    const [headIndex, headNode, beforeSize] = [index, node, index === 0 || pos < 0 ? 0 : pos]
+    const [headIndex, headNode, beforeSize] = [
+      index,
+      node,
+      index === 0 || pos < 0 ? 0 : pos,
+    ]
 
     const windowItems: unknown[] = []
     const windowSizes: number[] = []
@@ -575,7 +640,10 @@ export function reatomVirtual(
       windowCount: windowItems.length,
       beforeSize,
       windowSize,
-      totalSize: headIndex === 0 && windowItems.length === count ? windowSize : totalSize,
+      totalSize:
+        headIndex === 0 && windowItems.length === count
+          ? windowSize
+          : totalSize,
       scrollOffset: nextScroll,
       items: reuseItems(prev?.items, windowItems),
       windowSizes,
@@ -609,12 +677,17 @@ export function reatomVirtual(
   }, name)
 
   const totalSize = computed(() => core().totalSize, `${name}.totalSize`)
-  const scrollOffset = computed(() => core().scrollOffset, `${name}.scrollOffset`)
+  const scrollOffset = computed(
+    () => core().scrollOffset,
+    `${name}.scrollOffset`,
+  )
   const padding = computed((prev?: VirtualPadding): VirtualPadding => {
     const state = core()
     const before = state.beforeSize
     const after = Math.max(0, state.totalSize - before - state.windowSize)
-    return prev?.before === before && prev.after === after ? prev : { before, after }
+    return prev?.before === before && prev.after === after
+      ? prev
+      : { before, after }
   }, `${name}.padding`)
   const stickyInset = computed(
     () => Math.min(0, readViewport() - core().windowSize),
@@ -633,7 +706,10 @@ export function reatomVirtual(
       )
     const ms = measured()
     const prev = getMeasured(ms, item)
-    if (prev !== undefined ? prev === size : isUniform && size === readUniform()) return
+    if (
+      prev !== undefined ? prev === size : isUniform && size === readUniform()
+    )
+      return
     if (readColumns() > 1)
       throw new ReatomError(
         `Multiple columns in the virtual "${name}" require a uniform itemSize.`,
@@ -661,15 +737,22 @@ export function reatomVirtual(
       ? () => state.uniformSize!
       : (entry: unknown) =>
           getMeasured(ms, entry) ??
-          (state.uniformSize ?? (itemSize as (item: unknown) => number)(entry))
+          state.uniformSize ??
+          (itemSize as (item: unknown) => number)(entry)
     if (index < 0) {
       if (!isLL) {
         index = (state.source as ReadonlyArray<unknown>).indexOf(item)
         if (index < 0) return null
       } else {
-        if (!isWeak(item) || !containsLL(state.source as LinkedList, item as LLNode))
+        if (
+          !isWeak(item) ||
+          !containsLL(state.source as LinkedList, item as LLNode)
+        )
           return null
-        const pos = state.items.length === state.windowCount ? state.items.indexOf(item) : -1
+        const pos =
+          state.items.length === state.windowCount
+            ? state.items.indexOf(item)
+            : -1
         if (pos < 0) {
           const found = walk(state.source, sizeAt, (node) => node === item)
           if (!found || state.columns === 1) return found
@@ -684,10 +767,19 @@ export function reatomVirtual(
         size: state.uniformSize!,
       }
     const winPos = index - state.headIndex
-    if (state.items.length === state.windowCount && winPos >= 0 && winPos < state.windowCount) {
+    if (
+      state.items.length === state.windowCount &&
+      winPos >= 0 &&
+      winPos < state.windowCount
+    ) {
       let start = state.beforeSize
-      for (let i = 0; i < winPos; i++) start += state.windowSizes[i] ?? sizeAt(state.items[i])
-      return { index, start, size: state.windowSizes[winPos] ?? sizeAt(state.items[winPos]) }
+      for (let i = 0; i < winPos; i++)
+        start += state.windowSizes[i] ?? sizeAt(state.items[i])
+      return {
+        index,
+        start,
+        size: state.windowSizes[winPos] ?? sizeAt(state.items[winPos]),
+      }
     }
     return walk(state.source, sizeAt, (_, i) => i === index)
   }
@@ -717,26 +809,37 @@ export function reatomVirtual(
     if (target !== undefined) jumpTo(target, state.totalSize)
   }
 
-  const scrollToIndex = action((index: number, align: VirtualAlign = 'start') => {
-    const state = core()
-    if (state.count)
-      alignTo(
-        state,
-        locate(state, Math.min(state.count - 1, Math.floor(readNum(index, 'index')))),
-        align,
-      )
-  }, `${name}.scrollToIndex`)
+  const scrollToIndex = action(
+    (index: number, align: VirtualAlign = 'start') => {
+      const state = core()
+      if (state.count)
+        alignTo(
+          state,
+          locate(
+            state,
+            Math.min(state.count - 1, Math.floor(readNum(index, 'index'))),
+          ),
+          align,
+        )
+    },
+    `${name}.scrollToIndex`,
+  )
 
-  const scrollToItem = action((item: unknown, align: VirtualAlign = 'start') => {
-    const state = core()
-    if (state.count) alignTo(state, locate(state, -1, item), align)
-  }, `${name}.scrollToItem`)
+  const scrollToItem = action(
+    (item: unknown, align: VirtualAlign = 'start') => {
+      const state = core()
+      if (state.count) alignTo(state, locate(state, -1, item), align)
+    },
+    `${name}.scrollToItem`,
+  )
 
   const captureAnchor = (): VirtualAnchor<unknown> | null => {
     const state = core()
     if (state.anchorIndex < 0) return null
     return {
-      item: state.anchorItem ?? (state.source as ReadonlyArray<unknown>)[state.anchorIndex],
+      item:
+        state.anchorItem ??
+        (state.source as ReadonlyArray<unknown>)[state.anchorIndex],
       index: state.anchorIndex,
       offset: state.anchorOffset,
     }
@@ -745,9 +848,16 @@ export function reatomVirtual(
   const restoreAnchor = action((anchor: VirtualAnchor<unknown>) => {
     const state = core()
     if (!state.count) return void scrollTo(0)
-    const index = Math.min(Math.max(0, Math.floor(anchor.index)), state.count - 1)
+    const index = Math.min(
+      Math.max(0, Math.floor(anchor.index)),
+      state.count - 1,
+    )
     const loc = locate(state, -1, anchor.item) ?? locate(state, index)!
-    jumpTo(loc.start + clampAnchor(anchor.offset, loc.size), state.totalSize, loc.index)
+    jumpTo(
+      loc.start + clampAnchor(anchor.offset, loc.size),
+      state.totalSize,
+      loc.index,
+    )
   }, `${name}.restoreAnchor`)
 
   const reatomMap = <T extends Rec>(
@@ -782,7 +892,8 @@ export function reatomVirtual(
       reported = offset
       const atEnd = reported >= max - 1
       if (stickToEnd() && !atEnd) stickToEnd.set(false)
-      else if (options.stickToEnd && !stickToEnd() && atEnd && towardEnd) stickToEnd.set(true)
+      else if (options.stickToEnd && !stickToEnd() && atEnd && towardEnd)
+        stickToEnd.set(true)
       if (reported !== scrollOffset()) scrollTo(reported)
     })
     const align = wrap(() => {
@@ -818,23 +929,32 @@ export function reatomVirtual(
         // ResizeObserver runs after animation frames. Correct the anchor
         // after the spacer updates but before the browser paints this frame.
         const pending = frame
-        queueMicrotask(wrap(() => {
-          if (frame !== pending) return
-          const live = scroller.scrollTop
-          const max = scroller.scrollHeight - scroller.clientHeight
-          // A native scroll can precede its event. Rebase that position using
-          // the old row geometry unless the browser merely clamped it.
-          if (live !== reported && !(reported > max && Math.abs(live - max) < 1)) {
-            const oldSize = prev.uniformSize
-            if (!oldSize || !uniformSize || stickToEnd()) return readScroll()
-            const row = rowAt(live, oldSize)
-            const index = row * prev.columns
-            const within = clampAnchor(live - row * oldSize, uniformSize)
-            jumpTo(Math.floor(index / columns) * uniformSize + within, core().totalSize, index)
-          }
-          scroller.scrollTop = scrollOffset()
-          reported = scroller.scrollTop
-        }))
+        queueMicrotask(
+          wrap(() => {
+            if (frame !== pending) return
+            const live = scroller.scrollTop
+            const max = scroller.scrollHeight - scroller.clientHeight
+            // A native scroll can precede its event. Rebase that position using
+            // the old row geometry unless the browser merely clamped it.
+            if (
+              live !== reported &&
+              !(reported > max && Math.abs(live - max) < 1)
+            ) {
+              const oldSize = prev.uniformSize
+              if (!oldSize || !uniformSize || stickToEnd()) return readScroll()
+              const row = rowAt(live, oldSize)
+              const index = row * prev.columns
+              const within = clampAnchor(live - row * oldSize, uniformSize)
+              jumpTo(
+                Math.floor(index / columns) * uniformSize + within,
+                core().totalSize,
+                index,
+              )
+            }
+            scroller.scrollTop = scrollOffset()
+            reported = scroller.scrollTop
+          }),
+        )
       }
     })
 

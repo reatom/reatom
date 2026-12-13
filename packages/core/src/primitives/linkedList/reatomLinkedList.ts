@@ -169,9 +169,9 @@ export interface LinkedListAtom<
  *   Each item becomes a node with hidden prev/next links, so you can `move` or
  *   `swap` existing items without rebuilding the whole collection. You can
  *   start from existing nodes, a node factory, or a config with `initState` /
- *   `initSnapshot`. Use `array()` when rendering with normal array helpers,
- *   and `key` when you need lookup by a stable id. Multiple mutations in the
- *   same tick chain automatically into one incremental commit for consumers.
+ *   `initSnapshot`. Use `array()` when rendering with normal array helpers, and
+ *   `key` when you need lookup by a stable id. Multiple mutations in the same
+ *   tick chain automatically into one incremental commit for consumers.
  * @example
  *   // Build a reorderable upload queue
  *   const uploads = reatomLinkedList(
@@ -464,13 +464,16 @@ export function reatomLinkedList<
     commit(prev, state)
   }, `${name}.swap`)
 
-  const move = action((node: LLNode<Node>, after: null | LLNode<Node>): void => {
-    throwNotModel(node)
-    const prev = peek(linkedList)
-    if (!containsLL(prev, node) || (after && !containsLL(prev, after)))
-      throw new ReatomError('Move requires present nodes and anchor.')
-    if (node !== after) moveNodes(prev, [node], after)
-  }, `${name}.move`)
+  const move = action(
+    (node: LLNode<Node>, after: null | LLNode<Node>): void => {
+      throwNotModel(node)
+      const prev = peek(linkedList)
+      if (!containsLL(prev, node) || (after && !containsLL(prev, after)))
+        throw new ReatomError('Move requires present nodes and anchor.')
+      if (node !== after) moveNodes(prev, [node], after)
+    },
+    `${name}.move`,
+  )
 
   const clear = action((): void => {
     const prev = peek(linkedList)
