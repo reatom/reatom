@@ -29,6 +29,7 @@ const COLORS_KEY = '_Admin.settings.colors.v1'
 const GRAPH_CONTINUATIONS_KEY = '_Admin.settings.graphContinuations.v1'
 const EQUAL_STATE_WARNINGS_KEY = '_Admin.settings.equalStateWarnings.v1'
 const CORNER_KEY = '_Admin.settings.corner.v1'
+const LOCAL_VALUES_LIMIT_KEY = '_Admin.settings.localValuesLimit.v1'
 
 /** Corner of the viewport where the admin panel docks. */
 export type AdminPanelCorner =
@@ -64,6 +65,8 @@ export interface AdminLocalWorkOption {
 }
 
 export interface AdminSettings {
+  /** Newest records retaining live values. Zero disables the limit. */
+  localValuesLimit: Atom<number>
   /** Kind icons beside record names. Default on. */
   icons: BooleanAtom
   /** Kind colors on bars, row bands, and chips. Default on. */
@@ -97,6 +100,7 @@ export interface AdminSettings {
 let settingsModel: AdminSettings | null = null
 
 function createAdminSettings(): AdminSettings {
+  const localValuesLimit = atom(0, '_Admin.settings.localValuesLimit')
   const icons = reatomBoolean(true, '_Admin.settings.icons')
   const colors = reatomBoolean(true, '_Admin.settings.colors')
   const equalStateWarnings = reatomBoolean(
@@ -117,6 +121,7 @@ function createAdminSettings(): AdminSettings {
     '_Admin.settings.corner',
   )
   if (canPersistToLocalStorage()) {
+    localValuesLimit.extend(withLocalStorage(LOCAL_VALUES_LIMIT_KEY))
     icons.extend(withLocalStorage(ICONS_KEY))
     colors.extend(withLocalStorage(COLORS_KEY))
     equalStateWarnings.extend(withLocalStorage(EQUAL_STATE_WARNINGS_KEY))
@@ -124,6 +129,9 @@ function createAdminSettings(): AdminSettings {
     scheme.extend(withLocalStorage(SCHEME_KEY))
     accent.extend(withLocalStorage(ACCENT_KEY))
     corner.extend(withLocalStorage(CORNER_KEY))
+  }
+  if (!Number.isSafeInteger(localValuesLimit()) || localValuesLimit() < 0) {
+    localValuesLimit.set(0)
   }
   if (!isAdminAccent(accent())) accent.set(DEFAULT_ACCENT)
   if (!isAdminPanelCorner(corner())) corner.set('bottom-right')
@@ -160,6 +168,7 @@ function createAdminSettings(): AdminSettings {
     localWorkOptions.set((current) => current.filter((item) => item !== option))
   }, '_Admin.settings.removeLocalWorkOption')
   return {
+    localValuesLimit,
     icons,
     colors,
     graphContinuations,
@@ -226,6 +235,7 @@ export function resetAdminSettings(): void {
   const settings = settingsModel
   if (settings === null) return
   ADMIN_FRAME.run(() => {
+    settings.localValuesLimit.set(0)
     settings.icons.setTrue()
     settings.colors.setTrue()
     settings.graphContinuations.setTrue()

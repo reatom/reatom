@@ -180,6 +180,31 @@ Useful when you want to drive the product from your own host shell or tests.
 
 Mounts the product shell into a specific DOM element.
 
+### `mountAdminView(host, admin, connection, options?)`
+
+Mount the native Admin view in a connected host inside `ADMIN_FRAME.run(...)`.
+The panel starts closed with its **Open Reatom Admin** launcher visible. Set
+`initialOpen: true` to show the panel immediately, including permanently visible
+embedded views. `initialOpen` is a construction option, not reactive state;
+subsequent Open, Close and Minimize interactions belong to the native shell.
+
+```ts
+ADMIN_FRAME.run(() =>
+  mountAdminView(host, admin, connection, {
+    floating: true,
+    initialOpen: true,
+  }),
+)
+```
+
+`createOtlpAdminApp(target, options, records, viewOptions)` forwards the same
+view options. Existing integrations that need the previous immediately open
+behavior should pass `initialOpen: true`. A direct `OtlpApp` also starts closed
+unless its caller supplies a `closed` atom.
+
+This native-view default does not change legacy `createAdminApp` or
+`createAdminDevtools` behavior.
+
 ### `connectAdmin(otel, options?)`
 
 Feeds an in-page `@reatom/opentelemetry` capture instance directly into Admin. Call it
@@ -208,7 +233,11 @@ eagerly without an Admin subscriber. See the
   settings switch. Register a boolean atom created in `ADMIN_FRAME` with
   `registerLocalWorkOption` to show it in the Settings tab's Local work section.
   `examples/chat/src/devtools.ts` shows the wiring.
-- Only the newest 5,000 records keep live values.
+- **Settings → Live values → Live values limit** controls how many newest
+  records keep original values. The default is **0 (unlimited)**. The setting
+  persists locally and applies immediately. Older records fall back to captured
+  attributes when a positive limit is exceeded; raising the limit cannot restore
+  discarded references. A store's explicit `localValuesLimit` overrides this preference.
   `connection.localValuesTrimmed` turns `true` once older records fall back to
   masked attributes.
 - Two Local work switches are registered while connected. "Warn about lost

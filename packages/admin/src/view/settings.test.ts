@@ -27,6 +27,20 @@ afterEach(() => {
   localStorage.removeItem(SCHEME_KEY)
   localStorage.removeItem(ACCENT_KEY)
   localStorage.removeItem(CORNER_KEY)
+  localStorage.removeItem('_Admin.settings.localValuesLimit.v1')
+})
+
+test('live values limit defaults to unlimited and persists across frames', () => {
+  ADMIN_FRAME.run(() => {
+    expect(adminSettings().localValuesLimit()).toBe(0)
+    adminSettings().localValuesLimit.set(2500)
+  })
+  if (!canPersistToLocalStorage()) return
+  expect(localStorage.getItem('_Admin.settings.localValuesLimit.v1')).toContain(
+    '2500',
+  )
+  resetAdminFrame()
+  expect(ADMIN_FRAME.run(() => adminSettings().localValuesLimit())).toBe(2500)
 })
 
 test('display settings default to on and toggle', () => {

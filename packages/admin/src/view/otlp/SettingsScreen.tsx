@@ -1,6 +1,7 @@
 import type { Atom } from '@reatom/core'
 
 import {
+  NumberField,
   focusVisible,
   reducedMotion,
   scrollable,
@@ -451,6 +452,46 @@ export const SettingsScreen = () => {
       >
         <AppearanceSection settings={settings} />
         <WindowSection settings={settings} />
+        <section
+          css={`
+            display: grid;
+            gap: var(--admin-space-8);
+          `}
+        >
+          <h2
+            css={`
+              ${type.title} margin: 0;
+              color: ${tokens.text1};
+            `}
+          >
+            Live values
+          </h2>
+          <NumberField
+            label="Live values limit (0 = unlimited)"
+            value={settings.localValuesLimit}
+            min={0}
+            step={1}
+            onChange={(value) => {
+              if (
+                typeof value === 'number' &&
+                Number.isSafeInteger(value) &&
+                value >= 0
+              ) {
+                settings.localValuesLimit.set(value)
+              }
+            }}
+          />
+          <p
+            css={`
+              ${type.body} margin: 0;
+              color: ${tokens.text2};
+            `}
+          >
+            Keep original values for the newest records. Older records use
+            captured values. Increasing the limit does not restore discarded
+            values.
+          </p>
+        </section>
         {() =>
           settingsSections(settings).map((section) => (
             <section

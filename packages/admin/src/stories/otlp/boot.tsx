@@ -55,6 +55,7 @@ export function renderOtlpChrome(
       provider: options.provider,
     },
     records,
+    { initialOpen: true },
   )
 
   options.onReady?.(app)

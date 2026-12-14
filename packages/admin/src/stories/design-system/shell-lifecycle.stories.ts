@@ -103,7 +103,7 @@ function mountOtlp(story: HTMLElement) {
       resource: { 'service.name': 'shell-story' },
     },
     shellStubRecords,
-    { floating: true },
+    { floating: true, initialOpen: true },
   )
   return {
     host,
@@ -370,5 +370,157 @@ export const CloseLeavesCornerIcon: Story = {
     const handleBox = handle.getBoundingClientRect()
     expect(handleBox.right).toBeGreaterThan(hostBox.right - 20)
     expect(handleBox.bottom).toBeGreaterThan(hostBox.bottom - 20)
+  },
+}
+
+// Raw DOM is intentional here: this checks the native shadow boundary, including
+// event families that the actor cannot generate (touch, IME, clipboard, drag).
+async function checkInputBoundary(host: HTMLElement) {
+  const shadow = host.shadowRoot!
+  const input = document.createElement('input')
+  input.setAttribute('aria-label', 'Boundary input')
+  const probe = document.createElement('div')
+  probe.append(input)
+  shadow.append(probe)
+  const received: string[] = []
+  const applicationEvent = new KeyboardEvent('keydown', { bubbles: true })
+  const record = (event: Event) => {
+    if (event.composedPath().includes(host) || event === applicationEvent) {
+      received.push(event.type)
+    }
+  }
+  const types = [
+    'keydown',
+    'keyup',
+    'keypress',
+    'pointerdown',
+    'pointerup',
+    'pointermove',
+    'pointercancel',
+    'pointerover',
+    'pointerout',
+    'pointerenter',
+    'pointerleave',
+    'pointerrawupdate',
+    'gotpointercapture',
+    'lostpointercapture',
+    'mousedown',
+    'mouseup',
+    'mousemove',
+    'mouseover',
+    'mouseout',
+    'mouseenter',
+    'mouseleave',
+    'click',
+    'dblclick',
+    'auxclick',
+    'contextmenu',
+    'wheel',
+    'mousewheel',
+    'touchstart',
+    'touchmove',
+    'touchend',
+    'touchcancel',
+    'beforeinput',
+    'input',
+    'change',
+    'compositionstart',
+    'compositionupdate',
+    'compositionend',
+    'copy',
+    'cut',
+    'paste',
+    'dragstart',
+    'drag',
+    'dragenter',
+    'dragleave',
+    'dragover',
+    'drop',
+    'dragend',
+    'focus',
+    'blur',
+    'focusin',
+    'focusout',
+    'select',
+    'selectstart',
+  ]
+  const ancestors = [host, document.body, document, window]
+  for (const ancestor of ancestors) {
+    for (const type of types) ancestor.addEventListener(type, record)
+  }
+  try {
+    for (const type of types) {
+      let handled = false
+      input.addEventListener(
+        type,
+        () => {
+          handled = true
+        },
+        { once: true },
+      )
+      const event = new Event(type, {
+        bubbles: type !== 'focus' && type !== 'blur',
+        composed: true,
+        cancelable: true,
+      })
+      expect(input.dispatchEvent(event), type).toBe(true)
+      expect(handled, type).toBe(true)
+      expect(event.defaultPrevented, type).toBe(false)
+    }
+    await I.fill(role('textbox', 'Boundary input').within(probe), 'hello')
+    await I.seeInField(role('textbox', 'Boundary input').within(probe), 'hello')
+    expect(received).toEqual([])
+
+    // Host-application input must continue to reach its own listeners.
+    document.body.dispatchEvent(applicationEvent)
+    expect(received).toEqual(['keydown', 'keydown', 'keydown'])
+  } finally {
+    for (const ancestor of ancestors) {
+      for (const type of types) ancestor.removeEventListener(type, record)
+    }
+    probe.remove()
+  }
+}
+
+export const OtlpInputIsolation: Story = {
+  name: 'Admin input stays inside the shadow root',
+  tags: ['@smoke'],
+  render: () => document.createElement('div'),
+  play: async ({ canvasElement }) => {
+    const mounted = mountOtlp(canvasElement)
+    registerStoryCleanup(mounted.unmount)
+    await I.click(button('Pause').within(getAdminRoot()))
+    await I.see(button('Resume').within(getAdminRoot()))
+    await checkInputBoundary(mounted.host)
+    mounted.unmount()
+    // Reusing a host after unmount must not keep swallowing its events.
+    const input = document.createElement('input')
+    mounted.host.shadowRoot!.append(input)
+    let received = false
+    mounted.host.addEventListener(
+      'input',
+      () => {
+        received = true
+      },
+      { once: true },
+    )
+    input.dispatchEvent(new Event('input', { bubbles: true, composed: true }))
+    expect(received).toBe(true)
+  },
+}
+
+export const DevtoolsInputIsolation: Story = {
+  name: 'Devtools input stays isolated after hide and show',
+  tags: ['@smoke'],
+  render: () => document.createElement('div'),
+  play: async () => {
+    const devtools = createAdminDevtools()
+    setCurrentDevtools(devtools)
+    registerStoryCleanup(() => devtools.hide())
+    const host = document.getElementById(devtools.containerId)!
+    await checkInputBoundary(host)
+    devtools.hide()
+    devtools.show()
+    await checkInputBoundary(host)
   },
 }

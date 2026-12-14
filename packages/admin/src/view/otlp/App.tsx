@@ -37,6 +37,7 @@ import {
 import { adminThemeVars } from '../design-system/tokens'
 import { ADMIN_HOST_Z_INDEX, keepAdminHostInView } from '../hostBox'
 import { bindAdminStylesheet } from '../stylesheet'
+import { bindAdminInputBoundary } from '../inputBoundary'
 import { importRecordFile } from '../../otlp/importRecords'
 import { adminSettings, bindAdminPalette } from '../settings'
 import { OtlpAnalyticsScreen, analystStatusWords } from './AnalyticsScreen'
@@ -66,6 +67,8 @@ export interface OtlpAppProps {
 }
 
 export interface AdminViewOptions {
+  /** Start with the panel open. Default `false` shows the native launcher. */
+  initialOpen?: boolean
   /**
    * Float the host over the page as a resizable window instead of filling the
    * box the page gives it. Minimize collapses it to a status strip. Close
@@ -121,7 +124,7 @@ export const OtlpApp = ({
   const undoGeneration = atom(0, `_Admin.shell.undoGeneration.${shellId}`)
   const minimized =
     sharedMinimized ?? atom(false, `_Admin.shell.minimized.${shellId}`)
-  const closed = sharedClosed ?? atom(false, `_Admin.shell.closed.${shellId}`)
+  const closed = sharedClosed ?? atom(true, `_Admin.shell.closed.${shellId}`)
   const launcherEdge = (side: 'top' | 'right' | 'bottom' | 'left') => () => {
     if (floating) return '0px'
     const corner = settings.corner()
@@ -765,6 +768,7 @@ export function mountAdminView(
   host.dataset['adminHost'] = ''
   host.hidden = false
   const shadow = host.shadowRoot ?? host.attachShadow({ mode: 'open' })
+  const releaseInputBoundary = bindAdminInputBoundary(shadow)
   shadow.replaceChildren()
   const hostReset = document.createElement('style')
   hostReset.textContent = ADMIN_HOST_RESET
@@ -774,7 +778,7 @@ export function mountAdminView(
   const floatingOptions = floating === true ? {} : floating || null
   const viewId = ++viewCounter
   const minimized = atom(false, `_Admin.view.minimized.${viewId}`)
-  const closed = atom(false, `_Admin.view.closed.${viewId}`)
+  const closed = atom(!options.initialOpen, `_Admin.view.closed.${viewId}`)
   const releaseHostBox = floatingOptions
     ? floatAdminHost(host, shadow, minimized, closed, floatingOptions)
     : keepAdminHostInView(host)
@@ -804,6 +808,7 @@ export function mountAdminView(
   const mounted = mount(mountPoint, app)
   return () => {
     mounted.unmount()
+    releaseInputBoundary()
     removeClosedPointer()
     if (!floatingOptions) host.style.pointerEvents = ''
     releaseHostBox()

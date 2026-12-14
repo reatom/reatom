@@ -571,6 +571,26 @@ test('ingest attaches live values and JSON exports stay masked', () => {
   expect(copy[LOCAL_VALUES]).toBe(values)
 })
 
+test('local values have no default limit, including past 5000 records', () => {
+  const values = { state: { original: true } }
+  const store = ADMIN_FRAME.run(() =>
+    reatomOtlpStore({
+      sourceId: 'local',
+      resource: INSTANCE_RESOURCE,
+      localValues: () => values,
+    }),
+  )
+  ingest(
+    store,
+    Array.from({ length: 5001 }, (_, index) => liveLog(`unlimited-${index}`)),
+  )
+  const records = listRecords(store)
+  expect(records).toHaveLength(5001)
+  expect(localValuesOf(records[0]!)).toBe(values)
+  expect(localValuesOf(records.at(-1)!)).toBe(values)
+  expect(ADMIN_FRAME.run(() => store.localValuesTrimmed())).toBe(false)
+})
+
 test('local values limit drops the oldest and clear resets the flag', () => {
   const raws = [liveLog('a'), liveLog('b'), liveLog('c')]
   const secrets = raws.map((raw, index) => ({

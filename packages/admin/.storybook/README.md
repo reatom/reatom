@@ -413,3 +413,13 @@ after an actor lookup: Kahraman's `selectOption` looks for options globally.
 warnings for consecutive captured atom/computed states, changed-state exclusions,
 the Overview explanation, and the Display switch. Its independent update names
 end in `.set` so mount-log filtering keeps every fixture row visible.
+
+The shell lifecycle stories also verify input isolation for both Admin mounts,
+including hide/show and unmount cleanup. Their raw DOM event matrix checks the
+shadow boundary for keyboard, pointer/mouse/touch, wheel, text/IME, clipboard,
+drag-and-drop and focus events; actor typing and Pause/Resume check working
+controls. Only events originating in the Admin host count as leaks: actor
+keyboard setup and pointer movement can also generate events in the host app.
+The boundary stops outward propagation without cancelling browser defaults.
+Ancestor capture listeners run before the shadow root and remain outside this
+isolation guarantee.

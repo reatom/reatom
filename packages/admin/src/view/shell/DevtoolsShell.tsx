@@ -8,6 +8,7 @@ import { ADMIN_FRAME } from '../../root'
 import { adminThemeVars, radius, tokens } from '../design-system'
 import { adminSettings, bindAdminPalette } from '../settings'
 import { bindAdminStylesheet } from '../stylesheet'
+import { bindAdminInputBoundary } from '../inputBoundary'
 import { focusVisible } from '../design-system/mixins'
 import {
   capturePointer,
@@ -84,6 +85,7 @@ export function createAdminDevtools(
     container.id = id
     container.dataset['adminHost'] = ''
     const root = container.attachShadow({ mode: 'open' })
+    bindAdminInputBoundary(root)
     const adminSheet = bindAdminStylesheet(root)
 
     const visible = reatomBoolean(initVisibility, '_Admin.devtools.visible')

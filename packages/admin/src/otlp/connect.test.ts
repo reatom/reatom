@@ -547,6 +547,41 @@ test('writes localValues on connect, restores it on dispose, and stops attaching
   expect(previous.options.localValues).toBe('all')
 })
 
+test('live values limit follows settings immediately and zero disables trimming', () => {
+  vi.useFakeTimers()
+  const values = { state: { original: true } }
+  const fake = createFake({}, () => values)
+  const connection = connect(fake)
+  fake.push(span('first', 'limit1'))
+  fake.push(span('second', 'limit2'))
+  flush()
+  const records = ADMIN_FRAME.run(() => connection.admin.records())
+  expect(records).toHaveLength(2)
+  expect(localValuesOf(records[0]!)).toBe(values)
+
+  ADMIN_FRAME.run(() => {
+    expect(adminSettings().localValuesLimit()).toBe(0)
+    adminSettings().localValuesLimit.set(1)
+    notify()
+  })
+  expect(localValuesOf(records[0]!)).toBeUndefined()
+  expect(localValuesOf(records[1]!)).toBe(values)
+  expect(ADMIN_FRAME.run(() => connection.localValuesTrimmed())).toBe(true)
+
+  ADMIN_FRAME.run(() => {
+    adminSettings().localValuesLimit.set(0)
+    notify()
+  })
+  fake.push(span('third', 'limit3'))
+  fake.push(span('fourth', 'limit4'))
+  flush()
+  const latest = ADMIN_FRAME.run(() => connection.admin.records())
+  expect(latest).toHaveLength(4)
+  expect(latest.slice(1).map(localValuesOf)).toEqual([values, values, values])
+  expect(localValuesOf(latest[0]!)).toBeUndefined()
+  connection.dispose()
+})
+
 test('an instance without localValuesOf still accepts the localValues atom', () => {
   vi.useFakeTimers()
   const fake = createFake()

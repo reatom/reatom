@@ -25,7 +25,7 @@ export function renderClickHouse(
       fetch: fetchImpl,
     },
     [],
-    { floating: true },
+    { floating: true, initialOpen: true },
   )
   registerStoryCleanup(() => {
     unmount()

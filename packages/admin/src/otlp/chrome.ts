@@ -28,6 +28,7 @@ import {
 import type { AdminMcpFilter } from '../mcp/types.ts'
 import { ADMIN_FRAME } from '../root'
 import type { FilterMode } from '../types.ts'
+import { adminSettings } from '../view/settings'
 import type { AnalyticsSession } from './analytics.ts'
 import {
   reatomOtlpAnalytics,
@@ -93,6 +94,12 @@ export interface OtlpAdminOptions extends OtlpStoreOptions {
 
 function reatomOtlpAdminModel(options: OtlpAdminOptions) {
   const store = reatomOtlpStore(options)
+  const stopLocalValuesLimit =
+    options.localValuesLimit === undefined
+      ? effect(() => {
+          store.setLocalValuesLimit(adminSettings().localValuesLimit())
+        }, `${PREFIX}.syncLocalValuesLimit`)
+      : undefined
   const fetchImpl = options.fetch ?? globalThis.fetch.bind(globalThis)
   const selectedRecordId = atom<string | null>(
     null,
@@ -1001,6 +1008,7 @@ function reatomOtlpAdminModel(options: OtlpAdminOptions) {
     return stop
   }, `${PREFIX}.legacySelection`)
   const disposeModel = () => {
+    stopLocalValuesLimit?.unsubscribe()
     remoteQuery?.unsubscribe()
     remote?.abort()
     stopCausal()

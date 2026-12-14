@@ -41,6 +41,7 @@ function mountShell(story: HTMLElement) {
       source: 'replay',
     },
     STORY_FIXTURE_BATCH,
+    { initialOpen: true },
   )
   return {
     unmount: () => {
@@ -95,6 +96,10 @@ export const DisplayAndLocalWork: Story = {
     await I.click(role('tab', 'Settings').within(shell()))
     await I.see(heading('Display').within(shell()).wait())
     await I.see(heading('Local work').within(shell()))
+    const liveValuesLimit = await I.see(
+      role('spinbutton', 'Live values limit (0 = unlimited)').within(shell()),
+    )
+    expect((liveValuesLimit as HTMLInputElement).value).toBe('0')
     await I.see(
       text('No local-work options from this source yet.').within(shell()),
     )
@@ -209,6 +214,10 @@ export const RemountKeepsDisplay: Story = {
 
     const shell = () => getAdminRoot()
     await I.click(role('tab', 'Settings').within(shell()).wait())
+    await I.fill(
+      role('spinbutton', 'Live values limit (0 = unlimited)').within(shell()),
+      '2500',
+    )
     await I.click(role('switch', 'Icons').within(shell()).wait())
     await I.click(role('switch', 'Colors').within(shell()))
     await I.click(role('switch', 'Graph continuations').within(shell()))
@@ -232,6 +241,10 @@ export const RemountKeepsDisplay: Story = {
       'aria-checked',
       'false',
     )
+    const retainedLimit = await I.see(
+      role('spinbutton', 'Live values limit (0 = unlimited)').within(shell()),
+    )
+    expect((retainedLimit as HTMLInputElement).value).toBe('2500')
     await I.seeAttribute(
       role('switch', 'Colors').within(shell()),
       'aria-checked',

@@ -37,7 +37,10 @@ export function connectLiveAdmin(): LiveAdminMount {
   const connection = connectAdmin(storyOtel, { host })
   setCurrentConnection(connection)
   const unmountAdmin = ADMIN_FRAME.run(() =>
-    mountAdminView(host, connection.admin, connection, { floating: true }),
+    mountAdminView(host, connection.admin, connection, {
+      floating: true,
+      initialOpen: true,
+    }),
   )
 
   registerStoryCleanup(() => {

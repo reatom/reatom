@@ -71,7 +71,7 @@ function mountOtlp(story: HTMLElement) {
       resource: { 'service.name': 'shell-story' },
     },
     [],
-    { floating: true },
+    { floating: true, initialOpen: true },
   )
   return {
     host,

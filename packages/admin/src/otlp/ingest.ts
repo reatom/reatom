@@ -168,11 +168,8 @@ function forgetLocalValues(record: AdminRecord) {
   localValuesTextCache.delete(record)
 }
 
-const DEFAULT_LOCAL_VALUES_LIMIT = 5000
-
 function normalizeLocalValuesLimit(limit: number | undefined): number {
-  if (limit === undefined) return DEFAULT_LOCAL_VALUES_LIMIT
-  if (!Number.isFinite(limit) || limit <= 0) return 0
+  if (limit === undefined || !Number.isFinite(limit) || limit <= 0) return 0
   return Math.floor(limit)
 }
 
@@ -187,7 +184,7 @@ export interface OtlpStoreOptions {
   localValues?: (raw: unknown) => AdminLocalValues | undefined
   /**
    * How many newest records keep live values. Older ones fall back to masked
-   * attributes. Default 5000.
+   * attributes. Default 0 (unlimited).
    */
   localValuesLimit?: number
 }
@@ -275,7 +272,7 @@ export function reatomOtlpStore(options: OtlpStoreOptions) {
   }
   const paused = reatomBoolean(false, `${PREFIX}.paused`)
   const localValuesTrimmed = atom(false, `${PREFIX}.localValuesTrimmed`)
-  const localValuesLimit = normalizeLocalValuesLimit(options.localValuesLimit)
+  let localValuesLimit = normalizeLocalValuesLimit(options.localValuesLimit)
   let localValuesLookup = options.localValues
   const valuedRecords: AdminRecord[] = []
   let valuedHead = 0
@@ -306,6 +303,7 @@ export function reatomOtlpStore(options: OtlpStoreOptions) {
   }
 
   const trimLocalValues = () => {
+    if (localValuesLimit === 0) return
     const overflow = valuedRecords.length - valuedHead - localValuesLimit
     if (overflow <= 0) return
     for (let index = 0; index < overflow; index += 1) {
@@ -322,6 +320,12 @@ export function reatomOtlpStore(options: OtlpStoreOptions) {
     }
     localValuesTrimmed.set(true)
   }
+
+  const setLocalValuesLimit = action((limit: number) => {
+    localValuesLimit = normalizeLocalValuesLimit(limit)
+    trimLocalValues()
+    publishContent()
+  }, `${PREFIX}.setLocalValuesLimit`)
 
   const resetLocalValues = () => {
     valuedRecords.length = 0
@@ -561,6 +565,7 @@ export function reatomOtlpStore(options: OtlpStoreOptions) {
     restoreRecords,
     setResource,
     setLocalValues,
+    setLocalValuesLimit,
     localValuesTrimmed,
     records,
     recordList,
