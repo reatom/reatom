@@ -1,27 +1,29 @@
-# Bidirectional pagination
+# Pagination
 
-Started 2026-10-24; implementation and critical review 2026-11-05.
+Navigation is useful with a plain array, an async query or a virtual viewport.
+Neither factory starts a request or owns a collection. Both expose page size,
+Previous and Next actions with reactive disabled flags, and reset.
 
-## Constraints
+- `reatomIndexPagination({ index, total, pageSize, windowSize })` stores a
+  one-based index. It derives a zero-based offset, page count and a bounded
+  window of button numbers. Local tables can derive the total from their rows
+  and feed offset and page size to `reatomView`.
+- `reatomCursorPagination({ cursor, pageSize, key })` stores the current token
+  and the adjacent steps. Supplying only an after token preserves local back
+  history. An explicit before token takes precedence. Changing page size starts
+  a fresh history.
+- `reatomVirtual(data, { itemSize, paging })` can turn replacement pages on
+  scroll. A page turn waits for a new source before aligning the viewport.
+  Only explicit scrolling initiates navigation. Use buttons for short pages.
 
-- Open a numeric page such as 128, or a known opaque cursor, directly.
-- Extend the loaded sequence at either end while keeping entity identities.
-- Compose with existing LinkedList, View, Virtual and route loaders.
-- Provide replaceable index/cursor policies and asynchronous loading.
-- Keep optional pagination and demand loading removable from consumer bundles.
-- Demonstrate actual remote OTLP log navigation in Admin Storybook.
+## Accumulating a range
 
-## Decision
-
-`reatomLinkedList(...).extend(withPagination(policy, source, key))` owns the
-resident interval and incremental entity index. The source returns a promise or
-an ordinary async computed; the built-in query uses `withAsyncData`. There is no
-separate `withPageLoader` framework or callback registry.
-
-`reatomIndexPagination` supplies one-based numeric page positions and normalizes
-explicit continuation/has-more/total metadata. `reatomCursorPagination` preserves
-opaque positions and requires explicit continuations. Null means exhausted;
-zero and empty strings remain valid cursors. Object cursors supply a stable key.
+`reatomLinkedList(...).extend(withPagination(model, source, key))` is optional.
+It keeps a resident interval and an entity index for applications such as
+Admin's remote timeline. The adapter runs a promise source directly or keeps
+a supplied async computed connected for the duration of a request. Its
+before/after boundaries belong to the whole interval. Prefetch at either
+end leaves the selected page alone.
 
 `seek` reuses resident pages; a nonresident seek starts a new interval. `reset`
 invalidates the interval. Before and after have independent requests/frontiers.
@@ -68,7 +70,7 @@ extending a loaded range does not rescan the hidden linked-list prefix.
 ## Verification
 
 Core unit/type tests cover direct index opening, both edge completion orders,
-overlap, independent contexts, failures/retry, stale generations, shared request
+overlap, independent contexts, failures/retry, stale responses, shared request
 leases and demand connection leases. Browser tests cover actual scroll geometry
 and route history. Admin MSW stories cover remote log navigation, errors and
 continuation through empty pages. `tools/check-pagination-bundles.mjs` checks the

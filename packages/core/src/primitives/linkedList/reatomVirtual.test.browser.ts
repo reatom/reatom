@@ -4,6 +4,7 @@ import type { Atom, AtomLike } from '../../core'
 import { atom, notify } from '../../core'
 import { effect, take, wrap } from '../../methods'
 import { rAF } from '../../web/rAF'
+import { reatomIndexPagination } from '../pagination/index'
 import { reatomVirtual } from './reatomVirtual'
 
 const ROW = 20
@@ -16,6 +17,7 @@ const mountList = (
   count: number,
   rowHeight: number | AtomLike<number, []> = ROW,
   following?: Atom<boolean>,
+  paging?: ReturnType<typeof reatomIndexPagination>,
 ) => {
   const rows = atom(
     Array.from({ length: count }, (_, id) => ({ id })),
@@ -23,7 +25,7 @@ const mountList = (
   )
   const virtual = reatomVirtual(
     rows,
-    { itemSize: rowHeight, overscan: 2, stickToEnd: following },
+    { itemSize: rowHeight, overscan: 2, stickToEnd: following, paging },
     'browserVirtual',
   )
 
@@ -321,4 +323,28 @@ test('identity anchoring preserves DOM pixels through prepend and latest user sc
   rows.set([{ id: -4 }, ...rows()])
   await wrap(nextFrames())
   expect(scroller.scrollTop).toBe(offset)
+})
+
+test('native edge scrolling turns a page once and lands at the opposite edge', async () => {
+  const paging = reatomIndexPagination({ pageSize: 10, total: 30 })
+  const { rows, scroller, dispose } = mountList(10, ROW, undefined, paging)
+  const replace = effect(() => {
+    const offset = paging.offset()
+    rows.set(Array.from({ length: 10 }, (_, i) => ({ id: offset + i })))
+  })
+  try {
+    scroller.scrollTop = 100
+    await wrap(nextFrames(4))
+    expect(paging.index()).toBe(2)
+    expect(scroller.scrollTop).toBe(0)
+    scroller.scrollTop = 40
+    await wrap(nextFrames())
+    scroller.scrollTop = 0
+    await wrap(nextFrames(4))
+    expect(paging.index()).toBe(1)
+    expect(scroller.scrollTop).toBe(100)
+  } finally {
+    replace.unsubscribe()
+    dispose()
+  }
 })

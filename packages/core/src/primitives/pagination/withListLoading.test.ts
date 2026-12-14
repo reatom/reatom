@@ -1,13 +1,13 @@
 import { expect, test, vi } from 'test'
 
-import { atom, computed } from '../core'
-import { wrap, reatomFilter } from '../methods'
-import { abortVar } from '../methods/abortVar'
-import { noop, sleep } from '../utils'
+import { atom, computed } from '../../core'
+import { wrap, reatomFilter } from '../../methods'
+import { abortVar } from '../../methods/abortVar'
+import { noop, sleep } from '../../utils'
 import type { PaginationPage } from './pagination'
 import { reatomCursorPagination } from './reatomCursorPagination'
 import { reatomIndexPagination } from './reatomIndexPagination'
-import { reatomLinkedList, reatomView } from './linkedList'
+import { reatomLinkedList, reatomView } from '../linkedList'
 import { withListLoading } from './withListLoading'
 import { withPagination } from './withPagination'
 

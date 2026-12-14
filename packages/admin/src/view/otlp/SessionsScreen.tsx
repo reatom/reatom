@@ -232,14 +232,7 @@ export const SessionsScreen = ({ admin }: { admin: OtlpAdmin }) => {
                 <div css="height: 100%; min-width: 900px; & > [role='grid'] { height: 100%; }">
                   <DataGrid
                     columns={columns}
-                    rows={() =>
-                      model
-                        .rows()
-                        .slice(
-                          model.listPage() * 100,
-                          (model.listPage() + 1) * 100,
-                        )
-                    }
+                    rows={model.listTable.view.items}
                     getRowId={(session) => session.id}
                     selectedId={model.selectedId}
                     onSelect={(session) => model.selectedId.set(session.id)}
@@ -340,14 +333,7 @@ export const SessionsScreen = ({ admin }: { admin: OtlpAdmin }) => {
               <div css="height: 100%; min-width: 1000px; & > [role='grid'] { height: 100%; }">
                 <DataGrid
                   columns={journeyColumns}
-                  rows={() =>
-                    model
-                      .journey()
-                      .slice(
-                        model.journeyPage() * 100,
-                        (model.journeyPage() + 1) * 100,
-                      )
-                  }
+                  rows={model.journeyTable.view.items}
                   getRowId={(record) => record.id}
                   selectedId={admin.selectedRecordId}
                   onSelect={(record) => {
@@ -389,27 +375,26 @@ const Pagination = ({
   model: OtlpAdmin['investigation']
   journey: boolean
 }) => {
-  const page = journey ? model.journeyPage : model.listPage
-  const rows = journey ? model.journey : model.rows
-  const target = journey ? model.journeyPageChoice : model.listPageChoice
+  const { paging, view } = journey ? model.journeyTable : model.listTable
   return (
     <Toolbar>
       <Button
         label="Previous page"
-        disabled={() => page() === 0}
-        onClick={() => target.set(page() - 1)}
+        disabled={paging.prev.disabled}
+        onClick={paging.prev}
       >
         Previous
       </Button>
       <span>
-        {() =>
-          `${rows().length === 0 ? 0 : page() * 100 + 1}–${Math.min(rows().length, (page() + 1) * 100)} of ${rows().length}`
-        }
+        {() => {
+          const { offset, items, size } = view()
+          return `${size ? offset + 1 : 0}–${offset + items.length} of ${size}`
+        }}
       </span>
       <Button
         label="Next page"
-        disabled={() => (page() + 1) * 100 >= rows().length}
-        onClick={() => target.set(page() + 1)}
+        disabled={paging.next.disabled}
+        onClick={paging.next}
       >
         Next
       </Button>

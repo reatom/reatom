@@ -15,7 +15,7 @@ export interface DataGridColumn<T> {
 
 export interface DataGridProps<T> {
   columns: Array<DataGridColumn<T>>
-  rows: () => Array<T>
+  rows: () => ReadonlyArray<T>
   getRowId: (row: T) => string
   selectedId: () => string | null
   onSelect: (row: T) => void

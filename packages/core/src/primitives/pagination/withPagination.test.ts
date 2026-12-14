@@ -1,14 +1,14 @@
 import { describe, expect, test, vi } from 'test'
 
-import { withAsyncData } from '../async/withAsyncData'
-import { computed, context } from '../core'
-import { wrap } from '../methods'
-import { noop, sleep } from '../utils'
-import { abortVar } from '../methods/abortVar'
+import { withAsyncData } from '../../async/withAsyncData'
+import { computed, context } from '../../core'
+import { wrap } from '../../methods'
+import { noop, sleep } from '../../utils'
+import { abortVar } from '../../methods/abortVar'
 import type { PaginationPage, PaginationRequest } from './pagination'
 import { reatomCursorPagination } from './reatomCursorPagination'
 import { reatomIndexPagination } from './reatomIndexPagination'
-import { reatomLinkedList } from './linkedList'
+import { reatomLinkedList } from '../linkedList'
 import { withPagination } from './withPagination'
 
 type Item = { id: number; text?: string }
@@ -285,6 +285,25 @@ describe('withPagination', () => {
     await wrap(ignored)
     expect(list.array().map((item) => item.id)).toEqual([2, 3])
     expect(fetch).toHaveBeenCalledTimes(2)
+  })
+
+  test('only the final consumer aborts the shared transport', async () => {
+    const page = deferred<PaginationPage<Item, number>>()
+    let signal!: AbortSignal
+    const list = paginated(() => {
+      signal = abortVar.require().signal
+      return page.promise
+    })
+    const first = abortVar.createAndRun(() => list.pagination.seek(2))
+    const second = abortVar.createAndRun(() => list.pagination.seek(2))
+    const settled = Promise.allSettled([first, second])
+    first.controller.abort('first')
+    expect(signal.aborted).toBe(false)
+    second.controller.abort('last')
+    expect(signal.aborted).toBe(true)
+    page.resolve({ items: [record(2)], total: 4 })
+    await wrap(settled)
+    expect(list.array()).toEqual([])
   })
 
   test('a new consumer immediately replaces a flight abandoned by its last waiter', async () => {

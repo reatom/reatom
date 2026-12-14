@@ -1,12 +1,12 @@
-import type { Action, Computed } from '../core'
-import { action, atom, bind, ReatomError } from '../core'
-import { withAbort } from '../extensions/withAbort'
-import { abortVar, effect, peek, wrap } from '../methods'
-import type { ControlledPromise } from '../methods/abortVar'
-import type { Unsubscribe } from '../utils'
-import { noop } from '../utils'
+import type { Action, Computed } from '../../core'
+import { action, atom, bind, ReatomError } from '../../core'
+import { withAbort } from '../../extensions/withAbort'
+import { abortVar, effect, peek, wrap } from '../../methods'
+import type { ControlledPromise } from '../../methods/abortVar'
+import type { Unsubscribe } from '../../utils'
+import { noop } from '../../utils'
 import type { PaginationState } from './pagination'
-import type { ViewAtom } from './linkedList'
+import type { ViewAtom } from '../linkedList'
 
 /** Structural loading surface; the view's projected rows can have another type. */
 export interface ListLoadingSource {

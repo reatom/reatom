@@ -2,6 +2,7 @@ import type { Action, Atom, AtomLike, Computed } from '../../core'
 import { action, atom, computed, isAtom, named, ReatomError, top } from '../../core'
 import { wrap } from '../../methods'
 import type { Rec, Unsubscribe } from '../../utils'
+import type { PageNavigation } from '../pagination/index'
 import {
   changesSince,
   containsLL,
@@ -25,6 +26,8 @@ export interface VirtualOptions<Item> {
   overscan?: number
   viewportSize?: number
   stickToEnd?: Atom<boolean>
+  /** Turn a replacement page on reaching a scroll edge. No fetching on mount. */
+  paging?: PageNavigation
 }
 
 export interface VirtualPadding {
@@ -75,7 +78,8 @@ interface CoreState {
   columns: number
   uniformSize: undefined | number
   isReactive: boolean
-  request: { offset: number; index?: number }
+  request: { offset: number; index?: number; turn?: 'prev' | 'next' }
+  turn?: 'prev' | 'next'
   headNode: null | LLNode
   headIndex: number
   windowCount: number
@@ -237,6 +241,8 @@ export function reatomVirtual(
     const array = list ? null : (src as ReadonlyArray<unknown>)
     const count = list ? list.size : array!.length
     const explicitNav = !prev || prev.request !== request
+    // Keep the old page visible until the resource publishes its replacement.
+    const arrived = prev && prev.source !== src ? prev.turn : undefined
     let isReactive = false
 
     const estimateItem = (item: unknown, index: number) => {
@@ -263,6 +269,7 @@ export function reatomVirtual(
         uniformSize: uniform,
         isReactive,
         request,
+        turn: explicitNav ? request.turn : prev.source === src ? prev.turn : undefined,
         headNode: null,
         headIndex: 0,
         windowCount: 0,
@@ -294,12 +301,15 @@ export function reatomVirtual(
       !!prev &&
       !following &&
       !explicitNav &&
+      !arrived &&
       prev.anchorIndex >= 0 &&
       (prevScroll > 0 ||
         (prev.columns > 1 && prev.anchorIndex > 0) ||
         (list !== null && prepended > 0))
-    const pickScroll = (fallback: number, max: number) =>
-      clampScroll(following ? max : explicitNav ? request.offset : fallback, max)
+    const pickScroll = (fallback: number, max: number) => {
+      if (arrived && !explicitNav) return arrived === 'next' ? 0 : max
+      return clampScroll(following ? max : explicitNav ? request.offset : fallback, max)
+    }
 
     if (uniform !== undefined && !ms.hasMeasured) {
       const rowCount = Math.ceil(count / columns)
@@ -622,7 +632,33 @@ export function reatomVirtual(
   )
 
   const scrollTo = action((offset: number) => {
-    scrollRequest.set({ offset: readNum(offset, 'offset') })
+    offset = readNum(offset, 'offset')
+    const { paging } = options
+    if (!paging) {
+      scrollRequest.set({ offset })
+      return scrollOffset()
+    }
+
+    const current = core()
+    const viewport = readViewport()
+    const max = current.totalSize - viewport
+    const direction = offset > current.scrollOffset ? 'next' : 'prev'
+    const edge = direction === 'next' ? offset >= max - 0.5 : offset === 0
+    const turn =
+      !current.turn &&
+      edge &&
+      max > 0 &&
+      viewport > 0 &&
+      current.scrollOffset !== clampScroll(offset, max) &&
+      !paging[direction].disabled()
+
+    // Keep an outstanding turn across repeated native scroll events.
+    scrollRequest.set({ offset, turn: turn ? direction : current.turn })
+    if (turn) {
+      // Record the outgoing edge before a synchronous source can change.
+      core()
+      paging[direction]()
+    }
     return scrollOffset()
   }, `${name}.scrollTo`)
 
@@ -807,7 +843,10 @@ export function reatomVirtual(
       previous = state
       const resized =
         prev && (uniformSize !== prev.uniformSize || columns !== prev.columns)
-      if (!resized && target === prev?.scrollOffset) return
+      // A synchronous page turn can start and finish at the same offset
+      // while the native element is still at the outgoing edge.
+      const replaced = options.paging && state.source !== prev?.source
+      if (!resized && !replaced && target === prev?.scrollOffset) return
       if (Math.abs(target - reported) < 1) {
         if (frame) (cancelAnimationFrame(frame), (frame = 0))
         return

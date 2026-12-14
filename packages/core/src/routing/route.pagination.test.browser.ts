@@ -2,9 +2,11 @@ import { beforeEach, expect, test, vi } from 'test'
 
 import { computed } from '../core'
 import { wrap } from '../methods'
-import { reatomIndexPagination } from '../primitives/reatomIndexPagination'
+import {
+  reatomIndexPagination,
+  withPagination,
+} from '../primitives/pagination/index'
 import { reatomLinkedList } from '../primitives/linkedList'
-import { withPagination } from '../primitives/withPagination'
 import { noop, sleep } from '../utils'
 import { urlAtom } from '../web/url'
 import { reatomRoute } from './route'

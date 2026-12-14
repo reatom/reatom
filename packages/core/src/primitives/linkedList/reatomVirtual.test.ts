@@ -3,10 +3,9 @@ import { describe, expect, subscribe, test } from 'test'
 import { atom, computed, context, notify } from '../../core'
 import { withConnectHook } from '../../extensions'
 import { wrap, reatomFilter } from '../../methods'
-import { reatomIndexPagination } from '../reatomIndexPagination'
+import { reatomIndexPagination, withPagination } from '../pagination/index'
 import { reatomLinkedList } from './reatomLinkedList'
 import { reatomVirtual } from './reatomVirtual'
-import { withPagination } from '../withPagination'
 
 interface Row {
   id: number

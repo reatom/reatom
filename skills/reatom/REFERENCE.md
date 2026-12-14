@@ -446,12 +446,99 @@ Use a factory/`initSnapshot` to allocate fresh nodes in each context; reusing an
 enclosing `withRollback` after a successful list commit does not snapshot
 intrusive links, and old list states are not immutable order snapshots.
 
-### Bidirectional pagination
+### Pagination
 
-Compose a root linked list with `withPagination(model, source, key)`. The list
-owns the resident range and entity identity; the model supplies the position
-policy. `reatomIndexPagination(pageSize = 100, name?)` uses one-based page
-numbers and exposes a writable `pageSize` atom.
+Use `reatomIndexPagination` for one-based page numbers or
+`reatomCursorPagination` for opaque tokens. Each creates a standalone model.
+Read its atoms from a query or a local view. Both expose `pageSize` (default
+100), `prev()`, `next()`, `prev.disabled()`, `next.disabled()` and `reset()`.
+Disabled actions do nothing. Creating the model performs no IO.
+
+#### Page numbers and local data
+
+```ts
+import { atom, reatomIndexPagination, reatomView, withComputed } from '@reatom/core'
+
+const rows = atom(Array.from({ length: 96 }, (_, id) => ({ id })), 'rows')
+const paging = reatomIndexPagination({ pageSize: 10, windowSize: 5 })
+paging.total.extend(withComputed(() => rows().length))
+const view = reatomView(rows, { offset: paging.offset, limit: paging.pageSize })
+
+paging.index.set(6)
+paging.pages() // [4, 5, 6, 7, 8]
+view.items() // IDs 50 through 59
+paging.last()
+paging.next.disabled() // true
+```
+
+`total` counts items. Pass a known count in the options, set it from a response
+or derive it as above. `pageCount()` rounds up and `index()` clamps to the last
+available page. With zero items, the index stays at 1 and `pages()` is empty.
+With an unknown total, `next` stays enabled, `last` is disabled, and the button
+window ends at the current page. `first()` goes to 1. `reset()` restores the
+configured starting index. Use `paging.pages()` for numbered buttons and
+`paging.index.set(number)` for a direct jump.
+
+#### An async resource with a virtual viewport
+
+```ts
+import { abortVar, computed, reatomIndexPagination, reatomVirtual, withAsyncData, wrap } from '@reatom/core'
+
+type Row = { id: string }
+declare function readRows(offset: number, limit: number, signal: AbortSignal):
+  Promise<{ items: Row[]; total: number }>
+
+const paging = reatomIndexPagination({ pageSize: 50 })
+const resource = computed(async () => {
+  const page = await wrap(readRows(paging.offset(), paging.pageSize(), abortVar.require().signal))
+  paging.total.set(page.total)
+  return page.items
+}, 'rows').extend(
+  withAsyncData({ initState: new Array<Row>() }),
+  target => ({
+    paging,
+    list: reatomVirtual(target.data, { itemSize: 32, paging }),
+  }),
+)
+```
+
+Bind the scroller and render the virtual items as usual. Scrolling to a
+scrollable page's bottom invokes `next`, and scrolling back to the top invokes
+`prev`. The current page stays visible during the request. When the source is
+replaced, the viewport starts at the opposite edge. Mount and resize alone
+never trigger navigation. Keep buttons available for pages that fit entirely
+in the viewport. Omit `paging` for manual navigation.
+
+#### Cursor navigation
+
+```ts
+import { computed, reatomCursorPagination, withAsyncData, wrap } from '@reatom/core'
+
+declare function readPage(cursor: string | null, limit: number):
+  Promise<{ items: string[]; after: string | null; before?: string | null }>
+
+const paging = reatomCursorPagination<string>({ pageSize: 25 })
+const messages = computed(async () => {
+  const page = await wrap(readPage(paging.cursor(), paging.pageSize()))
+  paging.setPage(page)
+  return page.items
+}, 'messages').extend(withAsyncData({ initState: new Array<string>() }))
+```
+
+The initial cursor defaults to `null`. `setPage` supplies the adjacent tokens
+for the current response. `after: null` disables Next. Omit `before` to navigate
+back through visited cursors, or pass `before: null` to disable Previous.
+`prevCursor()` and `nextCursor()` return `undefined` for an unavailable move.
+A return to the initial page can use `null`. Both `0` and `''` are valid tokens.
+Use `goTo(token)` to start a new history. Reset or change page size to return
+to the configured starting cursor. Supply `key` for object cursors.
+
+#### Accumulating pages in a linked list
+
+Use `withPagination(model, source, key)` when earlier pages must stay resident.
+The adapter uses the model's page size and position rules. Its range and
+requests belong to the list. Use `list.pagination.seek`, `before` and `after`
+to load that range. The standalone navigation actions do not fetch records.
 
 ```ts
 import {
@@ -487,8 +574,7 @@ const reatomLogList = (sourceId: string) =>
 The source receives `{ position, direction, limit }`, where `direction` is
 `'seek'`, `'before'`, or `'after'`. It returns a promise of a page or an ordinary
 async computed returning that page, including a resource extended with
-`withAsyncData`. Pagination's built-in query already uses `withAsyncData`;
-there is no separate page-loader extension. Pass `abortVar.require().signal`
+`withAsyncData`. A promise source runs directly. Pass `abortVar.require().signal`
 to transport work and use `await wrap(...)` when continuing into Reatom calls.
 
 Pages contain `items` in canonical source order, even when loading before the

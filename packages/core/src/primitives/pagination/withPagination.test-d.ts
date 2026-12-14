@@ -1,11 +1,11 @@
 import { expectTypeOf, test } from 'test'
-import { reatomFilter } from '../methods'
+import { reatomFilter } from '../../methods'
 
-import { computed } from '../core'
+import { computed } from '../../core'
 import { reatomCursorPagination } from './reatomCursorPagination'
 import { reatomIndexPagination } from './reatomIndexPagination'
-import type { LLNode } from './linkedList'
-import { reatomLinkedList } from './linkedList'
+import type { LLNode } from '../linkedList'
+import { reatomLinkedList } from '../linkedList'
 import { withPagination } from './withPagination'
 
 test('position and entity types survive the extension', () => {

@@ -1,4 +1,13 @@
-import { atom, computed, withChangeHook, withMemo } from '@reatom/core'
+import {
+  atom,
+  computed,
+  type Computed,
+  reatomIndexPagination,
+  reatomView,
+  withComputed,
+  withChangeHook,
+  withMemo,
+} from '@reatom/core'
 import type { AdminRecord } from './ingest.ts'
 import {
   investigationSessions,
@@ -104,35 +113,26 @@ export function reatomInvestigationSessions(
     () => journeyEntries().map((entry) => entry.record),
     `${name}.journey`,
   )
-  const listPageChoice = atom(0, `${name}.listPageChoice`)
-  const journeyPageChoice = atom(0, `${name}.journeyPageChoice`)
-  const listPage = computed(
-    () =>
-      Math.min(
-        listPageChoice(),
-        Math.max(0, Math.ceil(rows().length / 100) - 1),
-      ),
-    `${name}.listPage`,
-  )
-  const journeyPage = computed(
-    () =>
-      Math.min(
-        journeyPageChoice(),
-        Math.max(0, Math.ceil(journey().length / 100) - 1),
-      ),
-    `${name}.journeyPage`,
-  )
+  const reatomTable = <T>(source: Computed<readonly T[]>) => {
+    const paging = reatomIndexPagination({ name: `${source.name}.paging` })
+    paging.total.extend(withComputed(() => source().length))
+    const view = reatomView(source, {
+      offset: paging.offset,
+      limit: paging.pageSize,
+    })
+    return { paging, view }
+  }
+  const listTable = reatomTable(rows)
+  const journeyTable = reatomTable(journey)
   for (const field of [search, errorsOnly, sort])
-    field.extend(withChangeHook(() => listPageChoice.set(0)))
+    field.extend(withChangeHook(() => listTable.paging.reset()))
   for (const field of [journeySearch, signal, selectedId])
-    field.extend(withChangeHook(() => journeyPageChoice.set(0)))
+    field.extend(withChangeHook(() => journeyTable.paging.reset()))
   return {
     scopeSessionId,
     journeyScrollTop,
-    listPageChoice,
-    journeyPageChoice,
-    listPage,
-    journeyPage,
+    listTable,
+    journeyTable,
     tab,
     search,
     errorsOnly,
