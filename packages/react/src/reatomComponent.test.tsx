@@ -9,6 +9,7 @@ import {
   take,
   top,
   withAsyncData,
+  withSuspense,
   withSuspenseInit,
   wrap,
 } from '@reatom/core'
@@ -517,5 +518,71 @@ describe('reatomComponent', () => {
           )
           .toBe('data: ok'),
       )
+    }))
+
+  test('does not trigger recoverable hook error when hooks follow a suspending read inside startTransition', () =>
+    context.start(async () => {
+      const value = computed(async () => {
+        await wrap(Promise.resolve())
+        return 'ready'
+      }, 'value').extend(withAsyncData(), withSuspense())
+
+      const Probe = reatomComponent(() => {
+        const data = value.suspended()
+        const [count, setCount] = React.useState(0)
+        const label = React.useMemo(
+          () => `value: ${data} (${count})`,
+          [data, count],
+        )
+        return (
+          <div>
+            <span data-testid="probe">{label}</span>
+            <button
+              data-testid="probe-inc"
+              onClick={() => setCount((c) => c + 1)}
+            >
+              +
+            </button>
+          </div>
+        )
+      }, 'Probe')
+
+      const recoverable: unknown[] = []
+      const root = ReactDOM.createRoot(document.getElementById('root')!, {
+        onRecoverableError: (error) => recoverable.push(error),
+      })
+
+      startTransition(() => {
+        root.render(
+          <reatomContext.Provider value={top()}>
+            <Suspense fallback={null}>
+              <Probe />
+            </Suspense>
+          </reatomContext.Provider>,
+        )
+      })
+
+      await wrap(
+        expect
+          .poll(
+            () => document.querySelector('[data-testid="probe"]')?.textContent,
+          )
+          .toBe('value: ready (0)'),
+      )
+      expect(recoverable).toEqual([])
+
+      ;(
+        document.querySelector('[data-testid="probe-inc"]') as HTMLButtonElement
+      ).click()
+      await wrap(
+        expect
+          .poll(
+            () => document.querySelector('[data-testid="probe"]')?.textContent,
+          )
+          .toBe('value: ready (1)'),
+      )
+      expect(recoverable).toEqual([])
+
+      root.unmount()
     }))
 })

@@ -151,8 +151,10 @@ export let reatomComponent = <Props extends Rec = {}>(
 
     let { result } = render(props)
     if (isSuspense(result)) {
-      // @ts-ignore it's ok
-      if (React.use && result instanceof Promise) React.use(result)
+      // Throw directly instead of calling React.use(result) after the body:
+      // calling use() only on the suspending render poisons React 19's
+      // concurrent suspense replay (renderWithHooksAgain) when hooks follow
+      // the suspending read inside Component.
       throw result
     }
     return result
