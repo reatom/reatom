@@ -378,6 +378,18 @@ verify the recovered 36px, and remount through persisted display preferences.
 The Import journey checks button styling and mouse/Enter/Space picker activation
 without opening an OS file dialog.
 
+Remote pagination journeys are in `src/stories/otlp/pagination.stories.ts`.
+They mount the real Admin with an injected OTLP provider and MSW HTTP pages,
+starting at opaque page 128. Native scrolling proves page 127 prepending keeps
+the visible anchor, page 129 appends, and overlap retains selected entities.
+A deferred HTTP response checks keyboard navigation beyond the loaded edge;
+separate journeys cover retry and a late response superseded by a new query.
+The provider fixture uses OTLP AnyValue bodies and KeyValue attributes; absent
+trace fields mean there is no associated span. The bounded empty-page journey pauses after three
+edge requests and uses Continue loading records to reach a later matching log.
+Shadow-root search clearing uses native focus and selection followed by actor
+Backspace because `userEvent.clear` checks `document.activeElement`.
+
 `src/stories/otlp/frame-ux.stories.ts` ingests real local and replay value fixtures
 to distinguish computed internal inputs from action arguments, shared-reference
 identity results from distinct equal-shaped objects, and captured undefined

@@ -61,6 +61,12 @@ export {
 } from './filter.ts'
 export { reatomOtlpAdmin } from './chrome.ts'
 export type {
+  OtlpPaginatedProvider,
+  OtlpProviderRequest,
+  OtlpProviderPage,
+} from './provider'
+export type { OtlpProviderRecord } from './ingest'
+export type {
   OtlpAdmin,
   OtlpAdminOptions,
   OtlpAdminSource,

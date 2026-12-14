@@ -443,8 +443,7 @@ export function reatomGantt<Node, Key = Node>(
   }, `${name}.scrollToTime`)
 
   const scrollToRow = action((node: Node) => {
-    const index = rows().indexOf(node)
-    if (index !== -1) virtual.scrollToIndex(index, 'nearest')
+    virtual.scrollToItem(node, 'nearest')
   }, `${name}.scrollToRow`)
 
   const selectedNode = atom<null | Node>(null, `${name}._selectedNode`)

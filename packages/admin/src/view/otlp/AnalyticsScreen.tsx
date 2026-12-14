@@ -35,18 +35,22 @@ export function analystStatusWords(admin: OtlpAdmin): string {
     admin.view() === 'analytics' &&
     admin.investigation.tab() === 'sessions'
   ) {
-    return `${admin.investigation.rows().length} of ${admin.investigation.sessions().length} captured sessions / diagnostics · ${admin.source()}${admin.source() === 'remote' ? ' · latest 500 records per signal' : ''}`
+    return `${admin.investigation.rows().length} of ${admin.investigation.sessions().length} captured sessions / diagnostics · ${admin.source()}${admin.source() === 'remote' && !admin.providerActive() ? ' · latest 500 records per signal' : ''}`
   }
   const shown = admin.analytics.segment().length
   const total = admin.analytics.sessions().length
   const source =
     admin.source() === 'remote'
-      ? 'ClickHouse'
+      ? admin.providerActive()
+        ? 'Remote provider'
+        : 'ClickHouse'
       : admin.source() === 'replay'
         ? 'Replay'
         : 'Live'
   const partial =
-    admin.source() === 'remote' ? ' · latest 500 records per signal' : ''
+    admin.source() === 'remote' && !admin.providerActive()
+      ? ' · latest 500 records per signal'
+      : ''
   return `${shown} of ${total} consented sessions · ${source}${partial}`
 }
 

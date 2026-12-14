@@ -476,6 +476,26 @@ test('equal-state warnings compare consecutive states per source, model and kind
   ])
 })
 
+test('equal-state warnings distinguish live promises by reference', () => {
+  const first = Promise.resolve(1)
+  const second = Promise.resolve(1)
+  for (const reatomKind of ['atom', 'computed'] as const) {
+    for (const nested of [false, true]) {
+      const records = [first, second, second].map((promise, i) => {
+        const state = nested ? { request: promise } : promise
+        return {
+          ...stateRecord(state),
+          id: String(i),
+          start: i,
+          reatomKind,
+          [LOCAL_VALUES]: { state },
+        }
+      })
+      expect([...equalStateRecordIds(records)]).toEqual(['2'])
+    }
+  }
+})
+
 test('equal-state warnings handle undefined, cycles, collections and missing captures', () => {
   const cycle: { self?: unknown } = {}
   cycle.self = cycle

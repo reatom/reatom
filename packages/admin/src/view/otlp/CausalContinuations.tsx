@@ -148,24 +148,22 @@ export function CausalContinuations({ admin }: { admin: OtlpAdmin }) {
           const next = ports()
           peek(() => {
             const keys = new Set(next.map((entry) => entry.key))
-            items.batch(() => {
-              for (const [key, item] of handles)
-                if (!keys.has(key)) {
-                  items.remove(item)
-                  handles.delete(key)
-                }
-              let after: Item | null = null
-              for (const entry of next) {
-                let item = handles.get(entry.key)
-                if (!item) {
-                  item = items.create(entry)
-                  handles.set(entry.key, item)
-                } else if (item.entry().count !== entry.count)
-                  item.entry.set(entry)
-                if (item[items.LL_PREV] !== after) items.move(item, after)
-                after = item
+            for (const [key, item] of handles)
+              if (!keys.has(key)) {
+                items.remove(item)
+                handles.delete(key)
               }
-            })
+            let after: Item | null = null
+            for (const entry of next) {
+              let item = handles.get(entry.key)
+              if (!item) {
+                item = items.create(entry)
+                handles.set(entry.key, item)
+              } else if (item.entry().count !== entry.count)
+                item.entry.set(entry)
+              if (item[items.LL_PREV] !== after) items.move(item, after)
+              after = item
+            }
           })
         }, `${name}.sync`)
         return () => sync.unsubscribe()

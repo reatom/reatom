@@ -7,8 +7,12 @@ import {
   effect,
   peek,
   reatomBoolean,
+  reatomCursorPagination,
   reatomForm,
   reatomReduce,
+  withAsyncData,
+  withMiddleware,
+  withPagination,
   wrap,
 } from '@reatom/core'
 
@@ -63,6 +67,7 @@ import {
   syncInProgressRecords,
 } from './inProgress.ts'
 import {
+  normalizeProviderRecords,
   reatomOtlpStore,
   type AdminReatomKind,
   type AdminRecord,
@@ -70,6 +75,7 @@ import {
   type OtlpStoreOptions,
 } from './ingest.ts'
 import { isMountLog, mountLogIds } from './mount.ts'
+import type { OtlpPaginatedProvider } from './provider'
 import { reatomInvestigationSessions } from './sessionsModel.ts'
 
 const PREFIX = '_Admin.otlp'
@@ -82,6 +88,7 @@ export type OtlpAdminView =
 export interface OtlpAdminOptions extends OtlpStoreOptions {
   source?: OtlpAdminSource
   fetch?: typeof fetch
+  provider?: OtlpPaginatedProvider
 }
 
 function reatomOtlpAdminModel(options: OtlpAdminOptions) {
@@ -106,6 +113,15 @@ function reatomOtlpAdminModel(options: OtlpAdminOptions) {
     options.source ?? 'live',
     `${PREFIX}.source`,
   )
+  const providerActive = reatomBoolean(
+    !!options.provider && options.source === 'remote',
+    `${PREFIX}.providerActive`,
+  )
+  const connectProvider = action(() => {
+    if (!options.provider) return
+    source.set('remote')
+    providerActive.setTrue()
+  }, `${PREFIX}.connectProvider`)
   const remoteOpen = reatomBoolean(false, `${PREFIX}.remoteOpen`)
   const remoteForm = reatomForm(
     {
@@ -132,6 +148,7 @@ function reatomOtlpAdminModel(options: OtlpAdminOptions) {
               { fetch: fetchImpl, signal: controller.signal },
             ),
           )
+          providerActive.setFalse()
           store.replace(incoming)
           selectedRecordId.set(null)
           selectedRootFrameId.set(null)
@@ -194,6 +211,40 @@ function reatomOtlpAdminModel(options: OtlpAdminOptions) {
     if (mode !== 'show') next.mode = mode
     return next
   }, `${PREFIX}.filter`)
+  const remote = options.provider
+    ? store.recordList.extend(
+        withPagination(
+          reatomCursorPagination<string>(100),
+          (request) => {
+            const query = structuredClone(peek(filter))
+            return computed(async () => {
+              const page = await wrap(
+                options.provider!.query({
+                  ...request,
+                  filter: query,
+                  signal: abortVar.require().signal,
+                }),
+              )
+              return {
+                ...page,
+                items: normalizeProviderRecords(page.items, options),
+              }
+            }, `${PREFIX}.remote.page`).extend(withAsyncData())
+          },
+          (record) => record.id,
+        ),
+      ).pagination
+    : null
+  remote?.commit.extend(
+    withMiddleware(
+      () => (next, request, page) => {
+        const nodes = next(request, page)
+        store.syncPage(page.items, nodes, request.direction === 'seek')
+        return nodes
+      },
+      'computed',
+    ),
+  )
   const matchedRecords = computed(() => {
     return filteredRecords(store, filter())
   }, `${PREFIX}.matchedRecords`)
@@ -262,6 +313,7 @@ function reatomOtlpAdminModel(options: OtlpAdminOptions) {
   }, `${PREFIX}.resetSelection`)
 
   const clear = action(() => {
+    providerActive.setFalse()
     if (source() === 'live') store.clear()
     else store.replace([])
     resetSelection()
@@ -631,12 +683,14 @@ function reatomOtlpAdminModel(options: OtlpAdminOptions) {
       cache = countCache()
     if (
       cache.version === source.version &&
-      cache.content === content.revision &&
+      cache.content === content.semanticRevision &&
       cache.hooks === hooks
     )
       return cache.value!
     const changes =
-      cache.value && cache.content === content.revision && cache.hooks === hooks
+      cache.value &&
+      cache.content === content.semanticRevision &&
+      cache.hooks === hooks
         ? changesSince(cache.version, source)
         : null
     const tail = !!changes?.every((change) => change.kind === 'insert')
@@ -662,7 +716,7 @@ function reatomOtlpAdminModel(options: OtlpAdminOptions) {
         take(record)
     Object.assign(cache, {
       version: source.version,
-      content: content.revision,
+      content: content.semanticRevision,
       hooks,
       value,
     })
@@ -706,6 +760,8 @@ function reatomOtlpAdminModel(options: OtlpAdminOptions) {
   }, `${PREFIX}.causalScope`)
   const causal = reatomCausalTimeline({
     store,
+    pagination: remote,
+    paginationActive: providerActive,
     predicate: causalPredicate,
     scope: causalScope,
     follow: followLive,
@@ -727,6 +783,22 @@ function reatomOtlpAdminModel(options: OtlpAdminOptions) {
   })
   causalRecord = causal.findRecord
   const stopCausal = causal.start()
+  const remoteQuery = remote
+    ? effect(() => {
+        if (!providerActive() || source() !== 'remote') {
+          providerActive.setFalse()
+          remote.abort()
+          return
+        }
+        filter()
+        remote.reset()
+        store.replace([])
+        followLive.setFalse()
+        void remote
+          .seek(options.provider!.initialPosition)
+          .catch(() => undefined)
+      }, `${PREFIX}.remote.query`)
+    : null
   const highlightedLogIds = computed(() => {
     const ids = new Set<string>()
     for (const record of store.records()) {
@@ -929,6 +1001,8 @@ function reatomOtlpAdminModel(options: OtlpAdminOptions) {
     return stop
   }, `${PREFIX}.legacySelection`)
   const disposeModel = () => {
+    remoteQuery?.unsubscribe()
+    remote?.abort()
     stopCausal()
     stopInProgress.unsubscribe()
     legacySelection.unsubscribe()
@@ -936,9 +1010,15 @@ function reatomOtlpAdminModel(options: OtlpAdminOptions) {
 
   return {
     store,
+    remote,
+    providerActive,
+    connectProvider,
     ingest,
     ingestCaptured,
-    replace: store.replace,
+    replace: action((incoming: readonly unknown[]) => {
+      providerActive.setFalse()
+      store.replace(incoming)
+    }, `${PREFIX}.replace`),
     records: store.records,
     byTrace: store.byTrace,
     bySpan: store.bySpan,

@@ -32,6 +32,7 @@ const config: StorybookConfig = {
     '../src/stories/otlp/clickhouse-gantt.stories.ts',
     '../src/stories/otlp/mount-logs.stories.ts',
     '../src/stories/otlp/causal.stories.ts',
+    '../src/stories/otlp/pagination.stories.ts',
     '../src/stories/otlp/frame-ux.stories.ts',
   ],
   staticDirs: ['../public'],

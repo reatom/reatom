@@ -1,11 +1,12 @@
-import { atom, computed, notify } from '@reatom/core'
-import { expect, test } from 'test'
+import { atom, computed, notify, wrap } from '@reatom/core'
+import { expect, test, vi } from 'test'
 
 import { ADMIN_FRAME } from '../root'
 import { reatomOtlpAdmin } from '../otlp/chrome'
 import { LOCAL_VALUES, reatomOtlpStore, type AdminRecord } from '../otlp/ingest'
 import type { CausalEdge } from './graph'
 import { reatomCausalTimeline } from './model'
+import type { OtlpProviderPage } from '../otlp/provider'
 
 const ms = (n: number) => String(BigInt(n) * 1_000_000n)
 const span = (
@@ -34,6 +35,75 @@ const log = (start: number) => ({
   body: 'pending work',
   timeUnixNano: ms(start),
 })
+
+for (const change of ['selection', 'clear', 'filter'] as const) {
+  test(`a delayed edge move preserves a newer ${change} decision`, async () => {
+    let resolvePage!: (page: OtlpProviderPage) => void
+    let requested!: () => void
+    const pending = new Promise<void>((resolve) => {
+      requested = resolve
+    })
+    const items = Array.from({ length: 100 }, (_, index) => ({
+      id: String(index),
+      record: span(`event ${index}`, String(index), index * 10),
+    }))
+    const admin = reatomOtlpAdmin({
+      sourceId: 'remote',
+      source: 'remote',
+      resource: {},
+      provider: {
+        initialPosition: 'initial',
+        async query({ direction, filter }) {
+          if (direction === 'seek')
+            return {
+              items: filter.name ? [] : items,
+              before: null,
+              after: filter.name ? null : 'next',
+            }
+          requested()
+          return new Promise<OtlpProviderPage>((resolve) => {
+            resolvePage = resolve
+          })
+        },
+      },
+    })
+    await wrap(
+      vi.waitFor(() =>
+        ADMIN_FRAME.run(() => {
+          notify()
+          expect(admin.causal.visible().size).toBe(100)
+        }),
+      ),
+    )
+    const moving = ADMIN_FRAME.run(() => {
+      admin.causal.select(admin.causal.visible.array().at(-1)!)
+      return admin.causal.move(1)
+    })
+    await wrap(pending)
+    const decision = ADMIN_FRAME.run(() => {
+      if (change === 'selection')
+        admin.causal.select(admin.causal.visible.array()[0]!)
+      if (change === 'clear') admin.clear()
+      if (change === 'filter') admin.filterName.set('different query')
+      notify()
+      return admin.selectedRecord()
+    })
+    const offset = ADMIN_FRAME.run(() => admin.causal.virtual.scrollOffset())
+    resolvePage({
+      items: [{ id: '100', record: span('new event', '100', 1000) }],
+      before: 'initial',
+      after: null,
+    })
+    await wrap(moving)
+    ADMIN_FRAME.run(() => {
+      notify()
+      expect(admin.selectedRecord()).toBe(decision)
+      expect(admin.causal.virtual.scrollOffset()).toBe(offset)
+      if (change !== 'selection') expect(admin.causal.visible().size).toBe(0)
+      admin.disposeModel()
+    })
+  })
+}
 const chainNames = (
   model: ReturnType<typeof reatomCausalTimeline>,
   keys: Iterable<string>,
@@ -933,6 +1003,204 @@ test('deep selected chains use iterative traversal without changing event rows',
     expect(chain.edgeKeys.size).toBe(11_999)
     expect(admin.causal.ordered.array()).toBe(rows)
     expect(admin.causal.visible().size).toBe(12_000)
+    admin.disposeModel()
+  })
+})
+
+for (const destination of ['live', 'replay'] as const) {
+  test(`provider filter changes preserve the explicitly selected ${destination} source`, async () => {
+    let requests = 0
+    const admin = reatomOtlpAdmin({
+      sourceId: 'remote',
+      source: 'remote',
+      resource: {},
+      provider: {
+        initialPosition: 'initial',
+        async query() {
+          requests++
+          return {
+            items: [{ id: 'one', record: log(1) }],
+            before: null,
+            after: null,
+          }
+        },
+      },
+    })
+    await wrap(
+      vi.waitFor(() =>
+        ADMIN_FRAME.run(() => {
+          notify()
+          expect(admin.records().length).toBe(1)
+        }),
+      ),
+    )
+    const previous = requests
+    ADMIN_FRAME.run(() => {
+      if (destination === 'live') admin.clear()
+      else {
+        admin.replace([span('imported', 'import', 100)])
+        admin.source.set('replay')
+      }
+      admin.filterName.set('imported')
+      notify()
+      expect(admin.source()).toBe(destination)
+      expect(admin.providerActive()).toBe(false)
+      expect(admin.records().length).toBe(destination === 'live' ? 0 : 1)
+      expect(requests).toBe(previous)
+      admin.disposeModel()
+    })
+  })
+}
+
+test('unassociated OTLP logs remain rows without an invented pending span', () => {
+  const admin = reatomOtlpAdmin({ sourceId: 'local', resource: {} })
+  ADMIN_FRAME.run(() => {
+    admin.ingest([
+      {
+        eventName: 'ordinary.log',
+        timeUnixNano: ms(1),
+        traceId: '',
+        spanId: '',
+        body: 'message',
+      },
+    ])
+    notify()
+    expect(admin.causal.visible().size).toBe(1)
+    expect(admin.causal.visible.array()[0]!.synthetic()).toBe(false)
+    admin.disposeModel()
+  })
+})
+
+test('an injected provider stays inactive in an initial live session', () => {
+  let requests = 0
+  const admin = reatomOtlpAdmin({
+    sourceId: 'local',
+    source: 'live',
+    resource: {},
+    provider: {
+      initialPosition: 'first',
+      async query() {
+        requests++
+        return { items: [], before: null, after: null }
+      },
+    },
+  })
+  ADMIN_FRAME.run(() => {
+    admin.filterName.set('filter live capture')
+    notify()
+    expect(admin.providerActive()).toBe(false)
+    expect(admin.source()).toBe('live')
+    expect(requests).toBe(0)
+    admin.disposeModel()
+  })
+})
+
+test('disjoint increasing provider log pages use causal append without resnapshotting resident rows', async () => {
+  const admin = reatomOtlpAdmin({
+    sourceId: 'remote',
+    source: 'remote',
+    resource: {},
+    provider: {
+      initialPosition: 'page-0',
+      async query({ position }) {
+        const page = Number(position.slice(5))
+        return {
+          items: Array.from({ length: 100 }, (_, offset) => {
+            const index = page * 100 + offset
+            return {
+              id: String(index),
+              record: {
+                timeUnixNano: ms(index + 1),
+                body: { stringValue: `log ${index}` },
+              },
+            }
+          }),
+          before: null,
+          after: page < 2 ? `page-${page + 1}` : null,
+        }
+      },
+    },
+  })
+  await wrap(
+    vi.waitFor(() =>
+      ADMIN_FRAME.run(() => {
+        notify()
+        expect(admin.causal.visible().size).toBe(100)
+      }),
+    ),
+  )
+  const before = ADMIN_FRAME.run(() => {
+    const row = admin.causal.ordered.array()[0]!
+    return {
+      row,
+      payload: row.record(),
+      appends: admin.causal.privateState().appendCount,
+      rebuilds: admin.causal.privateState().rebuildCount,
+    }
+  })
+  for (let page = 1; page <= 2; page++) {
+    await wrap(ADMIN_FRAME.run(() => admin.remote!.after()))
+    ADMIN_FRAME.run(() => {
+      notify()
+      expect(admin.causal.visible().size).toBe((page + 1) * 100)
+      expect(admin.causal.privateState().appendCount).toBe(
+        before.appends + page,
+      )
+      expect(admin.causal.privateState().rebuildCount).toBe(before.rebuilds)
+      expect(admin.causal.ordered.array()[0]).toBe(before.row)
+      expect(before.row.record()).toBe(before.payload)
+    })
+  }
+  ADMIN_FRAME.run(() => admin.disposeModel())
+})
+
+test('out-of-order async spans and localValuesLimit trims stay incremental without full graph rebuilds', () => {
+  const admin = reatomOtlpAdmin({
+    sourceId: 'local',
+    resource: {},
+    localValuesLimit: 10,
+    localValues: () => ({ state: { ok: true } }),
+  })
+  ADMIN_FRAME.run(() => {
+    const initial = [
+      span('root', '0', 100, ['dropped_ancestor']),
+      ...Array.from({ length: 20 }, (_, i) =>
+        span(`event ${i + 1}`, String(i + 1), 110 + i * 10, [
+          '0',
+          String(i),
+        ]),
+      ),
+    ]
+    admin.ingest(initial)
+    notify()
+    const initialRebuilds = admin.causal.privateState().rebuildCount
+    const initialAppends = admin.causal.privateState().appendCount
+    expect(admin.causal.buses().routes.length).toBeGreaterThan(0)
+
+    // Ingest an async span whose start time is earlier than existing tail spans,
+    // alongside normal tail spans, while localValuesLimit trims older records.
+    admin.ingest([
+      span('async-late', '21', 155, ['4']),
+      span('tail-1', '22', 320, ['0', '20']),
+      span('tail-2', '23', 330, ['22']),
+    ])
+    notify()
+
+    expect(admin.causal.privateState().rebuildCount).toBe(initialRebuilds)
+    expect(admin.causal.privateState().appendCount).toBe(initialAppends + 1)
+
+    const orderNames = admin.causal.ordered
+      .array()
+      .map((row) => row.record().name)
+    expect(orderNames.indexOf('async-late')).toBeGreaterThan(
+      orderNames.indexOf('event 4'),
+    )
+    expect(orderNames.indexOf('async-late')).toBeLessThan(
+      orderNames.indexOf('event 6'),
+    )
+    expect(orderNames.at(-1)).toBe('tail-2')
+    expect(admin.recordCounts().kinds.action).toBe(24)
+
     admin.disposeModel()
   })
 })

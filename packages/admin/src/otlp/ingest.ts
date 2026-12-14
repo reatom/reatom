@@ -107,6 +107,40 @@ export interface AdminRecord {
   [LOCAL_VALUES]?: AdminLocalValues
 }
 
+/** A provider's entity key must identify an occurrence across overlapping pages. */
+export interface OtlpProviderRecord {
+  id: string
+  record: unknown
+}
+
+/** Normalize remote entities without changing the store before a valid commit. */
+export function normalizeProviderRecords(
+  incoming: readonly OtlpProviderRecord[],
+  options: Pick<OtlpStoreOptions, 'sourceId' | 'resource'>,
+): AdminRecord[] {
+  return incoming.flatMap(({ id, record: raw }) => {
+    const record = isAdminRecord(raw)
+      ? copyAdminRecord(raw)
+      : toAdminRecord(raw, options.sourceId, options.resource, 0)
+    if (!record) return []
+    record.id = JSON.stringify([options.sourceId, 'provider', id])
+    classifyRecord(record)
+    return [record]
+  })
+}
+
+function classifyRecord(record: AdminRecord) {
+  if (
+    record.kind === 'log' &&
+    record.eventName === 'exception' &&
+    record.outcome !== 'abort' &&
+    record.outcome !== 'suspense'
+  ) {
+    record.error ??= errorFromExceptionLog(record)
+    record.outcome ??= 'error'
+  }
+}
+
 /** Live values for `record`, when ingest attached them. */
 export function localValuesOf(
   record: AdminRecord,
@@ -172,9 +206,13 @@ export function reatomOtlpStore(options: OtlpStoreOptions) {
   const revisionOf = (record: AdminRecord) => contentRevisions.get(record) ?? 0
   const contentChanges = atom<{
     revision: number
+    semanticRevision: number
     records: readonly AdminRecord[]
     revisionOf: (record: AdminRecord) => number
-  }>({ revision: 0, records: [], revisionOf }, `${PREFIX}.contentChanges`)
+  }>(
+    { revision: 0, semanticRevision: 0, records: [], revisionOf },
+    `${PREFIX}.contentChanges`,
+  )
   const records = computed(() => {
     contentChanges()
     return recordList.array().slice()
@@ -184,29 +222,51 @@ export function reatomOtlpStore(options: OtlpStoreOptions) {
     `${PREFIX}._spanRecords`,
   )
   const touched = new Set<AdminRecord>()
+  let hasSemanticTouch = false
   const recordIds = atom(
     () => new Map<string, AdminRecord>(),
     `${PREFIX}._recordIds`,
   )
   const spanKey = (record: AdminRecord) =>
     `${record.sourceId}:${record.traceId}:${record.spanId}`
+  const correlated = (record: AdminRecord) =>
+    !!record.traceId && !!record.spanId
+  const exceptionCandidates = (batch: readonly AdminRecord[]) => {
+    const keys = new Set(
+      batch
+        .filter(
+          (record) =>
+            correlated(record) &&
+            (record.kind === 'span' || record.eventName === 'exception'),
+        )
+        .map(spanKey),
+    )
+    const candidates = new Set<AdminRecord>()
+    for (const key of keys)
+      for (const record of spanRecords().get(key) ?? []) candidates.add(record)
+    return [...candidates]
+  }
   const publishContent = () => {
     if (touched.size) {
       for (const record of touched)
         contentRevisions.set(record, revisionOf(record) + 1)
+      const semanticDelta = hasSemanticTouch ? 1 : 0
       contentChanges.set((previous) => ({
         revision: previous.revision + 1,
+        semanticRevision: previous.semanticRevision + semanticDelta,
         records: [...touched],
         revisionOf,
       }))
     }
     touched.clear()
+    hasSemanticTouch = false
   }
   const appendRecords = (batch: AdminRecord[]) => {
     recordList.createMany(batch.map((record) => [record]))
     const index = spanRecords()
     for (const record of batch) {
       recordIds().set(record.id, record)
+      if (!correlated(record)) continue
       const key = spanKey(record),
         bucket = index.get(key)
       if (bucket) bucket.push(record)
@@ -294,26 +354,17 @@ export function reatomOtlpStore(options: OtlpStoreOptions) {
               takeLocalValues(item),
             )
       if (record) {
-        if (
-          record.kind === 'log' &&
-          record.eventName === 'exception' &&
-          record.outcome !== 'abort' &&
-          record.outcome !== 'suspense'
-        ) {
-          record.error ??= errorFromExceptionLog(record)
-          record.outcome ??= 'error'
-        }
+        classifyRecord(record)
         nextSeq += 1
         rememberLocalValues(record)
         batch.push(record)
       }
     }
-    const candidates = existing ?? [
-      ...new Set(
-        batch.flatMap((record) => spanRecords().get(spanKey(record)) ?? []),
-      ),
-    ]
-    joinExceptionLogs(batch, candidates, (record) => touched.add(record))
+    const candidates = existing ?? exceptionCandidates(batch)
+    joinExceptionLogs(batch, candidates, (record) => {
+      touched.add(record)
+      hasSemanticTouch = true
+    })
     trimLocalValues()
     return batch
   }
@@ -331,29 +382,103 @@ export function reatomOtlpStore(options: OtlpStoreOptions) {
     publishContent()
   }, `${PREFIX}.ingestCaptured`)
 
+  const upsert = action(
+    (
+      incoming: readonly OtlpProviderRecord[],
+      position: 'before' | 'after' = 'after',
+    ) => {
+      const items = normalizeProviderRecords(incoming, options)
+      const known = new Map(recordIds())
+      const added: AdminRecord[] = []
+      const nodes = items.map((item) => {
+        const existing = known.get(item.id)
+        if (existing) return existing
+        known.set(item.id, item)
+        added.push(item)
+        return item
+      })
+      recordList.insertMany(
+        added,
+        position === 'before' ? null : recordList().tail,
+      )
+      syncPage(items, nodes)
+      return added
+    },
+    `${PREFIX}.upsert`,
+  )
+
+  /** Reconciles a pagination commit with the capture indexes and revisions. */
+  const syncPage = action(
+    (
+      items: readonly AdminRecord[],
+      nodes: readonly AdminRecord[],
+      replacing = false,
+    ) => {
+      const previousRecords = recordIds()
+      if (replacing) {
+        recordIds.set(new Map())
+        spanRecords.set(new Map())
+      }
+      items.forEach((item, index) => {
+        const node = nodes[index]
+        if (!node) return
+        const previousKey = spanKey(node)
+        const wasCorrelated = correlated(node)
+        const wasKnown = recordIds().has(node.id)
+        if (previousRecords.get(node.id) === node && node !== item) {
+          for (const key of Object.keys(node))
+            if (!(key in item)) Reflect.deleteProperty(node, key)
+          Object.assign(node, item)
+          touched.add(node)
+          hasSemanticTouch = true
+        }
+        recordIds().set(node.id, node)
+        const nextKey = spanKey(node)
+        if (wasCorrelated && previousKey !== nextKey) {
+          const previous = spanRecords().get(previousKey)
+          if (previous)
+            spanRecords().set(
+              previousKey,
+              previous.filter((row) => row !== node),
+            )
+        }
+        if (
+          correlated(node) &&
+          (!wasKnown || !wasCorrelated || previousKey !== nextKey)
+        ) {
+          const bucket = spanRecords().get(nextKey)
+          if (!bucket) spanRecords().set(nextKey, [node])
+          else bucket.push(node)
+        }
+      })
+      joinExceptionLogs([...nodes], exceptionCandidates(nodes), (record) => {
+        touched.add(record)
+        hasSemanticTouch = true
+      })
+      publishContent()
+    },
+    `${PREFIX}.syncPage`,
+  )
+
   const replace = action((incoming: readonly unknown[]) => {
     recordEpoch.set((value) => value + 1)
     nextSeq = 0
     resetLocalValues()
     const batch = recordsFromIncoming(incoming, [])
-    recordList.batch(() => {
-      recordList.clear()
-      spanRecords.set(new Map())
-      recordIds.set(new Map())
-      appendRecords(batch)
-    })
+    recordList.clear()
+    spanRecords.set(new Map())
+    recordIds.set(new Map())
+    appendRecords(batch)
     publishContent()
   }, `${PREFIX}.replace`)
 
   const restoreRecords = action((previous: readonly AdminRecord[]) => {
     recordEpoch.set((value) => value + 1)
     const next = [...new Set([...previous, ...records()])]
-    recordList.batch(() => {
-      recordList.clear()
-      spanRecords.set(new Map())
-      recordIds.set(new Map())
-      appendRecords(next)
-    })
+    recordList.clear()
+    spanRecords.set(new Map())
+    recordIds.set(new Map())
+    appendRecords(next)
     valuedRecords.length = 0
     valuedHead = 0
     for (const record of next) {
@@ -369,6 +494,7 @@ export function reatomOtlpStore(options: OtlpStoreOptions) {
     spanRecords.set(new Map())
     recordIds.set(new Map())
     touched.clear()
+    hasSemanticTouch = false
     // Keep generated IDs unique when undo later merges new live arrivals.
     resetLocalValues()
     options.onClear?.()
@@ -429,6 +555,8 @@ export function reatomOtlpStore(options: OtlpStoreOptions) {
   return {
     ingest,
     ingestCaptured,
+    upsert,
+    syncPage,
     replace,
     restoreRecords,
     setResource,
@@ -689,11 +817,22 @@ function toAdminRecord(
       ? 'log'
       : typeof item.name === 'string' && item.startTimeUnixNano != null
         ? 'span'
-        : undefined
+        : item.timeUnixNano != null ||
+            item.observedTimeUnixNano != null ||
+            'body' in item ||
+            item.severityNumber != null ||
+            item.severityText != null
+          ? 'log'
+          : undefined
   if (kind === undefined) return undefined
-  if (typeof item.traceId !== 'string' || typeof item.spanId !== 'string') {
+  if (
+    kind === 'span' &&
+    (typeof item.traceId !== 'string' || typeof item.spanId !== 'string')
+  ) {
     return undefined
   }
+  const traceId = typeof item.traceId === 'string' ? item.traceId : ''
+  const spanId = typeof item.spanId === 'string' ? item.spanId : ''
 
   const attributes = decodeAttributes(item.attributes)
   const itemResource = decodeAttributes(item.resource)
@@ -715,14 +854,28 @@ function toAdminRecord(
       ? attributes['reatom.name']
       : undefined
   const outcomeRaw = attributes['reatom.outcome']
+  const timestamp = unixNanoToMs(item.timeUnixNano)
+  const observed = unixNanoToMs(item.observedTimeUnixNano)
   const start =
-    unixNanoToMs(item.startTimeUnixNano) ?? unixNanoToMs(item.timeUnixNano) ?? 0
+    kind === 'span'
+      ? (unixNanoToMs(item.startTimeUnixNano) ?? timestamp ?? 0)
+      : timestamp !== undefined && timestamp > 0
+        ? timestamp
+        : observed !== undefined && observed > 0
+          ? observed
+          : 0
   const end = unixNanoToMs(item.endTimeUnixNano)
+  const body =
+    kind === 'log' && 'body' in item ? decodeOtlpValue(item.body) : undefined
   const name =
     kind === 'span' && typeof item.name === 'string'
       ? item.name
       : (reatomName ??
-        (typeof item.eventName === 'string' ? item.eventName : ''))
+        (typeof item.eventName === 'string'
+          ? item.eventName
+          : typeof body === 'string'
+            ? body
+            : 'LOG'))
 
   const eventName =
     kind === 'log' && typeof item.eventName === 'string'
@@ -730,11 +883,11 @@ function toAdminRecord(
       : undefined
 
   const record: AdminRecord = {
-    id: `${recordSourceId}:${kind}:${item.spanId}:${frameId ?? start}:${eventName ?? ''}:${seq}`,
+    id: `${recordSourceId}:${kind}:${spanId}:${frameId ?? start}:${eventName ?? ''}:${seq}`,
     sourceId: recordSourceId,
     kind,
-    traceId: item.traceId,
-    spanId: item.spanId,
+    traceId,
+    spanId,
     name,
     start,
     attributes,
@@ -747,9 +900,9 @@ function toAdminRecord(
     record.parentSpanId = item.parentSpanId
   }
   if (kind === 'span' && end !== undefined) record.end = end
-  if (kind === 'log' && eventName !== undefined) {
-    record.eventName = eventName
-    if ('body' in item) record.body = decodeOtlpValue(item.body)
+  if (kind === 'log') {
+    if (eventName !== undefined) record.eventName = eventName
+    if ('body' in item) record.body = body
   }
   if (reatomKind !== undefined) record.reatomKind = reatomKind
   if (frameId !== undefined) record.frameId = frameId

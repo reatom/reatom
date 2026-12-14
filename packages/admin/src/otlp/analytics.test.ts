@@ -1,6 +1,8 @@
 import { atom, notify, sleep, wrap } from '@reatom/core'
-import { reatomOpentelemetry } from '@reatom/opentelemetry'
-import { withWebAnalytics } from '@reatom/opentelemetry/web-analytics'
+import {
+  reatomOpentelemetry,
+  withWebAnalytics,
+} from '@reatom/opentelemetry'
 import { describe, expect, test, vi } from 'test'
 
 import { reatomGantt } from '../gantt/reatomGantt.ts'

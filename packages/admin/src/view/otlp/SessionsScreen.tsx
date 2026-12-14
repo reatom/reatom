@@ -220,7 +220,7 @@ export const SessionsScreen = ({ admin }: { admin: OtlpAdmin }) => {
                 {() =>
                   `${model.rows().length} sessions / captures · Diagnostic captures group records by source and resource; no visitor identity is inferred.`
                 }
-                {admin.source() === 'remote'
+                {admin.source() === 'remote' && !admin.providerActive()
                   ? ' · Partial capture: latest 500 records per signal.'
                   : ''}
               </p>

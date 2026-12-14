@@ -9,6 +9,7 @@ export interface OtlpChromeRenderOptions {
   height?: number
   source?: OtlpAdminSource
   fetch?: OtlpAdminOptions['fetch']
+  provider?: OtlpAdminOptions['provider']
   onReady?: (app: ReturnType<typeof createOtlpAdminApp>) => void
 }
 
@@ -51,6 +52,7 @@ export function renderOtlpChrome(
       resource,
       source: options.source ?? 'replay',
       fetch: options.fetch,
+      provider: options.provider,
     },
     records,
   )

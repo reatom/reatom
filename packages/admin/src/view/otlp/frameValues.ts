@@ -265,39 +265,73 @@ export function overviewEventSections(
   })
 }
 
+export const equalStateKey = (record: AdminRecord) =>
+  `${record.sourceId.length}:${record.sourceId}:${record.reatomKind!}:${record.atomName === undefined ? '0' : `1${record.atomName}`}`
+
+export const isEqualStateCandidate = (record: AdminRecord): boolean =>
+  isStateWrite(record) &&
+  (record.reatomKind === 'atom' || record.reatomKind === 'computed') &&
+  !recordHasError(record) &&
+  !(record.kind === 'span' && record.end === undefined)
+
+const sameOverviewData = (left: unknown, right: unknown): boolean => {
+  if (Object.is(left, right)) return true
+  if (
+    typeof left !== 'object' ||
+    left === null ||
+    typeof right !== 'object' ||
+    right === null
+  )
+    return false
+  return isDeepEqual(left, right)
+}
+
+/** Incrementally fold time-ordered records into an equal-state tracker. */
+export function appendEqualStateRecordIds(
+  records: readonly AdminRecord[],
+  previous: Map<string, OverviewValues>,
+  equal: Set<string>,
+  lastStarts?: Map<string, number>,
+): number {
+  let sorted = true
+  for (let i = 1; i < records.length; i++) {
+    if (records[i - 1]!.start > records[i]!.start) {
+      sorted = false
+      break
+    }
+  }
+  const ordered = sorted ? records : [...records].sort((a, b) => a.start - b.start)
+  let added = 0
+  for (let i = 0; i < ordered.length; i++) {
+    const record = ordered[i]!
+    if (!isEqualStateCandidate(record)) continue
+    const key = equalStateKey(record)
+    const before = previous.get(key)
+    const current = overviewValues(record)
+    previous.set(key, current)
+    if (lastStarts) lastStarts.set(key, record.start)
+    if (!before?.hasData || !current.hasData) continue
+    // A hostile getter/proxy in a live value must not break the debugger.
+    try {
+      if (sameOverviewData(before.data, current.data)) {
+        if (!equal.has(record.id)) {
+          equal.add(record.id)
+          added++
+        }
+      }
+    } catch {
+      // An unreadable value cannot establish structural equality.
+    }
+  }
+  return added
+}
+
 /** Compare captured states in time order, independently of the current filter. */
 export function equalStateRecordIds(
   records: readonly AdminRecord[],
 ): Set<string> {
   const previous = new Map<string, OverviewValues>()
   const equal = new Set<string>()
-  for (const record of [...records].sort((a, b) => a.start - b.start)) {
-    if (
-      !isStateWrite(record) ||
-      (record.reatomKind !== 'atom' && record.reatomKind !== 'computed')
-    )
-      continue
-    const key = JSON.stringify([
-      record.sourceId,
-      record.atomName,
-      record.reatomKind,
-    ])
-    const before = previous.get(key)
-    const current = overviewValues(record)
-    if (
-      recordHasError(record) ||
-      (record.kind === 'span' && record.end === undefined)
-    ) {
-      continue
-    }
-    previous.set(key, current)
-    if (!before?.hasData || !current.hasData) continue
-    // A hostile getter/proxy in a live value must not break the debugger.
-    try {
-      if (isDeepEqual(before.data, current.data)) equal.add(record.id)
-    } catch {
-      // An unreadable value cannot establish structural equality.
-    }
-  }
+  appendEqualStateRecordIds(records, previous, equal)
   return equal
 }

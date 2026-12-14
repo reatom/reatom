@@ -4,12 +4,18 @@ import { fileURLToPath } from 'node:url'
 
 import { action, notify, sleep, wrap } from '@reatom/core'
 import { reatomOpentelemetry } from '@reatom/opentelemetry'
-import { expect, test } from 'test'
+import { expect, test, vi } from 'test'
 
 import { ADMIN_FRAME } from '../root'
-import { LOCAL_VALUES, localValuesOf, reatomOtlpStore } from './ingest.ts'
+import {
+  LOCAL_VALUES,
+  localValuesOf,
+  normalizeProviderRecords,
+  reatomOtlpStore,
+} from './ingest.ts'
 import type { AdminCapturedRecord, AdminRecord } from './ingest.ts'
 import { recordValues } from './values.ts'
+import { filteredRecords } from './filter.ts'
 
 const fixturesDir = join(dirname(fileURLToPath(import.meta.url)), 'fixtures')
 
@@ -31,6 +37,36 @@ const successSpan = readFixture('success-span.json') as {
   startTimeUnixNano: string
   endTimeUnixNano: string
 }
+
+test('provider pages retain overlapping entities and publish content revisions', () => {
+  const store = reatomOtlpStore({ sourceId: 'remote', resource: {} })
+  const entry = (id: string, name = id) => ({
+    id,
+    record: { ...successSpan, spanId: id, name },
+  })
+  store.upsert([entry('middle'), entry('tail')])
+  const middle = store.records()[0]!
+  const middleNode = store.recordList.array()[0]!
+  const revision = store.contentChanges().revisionOf(middle)
+  store.upsert([entry('head'), entry('middle', 'updated')], 'before')
+  expect(store.records().map((record) => record.name)).toEqual([
+    'head',
+    'updated',
+    'tail',
+  ])
+  expect(store.records()[1]).toBe(middle)
+  expect(store.recordList.array()[1]).toBe(middleNode)
+  expect(store.byId(middle.id)).toBe(middle)
+  expect(store.bySpan('middle')).toContain(middle)
+  expect(store.contentChanges().revisionOf(middle)).toBeGreaterThan(revision)
+  store.upsert([entry('tail', 'completed'), entry('new-tail')])
+  expect(store.records().map((record) => record.name)).toEqual([
+    'head',
+    'updated',
+    'completed',
+    'new-tail',
+  ])
+})
 
 const atomUpdate = readFixture('atom-update.json') as {
   span: {
@@ -814,4 +850,136 @@ test('automatic thrown safe values retain readable exception and joined span mes
   } finally {
     otel.dispose()
   }
+})
+
+test('provider exception logs retain live classification and error filter membership', () => {
+  const options = { sourceId: 'remote', resource: {} }
+  const live = reatomOtlpStore(options)
+  const provider = reatomOtlpStore(options)
+  live.ingest([exceptionJoin.log])
+  provider.upsert([{ id: 'exception-occurrence', record: exceptionJoin.log }])
+  expect(provider.records()[0]!.kind).toBe('log')
+  expect(provider.records()[0]!.error).toEqual(live.records()[0]!.error)
+  expect(provider.records()[0]!.outcome).toBe('error')
+  expect(filteredRecords(provider, { hasError: true })).toEqual(
+    provider.records(),
+  )
+})
+
+test('provider normalizes standard uncorrelated wire logs without an event name', () => {
+  const options = { sourceId: 'remote', resource: {} }
+  const page = [
+    {
+      id: 'minimal',
+      record: { timeUnixNano: '1000000', body: { stringValue: 'hello' } },
+    },
+    {
+      id: 'attributes',
+      record: {
+        timeUnixNano: '2000000',
+        severityNumber: 9,
+        body: {
+          kvlistValue: {
+            values: [{ key: 'message', value: { stringValue: 'details' } }],
+          },
+        },
+        attributes: [{ key: 'count', value: { intValue: '42' } }],
+      },
+    },
+    {
+      id: 'exception',
+      record: {
+        eventName: 'exception',
+        timeUnixNano: '3000000',
+        body: { stringValue: 'failure' },
+        attributes: [
+          { key: 'exception.message', value: { stringValue: 'boom' } },
+        ],
+      },
+    },
+  ]
+  const records = normalizeProviderRecords(page, options)
+  expect(records.length).toBe(3)
+  expect(records[0]!.kind).toBe('log')
+  expect(records[0]!.traceId).toBe('')
+  expect(records[0]!.spanId).toBe('')
+  expect(records[0]!.eventName).toBeUndefined()
+  expect(records[0]!.body).toBe('hello')
+  expect(records[0]!.name).toBe('hello')
+  expect(records[1]!.body).toEqual({ message: 'details' })
+  expect(records[1]!.attributes).toEqual({ count: 42 })
+  expect(records[2]!.error?.message).toBe('boom')
+  expect(records[2]!.outcome).toBe('error')
+  const store = reatomOtlpStore(options)
+  store.upsert(page)
+  expect(store.recordList().size).toBe(page.length)
+  expect(
+    normalizeProviderRecords(
+      [
+        {
+          id: 'random',
+          record: { unrelated: 'not an OTLP signal' },
+        },
+        {
+          id: 'invalid-span',
+          record: { name: 'span', startTimeUnixNano: '1000000' },
+        },
+      ],
+      options,
+    ),
+  ).toEqual([])
+})
+
+test('ordinary provider log append does not allocate repeated historical span buckets', () => {
+  const store = reatomOtlpStore({ sourceId: 'remote', resource: {} })
+  const item = (index: number) => ({
+    id: String(index),
+    record: { timeUnixNano: String(index), body: { stringValue: 'ordinary' } },
+  })
+  store.upsert(Array.from({ length: 2000 }, (_, index) => item(index)))
+  const flatMap = Array.prototype.flatMap
+  let largestIntermediate = 0
+  const probe = vi
+    .spyOn(Array.prototype, 'flatMap')
+    .mockImplementation(function (
+      this: unknown[],
+      ...args: Parameters<typeof flatMap>
+    ) {
+      const result = flatMap.apply(this, args)
+      largestIntermediate = Math.max(largestIntermediate, result.length)
+      return result
+    })
+  try {
+    store.upsert(Array.from({ length: 100 }, (_, index) => item(index + 2000)))
+  } finally {
+    probe.mockRestore()
+  }
+  expect(store.recordList().size).toBe(2100)
+  expect(largestIntermediate).toBeLessThanOrEqual(100)
+})
+
+test('OTLP log time prefers a positive timestamp then observed time and permits missing times', () => {
+  const records = normalizeProviderRecords(
+    [
+      { id: 'observed-only', record: { observedTimeUnixNano: '9000000' } },
+      {
+        id: 'zero-time',
+        record: { timeUnixNano: '0', observedTimeUnixNano: '9000000' },
+      },
+      {
+        id: 'timestamp',
+        record: { timeUnixNano: '2000000', observedTimeUnixNano: '9000000' },
+      },
+      {
+        id: 'body-only',
+        record: { body: { stringValue: 'body without time' } },
+      },
+      { id: 'event-only', record: { eventName: 'event without time' } },
+      { id: 'zero-only', record: { timeUnixNano: '0' } },
+    ],
+    { sourceId: 'remote', resource: {} },
+  )
+  expect(records.map((record) => record.start)).toEqual([9, 9, 2, 0, 0, 0])
+  expect(records.every((record) => record.kind === 'log')).toBe(true)
+  expect(records[3]!.body).toBe('body without time')
 })

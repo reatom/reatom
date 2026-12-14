@@ -88,7 +88,8 @@ function statusWords(
   admin: OtlpAdmin,
   connection: AdminConnection | null,
 ): string {
-  if (admin.source() === 'remote') return 'ClickHouse'
+  if (admin.source() === 'remote')
+    return admin.providerActive() ? 'Remote provider' : 'ClickHouse'
   if (admin.source() === 'replay') return 'Replay'
   const paused = connection ? connection.paused() : admin.paused()
   if (!paused) return 'Capturing'
@@ -99,7 +100,8 @@ function statusWords(
 function serviceLabel(admin: OtlpAdmin): string {
   const name = admin.store.recordList().head?.resource['service.name']
   if (typeof name === 'string' && name !== '') return name
-  if (admin.source() === 'remote') return 'ClickHouse'
+  if (admin.source() === 'remote')
+    return admin.providerActive() ? 'Remote provider' : 'ClickHouse'
   if (admin.source() === 'replay') return 'Replay'
   return 'Live'
 }
@@ -282,6 +284,14 @@ export const OtlpApp = ({
                 Export
               </Button>
               <ImportRecords admin={admin} />
+              {admin.remote ? (
+                <Button
+                  label="Connect remote provider"
+                  onClick={admin.connectProvider}
+                >
+                  Remote provider
+                </Button>
+              ) : null}
               <Button
                 label="Remote ClickHouse source"
                 testId="otlp-remote-toggle"
@@ -373,6 +383,40 @@ export const OtlpApp = ({
 
   const status = (
     <StatusBar>
+      <span>
+        {() => {
+          const remote = admin.remote
+          if (!remote || !admin.providerActive()) return null
+          const commands = [remote.seek, remote.before, remote.after]
+          const failed = commands.find((command) => command.error())
+          if (failed)
+            return (
+              <span role="alert">
+                {String(failed.error())}
+                <Button
+                  label="Retry remote records"
+                  onClick={() => void failed.retry().catch(() => undefined)}
+                >
+                  Retry
+                </Button>
+              </span>
+            )
+          if (admin.causal.loading?.paused())
+            return (
+              <Button
+                label="Continue loading records"
+                onClick={() => admin.causal.loading?.continue()}
+              >
+                Continue loading records
+              </Button>
+            )
+          return commands.some((command) => command.pending()) ? (
+            <span role="status" aria-label="Loading remote records">
+              Loading remote records
+            </span>
+          ) : null
+        }}
+      </span>
       <span role="status">{() => statusWords(admin, connection)}</span>
       <span>
         {() => {

@@ -6,6 +6,7 @@ import {
   buildCausalGraph,
   causalAppendIndex,
   crossingRails,
+  insertCausalGraph,
   layoutCausalLanes,
   projectCausalEdges,
   type CausalEvent,
@@ -216,4 +217,59 @@ test('a large hidden gap projects once without copying a growing path at every s
   expect(projected.edges).toHaveLength(1)
   expect(projected.edges[0]!.hidden).toHaveLength(9998)
   expect(new Set(projected.edges[0]!.hidden).size).toBe(9998)
+})
+
+test('insertCausalGraph matches buildCausalGraph across out-of-order async spans, clock skew, and unresolved boundaries', () => {
+  const seed = [
+    event('1', ['missing_root'], { start: 10 }),
+    event('2', ['1'], { start: 20 }),
+    event('3', ['2'], { start: 30 }),
+    event('4', ['3'], { start: 15 }),
+    event('5', [], { start: 40 }),
+  ]
+  const all = [...seed]
+  let graph = buildCausalGraph(seed)
+  const index = causalAppendIndex(graph)
+
+  const batches: CausalEvent[][] = [
+    [
+      event('6', ['1'], { start: 12 }),
+      event('7', ['6'], { start: 13 }),
+      event('8', ['5'], { start: 50 }),
+    ],
+    [
+      event('9', [], { start: 5 }),
+      event('10', ['4', '9'], { start: 16 }),
+    ],
+    [
+      event('11', ['2'], { start: 25 }),
+      event('12', ['missing_other'], { start: 60 }),
+    ],
+  ]
+
+  for (const batch of batches) {
+    const next = insertCausalGraph(graph, batch, index, false)
+    expect(next !== null).toBe(true)
+    all.push(...batch)
+    const oracle = buildCausalGraph(all)
+    expect(next!.order).toEqual(oracle.order)
+    expect(next!.edges.map((e) => e.key).sort()).toEqual(
+      oracle.edges.map((e) => e.key).sort(),
+    )
+    for (const key of oracle.order) {
+      expect(next!.parents.get(key)).toEqual(oracle.parents.get(key))
+      expect(next!.boundaries.get(key)).toEqual(oracle.boundaries.get(key))
+    }
+    graph = next!
+  }
+
+  // Resolving an earlier missing boundary must return null and fall back.
+  expect(
+    insertCausalGraph(
+      graph,
+      [event('missing_root', [], { start: 1 })],
+      index,
+      false,
+    ),
+  ).toBe(null)
 })

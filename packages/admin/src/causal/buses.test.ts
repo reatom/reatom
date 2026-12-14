@@ -7,6 +7,8 @@ import {
   type CausalEvent,
 } from './graph'
 import {
+  appendCausalBusLayout,
+  appendCausalBusProjection,
   crossingBuses,
   crossingBusSummary,
   groupCausalBuses,
@@ -399,4 +401,154 @@ test('budget changes preserve groups and complete membership while retaining imm
   expect(portals.omittedRelationCount).toBe(edges.length)
   assertComplete(narrow, edges)
   assertComplete(portals, edges)
+})
+
+const assertLayoutsEquivalent = (
+  actual: CausalBusLayout,
+  expected: CausalBusLayout,
+  order: readonly string[],
+) => {
+  expect(actual.laneCount).toBe(expected.laneCount)
+  expect(actual.omittedRouteCount).toBe(expected.omittedRouteCount)
+  expect(actual.omittedRelationCount).toBe(expected.omittedRelationCount)
+  expect(actual.relationCount).toBe(expected.relationCount)
+  expect(
+    actual.routes.map((r) => [
+      r.key,
+      r.lane,
+      r.start,
+      r.end,
+      r.edges.map((e) => e.key),
+      r.hiddenIds,
+    ]),
+  ).toEqual(
+    expected.routes.map((r) => [
+      r.key,
+      r.lane,
+      r.start,
+      r.end,
+      r.edges.map((e) => e.key),
+      r.hiddenIds,
+    ]),
+  )
+  expect(actual.omittedIndex).toEqual(expected.omittedIndex)
+  for (let rank = 0; rank < order.length; rank++) {
+    const key = order[rank]!
+    expect(actual.ranks.get(key)).toBe(expected.ranks.get(key))
+    expect(actual.portals.get(key)).toEqual(expected.portals.get(key))
+    expect(
+      (actual.branchesByEvent.get(key) ?? []).map((b) => [
+        b.route.key,
+        b.incoming,
+        b.outgoing,
+        b.count,
+        b.hiddenCount,
+      ]),
+    ).toEqual(
+      (expected.branchesByEvent.get(key) ?? []).map((b) => [
+        b.route.key,
+        b.incoming,
+        b.outgoing,
+        b.count,
+        b.hiddenCount,
+      ]),
+    )
+    expect(
+      crossingBuses(actual, rank)
+        .map((r) => r.key)
+        .sort(),
+    ).toEqual(
+      crossingBuses(expected, rank)
+        .map((r) => r.key)
+        .sort(),
+    )
+    expect(crossingBusSummary(actual, rank)).toEqual(
+      crossingBusSummary(expected, rank),
+    )
+  }
+}
+
+test('incremental bus projection and layout match full rebuild across hubs, chains, bridges, and near-tail patches', () => {
+  for (const mutate of [false, true]) {
+    for (const budget of [0, 1, 2, 4]) {
+      let order = ['h0', 'h1', 'a', 'b', 'c', 'd', 'e', 'f']
+      let edges: CausalEdge[] = [
+        edge('h0', 'a'),
+        edge('h0', 'b'),
+        edge('h1', 'c'),
+        edge('h1', 'd'),
+        edge('a', 'e'),
+        edge('c', 'f', ['hid1']),
+      ]
+      let proj = groupCausalBuses(order, edges)
+      let lay = layoutCausalBuses(proj, budget)
+
+      let seq = 0
+      const step = (
+        addedKeys: string[],
+        addedEdges: CausalEdge[],
+        insertAt?: number,
+      ) => {
+        const nextOrder = order.slice()
+        let insertedFinalRanks: number[] | undefined
+        if (insertAt !== undefined) {
+          nextOrder.splice(insertAt, 0, ...addedKeys)
+          insertedFinalRanks = addedKeys.map((_, idx) => insertAt + idx)
+        } else {
+          nextOrder.push(...addedKeys)
+        }
+        const nextEdges = [...edges, ...addedEdges]
+        const nextProj = appendCausalBusProjection(
+          proj,
+          nextOrder,
+          addedKeys,
+          addedEdges,
+          {},
+          mutate,
+          insertedFinalRanks,
+        )
+        const oracleProj = groupCausalBuses(nextOrder, nextEdges)
+        const oracleLay = layoutCausalBuses(oracleProj, budget)
+
+        if (nextProj) {
+          const nextLay = appendCausalBusLayout(lay, nextProj, budget, mutate)
+          expect(nextLay !== null).toBe(true)
+          assertLayoutsEquivalent(nextLay!, oracleLay, nextOrder)
+          proj = nextProj
+          lay = nextLay!
+        } else {
+          proj = oracleProj
+          lay = oracleLay
+        }
+        order = nextOrder
+        edges = nextEdges
+      }
+
+      // 1. Pure tail append extending hubs + chain edges
+      for (let t = 0; t < 10; t++) {
+        const k1 = `n${seq++}`
+        const k2 = `n${seq++}`
+        const prev = order[order.length - 1]!
+        step([k1, k2], [edge('h0', k1), edge(prev, k1), edge(k1, k2)])
+      }
+
+      // 2. Near-tail patch inserting an async span 6 rows before the tail
+      const asyncKey = `async${seq++}`
+      const anchor = order[order.length - 10]!
+      step([asyncKey], [edge('h1', asyncKey), edge(anchor, asyncKey)], order.length - 6)
+
+      // 3. Another pure tail append after the near-tail patch
+      const k3 = `n${seq++}`
+      const k4 = `n${seq++}`
+      step(
+        [k3, k4],
+        [
+          edge('h0', k3),
+          edge('h1', k4),
+          edge(order[order.length - 1]!, k3),
+          edge(k3, k4),
+        ],
+      )
+    }
+  }
 })

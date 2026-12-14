@@ -301,53 +301,49 @@ export function createInspectorFields(name: string) {
   const sync = (entries: readonly InspectorEntry[]) => {
     const seen = new Set<string>()
     const nextOrder: string[] = []
-    rows.batch(() => {
-      for (const entry of entries) {
-        const id = entry.id ?? entry.key
-        if (seen.has(id)) continue
-        seen.add(id)
-        nextOrder.push(id)
-        const label = entry.label ?? entry.key
-        const actions = entry.actions ?? []
-        const existing = byId.get(id)
-        if (!existing) {
-          byId.set(id, rows.create({ ...entry, id, label, actions }))
-          continue
-        }
-        if (peek(existing.label) !== label) existing.label.set(label)
-        if (!Object.is(peek(existing.value), entry.value)) {
-          existing.value.set(entry.value)
-        }
-        if (!sameActions(peek(existing.actions), actions)) {
-          existing.actions.set(actions)
-        }
+    for (const entry of entries) {
+      const id = entry.id ?? entry.key
+      if (seen.has(id)) continue
+      seen.add(id)
+      nextOrder.push(id)
+      const label = entry.label ?? entry.key
+      const actions = entry.actions ?? []
+      const existing = byId.get(id)
+      if (!existing) {
+        byId.set(id, rows.create({ ...entry, id, label, actions }))
+        continue
       }
-      for (const [id, node] of [...byId]) {
-        if (seen.has(id)) continue
-        rows.remove(node)
-        byId.delete(id)
+      if (peek(existing.label) !== label) existing.label.set(label)
+      if (!Object.is(peek(existing.value), entry.value)) {
+        existing.value.set(entry.value)
       }
-      const orderChanged =
-        nextOrder.length !== order.length ||
-        nextOrder.some((id, index) => order[index] !== id)
-      if (!orderChanged) return
-      let after: ReturnType<typeof rows.create> | null = null
-      for (const id of nextOrder) {
-        const node = byId.get(id)
-        if (!node) continue
-        rows.move(node, after)
-        after = node
+      if (!sameActions(peek(existing.actions), actions)) {
+        existing.actions.set(actions)
       }
-      order = nextOrder
-    })
+    }
+    for (const [id, node] of [...byId]) {
+      if (seen.has(id)) continue
+      rows.remove(node)
+      byId.delete(id)
+    }
+    const orderChanged =
+      nextOrder.length !== order.length ||
+      nextOrder.some((id, index) => order[index] !== id)
+    if (!orderChanged) return
+    let after: ReturnType<typeof rows.create> | null = null
+    for (const id of nextOrder) {
+      const node = byId.get(id)
+      if (!node) continue
+      rows.move(node, after)
+      after = node
+    }
+    order = nextOrder
   }
 
   const clear = () => {
     if (byId.size === 0) return
     const nodes = [...byId.values()]
-    rows.batch(() => {
-      for (const node of nodes) rows.remove(node)
-    })
+    for (const node of nodes) rows.remove(node)
     byId.clear()
     order = []
   }

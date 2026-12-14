@@ -842,6 +842,7 @@ export function CausalTimeline({ admin }: { admin: OtlpAdmin }) {
               </Button>
               <Button
                 label="Follow live"
+                disabled={admin.providerActive}
                 variant="ghost"
                 pressed={admin.followLive}
                 onClick={() => admin.followLive.toggle()}

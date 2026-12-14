@@ -1126,6 +1126,7 @@ export const OtlpGanttChart = <Node, Key = Node>({
               <Button
                 variant="ghost"
                 label="Follow live"
+                disabled={admin.providerActive}
                 pressed={() => admin.followLive()}
                 onClick={() => {
                   if (admin.followLive()) admin.followLive.setFalse()
