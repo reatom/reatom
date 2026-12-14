@@ -221,7 +221,9 @@ test('spec 03.12 / F-08: createAnalytics without window is a no-op and never thr
       delete globalObject.window
       delete globalObject.document
       expect(typeof window).toBe('undefined')
-      expect(() => context.start(() => createAnalytics(OPTIONS))).not.toThrow()
+      expect(() =>
+        context.start(() => remember(createAnalytics(OPTIONS))),
+      ).not.toThrow()
     } finally {
       if (hadWindow) globalObject.window = windowRef
       else delete globalObject.window

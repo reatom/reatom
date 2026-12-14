@@ -1,11 +1,20 @@
-import { withActionSpans, withActionTracing } from '../actions/index.ts'
-import { test, beforeEach } from 'vitest'
 import assert from 'node:assert/strict'
-import { bind, context, wrap } from '@reatom/core'
-import { reatomTelemetry, type TelemetrySink } from './reatomTelemetry.ts'
-import { reatomRecordSink } from '../records/index.ts'
+
+import {
+  type AtomLike,
+  bind,
+  context,
+  EXTENSIONS,
+  notify,
+  wrap,
+} from '@reatom/core'
+import { beforeEach, test } from 'vitest'
+
+import { withActionSpans, withActionTracing } from '../actions/index.ts'
 import { captureAttributes } from '../capture/index.ts'
 import type { CapturedRecord } from '../records.ts'
+import { reatomRecordSink } from '../records/index.ts'
+import { reatomTelemetry, type TelemetrySink } from './reatomTelemetry.ts'
 beforeEach(() => context.reset())
 const setup = (maxActive = 1000) => {
   const records: CapturedRecord[] = []
@@ -90,6 +99,82 @@ test('finish and cancel settle exactly once and release capacity', () => {
   assert.equal(records.length, 1)
   assert.deepEqual(counts(), { released: 2, reserved: 2, disposed: 0 })
 })
+test('reentrant sink admission cannot exceed maxActive and settled spans restore capacity', () => {
+  let telemetry!: ReturnType<typeof reatomTelemetry>
+  let reservations = 0
+  let released = 0
+  telemetry = reatomTelemetry({
+    name: 'reentrant-capacity',
+    resource: {},
+    maxActive: 1,
+    sink: {
+      reserve() {
+        reservations++
+        assert.equal(telemetry.startSpan({ name: 'nested' }), undefined)
+        return { commit() {}, release: () => released++ }
+      },
+    },
+  })
+  try {
+    const first = telemetry.startSpan({ name: 'first' })!
+    assert.ok(first)
+    assert.equal(reservations, 1)
+    first.finish()
+    const second = telemetry.startSpan({ name: 'second' })!
+    assert.ok(second)
+    second.cancel()
+    second.cancel()
+    assert.equal(reservations, 2)
+    assert.equal(released, 2)
+  } finally {
+    telemetry.dispose()
+  }
+})
+
+test.each(['denied', 'throws', 'disabled'] as const)(
+  'failed sink admission restores capacity (%s)',
+  (failure) => {
+    let telemetry!: ReturnType<typeof reatomTelemetry>
+    let first = true
+    let reservations = 0
+    let released = 0
+    let cancelled = 0
+    telemetry = reatomTelemetry({
+      name: `capacity-${failure}`,
+      resource: {},
+      maxActive: 1,
+      sink: {
+        reserve() {
+          reservations++
+          if (first) {
+            first = false
+            if (failure === 'denied') return
+            if (failure === 'throws') throw new Error('admission failure')
+            telemetry.set(false)
+          }
+          return {
+            commit() {},
+            cancel: () => cancelled++,
+            release: () => released++,
+          }
+        },
+      },
+    })
+    try {
+      assert.equal(telemetry.startSpan({ name: 'rejected' }), undefined)
+      assert.equal(released, failure === 'disabled' ? 1 : 0)
+      assert.equal(cancelled, failure === 'disabled' ? 1 : 0)
+      telemetry.set(true)
+      const next = telemetry.startSpan({ name: 'next' })!
+      assert.ok(next)
+      next.finish()
+      assert.equal(reservations, 2)
+      assert.equal(released, failure === 'disabled' ? 2 : 1)
+    } finally {
+      telemetry.dispose()
+    }
+  },
+)
 test('denied admission does not inspect attributes', () => {
   let reads = 0
   const t = reatomTelemetry({
@@ -324,6 +409,50 @@ test('automatic action control gates targets already instrumented', () => {
   }
 })
 
+test('automatic action tracing rejects owners disposed in another root without a global extension leak', () => {
+  const { telemetry } = setup()
+  context.start(() => telemetry.dispose())
+  const before = [...EXTENSIONS]
+  assert.throws(
+    () => telemetry.extend(withActionTracing()),
+    /active telemetry scope/,
+  )
+  notify()
+  assert.deepEqual(EXTENSIONS, before)
+  assert.equal('actions' in telemetry, false)
+})
+
+test('automatic action tracing rejects disposal during control construction', () => {
+  const { telemetry } = setup()
+  const disposeDuringConstruction = (target: AtomLike) => {
+    if (target.name === `${telemetry.name}.actions`) telemetry.dispose()
+    return target
+  }
+  EXTENSIONS.push(disposeDuringConstruction)
+  const before = [...EXTENSIONS]
+  try {
+    assert.throws(
+      () => telemetry.extend(withActionTracing()),
+      /active telemetry scope/,
+    )
+    notify()
+    assert.deepEqual(EXTENSIONS, before)
+    assert.equal('actions' in telemetry, false)
+  } finally {
+    EXTENSIONS.splice(EXTENSIONS.indexOf(disposeDuringConstruction), 1)
+  }
+})
+
+test('automatic action tracing removes its global extension on disposal', () => {
+  const before = [...EXTENSIONS]
+  const { telemetry } = setup()
+  telemetry.extend(withActionTracing())
+  assert.equal(EXTENSIONS.length, before.length + 1)
+  telemetry.dispose()
+  notify()
+  assert.deepEqual(EXTENSIONS, before)
+})
+
 test('explicit action configuration replaces automatic capture without adding a second span', () => {
   const local = reatomRecordSink()
   const t = reatomTelemetry({
@@ -378,7 +507,7 @@ test('derived action promises preserve custom own properties and rejection ident
   )
   const followed = work()
   assert.equal(followed.requestId, 'request-1')
-  await assert.rejects(followed, (received) => received === error)
+  await assert.rejects(followed, (received: unknown) => received === error)
   telemetry.dispose()
 })
 
@@ -393,7 +522,8 @@ test('automatic installation and invocation stay in the owning root', () => {
     local()
     run(other)
     assert.equal(records.length, 1)
-    assert.equal(records[0].type === 'span' && records[0].name, 'local')
+    const [record] = records
+    assert.equal(record?.type === 'span' && record.name, 'local')
   } finally {
     run(telemetry.dispose)
   }

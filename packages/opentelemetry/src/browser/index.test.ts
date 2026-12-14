@@ -1,8 +1,9 @@
 import { action, context } from '@reatom/core'
 import { afterEach, beforeEach, expect, test } from 'vitest'
-import { reatomOpentelemetry, type BrowserTelemetry } from './index.ts'
+
 import { withAttributes } from '../attributes/index.ts'
 import { withOTLP } from '../otlp/index.ts'
+import { type BrowserTelemetry, reatomOpentelemetry } from './index.ts'
 
 const instances: BrowserTelemetry[] = []
 beforeEach(() => context.reset())
@@ -45,6 +46,45 @@ test('browser entry only captures explicit operations and keeps owned local reco
     active: 0,
     captured: 1,
     retained: 1,
+  })
+})
+
+test('standalone spans start independent traces across roots and reused snapshots', () => {
+  const instance = create()
+  const snapshot = instance.snapshot()
+  const captureRoot = () => {
+    const operation = instance.startSpan({ name: 'standalone' })!
+    operation.finish()
+    const record = instance.records().at(-1)
+    expect(record?.type === 'span' && record.parentSpanId).toBeUndefined()
+    return operation.context.traceId
+  }
+  const first = context.start(captureRoot)
+  const second = context.start(captureRoot)
+  const traces = new Set([first, second])
+  for (let i = 0; i < 2; i++) {
+    const operation = instance.startSpan({ name: 'snapshot', snapshot })!
+    operation.finish()
+    traces.add(operation.context.traceId)
+  }
+  expect(traces.size).toBe(4)
+  for (const record of instance.records()) {
+    expect(record.type === 'span' && record.parentSpanId).toBeUndefined()
+  }
+})
+
+test('snapshots retain the actual ambient parent after its scope ends', () => {
+  const instance = create()
+  const parent = instance.startSpan({ name: 'parent' })!
+  const snapshot = instance.traceVar.run(parent.context, () =>
+    instance.snapshot(),
+  )
+  parent.finish()
+  const child = instance.startSpan({ name: 'child', snapshot })!
+  child.finish()
+  expect(instance.records().at(-1)).toMatchObject({
+    traceId: parent.context.traceId,
+    parentSpanId: parent.context.spanId,
   })
 })
 
@@ -141,10 +181,10 @@ test('invalid manual definitions fail at the public boundary', () => {
   expect(instance.stats().active).toBe(0)
 })
 
-test('duplicate instance names dispose their predecessor without installing automatic tracing', () => {
+test('explicit same-name replacement disposes the predecessor without installing automatic tracing', () => {
   const first = create()
   first.startSpan({ name: 'unfinished' })
-  const second = create()
+  const second = create({ onDuplicate: 'replace' })
   expect(first.disposed()).toBe(true)
   expect(first.stats().active).toBe(0)
   expect(second.disposed()).toBe(false)

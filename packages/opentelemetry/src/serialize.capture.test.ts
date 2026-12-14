@@ -1,11 +1,11 @@
 import { action, atom, computed } from '@reatom/core'
+import { bind, context } from '@reatom/core'
 import { expect, test } from 'vitest'
 
 import { createValueCapture } from './captureValues.ts'
 import { strictValueCapture } from './strict-capture/index.ts'
-import type { OtlpAttrValue } from './toOtlpValue.ts'
 import { parseSpans, reatomTestTelemetry } from './test-helpers.ts'
-import { context, bind } from '@reatom/core'
+import type { OtlpAttrValue } from './toOtlpValue.ts'
 
 const representationBytes = (key: string, value: OtlpAttrValue) =>
   new TextEncoder().encode(JSON.stringify([key, value])).length
@@ -16,6 +16,36 @@ const factories = [
   ['lean', createValueCapture],
   ['strict', strictValueCapture],
 ] as const
+
+test.each(factories)(
+  'preserves promise identity across captures without reading its contents (%s)',
+  (_name, create) => {
+    const first = Promise.resolve(1)
+    const second = Promise.resolve(1)
+    Object.defineProperty(first, 'then', {
+      get() {
+        throw new Error('must not inspect or await a captured promise')
+      },
+    })
+    const marker = create().capture('state', first)
+    expect(marker).toMatch(/^\[Promise#\d+\]$/)
+    expect(create().capture('state', first)).toBe(marker)
+    expect(create().capture('state', second)).not.toBe(marker)
+    expect(create().capture('state', { request: first })).toEqual({
+      request: marker,
+    })
+    expect(create().capture('secret', first)).toBe('[redacted]')
+    expect(create(() => '[hidden]').capture('state', first)).toBe('[hidden]')
+  },
+)
+
+test('lean and strict captures share promise IDs, including subclasses', () => {
+  class Request extends Promise<number> {}
+  const promise = Request.resolve(1)
+  const marker = createValueCapture().capture('state', promise)
+  expect(marker).toMatch(/^\[Promise#\d+\]$/)
+  expect(strictValueCapture().capture('state', promise)).toBe(marker)
+})
 
 test.each(factories)(
   'labels actions and computed atoms without calling them (%s)',
@@ -426,6 +456,56 @@ test('valueCapture: strictValueCapture opts the instance into Map and jwt encodi
     expect(payload).toContain('@map')
     expect(payload).toContain('[jwt]')
     expect(payload).not.toContain(JWT)
+  } finally {
+    otel.dispose()
+  }
+})
+
+test.each(factories)(
+  'masks API keys while retaining useful values (%s)',
+  (_, create) => {
+    const fields = ['apiKey', 'API_KEY', 'x-api-key', 'apikey', 'api.key']
+    const value = Object.fromEntries(
+      fields.map((key) => [key, 'never-collect']),
+    )
+    expect(create().capture('payload', { ...value, count: 1 })).toEqual({
+      ...Object.fromEntries(fields.map((key) => [key, '[redacted]'])),
+      count: 1,
+    })
+    expect(
+      create(undefined, { names: ['billing.setApiKey'] }).capture(
+        'payload',
+        'never-collect',
+      ),
+    ).toBe('[redacted]')
+    expect(create().capture('params', ['never-collect'], ['apiKey'])).toEqual([
+      '[redacted]',
+    ])
+  },
+)
+
+test('default automatic capture masks API keys before local retention and export', async () => {
+  const bodies: string[] = []
+  const otel = reatomTestTelemetry({
+    name: 'key-masking',
+    endpoint: 'https://collector.invalid',
+    keepRecords: true,
+    fetch: async (_, init) => {
+      bodies.push(String(init?.body))
+      return new Response('{}')
+    },
+  })
+  try {
+    action(
+      (value: object) => value,
+      'save',
+    )({ apiKey: 'never-collect', plan: 'starter' })
+    await otel.flush()
+    for (const data of [JSON.stringify(otel.records()), bodies.join('')]) {
+      expect(data).toContain('starter')
+      expect(data).toContain('[redacted]')
+      expect(data.includes('never-collect')).toBe(false)
+    }
   } finally {
     otel.dispose()
   }

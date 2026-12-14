@@ -1,24 +1,29 @@
 import {
+  type Action,
   atom,
   bind,
-  top,
   EXTENSIONS,
   isAction,
   isSkip,
   removeItem,
+  top,
   withActionMiddleware,
   withCallHook,
-  type Action,
 } from '@reatom/core'
+
+import { type ActionObserver, followAction } from '../followAction.ts'
 import { isInternalUnit } from '../internalName.ts'
-import { isObserving, observe } from '../observation.ts'
-import { copyOwnPromiseProperties } from '../copyOwnPromiseProperties.ts'
-import type { Telemetry } from '../kernel/reatomTelemetry.ts'
 import {
   attributes,
   ownAttributes,
   type PreparedAttributes,
 } from '../kernel/attributes.ts'
+import {
+  actionObservers,
+  isTelemetryDisposed,
+  type Telemetry,
+} from '../kernel/reatomTelemetry.ts'
+import { isObserving, observe } from '../observation.ts'
 
 /**
  * Capture is explicit, runs only after admission, and must return an owned
@@ -92,40 +97,14 @@ const actionSpans =
           throw error
         }
         if (result instanceof Promise) {
-          let resolve!: (value: unknown) => void
-          let reject!: (error: unknown) => void
-          const followed = new Promise((yes, no) => {
-            resolve = yes
-            reject = no
-          })
-          const attached = observe(() => {
-            const chained = result.then(
-              (value) => {
-                try {
-                  complete(value, false)
-                } finally {
-                  resolve(value)
-                }
-              },
-              (error) => {
-                try {
-                  complete(error, true)
-                } finally {
-                  reject(error)
-                }
-              },
-            )
-            chained.catch(() => {})
-            return true
-          })
-          if (attached) {
-            observe(() => copyOwnPromiseProperties(result, followed))
-            return followed
-          }
-          // A hostile .then can attach handlers and then throw. Its late result
-          // must neither inspect user values nor create an unhandled rejection.
+          const observer: ActionObserver = {}
+          if (span.isRecording()) {
+            observer.complete = complete
+            actionObservers.set(span.context, observer)
+          } else span.cancel()
+          const followed = followAction(result, observer)
+          if (followed) return followed
           span.cancel()
-          followed.catch(() => {})
           return result
         }
         complete(result, false)
@@ -144,10 +123,17 @@ export const withActionSpans = (otel: Telemetry, capture?: ActionCapture) =>
  */
 export const withActionTracing =
   (capture?: ActionCapture) => (otel: Telemetry) => {
+    const assertActive = () => {
+      if (isTelemetryDisposed(otel))
+        throw new Error('Action tracing requires an active telemetry scope')
+    }
+    assertActive()
     if ('actions' in otel)
       throw new Error('Action tracing is already installed')
     const root = top().root
     const enabled = atom(true, `${otel.name}.actions`)
+    // Global extensions can dispose the owner while constructing the control.
+    assertActive()
     const extension: (typeof EXTENSIONS)[number] = (target) => {
       if (
         top().root === root &&

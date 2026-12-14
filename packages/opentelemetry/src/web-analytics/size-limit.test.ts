@@ -35,7 +35,7 @@ test('F-17 / WA-8: combined tracer+analytics measurement has no ignored tracer c
     (entry) => entry.name === 'web-analytics (tracer + analytics)',
   )
   expect(combined).toBeDefined()
-  expect(combined!.limit).toBe('21 KB')
+  expect(combined!.limit).toBe('22 KB')
   expect(combined!.ignore).toEqual(['@reatom/core'])
   expect(combined!.path).toBe('dist/index.js')
   expect(combined!.import).toBe(

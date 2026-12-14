@@ -1,25 +1,26 @@
-import { EXTENSIONS, isAction, removeItem, type Ext } from '@reatom/core'
-import { createCaptureEngine } from './captureEngine.ts'
+import { type Ext, EXTENSIONS, isAction, removeItem } from '@reatom/core'
+
 import type {
-  ReatomOpentelemetryInput,
   ReatomOpentelemetry,
+  ReatomOpentelemetryInput,
 } from './captureEngine.ts'
-import { createWithOTel } from './withOTel.ts'
-import { createRouteRootMachine } from './roots/route.ts'
-import { isObserving, observe } from './observation.ts'
-import { isInternalUnit } from './internalName.ts'
+import { createCaptureEngine } from './captureEngine.ts'
 import { installLogHooks } from './instanceLogHooks.ts'
+import { isInternalUnit } from './internalName.ts'
+import { isObserving, observe } from './observation.ts'
+import { createRouteRootMachine } from './roots/route.ts'
+import { createWithOTel } from './withOTel.ts'
 export type {
   BrowserTelemetry,
+  CreateTraceOptions,
   ManualSpan,
-  StartSpanOptions,
+  OtelOptions,
   ReatomOpentelemetry,
   ReatomOpentelemetryInput,
-  OtelOptions,
+  StartSpanOptions,
   TraceContext,
-  CreateTraceOptions,
-  ValueCaptureFactory,
   ValueCaptureContext,
+  ValueCaptureFactory,
 } from './captureEngine.ts'
 export { internalsOf } from './instanceInternals.ts'
 
@@ -32,10 +33,10 @@ export const reatomOpentelemetry = (
     createTracing: (options) => (tracing = createWithOTel(options)),
     createRoutes: createRouteRootMachine,
     onLogInstance: installLogHooks,
-    installGlobal(tracing, runtimeOptions) {
-      if (input.skipGlobalExtension === true) return () => {}
+    installGlobal(tracing, runtimeOptions, inScope) {
       const globalExt: Ext = (target) => {
         if (
+          !inScope() ||
           isObserving() ||
           target.name === 'LOG' ||
           target.name === 'LOG.label' ||

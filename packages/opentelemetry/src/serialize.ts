@@ -1,5 +1,6 @@
-import type { OtlpAttrValue } from './toOtlpValue.ts'
 import { nonFiniteString } from './nonFiniteString.ts'
+import { promiseMarker } from './promiseMarker.ts'
+import type { OtlpAttrValue } from './toOtlpValue.ts'
 
 export type CaptureValuesOptions =
   false | { redact?: (key: string, value: unknown) => unknown }
@@ -32,8 +33,8 @@ const INT64_MIN = -(1n << 63n)
 const INT64_MAX = (1n << 63n) - 1n
 const TRUNCATED = '[Truncated]'
 const REDACTED = '[redacted]'
-const SENSITIVE_KEY =
-  /pass(word)?|secret|token|auth|cookie|session|crypto|card|cvv|iban|ssn/i
+export const SENSITIVE_KEY =
+  /pass(word)?|secret|token|auth|cookie|session|crypto|card|cvv|iban|ssn|api[-_. ]?key/i
 const CONTACT_TOKEN = /^(?:e-?mail|emails?|phones?|mobile)$/i
 const AUTHOR_SEGMENT = /^author(?!i)/i
 
@@ -50,7 +51,7 @@ const nameSegments = (name: string): string[] =>
  * regex.
  */
 export const isSensitiveName = (name: string): boolean => {
-  if (CONTACT_TOKEN.test(name)) return true
+  if (CONTACT_TOKEN.test(name) || /api[-_. ]?key/i.test(name)) return true
   for (const segment of nameSegments(name)) {
     if (CONTACT_TOKEN.test(segment)) return true
     if (AUTHOR_SEGMENT.test(segment)) continue
@@ -146,9 +147,10 @@ const sliceString = (text: string): string => {
 /**
  * Lean session that shares a traversal and approximate size budget across
  * params and payload. Class instances including Map, Set, Date and URL become a
- * constructor-name marker; they are not walked. Pass `strictValueCapture` from
- * `@reatom/opentelemetry` for PII scrubbing, URL/Date formatting, Map/Set
- * encoding and byte-exact budgets.
+ * constructor-name marker; they are not walked. Promises use a stable
+ * `[Promise#N]` reference marker across capture sessions. Pass
+ * `strictValueCapture` from `@reatom/opentelemetry` for PII scrubbing, URL/Date
+ * formatting, Map/Set encoding and byte-exact budgets.
  */
 export const createValueCapture: ValueCaptureFactory = (redact, context) => {
   let bytes = MAX_BYTES
@@ -238,6 +240,7 @@ export const createValueCapture: ValueCaptureFactory = (redact, context) => {
 
     if (ancestors.has(value)) return '[Circular]'
     if (depth >= MAX_DEPTH) return TRUNCATED
+    if (value instanceof Promise) return emitString(promiseMarker(value))
     const array = Array.isArray(value)
     if (!array) {
       const prototype: unknown = Object.getPrototypeOf(value)

@@ -1,6 +1,6 @@
-import type { BrowserTelemetry } from './captureEngine.ts'
-import type { TraceContext } from './captureEngine.ts'
+import type { BrowserTelemetry, TraceContext } from './captureEngine.ts'
 export type InstanceInternals = {
+  registerLocalTrace(traceId: string, sampled: boolean): void
   recordedExceptions: WeakSet<object>
   rateLimitDrops: { count: number }
   invalidateStats(): void

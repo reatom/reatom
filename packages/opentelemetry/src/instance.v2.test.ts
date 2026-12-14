@@ -282,13 +282,17 @@ test('F-01: creating an instance without window does not crash', async () => {
   }
 })
 
-test('F-07: a duplicate live name warns once in dev naming both creation sites', async () => {
+test('F-07: explicit replacement warns once in dev naming both creation sites', async () => {
   await withWarnSpy((warn) => {
     function createFirstLiveAppInstance() {
       return start({ name: 'app', serviceName: 'first-site' })
     }
     function createSecondLiveAppInstance() {
-      return start({ name: 'app', serviceName: 'second-site' })
+      return start({
+        name: 'app',
+        serviceName: 'second-site',
+        onDuplicate: 'replace',
+      })
     }
 
     const first = createFirstLiveAppInstance()

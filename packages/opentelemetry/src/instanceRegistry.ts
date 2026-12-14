@@ -12,29 +12,43 @@ export type LogEmission = {
 
 export type RegisteredInstance = {
   name: string
+  owner?: object
   creationSite: Error
   dispose: () => void
   emitLog?: (emission: LogEmission) => void
 }
 
+const ROOTS = Symbol.for('reatom.opentelemetry.rootInstances')
+type Registry = Map<string, RegisteredInstance>
+
 type RegistryHolder = typeof globalThis & {
+  [ROOTS]?: WeakMap<object, Registry>
   [OTEL_INSTANCES_KEY]?: Map<string, RegisteredInstance>
 }
 
-export const getInstanceRegistry = (): Map<string, RegisteredInstance> => {
+export const rootInstances = (root: object) =>
+  (globalThis as RegistryHolder)[ROOTS]?.get(root)
+
+export const getInstanceRegistry = (owner?: object): Registry => {
   const holder = globalThis as RegistryHolder
-  let registry = holder[OTEL_INSTANCES_KEY]
-  if (!registry) {
-    registry = new Map()
-    holder[OTEL_INSTANCES_KEY] = registry
+  if (owner) {
+    const roots = (holder[ROOTS] ??= new WeakMap())
+    let registry = roots.get(owner)
+    if (!registry) roots.set(owner, (registry = new Map()))
+    return registry
   }
-  return registry
+  return (holder[OTEL_INSTANCES_KEY] ??= new Map())
 }
 
-export const registerInstance = (entry: RegisteredInstance) => {
-  const registry = getInstanceRegistry()
+export const registerInstance = (
+  entry: RegisteredInstance,
+  onDuplicate: 'throw' | 'replace' = 'throw',
+) => {
+  const registry = getInstanceRegistry(entry.owner)
   const existing = registry.get(entry.name)
   if (existing) {
+    if (onDuplicate !== 'replace')
+      throw new Error(`${OTEL}duplicate instance "${entry.name}"`)
     if (isDevelopment()) {
       console.warn(
         `${OTEL}duplicate instance "${entry.name}"`,
@@ -48,6 +62,6 @@ export const registerInstance = (entry: RegisteredInstance) => {
 }
 
 export const unregisterInstance = (entry: RegisteredInstance) => {
-  const registry = getInstanceRegistry()
+  const registry = getInstanceRegistry(entry.owner)
   if (registry.get(entry.name) === entry) registry.delete(entry.name)
 }

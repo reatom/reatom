@@ -162,16 +162,19 @@ test('does not retry a non-network throw (e.g., plain Error)', async () => {
   expect(sleep).not.toHaveBeenCalled()
 })
 
-test.each([429, 502, 503, 504])('retries on %i', async (status: number) => {
-  const send = vi
-    .fn()
-    .mockResolvedValueOnce(new Response(null, { status }))
-    .mockResolvedValueOnce(OK())
-  const { sleep } = makeSleep()
-  const response = await retryWithBackoff({ send, sleep })
-  expect(response.status).toBe(200)
-  expect(send).toHaveBeenCalledTimes(2)
-})
+test.each([408, 429, 502, 503, 504])(
+  'retries on %i',
+  async (status: number) => {
+    const send = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(null, { status }))
+      .mockResolvedValueOnce(OK())
+    const { sleep } = makeSleep()
+    const response = await retryWithBackoff({ send, sleep })
+    expect(response.status).toBe(200)
+    expect(send).toHaveBeenCalledTimes(2)
+  },
+)
 
 test('throws synchronously if signal is already aborted, no send calls', async () => {
   const controller = new AbortController()

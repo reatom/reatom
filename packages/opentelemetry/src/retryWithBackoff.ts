@@ -2,6 +2,7 @@ import { isAbort, random } from '@reatom/core'
 
 export interface RetryWithBackoffInput {
   send: () => Promise<Response>
+  canDeliver?: () => boolean
   retryableStatuses?: ReadonlySet<number>
   maxRetries?: number
   baseDelayMs?: number
@@ -20,7 +21,7 @@ export class ExportTimeoutError extends Error {
   }
 }
 
-const RETRYABLE_STATUS = new Set([429, 502, 503, 504])
+const RETRYABLE_STATUS = new Set([408, 429, 502, 503, 504])
 
 /**
  * Parses a `Retry-After` header (delta-seconds or HTTP-date) into milliseconds.
@@ -84,6 +85,7 @@ const wait = (
 /** Retry network failures and throttling, releasing each discarded body first. */
 export const retryWithBackoff = async ({
   send,
+  canDeliver,
   maxRetries = 3,
   retryableStatuses = RETRYABLE_STATUS,
   baseDelayMs = 1000,
@@ -97,6 +99,8 @@ export const retryWithBackoff = async ({
     signal?.throwIfAborted()
     if (deadline !== undefined && now() >= deadline)
       throw new ExportTimeoutError()
+    if (canDeliver && !canDeliver())
+      throw new DOMException('Delivery consent withdrawn', 'AbortError')
     let response: Response | undefined
     try {
       response = await send()

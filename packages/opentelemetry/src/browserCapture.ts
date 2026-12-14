@@ -1,17 +1,19 @@
-import { bind } from '@reatom/core'
-/** Private bridge shared by opt-in browser connectors. Never exported by root. */
+import { type AtomLike, bind, top, withMiddleware } from '@reatom/core'
+
+import type { SpanKind } from './buildSpan.ts'
 import type { BrowserTelemetry } from './captureEngine.ts'
 import { OTEL } from './diag.ts'
-import type { SpanContext } from './traceContext.ts'
 import type { OtlpAttrValue } from './toOtlpValue.ts'
-import type { SpanKind } from './buildSpan.ts'
+import type { SpanContext } from './traceContext.ts'
 export type CaptureSnapshot = {
   context: SpanContext
   attributes: Record<string, OtlpAttrValue>
   resourceAttributes?: Record<string, OtlpAttrValue>
 }
+/** Private bridge shared by opt-in browser connectors. Never exported by root. */
 export type BrowserCapture = {
   preflightConsent(): void
+  diagnosticsChanged(granted: boolean): void
   attach(cleanup: () => void, key?: string): () => void
   isTransportUrl(url: string): boolean
   enabled(signal: 'logs' | 'traces'): boolean
@@ -112,11 +114,7 @@ export const effectiveConsentOf = (
 ): Record<string, boolean> | undefined => {
   const read = consentReaders.get(otel)
   if (!read) return otel().consent
-  try {
-    return read()
-  } catch {
-    return { diagnostics: false, analytics: false }
-  }
+  return read()
 }
 export const preflightConsent = (otel: BrowserTelemetry): void => {
   const capture = browserCaptureOf(otel)
@@ -125,37 +123,75 @@ export const preflightConsent = (otel: BrowserTelemetry): void => {
   if (consentReaders.has(otel))
     throw new Error(OTEL + 'consent is already bound')
 }
-export const bindConsent = (
+// Subscribers can coalesce withdrawal and regrant. Observe each direct
+// write once per source, even inside a transaction. Computing a policy and
+// persisting a form both go through this same binding.
+const policyWrites = new WeakMap<AtomLike, Set<(value: unknown) => void>>()
+const listenersFor = (source: AtomLike) => {
+  const existing = policyWrites.get(source)
+  if (existing) return existing
+  const listeners = new Set<(value: unknown) => void>()
+  source.extend(
+    withMiddleware(() => (next, ...params) => {
+      const value = next(...params)
+      if (params.length) for (const listener of listeners) listener(value)
+      return value
+    }),
+  )
+  policyWrites.set(source, listeners)
+  return listeners
+}
+
+export const bindConsent = <State>(
   otel: BrowserTelemetry,
-  read: () => Record<string, boolean> | undefined,
-  subscribe?: (notify: () => void) => () => void,
-): (() => void) => {
+  source: AtomLike<State>,
+  project: (state: State) => Record<string, boolean>,
+): void => {
   preflightConsent(otel)
-  const bound = bind(read)
+  const owner = top().root
+  let granted = false
+  const read = (get: () => State) => {
+    let consent
+    try {
+      consent = project(get())
+    } catch {
+      consent = { diagnostics: false, analytics: false }
+    }
+    const next = consent.diagnostics !== false
+    if (granted !== next) {
+      granted = next
+      browserCaptureOf(otel)!.diagnosticsChanged(granted)
+    }
+    return consent
+  }
+  const bound = bind(() => read(source))
+  const listeners = listenersFor(source)
+  const onWrite = (value: unknown) => {
+    if (top().root === owner) read(() => value as State)
+  }
   consentReaders.set(otel, bound)
+  let active = true
   const notify = bind(() => {
-    const consent = effectiveConsentOf(otel)
+    if (!active) return
+    const consent = bound()
     otel.set((current) => ({ ...current, consent }))
   })
   let stop: (() => void) | undefined
-  let active = true
   const cleanup = () => {
     if (!active) return
     active = false
+    listeners.delete(onWrite)
     stop?.()
-    if (consentReaders.get(otel) === bound) consentReaders.delete(otel)
+    consentReaders.delete(otel)
   }
   try {
+    listeners.add(onWrite)
     notify()
-    stop = subscribe?.(notify)
+    stop = source.subscribe(notify, notify)
+    browserCaptureOf(otel)!.attach(cleanup)
   } catch (error) {
     cleanup()
     throw error
-  }
-  const detach = browserCaptureOf(otel)!.attach(cleanup)
-  return () => {
-    cleanup()
-    detach()
   }
 }
 

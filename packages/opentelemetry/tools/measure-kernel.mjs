@@ -51,6 +51,8 @@ try {
     for (const [entry, contents] of Object.entries(entries)) {
       const result = await build({
         absWorkingDir: repo,
+        // The archived baseline lives outside the workspace dependency tree.
+        nodePaths: [join(pkg, 'node_modules')],
         stdin: { contents, resolveDir: repo, loader: 'ts' },
         bundle: true,
         minify: true,

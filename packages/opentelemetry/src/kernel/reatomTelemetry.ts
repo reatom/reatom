@@ -1,16 +1,22 @@
 import { action, atom, bind, variable } from '@reatom/core'
-import { observe } from '../observation.ts'
-import { createChildContext, type SpanContext } from '../traceContext.ts'
-import { formatTraceparent } from '../traceparent.ts'
-import type { CapturedRecord } from '../records.ts'
-import type { DropReason } from '../createBatchQueue.ts'
 
+import type { DropReason } from '../createBatchQueue.ts'
+import type { ActionObserver } from '../followAction.ts'
+import { observe } from '../observation.ts'
+import type { CapturedRecord } from '../records.ts'
 import {
+  createChildContext,
+  normalizeParent,
+  type SpanContext,
+} from '../traceContext.ts'
+import { formatTraceparent } from '../traceparent.ts'
+import {
+  type Attributes,
   attributes,
   ownAttributes,
-  type Attributes,
   type PreparedAttributes,
 } from './attributes.ts'
+import { createCapturePool } from './capturePool.ts'
 export interface TelemetryReservation {
   commit(record: CapturedRecord): void
   cancel?(reason: DropReason): void
@@ -28,6 +34,14 @@ export interface TelemetryInput {
   maxActive?: number
   scopeVersion?: string
 }
+// Only asynchronous action spans need a detachable completion callback.
+export const actionObservers = new WeakMap<object, ActionObserver>()
+const disposedTelemetries = new WeakSet<object>()
+
+/** Private lifecycle gate for extensions; disposal is shared across roots. */
+export const isTelemetryDisposed = (telemetry: Telemetry): boolean =>
+  disposedTelemetries.has(telemetry)
+
 /** One explicitly owned capture scope. The instance owns its supplied sink. */
 export const reatomTelemetry = (input: TelemetryInput) => {
   const { name, sink, maxActive = 1000 } = input
@@ -48,47 +62,48 @@ export const reatomTelemetry = (input: TelemetryInput) => {
   const traceVar = variable<{ traceId: string; spanId: string }>(
     `otel.${name}.trace`,
   )
-  const leases = new Set<(reason?: DropReason) => void>()
-  let activeSpans = 0
+  const pool = createCapturePool(maxActive)
   let disposed = false
   const state = atom(true, `otel.${name}.enabled`)
   const currentTrace = () => observe(() => traceVar.get())
   const reserve = (kind: 'span' | 'log') => {
-    if (disposed || !state() || (kind === 'span' && activeSpans >= maxActive))
-      return
-    const ticket = observe(() => sink.reserve(kind))
-    if (!ticket) return
-    if (disposed || !state()) {
-      observe(() => ticket.cancel?.(disposed ? 'disposed' : 'consent'))
-      observe(() => ticket.release())
-      return
-    }
-    if (kind === 'span') activeSpans++
+    if (disposed || !state()) return
+    let ticket: TelemetryReservation | undefined
     let released = false
-    const enabled = bind(() => !disposed && state())
-    const release = (reason?: DropReason) => {
-      if (released) return
+    let tracked: object | undefined
+    const settle = (reason?: DropReason) => {
       released = true
-      leases.delete(release)
-      if (kind === 'span') activeSpans--
-      try {
-        if (reason) observe(() => ticket.cancel?.(reason))
-      } finally {
-        observe(() => ticket.release())
+      if (tracked) {
+        const observer = actionObservers.get(tracked)
+        if (observer) observer.complete = undefined
       }
+      if (reason) observe(() => ticket?.cancel?.(reason))
+      observe(() => ticket?.release())
     }
-    leases.add(release)
+    // Reserve before calling a sink that may synchronously start another span.
+    const release = pool.claim(kind === 'span', settle)
+    if (!release) return
+    ticket = observe(() => sink.reserve(kind))
+    if (!ticket) return release()
+    // A reentrant sink may have disposed the pool before returning its ticket.
+    if (disposed) return settle('disposed')
+    if (!state()) return release('consent')
+    const enabled = bind(() => !released && !disposed && state())
+    const admitted = ticket
     return {
       commit(record: CapturedRecord) {
         if (released) return
         try {
-          if (enabled()) ticket.commit(record)
-          else ticket.cancel?.('consent')
+          if (enabled()) admitted.commit(record)
+          else admitted.cancel?.('consent')
         } finally {
           release()
         }
       },
       enabled,
+      track(context: object) {
+        tracked = context
+      },
       cancel: release,
       release,
     }
@@ -129,21 +144,10 @@ export const reatomTelemetry = (input: TelemetryInput) => {
         )
           throw new TypeError('invalid span time')
         const parent = options.parent ?? currentTrace()
-        if (
-          parent &&
-          (!/^[a-f0-9]{32}$/i.test(parent.traceId) ||
-            /^0+$/.test(parent.traceId) ||
-            !/^[a-f0-9]{16}$/i.test(parent.spanId) ||
-            /^0+$/.test(parent.spanId))
-        )
-          throw new TypeError('invalid parent')
-        const ownedParent =
-          parent &&
-          Object.freeze({
-            traceId: parent.traceId.toLowerCase(),
-            spanId: parent.spanId.toLowerCase(),
-          })
+        const ownedParent = parent && normalizeParent(parent)
+        if (parent && !ownedParent) throw new TypeError('invalid parent')
         const context = createChildContext(ownedParent)
+        ticket.track(context)
         const clockBase = Date.now(),
           startClock = performance.now()
         const startTimeMs = options.startTimeMs ?? clockBase
@@ -253,7 +257,8 @@ export const reatomTelemetry = (input: TelemetryInput) => {
   const dispose = action(() => {
     if (disposed) return
     disposed = true
-    for (const release of [...leases]) release('disposed')
+    disposedTelemetries.add(state)
+    pool.dispose()
     observe(() => sink.dispose?.())
   }, `otel.${name}.dispose`)
   return state.extend(() => ({

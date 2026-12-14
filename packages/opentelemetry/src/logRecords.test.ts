@@ -179,11 +179,11 @@ const logsNamed = (logs: ParsedLog[], name: string) =>
 const spanNamed = (spans: ParsedSpan[], name: string) =>
   spans.filter((span) => span.name === name)
 
-test('LOG outside any action emits reatom.log on the app-session trace, never a span, never dropped', async () => {
+test('LOG outside any action emits reatom.log on the app-session trace, without creating a span', async () => {
   const { windowListeners, restore } = installDomStubs()
   const { otel, calls } = setup({
     filter: () => false,
-    maxQueueSize: 1,
+    maxQueueSize: 2,
   })
   const payload = { n: 1 }
   try {

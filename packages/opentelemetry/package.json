@@ -24,7 +24,9 @@
     "last 1 year"
   ],
   "scripts": {
-    "prepublishOnly": "pnpm run build && pnpm run test",
+    "prepublishOnly": "pnpm run test:release",
+    "test:release": "pnpm --filter @reatom/core run build && pnpm run test:package",
+    "test:package": "pnpm run build && pnpm run test && pnpm run test:types && pnpm run test:browser && pnpm run test:e2e:collector:oracle && pnpm run check:bundles && pnpm run size && pnpm run test:pack",
     "build": "tsdown",
     "lint": "eslint .",
     "test": "vitest run",
@@ -36,7 +38,9 @@
     "test:e2e:clickhouse": "node e2e/collector/run-clickhouse.mjs",
     "test:e2e:faro": "node e2e/faro/run.mjs",
     "size": "size-limit --config .size-limit.json",
-    "test:bundles": "pnpm run build && node tools/check-browser-bundles.mjs",
+    "test:bundles": "pnpm run build && pnpm run check:bundles",
+    "check:bundles": "node tools/check-browser-bundles.mjs",
+    "test:pack": "node tools/check-packed-package.mjs",
     "size:example": "node tools/measure-example.mjs"
   },
   "tsdown": {

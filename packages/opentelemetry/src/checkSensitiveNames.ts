@@ -1,26 +1,24 @@
 import {
   addGlobalExtension,
+  type AtomLike,
+  type Ext,
   EXTENSIONS,
   isSkip,
   removeItem,
-  type AtomLike,
-  type Ext,
   type Unsubscribe,
 } from '@reatom/core'
 
+import type { BrowserTelemetry } from './captureEngine.ts'
 import { tracerSignalEnabled } from './consentPolicy.ts'
 import { isDevelopment } from './devWarnings.ts'
 import { OTEL } from './diag.ts'
 import { observe } from './observation.ts'
-import type { BrowserTelemetry } from './captureEngine.ts'
-
-const SENSITIVE_NAME =
-  /pass(word)?|secret|token|auth|cookie|session|crypto|card|cvv|iban|ssn/i
+import { SENSITIVE_KEY } from './serialize.ts'
 
 const toPatterns = (
   patterns: CheckSensitiveNamesOptions['patterns'],
 ): readonly RegExp[] => {
-  if (patterns == null) return [SENSITIVE_NAME]
+  if (patterns == null) return [SENSITIVE_KEY]
   if (patterns instanceof RegExp) return [patterns]
   return patterns
 }

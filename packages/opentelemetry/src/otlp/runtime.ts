@@ -1,34 +1,36 @@
 import {
-  action,
   _enqueue,
+  type Action,
+  action,
+  type Atom,
   atom,
-  computed,
-  reatomObservable,
+  type Computed,
   isAbort,
   onLineAtom,
+  reatomObservable,
   top,
   withMiddleware,
-  type Action,
-  type Atom,
-  type Computed,
 } from '@reatom/core'
+
 import {
   buildExportPayload,
   buildLogsPayload,
   buildResource,
 } from '../buildExportPayload.ts'
-import { buildSpan, MAX_RECORD_BYTES, type OtlpSpan } from '../buildSpan.ts'
 import { buildLogRecord, type OtlpLogRecord } from '../buildLogRecord.ts'
+import { buildSpan, MAX_RECORD_BYTES, type OtlpSpan } from '../buildSpan.ts'
 import { createBatchQueue, type TelemetryStats } from '../createBatchQueue.ts'
 import { createExportWorker } from '../createExportWorker.ts'
+import { isDevelopment } from '../devWarnings.ts'
+import { INSTANCE_DISPOSED, OTEL, OTLP_ALREADY_INSTALLED } from '../diag.ts'
 import { errorData, exceptionType } from '../errorMetadata.ts'
 import {
   bindExporter,
-  unbindExporter,
-  type DeliveryItem,
   type CaptureHost,
+  type DeliveryItem,
   type ExporterBinding,
   type ExportTarget,
+  unbindExporter,
 } from '../exporter.ts'
 import { flushWithBeacon } from '../flushWithBeacon.ts'
 import { hexFromBytes } from '../hexFromBytes.ts'
@@ -36,13 +38,14 @@ import { internalName } from '../internalName.ts'
 import { isObserving, observe, suppressTracing } from '../observation.ts'
 import { readExportResponse } from '../parseExportResponse.ts'
 import { resolveQueueOptions } from '../queueOptions.ts'
+import { reatomReadonlyView } from '../readonlyView.ts'
 import {
   retryWithBackoff,
   type RetryWithBackoffInput,
 } from '../retryWithBackoff.ts'
 import {
-  selectUnloadBatch,
   selectLogsUnloadBatch,
+  selectUnloadBatch,
 } from '../selectUnloadBatch.ts'
 import {
   sendSignal,
@@ -50,10 +53,8 @@ import {
   type TransportBatch,
   type TransportResult,
 } from '../sendTraces.ts'
-import { toOtlpBytesValue, type OtlpAttrValue } from '../toOtlpValue.ts'
+import { type OtlpAttrValue, toOtlpBytesValue } from '../toOtlpValue.ts'
 import { availableUnloadBytes, reserveUnloadBytes } from '../unloadBudget.ts'
-import { isDevelopment } from '../devWarnings.ts'
-import { INSTANCE_DISPOSED, OTEL, OTLP_ALREADY_INSTALLED } from '../diag.ts'
 
 export interface OTLPOptions {
   endpoint: string | null
@@ -248,6 +249,7 @@ export const createOTLP = (
             ...(next.keepalive && { maxRetries: 0 }),
             signal: next.abort,
             deadline: next.deadline,
+            canDeliver: next.canDeliver,
             send: () =>
               sendSignal({
                 endpoint,
@@ -264,7 +266,11 @@ export const createOTLP = (
             await response.body?.cancel()
             throw new Error(`HTTP ${response.status}`)
           }
-          const outcome = await readExportResponse(response, next.itemCount)
+          const outcome = await readExportResponse(
+            response,
+            next.itemCount,
+            next.signal,
+          )
           if (outcome.rejected || outcome.errorMessage)
             observe(() =>
               warnOnce(
@@ -288,9 +294,13 @@ export const createOTLP = (
       const [primary, ...rest] = destinations
       const extraJobs = rest.map((destination, index) =>
         Promise.resolve()
-          .then(() => suppressTracing(() => destination(batch)))
+          .then(() => {
+            batch.abort.throwIfAborted()
+            if (batch.canDeliver && !batch.canDeliver()) return
+            return suppressTracing(() => destination(batch))
+          })
           .then((result) => {
-            if (result.rejected > 0 || result.errorMessage) {
+            if (result && (result.rejected > 0 || result.errorMessage)) {
               observe(() =>
                 warnOnce(
                   `secondary-transport-result:${index}`,
@@ -310,11 +320,12 @@ export const createOTLP = (
             return { accepted: 0, rejected: batch.itemCount }
           }),
       )
-      const results = await Promise.all([
-        suppressTracing(() => primary!(batch)),
-        ...extraJobs,
-      ])
-      return results[0]!
+      try {
+        return await suppressTracing(() => primary!(batch))
+      } finally {
+        // The worker owns the abort signal and lease until every destination settles.
+        if (extraJobs.length) await Promise.allSettled(extraJobs)
+      }
     },
     internalName(name, 'transport'),
   )
@@ -473,6 +484,7 @@ export const createOTLP = (
           keepalive,
           abort: signal,
           itemCount: keptCount,
+          canDeliver: () => allowed.every(host.canDeliver),
           deadline,
         })
         return {
@@ -519,7 +531,6 @@ export const createOTLP = (
   })
   const logsQueue = createBatchQueue<DeliveryItem>({
     ...queueOptions,
-    maxQueueSize: Math.max(queueOptions.maxQueueSize, 1000),
     onChange: invalidateStats,
     pauseWhile: isOffline,
     onError: logExportError,
@@ -770,18 +781,6 @@ export const createOTLP = (
         traces.transportQuarantined || logs.transportQuarantined,
     })
   }
-  const stats = computed(
-    () => state(),
-    internalName(name, 'otlp', 'stats'),
-  ).extend(
-    withMiddleware(
-      () => (next) => {
-        const current = state()
-        next()
-        return current
-      },
-      'read',
-    ),
-  )
+  const stats = reatomReadonlyView(state, internalName(name, 'otlp', 'stats'))
   return { otlp: otlp.extend(() => ({ stats, transport })) }
 }

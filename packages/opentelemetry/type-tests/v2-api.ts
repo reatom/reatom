@@ -1,5 +1,5 @@
 /** Required construction fields and trace-context narrowing remain stable. */
-import { reatomOpentelemetry } from '../src/reatomOpentelemetry.ts'
+import { reatomOpentelemetry, runWithSpanContext } from '../src/index.ts'
 
 export function v2Construction() {
   return reatomOpentelemetry({
@@ -38,4 +38,30 @@ export function guardedTraceparent(header: string | null) {
   const otel = v2Construction()
   const remote = otel.parseTraceparent(header)
   if (remote) otel.traceVar.set(remote)
+}
+
+export function externalTracing(
+  parent:
+    | {
+        traceId: string
+        spanId: string
+        traceFlags: number
+        isRemote?: boolean
+      }
+    | undefined,
+) {
+  const otel = reatomOpentelemetry({
+    name: 'widget',
+    serviceName: 'shop-web',
+    instrumentation: 'root',
+    onDuplicate: 'throw',
+  })
+  const result: Promise<number> = runWithSpanContext(
+    otel,
+    parent,
+    async () => 42,
+  )
+  // @ts-expect-error A trace ID alone cannot identify a parent span.
+  runWithSpanContext(otel, { traceId: 'abc' }, () => 42)
+  return result
 }

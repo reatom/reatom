@@ -1,15 +1,14 @@
 import {
+  type Atom,
   atom,
+  type Ext,
+  type FormAtom,
   reatomForm,
   withLocalStorage,
-  type Atom,
-  type FormAtom,
-  type Ext,
 } from '@reatom/core'
 
 import type { BrowserTelemetry } from '../captureEngine.ts'
-import { assertFeature, preflightConsent, bindConsent } from '../feature.ts'
-import { browserCaptureOf } from '../browserCapture.ts'
+import { assertFeature, bindConsent, preflightConsent } from '../feature.ts'
 import { internalName } from '../internalName.ts'
 
 export const DEFAULT_GDPR_CATEGORIES = {
@@ -40,35 +39,6 @@ export type GdprConsentSnapshot<
 const persistKeyOf = (name: string, persist: boolean | string): string =>
   typeof persist === 'string' ? persist : `reatom.gdpr.${name}`
 
-const booleanRecord = (value: unknown): Record<string, boolean> | undefined => {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return
-  const categories: Record<string, boolean> = {}
-  for (const [key, entry] of Object.entries(value)) {
-    if (typeof entry !== 'boolean') return
-    categories[key] = entry
-  }
-  return categories
-}
-
-const readStoredConsent = (
-  key: string,
-): { submitted: true; categories: Record<string, boolean> } | undefined => {
-  try {
-    const record = withLocalStorage.storageAtom().get({ key })
-    if (!record || record instanceof Promise) return
-    const data = record.data
-    if (!data || typeof data !== 'object' || Array.isArray(data)) return
-    if (!('submitted' in data) || data.submitted !== true) return
-    const categories = booleanRecord(
-      'categories' in data ? data.categories : undefined,
-    )
-    if (!categories) return
-    return { submitted: true, categories }
-  } catch {
-    return
-  }
-}
-
 export interface ReatomGDPROptions<
   Categories extends Record<string, boolean> = GdprCategories,
 > {
@@ -97,29 +67,43 @@ export const reatomGDPR = <
   const name = options.name ?? 'consent'
   const persist = options.persist ?? true
   const persistKey = persist === false ? undefined : persistKeyOf(name, persist)
-  const stored = persistKey ? readStoredConsent(persistKey) : undefined
-  const schema: Record<string, boolean> = {
+  const schema = {
     ...(options.categories ?? DEFAULT_GDPR_CATEGORIES),
+  } as GdprFormState<Categories>
+  type Snapshot = GdprConsentSnapshot<Categories> | null
+  const snapshot = atom<Snapshot>(null, `${name}.snapshot`)
+  if (persistKey) {
+    snapshot.extend(
+      withLocalStorage({
+        key: persistKey,
+        fromSnapshot(data: unknown): Snapshot {
+          if (
+            !data ||
+            typeof data !== 'object' ||
+            !('submitted' in data) ||
+            data.submitted !== true ||
+            !('categories' in data)
+          )
+            return null
+          const stored = data.categories
+          if (!stored || typeof stored !== 'object' || Array.isArray(stored))
+            return null
+          if (Object.values(stored).some((value) => typeof value !== 'boolean'))
+            return null
+          // A new category needs its own grant, even with a checked draft default.
+          const categories = Object.fromEntries(
+            Object.keys(schema).map((key) => [
+              key,
+              Object.hasOwn(stored, key) &&
+                (stored as Record<string, unknown>)[key] === true,
+            ]),
+          ) as GdprFormState<Categories>
+          return { submitted: true, categories }
+        },
+      }),
+    )
   }
-  const stateFrom = (
-    restored: Record<string, boolean> | undefined,
-  ): GdprFormState<Categories> => {
-    const state: Record<string, boolean> = { ...schema }
-    if (restored) {
-      for (const key of Object.keys(state)) {
-        const value = restored[key]
-        if (typeof value === 'boolean') state[key] = value
-      }
-    }
-    return state as GdprFormState<Categories>
-  }
-  const initial = stateFrom(stored?.categories)
-
-  const snapshot = atom<GdprConsentSnapshot<Categories> | null>(
-    stored ? { submitted: true, categories: initial } : null,
-    `${name}.snapshot`,
-  )
-  if (persistKey) snapshot.extend(withLocalStorage(persistKey))
+  const initial = snapshot()?.categories ?? schema
 
   const form = reatomForm(initial, {
     name,
@@ -147,7 +131,7 @@ export const withGDPR =
       : Object.keys(options.categories ?? DEFAULT_GDPR_CATEGORIES)
     const denied = Object.fromEntries(offered.map((key) => [key, false]))
     otel.set((state) => ({ ...state, consent: denied }))
-    const created = shared
+    const gdpr = shared
       ? options
       : reatomGDPR({
           ...options,
@@ -159,12 +143,10 @@ export const withGDPR =
                 ? options.persist
                 : persistKeyOf(options.name ?? 'consent', true),
         })
-    const gdpr = created
-    const unbind = bindConsent(
+    bindConsent(
       otel,
-      () => gdpr.snapshot()?.categories ?? denied,
-      (notify) => gdpr.snapshot.subscribe(() => notify()),
+      gdpr.snapshot,
+      (snapshot) => snapshot?.categories ?? denied,
     )
-    browserCaptureOf(otel)?.attach(unbind, 'gdpr')
     return { gdpr }
   }

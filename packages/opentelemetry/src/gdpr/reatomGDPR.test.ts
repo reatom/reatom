@@ -137,3 +137,36 @@ test('withGDPR() is defaulted reatomGDPR and absent until applied', () => {
     expect(otel.gdpr.fields.marketing()).toBe(false)
   })
 })
+
+test('new categories need a grant on restore and subsequent storage updates', async () => {
+  await context.start(async () => {
+    const persist = `gdpr-schema-${Math.random()}`
+    const previous = reatomGDPR({ persist, categories: { analytics: false } })
+    previous.fields.analytics.change(true)
+    await wrap(previous.submit())
+    const otel = start().extend(
+      withGDPR({
+        persist,
+        categories: { analytics: false, diagnostics: false, marketing: true },
+      }),
+    )
+    expect(otel.gdpr.fields.diagnostics()).toBe(false)
+    expect(otel.gdpr.snapshot()?.categories).toEqual({
+      analytics: true,
+      diagnostics: false,
+      marketing: false,
+    })
+    expect(otel.startSpan({ name: 'before-grant' })).toBeUndefined()
+    otel.gdpr.fields.diagnostics.change(true)
+    await wrap(otel.gdpr.submit())
+    expect(otel().consent?.diagnostics).toBe(true)
+    previous.fields.analytics.change(false)
+    await wrap(previous.submit())
+    expect(otel().consent).toEqual({
+      analytics: false,
+      diagnostics: false,
+      marketing: false,
+    })
+    expect(otel.startSpan({ name: 'after-update' })).toBeUndefined()
+  })
+})

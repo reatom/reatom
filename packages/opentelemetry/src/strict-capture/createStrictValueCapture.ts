@@ -1,7 +1,12 @@
-import type { OtlpAttrValue } from '../toOtlpValue.ts'
 import { nonFiniteString } from '../nonFiniteString.ts'
+import { promiseMarker } from '../promiseMarker.ts'
 import { EMAIL_SCRUB } from '../scrubEmail.ts'
-import { isSensitiveName, type ValueCaptureFactory } from '../serialize.ts'
+import {
+  isSensitiveName,
+  SENSITIVE_KEY,
+  type ValueCaptureFactory,
+} from '../serialize.ts'
+import type { OtlpAttrValue } from '../toOtlpValue.ts'
 
 const MAX_DEPTH = 5
 const MAX_ENTRIES = 100
@@ -11,8 +16,6 @@ const INT64_MIN = -(1n << 63n)
 const INT64_MAX = (1n << 63n) - 1n
 const TRUNCATED = '[Truncated]'
 const REDACTED = '[redacted]'
-const SENSITIVE_KEY =
-  /pass(word)?|secret|token|auth|cookie|session|crypto|card|cvv|iban|ssn/i
 const PHONE_SCRUB = /(?<![\dA-Fa-f])\+?(?:[\s().-]*\d){10,15}(?![\dA-Fa-f])/g
 const JWT_SCRUB = /\beyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]*/g
 const BEARER_SCRUB = /\bBearer\s+\S+/gi
@@ -383,6 +386,13 @@ export const strictValueCapture: ValueCaptureFactory = (redact, context) => {
 
     if (ancestors.has(value)) return '[Circular]'
     if (depth >= MAX_DEPTH) return TRUNCATED
+    if (value instanceof Promise) {
+      // This library-generated identity is not contact data to scrub.
+      const marker = promiseMarker(value)
+      return reserve(Math.max(0, stringBytes(marker) - MARKER_BYTES))
+        ? marker
+        : TRUNCATED
+    }
     const array = Array.isArray(value)
     if (!array) {
       const prototype: unknown = Object.getPrototypeOf(value)

@@ -1,7 +1,7 @@
 import { markTelemetryUrl } from './browserCapture.ts'
 import { suppressTracing } from './observation.ts'
 import { readExportResponse } from './parseExportResponse.ts'
-import { signalUrl, type OtlpHttpSignal } from './tracesUrl.ts'
+import { type OtlpHttpSignal, signalUrl } from './tracesUrl.ts'
 
 export interface SendTracesInput {
   endpoint: string
@@ -87,6 +87,8 @@ export interface TransportBatch {
   abort: AbortSignal
   itemCount: number
   deadline?: number
+  /** Recheck before each new request, including retries of a captured batch. */
+  canDeliver?: () => boolean
 }
 
 export interface TransportResult {
@@ -107,6 +109,8 @@ export const otlpTransport = (input: {
   fetch?: typeof globalThis.fetch
 }): Transport => {
   return async (batch) => {
+    if (batch.canDeliver && !batch.canDeliver())
+      throw new DOMException('Delivery consent withdrawn', 'AbortError')
     const response = await sendSignal({
       endpoint: input.endpoint,
       otlpSignal: batch.signal,
@@ -121,7 +125,11 @@ export const otlpTransport = (input: {
       await response.body?.cancel()
       throw new Error(`HTTP ${response.status}`)
     }
-    const outcome = await readExportResponse(response, batch.itemCount)
+    const outcome = await readExportResponse(
+      response,
+      batch.itemCount,
+      batch.signal,
+    )
     return {
       accepted: outcome.accepted,
       rejected: outcome.rejected,

@@ -88,6 +88,45 @@ test('positive control: active instrumentation observes clocks, capture and expo
   }
 })
 
+test('disposal releases automatic actions even if their promises never settle', () => {
+  const { otel } = setup()
+  try {
+    const pending = action(() => new Promise(() => {}), 'pending')
+    context.start(() => pending())
+    context.start(() => pending())
+    expect(otel.stats().active).toBe(2)
+    otel.dispose()
+    expect(otel.stats().active).toBe(0)
+    expect(otel.records()).toEqual([])
+  } finally {
+    otel.dispose()
+  }
+})
+
+test('revoking one root detaches its pending actions without inspecting late results', async () => {
+  const { otel } = setup({})
+  try {
+    const deferred = Promise.withResolvers<unknown>()
+    const pending = action(() => deferred.promise, 'pending')
+    context.start(() => action(() => new Promise(() => {}), 'other')())
+    const result = context.start(() => {
+      const result = pending()
+      expect(otel.stats().active).toBe(2)
+      otel.set((options) => ({ ...options, consent: { diagnostics: false } }))
+      expect(otel.stats().active).toBe(1)
+      otel.set((options) => ({ ...options, consent: { diagnostics: true } }))
+      return result
+    })
+    const { value, reads } = captureProbe({ secret: 'private' })
+    deferred.resolve(value)
+    expect((await result) === value).toBe(true)
+    expect(reads).toEqual({ ownKeys: 0, descriptors: 0 })
+    expect(otel.stats().active).toBe(1)
+  } finally {
+    otel.dispose()
+  }
+})
+
 test('after dispose: action call and atom.set preserve identity/state with zero clock, capture, export', async () => {
   const { value: payload, reads } = captureProbe({ value: 'secret' })
   let captures = 0

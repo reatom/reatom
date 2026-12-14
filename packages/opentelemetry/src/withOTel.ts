@@ -1,11 +1,8 @@
-import { copyOwnPromiseProperties } from './copyOwnPromiseProperties.ts'
-import { utf8Length } from './utf8Length.ts'
-import type { ObservationSnapshot } from './captureSnapshot.ts'
 import type {
   AtomLike,
   Ext,
-  Frame,
   Fn,
+  Frame,
   GenericExt,
   Variable,
 } from '@reatom/core'
@@ -22,16 +19,16 @@ import {
   withMiddleware,
 } from '@reatom/core'
 
+import { setBounded } from './boundedMap.ts'
 import type { LogRecordInput } from './buildLogRecord.ts'
-import type { LocalValues, LocalValuesMode } from './localValues.ts'
 import type { SpanInput, SpanKind } from './buildSpan.ts'
 import { MAX_RECORD_BYTES, REATOM_NAME_DUP_MAX_UTF8 } from './captureLimits.ts'
+import type { ObservationSnapshot } from './captureSnapshot.ts'
 import {
   type CaptureValuesOptions,
-  type ValueCaptureFactory,
   createValueCapture,
+  type ValueCaptureFactory,
 } from './captureValues.ts'
-import { parameterNames } from './serialize.ts'
 import {
   createCauseStore,
   parseInstanceName,
@@ -41,20 +38,24 @@ import {
   type TracedCause,
 } from './causes.ts'
 import type { Reservation } from './createBatchQueue.ts'
-import { errorData, exceptionType } from './errorMetadata.ts'
-import { setBounded } from './boundedMap.ts'
-import { internalName, isInternalName, isInternalUnit } from './internalName.ts'
-import { isObserving, observe } from './observation.ts'
 import { createContextLossWarner } from './devWarnings.ts'
+import { errorData, exceptionType } from './errorMetadata.ts'
+import { type ActionObserver, followAction } from './followAction.ts'
+import { internalName, isInternalName, isInternalUnit } from './internalName.ts'
+import type { LocalValues, LocalValuesMode } from './localValues.ts'
+import { isObserving, observe } from './observation.ts'
+import type { CapturedValues } from './records.ts'
 import {
   isRouteAtom,
-  routePageLink,
   type OtlpSpanLink,
   type RouteMode,
+  routePageLink,
 } from './roots/route.ts'
-import { createChildContext, type SpanContext } from './traceContext.ts'
+import { parameterNames } from './serialize.ts'
 import type { OtlpAttrValue } from './toOtlpValue.ts'
+import { createChildContext, type SpanContext } from './traceContext.ts'
 import { isUntracedRoot } from './untracedRoots.ts'
+import { utf8Length } from './utf8Length.ts'
 
 export type WithOTelCall = {
   params: readonly unknown[]
@@ -134,7 +135,7 @@ type TracePair = { traceId: string; spanId: string }
 
 export type SpanCommit = SpanInput & {
   links?: OtlpSpanLink[]
-  values?: import('./records.ts').CapturedValues
+  values?: CapturedValues
   /** Stripped before export. The factory stores it beside the local record. */
   local?: LocalValues
 }
@@ -191,15 +192,11 @@ const captureNames = (
 }
 
 export interface CreateWithOTelInput {
+  inScope?: () => boolean
   captureValues?: CaptureValuesOptions | (() => CaptureValuesOptions)
   valueCapture?: ValueCaptureFactory
   /** Consent or another instance policy. Per-target capture cannot override it. */
   captureBlocked?: () => boolean
-  /**
-   * Bumps when tracer logs are held. Update hooks scheduled before the bump are
-   * dropped, including ones still waiting on the frame queue.
-   */
-  logRevision?: () => number
   /** Admission precedes IDs/capture; rejected invocations still carry context. */
   reserveSpan: (
     snapshot?: ObservationSnapshot,
@@ -298,18 +295,27 @@ export const createWithOTel = ({
   spanBudget,
   admit,
   autoUpdates = true,
+  inScope = () => true,
   captureBlocked,
   instanceAttributes,
   instanceMetadata,
   captureSnapshot,
   pinInstanceAttributes,
-  logRevision,
   localValues,
 }: CreateWithOTelInput) => {
   const optionsByTarget = new WeakMap<AtomLike, WithOTelOptions>()
   const recordedExceptions = new WeakSet<object>()
   const causes = createCauseStore()
-  const pendingClosers = new Set<() => void>()
+  type CancelReason = 'disposed' | 'consent'
+  const pendingClosers = new Map<
+    (reason?: CancelReason) => void,
+    object | undefined
+  >()
+  const cancelPending = (reason: CancelReason, root?: object) => {
+    for (const [close, owner] of [...pendingClosers]) {
+      if (!root || owner === root) close(reason)
+    }
+  }
   const attemptsByParent = new Map<string, WeakMap<AtomLike, number>>()
   const noteContextLoss =
     warnContextLoss === undefined
@@ -529,7 +535,9 @@ export const createWithOTel = ({
               return { parent: latest, reason: 'dependency' }
             }
           }
-        } catch {}
+        } catch {
+          // Keep the calling context when dependency inspection fails.
+        }
       }
       return { parent: calling, reason }
     }
@@ -610,7 +618,7 @@ export const createWithOTel = ({
     if (!parent && !links && !root && target) {
       noteContextLoss?.(target, options.name ?? name)
     }
-    const snapshotAtStart = observe(
+    const snapshotAtStart = observe<ObservationSnapshot>(
       () =>
         captureSnapshot?.() ?? {
           attributes: instanceAttributes?.() ?? {},
@@ -844,15 +852,16 @@ export const createWithOTel = ({
       observe(() => reservation.cancel('observation'))
       return
     }
+    let observer: ActionObserver | undefined
     let completed = false
-    let closer: () => void = () => {}
-    const complete = (callback: () => void) => {
+    const complete = (callback: () => void, reason?: CancelReason) => {
       if (completed) return
       completed = true
+      if (observer) observer.complete = undefined
       pendingClosers.delete(closer)
       observe(() => {
-        if (!isActive()) {
-          reservation.cancel('disposed')
+        if (reason || !isActive()) {
+          reservation.cancel(reason ?? 'disposed')
           return
         }
         try {
@@ -862,8 +871,8 @@ export const createWithOTel = ({
         }
       })
     }
-    closer = () => complete(() => span.pending())
-    pendingClosers.add(closer)
+    const closer = (reason?: CancelReason) => complete(span.pending, reason)
+    pendingClosers.set(closer, snapshotAtStart.root)
     const success = (value: unknown) =>
       complete(() => {
         span.success(value)
@@ -885,43 +894,15 @@ export const createWithOTel = ({
           success(result)
           return true
         }
-        let resolveDerived!: (value: unknown) => void
-        let rejectDerived!: (error: unknown) => void
-        derivedPromise = new Promise((resolve, reject) => {
-          resolveDerived = resolve
-          rejectDerived = reject
-        })
-        const chained = result.then(
-          (value: unknown) => {
-            try {
-              success(value)
-            } finally {
-              resolveDerived(value)
-            }
-          },
-          (error: unknown) => {
-            try {
-              failure(error)
-            } finally {
-              rejectDerived(error)
-            }
-          },
-        )
-        chained.catch(() => {})
-        try {
-          copyOwnPromiseProperties(result, derivedPromise)
-        } catch {}
-        return true
+        observer = {}
+        if (!completed) {
+          observer.complete = (value, error) =>
+            error ? failure(value) : success(value)
+        }
+        derivedPromise = followAction(result, observer)
+        return !!derivedPromise
       })
-      // A hostile .then can register a callback and then throw. Close the
-      // finalizer so that a later callback cannot inspect a dropped result.
-      // The private promise is not returned; swallow it so it cannot add a
-      // second unhandled rejection.
-      if (!attached) {
-        complete(() => {})
-        derivedPromise?.catch(() => {})
-        return
-      }
+      if (!attached) complete(() => {})
       return derivedPromise
     }
   }
@@ -934,7 +915,8 @@ export const createWithOTel = ({
     root = false,
     target?: AtomLike,
   ): Result => {
-    if (!isActive() || isObserving() || isUntracedRoot()) return callback()
+    if (!isActive() || !inScope() || isObserving() || isUntracedRoot())
+      return callback()
     if (isInternalName(name) || (target && isInternalUnit(target))) {
       return callback()
     }
@@ -1122,6 +1104,7 @@ export const createWithOTel = ({
       withMiddleware(
         () =>
           function otelUpdate(next: Fn, ...params: unknown[]) {
+            if (!isActive() || !inScope()) return next(...params)
             const prevState = top().state
             const result = next(...params)
             const frame = top()
@@ -1142,9 +1125,7 @@ export const createWithOTel = ({
               attributes: instanceAttributes?.() ?? {},
               metadata: instanceMetadata?.() ?? {},
             }
-            const revision = logRevision?.() ?? 0
             _enqueue(() => {
-              if (logRevision && logRevision() !== revision) return
               emitUpdate({
                 target,
                 settings,
@@ -1238,7 +1219,7 @@ export const createWithOTel = ({
   const reactiveExt: Ext | undefined =
     reserveLog && autoUpdates
       ? (target) => {
-          if (isObserving()) return target
+          if (!inScope() || isObserving()) return target
           if (isInternalUnit(target)) return target
           if (isAction(target) || !target.__reatom.reactive) {
             return target
@@ -1252,6 +1233,7 @@ export const createWithOTel = ({
   return {
     dispose: () => {
       if (reactiveExt) removeItem(EXTENSIONS, reactiveExt)
+      cancelPending('disposed')
     },
     withOTel,
     auto: <Target extends AtomLike>(target: Target, enabled: boolean) => {
@@ -1289,8 +1271,9 @@ export const createWithOTel = ({
     currentTrace: () => (isActive() ? readTrace(traceVar) : undefined),
     recordedExceptions,
     optionsOf: (target: AtomLike) => optionsByTarget.get(target),
+    cancelPendingSpans: (root?: object) => cancelPending('consent', root),
     closePendingSpans: () => {
-      for (const close of [...pendingClosers]) close()
+      for (const close of [...pendingClosers.keys()]) close()
     },
   }
 }

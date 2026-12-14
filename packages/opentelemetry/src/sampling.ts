@@ -58,8 +58,13 @@ const RING_SPANS = 32
 export const createErrorRing = <T>() => {
   const traces = new Map<string, T[]>()
   return {
-    clear() {
-      traces.clear()
+    clear(drop?: (item: T) => boolean) {
+      if (!drop) return traces.clear()
+      for (const [id, items] of traces) {
+        const keep = items.filter((item) => !drop(item))
+        if (keep.length) traces.set(id, keep)
+        else traces.delete(id)
+      }
     },
     add(traceId: string, item: T) {
       let items = traces.get(traceId)

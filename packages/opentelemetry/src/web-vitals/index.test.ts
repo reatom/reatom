@@ -164,7 +164,10 @@ test('real parent honors diagnostics/log switches, explicit disposal, keyed repl
         callbacks[0]!(metric)
         expect(otel.records()).toHaveLength(1)
         otel.set((value) => ({ ...value, signals: { logs: true } }))
-        const replacement = reatomTestTelemetry(options)
+        const replacement = reatomTestTelemetry({
+          ...options,
+          onDuplicate: 'replace',
+        })
         try {
           callbacks[0]!(metric)
           expect(otel.records()).toHaveLength(0)

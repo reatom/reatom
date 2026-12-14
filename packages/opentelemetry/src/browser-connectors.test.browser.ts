@@ -3,8 +3,8 @@ import { expect, inject, test } from 'vitest'
 import { withBrowserConsoleMonkeypatch } from './browser-console/index.ts'
 import { withBrowserNetworkMonkeypatch } from './browser-network/index.ts'
 import type { ReatomOpentelemetry } from './reatomOpentelemetry.ts'
-import { reatomTestTelemetry } from './test-helpers.ts'
 import { strictValueCapture } from './strict-capture/index.ts'
+import { reatomTestTelemetry } from './test-helpers.ts'
 
 const applyNetwork = (
   otel: ReatomOpentelemetry,
@@ -346,6 +346,7 @@ test('parent disposal and same-name replacement tear down analytics listeners an
   ).analytics
   const next = reatomTestTelemetry({
     name: 'analytics-parent-replace',
+    onDuplicate: 'replace',
     endpoint: null,
   })
   expect(browserCaptureOf(replaced)!.snapshot().attributes).toEqual({})
@@ -496,17 +497,17 @@ test('propagation preserves inherited and non-enumerable RequestInit dictionary 
   }
   const init = Object.create(prototype)
   Object.defineProperty(init, 'cache', { value: 'no-store' })
-  let received: unknown
+  let receivedOriginal = false
   Object.defineProperty(init, 'redirect', {
     get() {
-      received = this
+      receivedOriginal = this === init
       return 'follow'
     },
   })
   const result = await (await fetch(url, init)).json()
   expect(result.method).toBe('POST')
   expect(result.body).toBe('inherited-body')
-  expect(received).toBe(init)
+  expect(receivedOriginal).toBe(true)
   expect(Object.hasOwn(init, 'headers')).toBe(false)
   const hidden: RequestInit = {}
   Object.defineProperties(hidden, {

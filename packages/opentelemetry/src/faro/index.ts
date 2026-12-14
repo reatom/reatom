@@ -1,13 +1,13 @@
-import { nativeEvent } from './events.ts'
-import { stackFrames } from './stacktrace.ts'
-import { retryWithBackoff } from '../retryWithBackoff.ts'
 import { markTelemetryUrl } from '../browserCapture.ts'
 import type { OtlpLogRecord } from '../buildLogRecord.ts'
 import type { OtlpSpan } from '../buildSpan.ts'
-import { suppressTracing } from '../observation.ts'
 import type { BrowserTelemetry } from '../captureEngine.ts'
+import { suppressTracing } from '../observation.ts'
+import { retryWithBackoff } from '../retryWithBackoff.ts'
 import type { Transport } from '../sendTraces.ts'
 import type { OtlpAnyValue, OtlpAttrValue } from '../toOtlpValue.ts'
+import { nativeEvent } from './events.ts'
+import { stackFrames } from './stacktrace.ts'
 
 type Attributes = Array<{ key: string; value: OtlpAnyValue }>
 type Fields = Record<string, unknown>
@@ -423,6 +423,7 @@ export const faroTransport = (options: FaroTransportOptions): Transport => {
             retryableStatuses: new Set([408, 425, 429, 500, 502, 503, 504]),
             signal,
             deadline: batch.deadline,
+            canDeliver: batch.canDeliver,
             send: () =>
               suppressTracing(() =>
                 (options.fetch ?? globalThis.fetch)(options.endpoint, {

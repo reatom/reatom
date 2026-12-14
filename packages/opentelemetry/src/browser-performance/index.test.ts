@@ -158,7 +158,10 @@ test('real parent toggles and HMR disconnect owned observers; disposed parent ca
       control.setFalse()
       control.setTrue()
       expect(observers[1]!.disconnect).toHaveBeenCalledTimes(1)
-      const replacement = reatomTestTelemetry(options)
+      const replacement = reatomTestTelemetry({
+        ...options,
+        onDuplicate: 'replace',
+      })
       try {
         expect(observers[2]!.disconnect).toHaveBeenCalledTimes(1)
         applyPerformance(replacement)

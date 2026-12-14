@@ -32,8 +32,9 @@ zone patch for other SDKs. Browser collectors start only when their extensions a
 The factory owns one local capture runtime across Reatom roots. An optional exporter owns its shared delivery queues. Readonly
 `records` preserves isolated-root views and a default/Admin aggregate view; do
 not treat a context boundary as an independent queue or delivery lifecycle.
-Distinct instances have their own runtimes. Same-name construction disposes the
-previous instance and its installed features.
+Distinct instances have their own runtimes. Application and manual instances share a registry. Root-scoped instances have
+a registry per Reatom root. Duplicate names throw within a registry by default.
+Browser collectors and persistent storage remain page-wide.
 
 `reatomOpentelemetry` captures locally; it has no endpoint, transport, retry or delivery
 queue configuration. Apply [withOTLP](#delivery-and-transports) to export.
@@ -44,7 +45,9 @@ queue configuration. Apply [withOTLP](#delivery-and-transports) to export.
 | `serviceVersion`, `environment`, `resourceAttributes` | Construction-time resource metadata, exposed as readonly `.resource`.                                                                              |
 | `recordLimit`                                         | `1000` retained canonical records; positive safe integer. Fixed at construction.                                                                   |
 | `maxActive`                                           | `1000` unfinished local operations; positive safe integer. Fixed at construction. Local admission is bounded independently of an export queue.     |
-| `skipGlobalExtension`                                 | `false`; observe future actions/updates automatically. Explicit `withOTel` works with true. Fixed at construction.                                 |
+| `instrumentation` | `'application'` observes future targets across roots. `'root'` limits automatic target creation, invocation and core logs to the constructing root. `'manual'` requires explicit targets and skips core logs. |
+| `onDuplicate` | `'throw'` preserves the existing instance. `'replace'` disposes it and warns in development. |
+| `skipGlobalExtension`                                 | `false`; observe future actions/updates automatically. True retains core logs and explicit `withOTel`.                                 |
 | `extend(target, withOTel)`                            | Construction hook for future model definitions, distinct from native `otel.extend(...)`.                                                           |
 | `serialize(value, key)`                               | Fixed automatic-value transform replacing instance redact; sensitive-key masking still follows.                                                    |
 | `valueCapture`                                        | Capture factory for automatic snapshots. Defaults to the lean serializer. Pass `strictValueCapture` from `@reatom/opentelemetry`.                  |
@@ -57,7 +60,9 @@ the SDK to change fixed inputs.
 
 ### Browser factory and explicit spans
 
-`reatomBrowserTelemetry(input)` creates the same capture engine without automatic Reatom middleware, route roots or core-log hooks. `BrowserTelemetryInput` omits `filter`, `roots`, `route`, `warnContextLoss`, `maxSpansPerTrace`, `maxTraceMs`, `extend` and `skipGlobalExtension`; it has no `withOTel` member. Collectors and exporters are independent imports available to both factories.
+`reatomBrowserTelemetry(input)` creates the same capture engine without automatic Reatom middleware, route roots or core-log hooks. `BrowserTelemetryInput` omits `filter`, `roots`, `route`, `warnContextLoss`, `maxSpansPerTrace`, `maxTraceMs`, `extend`, `instrumentation` and `skipGlobalExtension`; it has no `withOTel` member. Collectors and exporters are independent imports available to both factories.
+
+Both factories support [`runWithSpanContext(otel, parent, fn)`](/guides/opentelemetry/#using-an-existing-opentelemetry-sdk). Pass an SDK span context with `traceId`, `spanId`, `traceFlags` and optional `isRemote`. The helper scopes the callback, returns its result and passes exceptions through. An absent or invalid parent leaves the current scope unchanged. The sampled bit sets the initial sampling decision. Error promotion may later select the trace for export.
 
 Both factories expose:
 
@@ -75,7 +80,7 @@ snapshot(): CaptureSnapshot
 
 `ManualSpan` has readonly `context` and W3C `traceparent`, `finish({ endTimeMs?, name?, attributes?, error? }?)` and `cancel()`. `finish` is idempotent; cancel releases admission without emitting the span. Missing permission, disabled traces, disposal or the `maxActive` bound can deny admission (`undefined`). A blank name, invalid parent ids or nonfinite start time throw. Valid uppercase parent ids are normalized in an owned copy.
 
-A handle does not establish ambient context across a promise or `await`. Pass its `context` as an explicit child `parent`; pass `otel.snapshot()` to retain initiating metadata/resource/sampling across a callback. Snapshots retain their capture-root policy: finishing from another root cannot grant or revoke the initiating root's permission. `flush()` finishes unfinished manual/browser operations at flush time with `reatom.finish.reason: 'flush'` and no synthetic status; `dispose()` cancels them. See [span examples](/guides/opentelemetry/backends/#explicit-spans-and-async-boundaries).
+Without an explicit or ambient parent a manual span starts an independent trace. A handle does not establish ambient context across a promise or `await`. Pass its `context` as an explicit child `parent`; pass `otel.snapshot()` to retain initiating metadata/resource/sampling across a callback. Snapshots retain their capture-root policy: finishing from another root cannot grant or revoke the initiating root's permission. `flush()` finishes unfinished manual/browser operations at flush time with `reatom.finish.reason: 'flush'` and no synthetic status; `dispose()` cancels them. See [span examples](/guides/opentelemetry/backends/#explicit-spans-and-async-boundaries).
 
 ### Live settings
 
@@ -540,6 +545,10 @@ It uses the same suffixes and JSON header rules as the native endpoint, and read
 OTLP partial-success responses. Unlike the OTLP extension's native endpoint worker, this
 standalone transport does not add retries itself.
 
+Each batch uses the endpoint, headers and transports current when sending starts, including records queued before a settings update. The two signal queues each honor `maxQueueSize`. OTLP partial success counts `rejectedSpans` for traces and `rejectedLogRecords` for logs. Rejected records count as drops and are never retried.
+
+The worker tracks all destinations through settlement, timeout or disposal. Custom transports should honor `batch.abort` and check `batch.canDeliver?.() !== false` before starting a delayed request or retry.
+
 The first destination controls queue success/drop accounting. Additional
 destinations are best effort with development warnings, without independent
 retries or per-destination durability. Failures, malformed responses and timeout
@@ -569,6 +578,12 @@ category consent and explicit-attribute privacy to the caller. These are
 **log-derived measurements**, not OTLP metrics instruments or a Prometheus registry.
 Use stable names/units and bounded context values.
 
+## Application consent
+
+Install `withConsent(source)` or `withGDPR(...)` before capture and collectors. `withConsent` accepts an atom or computed value of type `{ diagnostics: boolean, analytics?: boolean }` and exposes it as `otel.consentSource`. Only `true` grants permission. The application owns persistence and the source. Disposal removes the subscription.
+
+A shared policy applies across all roots of the instance. Withdrawal cancels pending diagnostic spans and invalidates buffered diagnostics and retries, even after a later grant. Direct atom writes are observed within a transaction. For computed sources, only evaluated states can be observed. Requests already sent and retained local history are unaffected. The caller owns category checks for explicit logs. Signal switches remain root-local.
+
 ## Consent form
 
 Import `withGDPR` and standalone `reatomGDPR` from `@reatom/opentelemetry`.
@@ -592,7 +607,7 @@ the shared form. The standalone form has no `otel` or `instances` option.
 
 `reatomGDPR(options?)` options are `name` (default `'consent'`), `categories`
 (default three false categories), and `persist` (`true`, `false`, or a key string).
-The default key is `reatom.gdpr.<name>`. Restored submitted choices populate
+The default key is `reatom.gdpr.<name>`. Restoration keeps only offered categories and denies any newly added ones. Restored submitted choices populate
 `snapshot`, an atom of `null` or `{ submitted: true, categories }`. Storage
 unavailability uses Reatom's memory fallback. Submit persists the snapshot and
 the SDK binding updates category settings; it never rewrites app-owned signal

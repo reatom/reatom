@@ -55,9 +55,9 @@ export const checkout = action(async () => {
 ```
 
 This example uses `reatomOpentelemetry`, the full automatic tracer: **about
-17 kB** before extensions and **about 36 kB** with the complete configuration
-above. The lightweight `reatomTelemetry` kernel is **about 1.7 kB**, or **about
-4.3 kB** with action instrumentation, value capture, local history and sink
+18 kB** before extensions and **about 37 kB** with the complete configuration
+above. The lightweight `reatomTelemetry` kernel is **about 1.9 kB**, or **about
+4.6 kB** with action instrumentation, value capture, local history and sink
 composition, before remote delivery. It omits the full tracer's reactive-update,
 route and integrated browser/consent runtime; see [capture models](#choose-your-capture-model).
 
@@ -79,6 +79,22 @@ across asynchronous work. Parameters and results use bounded value snapshots
 with sensitive-key redaction. Read the [capture and privacy contract](https://www.reatom.dev/guides/opentelemetry/api/#values-capture)
 when recording application data.
 
+Value capture is on by default. The default serializer masks sensitive keys
+such as `apiKey`, `authorization` and `password`. Use `strictValueCapture` to
+scrub patterns inside strings or `captureValues: false` to omit automatic
+bodies. Choose explicit attributes and manual log contents with care.
+
+## Instrumentation scope
+
+The full tracer defaults to `instrumentation: 'application'`. For request-local
+models, create the tracer inside the request's Reatom context with
+`instrumentation: 'root'`. Only models created and run in that root are
+automatically traced. Use `'manual'` to select targets with `otel.withOTel()`
+and skip automatic core logs. Browser collectors still observe page-wide APIs.
+
+A duplicate live name throws within its scope. Dispose the old instance on
+hot reload or set `onDuplicate: 'replace'` to opt into replacement.
+
 ## Consent and lifecycle
 
 The example starts analytics and diagnostics disabled unless a saved choice is
@@ -96,6 +112,25 @@ native atoms, such as `otel.browserNetwork.setFalse()`. Call `otel.dispose()`
 when the application or widget is torn down; it removes instrumentation and
 releases the instance's resources. Use `otel.flush()` to request delivery before
 an explicit boundary.
+
+If your app already manages permission, install `withConsent` first in place
+of `withGDPR`. Its source can be an atom or computed value.
+
+```ts
+import { withConsent } from '@reatom/opentelemetry'
+
+const permissions = atom({ diagnostics: false, analytics: false }, 'permissions')
+const telemetry = reatomOpentelemetry({
+  name: 'support',
+  serviceName: 'support-web',
+}).extend(withConsent(permissions))
+
+permissions.set({ diagnostics: true, analytics: false })
+```
+
+Withdrawing diagnostics cancels pending diagnostic spans and invalidates queued
+diagnostics and retries across roots sharing the policy. Requests already sent
+cannot be recalled. The caller controls permission for explicit `otel.log` calls.
 
 ## Inspect locally, export when needed
 

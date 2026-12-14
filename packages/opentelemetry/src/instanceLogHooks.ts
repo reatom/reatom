@@ -1,8 +1,15 @@
-import { log, withActionMiddleware, withCallHook } from '@reatom/core'
-import { getInstanceRegistry, type LogEmission } from './instanceRegistry.ts'
+import { log, top, withActionMiddleware, withCallHook } from '@reatom/core'
+
+import {
+  getInstanceRegistry,
+  type LogEmission,
+  rootInstances,
+} from './instanceRegistry.ts'
 const OTEL_LOG_HOOKS_KEY = Symbol.for('reatom.opentelemetry.logHooks')
 type RegistryHolder = typeof globalThis & { [OTEL_LOG_HOOKS_KEY]?: true }
 const dispatchLog = (emission: LogEmission) => {
+  const local = rootInstances(top().root)
+  if (local) for (const instance of local.values()) instance.emitLog?.(emission)
   for (const instance of getInstanceRegistry().values()) {
     instance.emitLog?.(emission)
   }

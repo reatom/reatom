@@ -1,65 +1,73 @@
-import { byteLengthOf, copyBytes } from './byteIntrinsics.ts'
-import { utf8Length } from './utf8Length.ts'
-import type { ObservationSnapshot } from './captureSnapshot.ts'
-import { readAttributeSource, snapshotAttributes } from './attributeContext.ts'
-import {
-  browserMetadataOf,
-  browserSessionSamplingOf,
-  effectiveConsentOf,
-  hasBoundConsent,
-  installBrowserCapture,
-  isTelemetryUrl,
-  type BrowserCapture,
-  type CaptureSnapshot,
-  browserCaptureOf,
-} from './browserCapture.ts'
-import { createChildContext } from './traceContext.ts'
 import type { Action, Atom, AtomLike, Computed, Variable } from '@reatom/core'
 import {
-  action,
   _enqueue,
   abortVar,
-  ReatomAbortController,
+  action,
   atom,
-  computed,
+  ReatomAbortController,
   reatomObservable,
-  withMiddleware,
   STACK,
   top,
   variable,
+  withMiddleware,
 } from '@reatom/core'
 
+import { readAttributeSource, snapshotAttributes } from './attributeContext.ts'
+import {
+  type BrowserCapture,
+  browserCaptureOf,
+  browserMetadataOf,
+  browserSessionSamplingOf,
+  type CaptureSnapshot,
+  effectiveConsentOf,
+  installBrowserCapture,
+  isTelemetryUrl,
+} from './browserCapture.ts'
 import type { LogRecordInput } from './buildLogRecord.ts'
-import type { SpanInput } from './buildSpan.ts'
+import type { SpanInput, SpanKind } from './buildSpan.ts'
+import { byteLengthOf, copyBytes } from './byteIntrinsics.ts'
 import { MAX_RECORD_BYTES, REATOM_NAME_DUP_MAX_UTF8 } from './captureLimits.ts'
+import { createCapturePolicy } from './capturePolicy.ts'
+import type { ObservationSnapshot } from './captureSnapshot.ts'
 import type { Serialize, ValueCaptureFactory } from './captureValues.ts'
 import { createValueCapture } from './captureValues.ts'
+import { createChildContext, normalizeParent } from './traceContext.ts'
+import { utf8Length } from './utf8Length.ts'
 
 export type {
-  ValueCaptureFactory,
   ValueCaptureContext,
+  ValueCaptureFactory,
 } from './captureValues.ts'
+import { addBounded, setBounded } from './boundedMap.ts'
 import { preserveTracerConsent, tracerSignalEnabled } from './consentPolicy.ts'
 import type { DropReason, Reservation } from './createBatchQueue.ts'
+import { defaultWarnContextLoss, isDevelopment } from './devWarnings.ts'
+import { OTEL } from './diag.ts'
 import {
-  exporterOf,
-  installCaptureHost,
   type DeliveryItem,
+  exporterOf,
+  type ExportReservation,
+  installCaptureHost,
 } from './exporter.ts'
-import type {
-  CapturedSpan,
-  CapturedLog,
-  CapturedRecord,
-  CaptureStats,
-} from './records.ts'
-import { createTraceContext } from './createTrace.ts'
+import { mintIdentityId } from './ids.ts'
 import {
-  registerInstance,
-  unregisterInstance,
   type LogEmission,
   type RegisteredInstance,
+  registerInstance,
+  unregisterInstance,
 } from './instanceRegistry.ts'
+import { internalName, isInternalName, isInternalUnit } from './internalName.ts'
+import { createCapturePool } from './kernel/capturePool.ts'
+import type { LocalValues, LocalValuesMode } from './localValues.ts'
 import { observe } from './observation.ts'
+import { reatomReadonlyView } from './readonlyView.ts'
+import type {
+  CapturedLog,
+  CapturedRecord,
+  CapturedSpan,
+  CaptureStats,
+} from './records.ts'
+import { createRecordHistory } from './records/history.ts'
 import { resourceAttributesVar } from './resourceAttributesVar.ts'
 import type {
   createRouteRootMachine,
@@ -74,26 +82,19 @@ import {
   sampleSessionRatio,
   type SamplingInput,
 } from './sampling.ts'
+import type { OtlpAttrValue } from './toOtlpValue.ts'
+import type { SpanContext } from './traceContext.ts'
 import {
   formatTraceparent,
   parseTraceparent as parseTraceparentHeader,
 } from './traceparent.ts'
-import type { OtlpAttrValue } from './toOtlpValue.ts'
-import type { SpanContext } from './traceContext.ts'
-import { defaultWarnContextLoss, isDevelopment } from './devWarnings.ts'
-import { OTEL } from './diag.ts'
-import { addBounded, setBounded } from './boundedMap.ts'
-import { mintIdentityId } from './ids.ts'
-import { internalName, isInternalName, isInternalUnit } from './internalName.ts'
+import { isUntracedRoot } from './untracedRoots.ts'
 import type {
   createWithOTel,
   RouteRootsAdapter,
   SpanCommit,
 } from './withOTel.ts'
-import { isUntracedRoot } from './untracedRoots.ts'
-import type { LocalValues, LocalValuesMode } from './localValues.ts'
 
-const EMPTY_RECORDS: readonly CapturedRecord[] = Object.freeze([])
 class AttributeBudgetError extends RangeError {
   constructor() {
     super('Attribute budget')
@@ -122,6 +123,19 @@ export type TraceContext = {
   traceId: string
   spanId: string
 }
+
+// A log correlation context isn't evidence of a parent span. Preserve
+// that distinction when a browser connector passes its snapshot on later.
+const logOnlyContexts = new WeakSet<SpanContext>()
+const logOnlyContext = (pair: TraceContext) => {
+  const context = Object.freeze({ ...pair }) as SpanContext
+  logOnlyContexts.add(context)
+  return context
+}
+const snapshotParent = (snapshot?: CaptureSnapshot) =>
+  snapshot && !logOnlyContexts.has(snapshot.context)
+    ? snapshot.context
+    : undefined
 
 export interface CreateTraceOptions {
   name?: string
@@ -155,6 +169,11 @@ export interface ReatomOpentelemetryInput extends OtelOptions {
   serviceVersion?: string
   environment?: string
   resourceAttributes?: Record<string, OtlpAttrValue>
+  /** Scope of automatic Reatom instrumentation. Defaults to application. */
+  instrumentation?: 'application' | 'root' | 'manual'
+  /** Replacing a live instance is opt-in for hot reload. */
+  onDuplicate?: 'throw' | 'replace'
+  /** Skip automatic model instrumentation but retain core LOG capture. */
   skipGlobalExtension?: boolean
   extend?: (
     target: AtomLike,
@@ -180,7 +199,7 @@ export interface StartSpanOptions {
   parent?: TraceContext
   snapshot?: CaptureSnapshot
   attributes?: Record<string, OtlpAttrValue>
-  kind?: import('./buildSpan.ts').SpanKind
+  kind?: SpanKind
   startTimeMs?: number
 }
 export interface ManualSpan {
@@ -233,7 +252,11 @@ export interface ReatomOpentelemetry extends BrowserTelemetry {
 export interface CaptureInstrumentation {
   createTracing?: typeof createWithOTel
   createRoutes?: typeof createRouteRootMachine
-  installGlobal?(tracing: Tracing, options: () => RuntimeOptions): () => void
+  installGlobal?(
+    tracing: Tracing,
+    options: () => RuntimeOptions,
+    inScope: () => boolean,
+  ): () => void
   onLogInstance?(entry: RegisteredInstance): void
 }
 
@@ -251,6 +274,10 @@ export const createCaptureEngine = (
     throw new Error(OTEL + 'name is required')
   }
   const name = input.name
+  const owner = input.instrumentation === 'root' ? top().root : undefined
+  const inScope = () => !owner || top().root === owner
+  const manual = input.instrumentation === 'manual'
+  const auto = !manual && !input.skipGlobalExtension
   const valueCapture = input.valueCapture ?? createValueCapture
   const creationSite = new Error(`${OTEL}instance "${name}" created`)
   const recordLimit = input.recordLimit ?? 1000
@@ -264,52 +291,32 @@ export const createCaptureEngine = (
   const instanceId = mintIdentityId()
   let instance: BrowserTelemetry
   let captureStarted = false
-  type RecordWindow = {
-    items: CapturedRecord[]
-    snapshot?: readonly CapturedRecord[]
-  }
-  const recordsSink: RecordWindow = { items: [], snapshot: EMPTY_RECORDS }
-  let recordsByRoot = new WeakMap<object, RecordWindow>()
-  const snapshotWindow = (
-    window: RecordWindow | undefined,
-  ): readonly CapturedRecord[] =>
-    window
-      ? (window.snapshot ??= Object.freeze(window.items.slice()))
-      : EMPTY_RECORDS
-  const pendingBrowserSpans = new Set<{ close(): void; cancel(): void }>()
+  const pendingBrowserSpans = new Set<{
+    root: object
+    close(): void
+    cancel(): void
+  }>()
   const closeBrowserSpans = () => {
     for (const pending of [...pendingBrowserSpans]) pending.close()
   }
-  const recordListeners = new Set<() => void>()
   const statsListeners = new Set<(stats: CaptureStats) => void>()
   const disposedListeners = new Set<(disposed: boolean) => void>()
   let statsSnapshot: CaptureStats | undefined
   let invalidateStats = () => {}
-  let recordsPending = false
-  const notifyRecords = () => {
-    invalidateStats()
-    if (recordsPending || recordListeners.size === 0) return
-    recordsPending = true
-    _enqueue(() => {
-      recordsPending = false
-      for (const listener of recordListeners) observe(listener)
-    }, 'hook')
-  }
+  const history = createRecordHistory(name, recordLimit, () =>
+    invalidateStats(),
+  )
 
-  let applySignalTransition: (
-    previous: OtelOptions,
-    next: OtelOptions,
-    root: object,
-  ) => void = () => {}
+  const policy = createCapturePolicy(() => instance, invalidate)
+  const { flagsFor, syncFlags, stale } = policy
   const fixedOptions = {
     serviceName: input.serviceName,
     serviceVersion: input.serviceVersion,
     environment: input.environment,
     resource: input.resourceAttributes,
-    skipGlobalExtension: input.skipGlobalExtension === true,
     extend: input.extend,
   }
-  const { options, records, clearRecords, traceVar, attributesVar } = (() => {
+  const { options, traceVar, attributesVar } = (() => {
     const options = atom<OtelOptions>(
       {
         filter: input.filter,
@@ -335,52 +342,15 @@ export const createCaptureEngine = (
         const proposed = typeof update === 'function' ? update(current) : update
         const merged = preserveTracerConsent(current, proposed)
         const written = next(merged)
-        applySignalTransition(current, merged, top().root)
+        policy.transition(current, merged, top().root)
         return written
       }),
-    )
-    const records = reatomObservable<readonly CapturedRecord[]>(
-      () => {
-        const root = top().root
-        const isolated = STACK.length > 0 && top().root !== STACK[0]!.root
-        return {
-          getState: () =>
-            disposed
-              ? EMPTY_RECORDS
-              : isolated
-                ? snapshotWindow(recordsByRoot.get(root))
-                : snapshotWindow(recordsSink),
-          subscribe(listener) {
-            const update = () =>
-              listener(
-                disposed
-                  ? EMPTY_RECORDS
-                  : isolated
-                    ? snapshotWindow(recordsByRoot.get(root))
-                    : snapshotWindow(recordsSink),
-              )
-            recordListeners.add(update)
-            update()
-            return () => recordListeners.delete(update)
-          },
-        }
-      },
-      internalName(name, 'records'),
-    )
-    const clearRecords = action(
-      () => {
-        recordsSink.items.length = 0
-        recordsSink.snapshot = EMPTY_RECORDS
-        recordsByRoot.set(top().root, { items: [], snapshot: EMPTY_RECORDS })
-        notifyRecords()
-      },
-      internalName(name, 'clearRecords'),
     )
     const traceVar = variable<TraceContext>(internalName(name, 'trace'))
     const attributesVar = variable<Record<string, OtlpAttrValue>>(
       internalName(name, 'attributes'),
     )
-    return { options, records, clearRecords, traceVar, attributesVar }
+    return { options, traceVar, attributesVar }
   })()
   const runtimeOptions = (): RuntimeOptions => ({
     ...options(),
@@ -436,38 +406,7 @@ export const createCaptureEngine = (
   })
   const version = input.version ?? ''
   const scope = Object.freeze({ name: TELEMETRY_SDK_NAME, version })
-  type OpenFlags = {
-    traces: boolean
-    logs: boolean
-    publicLogs: boolean
-  }
   const detachedRoot = {}
-  const openByRoot = new WeakMap<object, OpenFlags>()
-  const baseFlagsFor = (root: object): OpenFlags => {
-    let flags = openByRoot.get(root)
-    if (!flags) {
-      flags = { traces: true, logs: true, publicLogs: true }
-      openByRoot.set(root, flags)
-    }
-    return flags
-  }
-  const flagsFor = (root: object): OpenFlags => {
-    const flags = baseFlagsFor(root)
-    if (!instance || !hasBoundConsent(instance)) return flags
-    const consent = effectiveConsentOf(instance)
-    return {
-      ...flags,
-      traces: flags.traces && tracerSignalEnabled({ consent }, 'traces'),
-      logs: flags.logs && tracerSignalEnabled({ consent }, 'logs'),
-    }
-  }
-  const syncFlags = (root: object, current: OtelOptions): OpenFlags => {
-    const flags = baseFlagsFor(root)
-    flags.traces = tracerSignalEnabled(current, 'traces')
-    flags.logs = tracerSignalEnabled(current, 'logs')
-    flags.publicLogs = current.signals?.logs !== false
-    return flags
-  }
   const rootNow = (): object => {
     try {
       return top().root
@@ -475,16 +414,15 @@ export const createCaptureEngine = (
       return detachedRoot
     }
   }
-  const liveFlags = (): OpenFlags => {
+  const liveFlags = () => {
     try {
-      return syncFlags(top().root, runtimeOptions())
+      return syncFlags(top().root, options())
     } catch {
       return flagsFor(detachedRoot)
     }
   }
   let sessionSpanCommitted = false
   let sessionRoot: object | undefined
-  let logsEpoch = 0
   const TRACE_BOUND_LOG = new Set([
     'reatom.atom.update',
     'reatom.computed.update',
@@ -550,7 +488,7 @@ export const createCaptureEngine = (
     const identity = browserMetadataOf(instance)['session.id']
     if (!sessionPair || identity !== sessionIdentity) {
       sessionIdentity = identity
-      sessionPair = createTraceContext()
+      sessionPair = createChildContext()
       sessionSpanCommitted = false
       sessionRoot = undefined
     }
@@ -589,44 +527,27 @@ export const createCaptureEngine = (
   )
   const errorRing = createErrorRing<DeliveryItem>()
   const heldLogs = createErrorRing<DeliveryItem>()
-  applySignalTransition = (previous, next, root) => {
-    const tracesClosed =
-      tracerSignalEnabled(previous, 'traces') &&
-      !tracerSignalEnabled(next, 'traces')
-    const tracerLogsClosed =
-      tracerSignalEnabled(previous, 'logs') &&
-      !tracerSignalEnabled(next, 'logs')
-    const publicLogsClosed =
-      previous.signals?.logs !== false && next.signals?.logs === false
-    if (tracesClosed) {
-      exporterOf(instance)?.dropQueued(
-        (item) =>
-          item.provenance.root === root &&
-          item.provenance.signalClass === 'traces',
-      )
-      if (sessionRoot === root) {
+  function invalidate(
+    root: object | undefined,
+    closed: Record<DeliveryItem['provenance']['signalClass'], boolean>,
+  ) {
+    const { traces, diagnosticLogs } = closed
+    const affected = (item: DeliveryItem) =>
+      !root || item.provenance.root === root
+    exporterOf(instance)?.dropQueued(
+      (item) => affected(item) && closed[item.provenance.signalClass],
+    )
+    if (traces) {
+      tracing?.cancelPendingSpans(root)
+      for (const pending of pendingBrowserSpans)
+        if (!root || pending.root === root) pending.cancel()
+      if (!root || sessionRoot === root) {
         sessionSpanCommitted = false
         sessionRoot = undefined
       }
-      errorRing.clear()
+      errorRing.clear(root && affected)
     }
-    if (tracerLogsClosed || publicLogsClosed) {
-      exporterOf(instance)?.dropQueued((item) => {
-        if (
-          item.provenance.root !== root ||
-          item.provenance.signalClass === 'traces'
-        )
-          return false
-        return item.provenance.signalClass === 'diagnosticLogs'
-          ? tracerLogsClosed
-          : publicLogsClosed
-      })
-    }
-    if (tracerLogsClosed) {
-      heldLogs.clear()
-      logsEpoch++
-    }
-    syncFlags(root, next)
+    if (diagnosticLogs) heldLogs.clear(root && affected)
   }
   const recordSampling = new WeakMap<object, boolean>()
   const captureSampling = (attributes: Record<string, OtlpAttrValue>) => {
@@ -717,6 +638,7 @@ export const createCaptureEngine = (
     const metadata = { ...browserMetadataOf(instance) }
     const id = metadata['session.id']
     if (typeof id === 'string') sampleSession(id)
+    policy.stamp(metadata)
     metadataSampling.set(metadata, captureSampling(metadata))
     metadataSessionSampling.set(
       metadata,
@@ -751,25 +673,10 @@ export const createCaptureEngine = (
     ) {
       localValuesByRecord.set(record, local)
     }
-    const retain = (window: RecordWindow) => {
-      window.items.push(record)
-      if (window.items.length > recordLimit) window.items.shift()
-      window.snapshot = undefined
-    }
-    retain(recordsSink)
-    try {
-      const root = capturedRoot ?? top().root
-      let window = recordsByRoot.get(root)
-      if (!window) recordsByRoot.set(root, (window = { items: [] }))
-      retain(window)
-    } catch {
-      /* A detached record still belongs to the instance window. */
-    }
-    notifyRecords()
+    history.retain(record, capturedRoot ?? rootNow())
   }
 
-  let active = 0
-  let activeSpans = 0
+  const pool = createCapturePool(maxActive, invalidateStats)
   let captured = 0
   const captureDrops: Partial<Record<DropReason, number>> = {}
   const dropCapture = (reason: DropReason) => {
@@ -887,7 +794,7 @@ export const createCaptureEngine = (
     sampled = captureSampling(record.attributes),
   ): DeliveryItem => {
     recordSampling.set(record, sampled)
-    return { record, provenance: { root, signalClass, epoch: logsEpoch } }
+    return { record, provenance: policy.provenance(root, signalClass) }
   }
   type CaptureLease = {
     readonly exportRefused: boolean
@@ -902,36 +809,32 @@ export const createCaptureEngine = (
     signal: 'traces' | 'logs',
   ): CaptureLease | false | undefined {
     if (disposed) return
-    if (signal === 'traces' && activeSpans >= maxActive) {
+    let finished = false
+    let delivery: ExportReservation | undefined
+    const release = pool.claim(signal === 'traces', (reason) => {
+      finished = true
+      if (reason) {
+        dropCapture(reason)
+        delivery?.cancel(reason)
+      }
+      delivery?.release()
+    })
+    if (!release) {
       dropCapture('capacity')
       return false
     }
     const exporter = exporterOf(instance)
-    const delivery = exporter?.reserve(signal)
+    delivery = exporter?.reserve(signal)
     const exportRefused = !!exporter && !delivery
-    if (exportRefused && !localValuesActive()) return
-    active++
-    if (signal === 'traces') activeSpans++
-    invalidateStats()
-    let finished = false
-    const release = () => {
-      if (finished) return
-      finished = true
-      active--
-      if (signal === 'traces') activeSpans--
-      delivery?.release()
-      invalidateStats()
+    if (exportRefused && !localValuesActive()) {
+      release()
+      return
     }
     return {
       exportRefused,
       prepare: (item: DeliveryItem) =>
         !finished && (delivery?.prepare(item) ?? true),
-      cancel(reason: DropReason) {
-        if (finished) return
-        dropCapture(reason)
-        delivery?.cancel(reason)
-        release()
-      },
+      cancel: release,
       release,
       commit(item: DeliveryItem) {
         if (finished) return false
@@ -975,7 +878,7 @@ export const createCaptureEngine = (
       }
       const root = capturedScope.root ?? rootNow()
       try {
-        syncFlags(top().root, runtimeOptions())
+        syncFlags(top().root, options())
       } catch {
         /* Detached capture keeps its root flags. */
       }
@@ -990,6 +893,7 @@ export const createCaptureEngine = (
               lease?.cancel('disposed')
               return
             }
+            if (stale(captureMetadata, root, 'traces')) return
             if (
               (span.name.length > MAX_RECORD_BYTES ||
                 version.length > MAX_RECORD_BYTES) &&
@@ -1192,14 +1096,14 @@ export const createCaptureEngine = (
     (runtimeOptions().roots ?? ['route', 'mount', 'action', 'atom']).includes(
       kind,
     )
-  const fallbackTrace = (): TraceContext => {
-    const found = currentTrace()
-    if (found) return found
-    const page = routeMachine?.pageTrace()
-    if (page) return page
-    const explicit = readExplicitTrace()
-    if (explicit) return explicit
-    return sessionContext
+  const spanParent = () =>
+    currentTrace() ?? routeMachine?.pageTrace() ?? readExplicitTrace()
+  const fallbackTrace = (): TraceContext => spanParent() ?? sessionContext
+  const snapshotContext = (): SpanContext => {
+    const parent = spanParent()
+    return parent
+      ? (Object.freeze({ ...parent }) as SpanContext)
+      : logOnlyContext(sessionContext)
   }
   const rootsAdapter: RouteRootsAdapter = {
     pageTrace: () => routeMachine?.pageTrace(),
@@ -1276,7 +1180,7 @@ export const createCaptureEngine = (
       let open = flagsFor(capturedRoot)
       try {
         if (capturedRoot === rootNow())
-          open = syncFlags(capturedRoot, runtimeOptions())
+          open = syncFlags(capturedRoot, options())
       } catch {
         /* Preserve the captured root's policy. */
       }
@@ -1326,10 +1230,11 @@ export const createCaptureEngine = (
   ): Reservation<LogRecordInput> | undefined => {
     if (disposed) return
     captureStarted = true
+    const root = snapshot.root ?? rootNow()
+    if (stale(snapshot.metadata, root, 'diagnosticLogs')) return
     const lease = reserveCapture('logs')
     if (!lease && !localValuesActive()) return
     const resources = snapshot.resourceAttributes
-    const root = snapshot.root ?? rootNow()
     const metadata = { ...snapshot.metadata, ...snapshot.attributes }
     const sampling =
       metadataSampling.get(snapshot.metadata) ??
@@ -1374,9 +1279,9 @@ export const createCaptureEngine = (
         maxTraceMs: current.maxTraceMs,
       }
     },
-    autoUpdates: input.skipGlobalExtension !== true,
+    autoUpdates: auto,
+    inScope,
     captureBlocked: () => !liveFlags().traces,
-    logRevision: () => logsEpoch,
     captureValues: liveCapture,
     valueCapture,
     instanceAttributes: readInstanceAttributes,
@@ -1392,11 +1297,11 @@ export const createCaptureEngine = (
   })
   routeMachine = instrumentation.createRoutes?.({
     isActive: () => !disposed,
-    isEnabled: () => hasRoot('route'),
+    isEnabled: () => inScope() && hasRoot('route'),
     optionsOf: (target) => tracing?.optionsOf(target),
     sessionContext,
     mintPageTrace: () => {
-      const context = createTraceContext()
+      const context = createChildContext()
       sampler.root(context.traceId)
       return context
     },
@@ -1529,12 +1434,13 @@ export const createCaptureEngine = (
     })
   }
 
-  const uninstallGlobal = tracing
-    ? instrumentation.installGlobal?.(tracing, runtimeOptions)
-    : undefined
+  const uninstallGlobal =
+    tracing && auto
+      ? instrumentation.installGlobal?.(tracing, runtimeOptions, inScope)
+      : undefined
 
   const createTrace = (createOptions?: CreateTraceOptions): TraceContext => {
-    const context = createTraceContext()
+    const context = createChildContext()
     rememberId(manualRootSpanIds, context.spanId)
     sampler.root(context.traceId)
     commitShortRoot(
@@ -1573,7 +1479,8 @@ export const createCaptureEngine = (
     name,
     creationSite,
     dispose: () => {},
-    emitLog: tracing ? emitLog : undefined,
+    owner,
+    emitLog: tracing && !manual ? emitLog : undefined,
   }
   const rateLimitDrops = { count: 0 }
   const mergeStats = (): CaptureStats => {
@@ -1582,9 +1489,9 @@ export const createCaptureEngine = (
       ...(rateLimitDrops.count && { rateLimit: rateLimitDrops.count }),
     }
     return Object.freeze({
-      active,
+      active: pool.active,
       captured,
-      retained: recordsSink.items.length,
+      retained: history.size,
       dropped: Object.values(droppedByReason).reduce(
         (sum, count) => sum + count,
         0,
@@ -1637,20 +1544,23 @@ export const createCaptureEngine = (
       unregisterInstance(entry)
       routeMachine?.dispose()
       tracing?.dispose()
+      pool.dispose()
       exporterOf(instance)?.dispose()
       errorRing.clear()
       heldLogs.clear()
-      recordsSink.items.length = 0
-      recordsSink.snapshot = EMPTY_RECORDS
-      recordsByRoot = new WeakMap()
-      notifyRecords()
+      history.dispose()
       uninstallGlobal?.()
     },
     internalName(name, 'dispose'),
   )
   entry.dispose = dispose
-  registerInstance(entry)
-  instrumentation.onLogInstance?.(entry)
+  try {
+    registerInstance(entry, input.onDuplicate)
+  } catch (error) {
+    dispose()
+    throw error
+  }
+  if (entry.emitLog) instrumentation.onLogInstance?.(entry)
 
   instance = options.extend(() => ({
     snapshot: () => browserCaptureOf(instance)!.snapshot(),
@@ -1662,15 +1572,9 @@ export const createCaptureEngine = (
         !Number.isFinite(spanOptions.startTimeMs)
       )
         throw new RangeError(OTEL + 'invalid span startTimeMs')
-      const parent = spanOptions.parent ?? spanOptions.snapshot?.context
-      if (
-        parent &&
-        (!/^[a-f0-9]{32}$/i.test(parent.traceId) ||
-          /^0+$/.test(parent.traceId) ||
-          !/^[a-f0-9]{16}$/i.test(parent.spanId) ||
-          /^0+$/.test(parent.spanId))
-      )
-        throw new TypeError(OTEL + 'invalid span parent')
+      const source = spanOptions.parent ?? snapshotParent(spanOptions.snapshot)
+      const parent = source && normalizeParent(source)
+      if (source && !parent) throw new TypeError(OTEL + 'invalid span parent')
       const capture = browserCaptureOf(instance)!
       const snapshot = spanOptions.snapshot ?? capture.snapshot()
       const operation = capture.span({
@@ -1678,15 +1582,7 @@ export const createCaptureEngine = (
         kind: spanOptions.kind,
         startTimeMs: spanOptions.startTimeMs ?? Date.now(),
         attributes: safeAttributes(spanOptions.attributes ?? {}),
-        snapshot: parent
-          ? {
-              ...snapshot,
-              context: {
-                traceId: parent.traceId.toLowerCase(),
-                spanId: parent.spanId.toLowerCase(),
-              } as SpanContext,
-            }
-          : snapshot,
+        snapshot: parent ? { ...snapshot, context: parent } : snapshot,
       })
       if (!operation) return
       return {
@@ -1700,63 +1596,21 @@ export const createCaptureEngine = (
     instanceName: name,
     resource: freezeOwned({ ...resourceAttributes }),
     recordLimit,
-    disposed: computed(
-      () => {
-        return disposedState()
-      },
-      internalName(name, 'disposed'),
-    ).extend(
-      withMiddleware(
-        () => (next) => {
-          const current = disposedState()
-          next()
-          return current
-        },
-        'read',
-      ),
-    ),
+    disposed: reatomReadonlyView(disposedState, internalName(name, 'disposed')),
     traceVar,
     attributesVar,
     createTrace,
     traceparent,
     parseTraceparent,
     pageTrace: () => routeMachine?.pageTrace(),
-    records: computed(
-      () => {
-        return records()
-      },
-      internalName(name, 'records', 'readonly'),
-    ).extend(
-      withMiddleware(
-        () => (next) => {
-          const current = records()
-          next()
-          return current
-        },
-        'read',
-      ),
-    ),
+    records: history.records,
     localValuesOf: (record: unknown) => {
       if (typeof record !== 'object' || record === null) return
       return localValuesByRecord.get(record)
     },
-    clearRecords,
+    clearRecords: history.clear,
     log,
-    stats: computed(
-      () => {
-        return statsState()
-      },
-      internalName(name, 'stats'),
-    ).extend(
-      withMiddleware(
-        () => (next) => {
-          const current = statsState()
-          next()
-          return current
-        },
-        'read',
-      ),
-    ),
+    stats: reatomReadonlyView(statsState, internalName(name, 'stats')),
     flush: action(
       async () => {
         closeBrowserSpans()
@@ -1774,7 +1628,7 @@ export const createCaptureEngine = (
   }
   const browserSnapshotRoots = new WeakMap<object, object>()
   const browserSnapshotAttributes = () => {
-    syncFlags(rootNow(), runtimeOptions())
+    syncFlags(rootNow(), options())
     const metadata = captureMetadata()
     const attributes = { ...metadata, ...readInstanceAttributes() }
     metadataSampling.set(attributes, metadataSampling.get(metadata)!)
@@ -1782,17 +1636,17 @@ export const createCaptureEngine = (
       attributes,
       metadataSessionSampling.get(metadata)!,
     )
+    policy.stamp(attributes)
     browserSnapshotRoots.set(attributes, rootNow())
     return attributes
   }
-  const browserSnapshotRoot = (
-    snapshot: import('./browserCapture.ts').CaptureSnapshot,
-  ) => browserSnapshotRoots.get(snapshot.attributes) ?? rootNow()
+  const browserSnapshotRoot = (snapshot: CaptureSnapshot) =>
+    browserSnapshotRoots.get(snapshot.attributes) ?? rootNow()
   const browserPolicy = (root: object) => {
-    if (root === rootNow()) syncFlags(root, runtimeOptions())
-    return flagsFor(root)
+    return root === rootNow() ? syncFlags(root, options()) : flagsFor(root)
   }
   installBrowserCapture(instance, {
+    diagnosticsChanged: policy.diagnosticsChanged,
     preflightConsent() {
       if (
         disposed ||
@@ -1809,7 +1663,7 @@ export const createCaptureEngine = (
           'browserMetadata',
         ].some((key) => key in instance)
       )
-        throw new Error(OTEL + 'install withGDPR first')
+        throw new Error(OTEL + 'install withGDPR or withConsent first')
     },
     capture: (key, value) =>
       observe(() => {
@@ -1825,19 +1679,23 @@ export const createCaptureEngine = (
       observe(() => tracerSignalEnabled(runtimeOptions(), signal)) === true,
     snapshot: () =>
       observe(() => ({
-        context: { ...(currentTrace() ?? fallbackTrace()) } as SpanContext,
+        context: snapshotContext(),
         attributes: browserSnapshotAttributes(),
         resourceAttributes: snapshotResources(),
-      })) ?? { context: createChildContext(), attributes: {} },
+      })) ?? { context: logOnlyContext(createChildContext()), attributes: {} },
     log: (input) =>
       observe(() => {
         if (disposed) return
         const snapshot = input.snapshot ?? {
-          context: { ...(currentTrace() ?? fallbackTrace()) } as SpanContext,
+          context: snapshotContext(),
           attributes: browserSnapshotAttributes(),
         }
         const root = browserSnapshotRoot(snapshot)
-        if (!browserPolicy(root).logs) return
+        if (
+          stale(snapshot.attributes, root, 'diagnosticLogs') ||
+          !browserPolicy(root).logs
+        )
+          return
         captureStarted = true
         commitLogRecord(
           {
@@ -1861,12 +1719,17 @@ export const createCaptureEngine = (
       observe<ReturnType<BrowserCapture['span']>>(() => {
         if (disposed) return
         const snapshot = input.snapshot ?? {
-          context: { ...(currentTrace() ?? fallbackTrace()) } as SpanContext,
+          context: snapshotContext(),
           attributes: browserSnapshotAttributes(),
         }
         const capturedRoot = browserSnapshotRoot(snapshot)
-        if (!browserPolicy(capturedRoot).traces) return
-        const parent = { ...snapshot.context }
+        if (
+          stale(snapshot.attributes, capturedRoot, 'traces') ||
+          !browserPolicy(capturedRoot).traces
+        )
+          return
+        const capturedParent = snapshotParent(snapshot)
+        const parent = capturedParent && { ...capturedParent }
         const context = createChildContext(parent)
         const sessionSampling =
           metadataSessionSampling.get(snapshot.attributes) ??
@@ -1896,6 +1759,7 @@ export const createCaptureEngine = (
           pendingBrowserSpans.delete(pending)
         }
         const pending = {
+          root: capturedRoot,
           close: () =>
             operation.finish({
               endTimeMs: Date.now(),
@@ -1924,7 +1788,7 @@ export const createCaptureEngine = (
                   }
                   reservation.commit({
                     ...context,
-                    parentSpanId: parent.spanId,
+                    parentSpanId: parent?.spanId,
                     name: end.name ?? input.name,
                     kind: input.kind,
                     startTimeMs: input.startTimeMs,
@@ -1952,14 +1816,7 @@ export const createCaptureEngine = (
       }),
   })
   installCaptureHost(instance, {
-    canDeliver(item) {
-      const flags = flagsFor(item.provenance.root)
-      return item.provenance.signalClass === 'traces'
-        ? flags.traces
-        : item.provenance.signalClass === 'diagnosticLogs'
-          ? flags.logs
-          : flags.publicLogs
-    },
+    canDeliver: policy.canDeliver,
     onStatsChange: invalidateStats,
     closePendingSpans: () => {
       tracing?.closePendingSpans()
@@ -1968,6 +1825,7 @@ export const createCaptureEngine = (
     attachCleanup,
   })
   internalsByInstance.set(instance, {
+    registerLocalTrace: sampler.remote,
     recordedExceptions: tracing?.recordedExceptions ?? new WeakSet(),
     rateLimitDrops,
     invalidateStats,

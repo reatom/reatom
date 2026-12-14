@@ -20,3 +20,26 @@ export const createChildContext = (
     traceId: parent ? (parent.traceId as TraceId) : newTraceId(),
     spanId: newSpanId(),
   })
+
+/** Read external IDs once, before recording or crossing an async boundary. */
+export const normalizeParent = ({
+  traceId,
+  spanId,
+}: {
+  traceId: string
+  spanId: string
+}): SpanContext | undefined => {
+  if (
+    typeof traceId !== 'string' ||
+    typeof spanId !== 'string' ||
+    !/^[a-f0-9]{32}$/i.test(traceId) ||
+    !/^[a-f0-9]{16}$/i.test(spanId) ||
+    /^0+$/.test(traceId) ||
+    /^0+$/.test(spanId)
+  )
+    return
+  return Object.freeze({
+    traceId: traceId.toLowerCase() as TraceId,
+    spanId: spanId.toLowerCase() as SpanId,
+  })
+}

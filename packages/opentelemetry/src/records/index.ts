@@ -1,19 +1,19 @@
-import { reatomReadonlyView } from '../readonlyView.ts'
-import { action, _enqueue, reatomObservable } from '@reatom/core'
-import { observe } from '../observation.ts'
-import type { CapturedRecord } from '../records.ts'
+import { _enqueue, action, reatomObservable } from '@reatom/core'
+
 import type { TelemetrySink } from '../kernel/reatomTelemetry.ts'
+import { observe } from '../observation.ts'
+import { reatomReadonlyView } from '../readonlyView.ts'
+import type { CapturedRecord } from '../records.ts'
+import { createRecordWindow } from './window.ts'
 export const reatomRecordSink = (limit = 1000, name = 'otel.records') => {
   if (!Number.isSafeInteger(limit) || limit < 1)
     throw new RangeError('record limit')
-  let items: CapturedRecord[] = []
-  let snapshot: readonly CapturedRecord[] | undefined
+  const history = createRecordWindow(limit)
   const listeners = new Set<(records: readonly CapturedRecord[]) => void>()
   let disposed = false
-  const getState = () => (snapshot ??= Object.freeze(items.slice()))
+  const getState = history.read
   let queued = false
   const publish = () => {
-    snapshot = undefined
     if (queued || !listeners.size) return
     queued = true
     _enqueue(() => {
@@ -35,7 +35,7 @@ export const reatomRecordSink = (limit = 1000, name = 'otel.records') => {
     name,
   )
   const clear = action(() => {
-    items = []
+    history.clear()
     publish()
   }, `${name}.clear`)
   const sink: TelemetrySink = {
@@ -46,8 +46,7 @@ export const reatomRecordSink = (limit = 1000, name = 'otel.records') => {
         commit(record) {
           if (released || disposed) return
           released = true
-          items.push(record)
-          if (items.length > limit) items.shift()
+          history.push(record)
           publish()
         },
         release() {

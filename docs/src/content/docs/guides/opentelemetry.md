@@ -27,14 +27,14 @@ npm install @reatom/core @reatom/opentelemetry
 
 Import all factories and extensions from `@reatom/opentelemetry`. ESM bundlers
 remove unused features. The full automatic `reatomOpentelemetry` tracer is about
-17 kB minified and Brotli compressed, excluding the shared `@reatom/core`
-dependency. The lightweight `reatomTelemetry` kernel is about 1.7 kB, or about
-4.3 kB with action instrumentation, value capture, local history and sink
+18 kB minified and Brotli compressed, excluding the shared `@reatom/core`
+dependency. The lightweight `reatomTelemetry` kernel is about 1.9 kB, or about
+4.6 kB with action instrumentation, value capture, local history and sink
 composition, before remote delivery. It omits the full tracer's reactive-update,
 route and integrated browser/consent runtime; see [lightweight tracing](/guides/opentelemetry/kernel/).
 
 The full tracer with consent, OTLP, analytics, network, console, Web Vitals and
-performance is about 36 kB. These figures describe that configuration, not the
+performance is about 37 kB. These figures describe that configuration, not the
 sum of separately compressed extensions; see the [setup example](https://github.com/reatom/reatom/blob/v1001/packages/opentelemetry/README.md).
 
 ## 1. Follow an application operation
@@ -225,7 +225,7 @@ document.querySelector('#checkout')?.addEventListener(
 )
 ```
 
-`name` identifies the instance in a page-wide registry shared by all copies of the package. It namespaces the trace variable (`otel.shop.trace`), the default analytics storage key and the dev warnings. A second live instance with the same name replaces the first and warns once in dev, naming both creation sites; re-creating after `dispose()` is silent.
+The instance `name` namespaces the trace variable, default analytics storage key and development warnings. Application and manual instances share a page-wide registry across package copies. A duplicate live name throws and leaves the original tracer running. Dispose the old instance before recreating it, or set `onDuplicate: 'replace'` for intentional replacement with a development warning.
 
 `serviceName` becomes `service.name`; `serviceVersion` and `environment` become `service.version` and `deployment.environment.name`. A random `service.instance.id` is generated per instance. In Chromium, low-entropy client hints add `browser.*`; `user_agent.original` is never sent.
 
@@ -241,9 +241,11 @@ Apply `withOTLP({ endpoint: 'https://collector.example/otel' })` to add delivery
 
 ### The global extension and filter
 
-Creating the instance registers a global extension: every action defined afterwards becomes a span. Atom and computed updates become log records through a second global extension.
+The default `instrumentation: 'application'` traces future actions and reactive updates across Reatom roots. For a request or widget with its own Reatom context, create the tracer and its models there with `instrumentation: 'root'`. The tracer observes automatic model creation, execution and core logs in that root only. Separate roots can reuse a name. Dispose each tracer when its owner exits. Browser collectors and browser storage still belong to the page.
 
-`filter(target)` selects which automatic targets are recorded. `skipGlobalExtension: true` turns off both automatic action spans and automatic atom/computed update logs. Explicit `withOTel()` still records either way.
+Use `instrumentation: 'manual'` for explicit spans and selected targets with `otel.withOTel()`. This also disables implicit core log collection.
+
+`filter(target)` selects which automatic targets are recorded. `skipGlobalExtension: true` turns off both automatic action spans and automatic atom/computed update logs. This legacy option still captures core logs. Explicit `withOTel()` still records either way.
 
 The constructor input `extend(target, withOTel)` adds per-target options automatically (distinct from native `otel.extend(...)`), for example `kind: 'client'` for everything named `api.*`.
 
@@ -322,6 +324,8 @@ _Figure 5. Two pages, two traces; the navigation click belongs to the first._
 
 Records with no trace — a `LOG` call outside any action, a computed recomputed by a subscription — attach to one short span per instance per page load, `app.session`. They do not wait for a future trace; signal, consent, sampling and queue limits still apply.
 
+Standalone manual spans start independent traces when no parent is available. Use an explicit parent, a snapshot taken inside a trace or an active trace scope to link them.
+
 Do not confuse the tracer span `app.session` with the analytics event `session.start` ([Part 8](#8-visitors-and-sessions)).
 
 ### Names, values and redaction
@@ -330,7 +334,7 @@ The span or record name is the atom or action name. Factory instances keep low c
 
 Automatic value snapshots are bounded to depth 5, 100 entries, 2048 characters per string and 8192 captured bytes. Local records retain typed safe values and automatic-value metadata; atom state stays in the update body. The optional exporter formats params/payload into OTLP text and separately checks its 16 KiB encoded-record limit. The serializer truncates long strings, limits depth and bytes, marks cycles and never calls getters.
 
-Object keys matching `pass(word)?|secret|token|auth|cookie|session|crypto|card|cvv|iban|ssn` become `"[redacted]"` at any depth. The same words are also matched against the atom or action name, and against real parameter names when the function source still has them, so a password stored under the log key `body` or an action argument stored as `0` is redacted too. Name checks split on dots and camel case and do not treat `author` as `auth` (`issueAuthor` stays). The key regex still does, so an object key `author` is redacted. Email-like and phone-like text in a captured string becomes `[email]` and `[phone]`. A bare digit run inside an id is left alone. Analytics still scrubs its own error text ([Part 9](#9-errors-without-duplicates)).
+Object keys matching `pass(word)?|secret|token|auth|cookie|session|crypto|card|cvv|iban|ssn|api[-_. ]?key` become `"[redacted]"` at any depth. The same words are also matched against the atom or action name, and against real parameter names when the function source still has them, so a password stored under the log key `body` or an action argument stored as `0` is redacted too. Name checks split on dots and camel case and do not treat `author` as `auth` (`issueAuthor` stays). The key regex still does, so an object key `author` is redacted. The default serializer masks contact keys such as `email` and `phone`. Free text can contain sensitive data. Use `valueCapture: strictValueCapture` to scrub email, phone, JWT and Bearer patterns inside strings. Analytics still scrubs its own error text ([Part 9](#9-errors-without-duplicates)).
 
 `checkSensitiveNames(otel)` warns in dev about targets whose _names_ look sensitive while capture is on ([E18](#e18-sensitive-values-what-redaction-does-and-does-not-do)). It returns a cleanup function for teardown; it is a warning helper, not a redaction layer. A collector redaction processor can add another boundary.
 
@@ -415,13 +419,29 @@ Recipes: WebSocket messages ([E11](#e11-a-websocket-push-and-a-sampled-backend))
 
 Use `otel.traceVar.set(otel.createTrace({ name: 'send message' }))` inside the action — no wrapper, no root marker. A trace starts where there is none. [E10](#e10-starting-a-trace-by-hand-chatsendmessage) shows it.
 
+### Using an existing OpenTelemetry SDK
+
+Pass the active span context from your existing SDK at the boundary where work enters Reatom. The SDK remains responsible for its own spans. The bridge works with the full and browser tracers and has no SDK dependency.
+
+```ts
+import { trace } from '@opentelemetry/api'
+import { runWithSpanContext } from '@reatom/opentelemetry'
+
+const parent = trace.getActiveSpan()?.spanContext()
+await runWithSpanContext(otel, parent, () => checkout())
+```
+
+The callback inherits the trace ID, parent span ID and sampled bit. An absent or invalid context leaves the current scope alone. Use `await wrap(...)` inside asynchronous actions. Give one integration ownership of fetch/XHR spans and outgoing headers. If your SDK instruments these requests, omit `withBrowserNetworkMonkeypatch`.
+
+The exporter sends OTLP traces and logs. Standard attributes such as `service.name` describe the service. Reatom-specific `reatom.*` fields describe actions, state and causal relationships. The bridge does not register a global provider or forward records through the other SDK's span processors.
+
 ### Sampling that respects the parent
 
 Default head sampling keeps everything (`ratio: 1`). A lower ratio is `ParentBased(TraceIdRatioBased(ratio))`: a sampled incoming parent keeps its children; an unsampled one does not.
 
 Sampled means `flags & 0x01`. When you propagate a header, its flag is `-01` or `-00`; the root/manual path does not send one automatically. The optional network connector propagates it only when configured.
 
-`errors: 'always'` (default) keeps a small buffer per unsampled trace and exports it when an exception happens there.
+`errors: 'always'` (default) keeps a small buffer per unsampled trace and exports it when an exception happens there. This can promote an initially unsampled incoming trace for subsequent work. Headers already sent stay unchanged.
 
 Unsampled traces can still reach `records()` when local retention is enabled. The recommended production setup keeps error and slow traces whole and samples the rest at the collector with tail sampling; tail sampling only sees the whole trace when the browser and the backend share `traceparent`.
 
@@ -544,6 +564,10 @@ stateDiagram-v2
 
 _Figure 9. Submitted category choices and requested feature enablement are distinct._
 
+### Using an application consent source
+
+Install `withConsent(permissions)` first if your app already manages consent. The atom or computed value must supply `diagnostics: boolean` and may supply `analytics: boolean`. Only explicit grants enable these categories. This alternative to `withGDPR` adds no form or storage. All roots using the instance read the policy in the root where it was installed.
+
 ### Draft versus snapshot
 
 No-argument `withGDPR()` creates exactly the default `reatomGDPR()` form and exposes it as `otel.gdpr`. Its categories are diagnostics, analytics and marketing, all false. Use the form fields as drafts and call `submit()` when the visitor saves. Only submitted/restored `snapshot` categories are permission.
@@ -580,6 +604,8 @@ Before submit, both offered diagnostics and analytics are denied. This example g
 For an existing app-owned form, use `withGDPR(sharedForm)`. The form may be shared across SDKs; disposing one SDK unbinds its policy without disposing the shared form. Standalone `reatomGDPR` takes `name`, `categories` and `persist`; it has no SDK `otel`/`instances` option. See [the complete form contract](/guides/opentelemetry/api/#consent-form).
 
 `withWebAnalytics()` reads effective `otel().consent.analytics` by default. An explicit `consent` option selects a separate boolean/atom/reader/category/form source. Do not redundantly pass `consent: true` with GDPR: that chooses a separate analytics source. Plain readers are reevaluated on activity; unlike atoms/forms, they may not trigger a grant immediately.
+
+Stored choices are matched to the current form schema. New categories start denied, removed keys are ignored and existing grants survive. Withdrawing diagnostics cancels pending spans and invalidates held records, queued diagnostics and future retries across the instance. It cannot recall a request already sent or clear local history.
 
 ### What submit does
 
@@ -1007,7 +1033,7 @@ _Figure 13. Host and widget isolation on one page._
 
 #### Common mistake
 
-Both picking `name: 'app'`: the second replaces the first and warns in dev. Use a vendor-unique name. Forgetting that the host's global extension also traces the widget's `reviews.*` actions into the host stream; the host can exclude them with its own `filter`. Leaving `errors` on in the widget: window error listeners are page-wide, so the widget would report the host's error types to the vendor's collector.
+If both pick `name: 'app'` in application scope, the second construction throws. Use a vendor-unique name. Forgetting that the host's global extension also traces the widget's `reviews.*` actions into the host stream; the host can exclude them with its own `filter`. Leaving `errors` on in the widget: window error listeners are page-wide, so the widget would report the host's error types to the vendor's collector.
 
 ### E4. A React Router app and foreign pushState
 
@@ -1509,7 +1535,7 @@ In a Vite project with `vite/client` types, the last two lines are `import.meta.
 
 #### What appears
 
-After each edit, one live instance; no warning. Without the dispose line, the second creation replaces the first and prints one dev warning naming both creation sites.
+Disposing on hot reload leaves one live instance after each edit. Without disposal, duplicate construction throws unless you explicitly set `onDuplicate: 'replace'`.
 
 #### Common mistake
 
@@ -1686,7 +1712,7 @@ export const saveCard = action(
 
 #### What appears
 
-`auth.login` carries an object argument, so the password key is `"[redacted]"` and the email text is `"[email]"`. Its payload is the email string, and the action name matches `auth`, so that primitive payload is `"[redacted]"`. `billing.saveCard` redacts `cardNumber` by key. The last four digits are a primitive payload and the action name matches `card`, so they are `"[redacted]"` too. In dev, `checkSensitiveNames` warns once for `auth.login` and once for `billing.saveCard`.
+`auth.login` carries an object argument, so the password key is `"[redacted]"` and the `email` key is `"[redacted]"`. Its payload is the email string, and the action name matches `auth`, so that primitive payload is `"[redacted]"`. `billing.saveCard` redacts `cardNumber` by key. The last four digits are a primitive payload and the action name matches `card`, so they are `"[redacted]"` too. In dev, `checkSensitiveNames` warns once for `auth.login` and once for `billing.saveCard`.
 
 #### Common mistake
 
@@ -1702,7 +1728,7 @@ Analytics opens its **Sessions** view for local and replay investigations. Searc
 
 **Overview** shows consented visitors, sessions, page views, engagement, bounce, errors, session-start trends, and page/source breakdowns. Open a row's sessions or its **Paths** timeline to inspect the median page sequence aligned at a step. These aggregates require analytics records; diagnostic capture does not infer visitor identity or consent. See the [admin analytics reference](https://github.com/reatom/reatom/blob/v1001/packages/admin/README.md#analytics-view) for grouping and count definitions.
 
-`connectAdmin(otel, { host })` turns on `localValues` while connected, and enables keepRecords if the app turned retention off. `dispose()` restores both. Pass `localValues: false` to keep admin on the masked records, or `'all'` to include targets with `withOTel({ captureValues: false })`. Ingest attaches the live values to each admin record. The Activity preview, Overview, History, the State tree and search read them. The record JSON tab, the records download and MCP still use safe captured attributes. JSON export writes bigint as decimal strings and bytes as numeric arrays without changing typed capture. Only the newest 5,000 records keep live values; older ones fall back to the masked attributes and `connection.localValuesTrimmed` turns `true`. `connection.localValues` is a writable atom for a settings switch. Expose this setting in the Local work section with `registerLocalWorkOption`.
+`connectAdmin(otel, { host })` turns on `localValues` while connected, and enables keepRecords if the app turned retention off. `dispose()` restores both. Pass `localValues: false` to keep admin on the masked records, or `'all'` to include targets with `withOTel({ captureValues: false })`. Ingest attaches the live values to each admin record. The Activity preview, Overview, History, the State tree and search read them. The record JSON tab, the records download and MCP still use safe captured attributes. JSON export writes bigint as decimal strings and bytes as numeric arrays without changing typed capture. Settings → Live values exposes a persisted record limit, defaulting to 0 (unlimited). When a positive limit is exceeded, older records fall back to the masked attributes and `connection.localValuesTrimmed` turns `true`. Changes apply immediately; increasing the limit does not restore discarded references. `connection.localValues` is a writable atom for a settings switch. Expose this setting in the Local work section with `registerLocalWorkOption`.
 
 This UI integration fragment assumes your `otel` and host element are defined:
 
@@ -1731,6 +1757,8 @@ const unmount = ADMIN_FRAME.run(() =>
   mountAdminView(host, connection.admin, connection, { floating: true }),
 )
 ```
+
+The native launcher is visible immediately; the panel starts closed. Select **Open Reatom Admin** to open it. Pass `initialOpen: true` in the view options when an embedded or floating panel should be visible immediately. `createOtlpAdminApp` accepts the same options as its fourth argument. Existing integrations that relied on an immediately open panel should add this option; subsequent Close, Minimize and reopening still use the native shell.
 
 ![Reatom Admin Activity view](../../../assets/opentelemetry/admin-otlp-activity.png)
 

@@ -1,6 +1,7 @@
 import {
   action,
   atom,
+  computed,
   context,
   log as LOG,
   notify,
@@ -9,15 +10,17 @@ import {
 } from '@reatom/core'
 import { afterEach, expect, test, vi } from 'vitest'
 
+import { browserCaptureOf } from './browserCapture.ts'
 import { createValueCapture } from './captureValues.ts'
-import { strictValueCapture } from './strict-capture/index.ts'
 import { type ReatomGDPR, withGDPR } from './gdpr/reatomGDPR.ts'
+import { strictValueCapture } from './strict-capture/index.ts'
 import {
   installDomStubs,
   parseLogRecords,
   parseSpans,
   reatomTestTelemetry,
 } from './test-helpers.ts'
+import { withConsent } from './withConsent.ts'
 
 const cleanups: Array<() => void> = []
 
@@ -886,3 +889,160 @@ test('another form follows a storage snapshot update', async () => {
     second.otel.dispose()
   }
 })
+
+test('a bound policy invalidates all roots across withdrawal and regrant', async () => {
+  const { otel, wire } = start()
+  const owner = context.start()
+  const other = context.start()
+  const gdpr = owner.run(() => otel.extend(withGDPR({ persist: false })).gdpr)
+  const submit = (value: boolean) =>
+    owner.run(async () => {
+      gdpr.fields.diagnostics.change(value)
+      await wrap(gdpr.submit())
+    })
+  const capture = browserCaptureOf(otel)!
+  await submit(true)
+  owner.run(() =>
+    otel.set((current) => ({
+      ...current,
+      signals: { traces: false, logs: false },
+    })),
+  )
+  const task = Promise.withResolvers<string>()
+  const { pending, snapshot, result } = other.run(() => {
+    otel.startSpan({ name: 'old-queued' })!.finish()
+    capture.log({ eventName: 'old-diagnostic', timeMs: 1 })
+    otel.log('public-kept')
+    return {
+      pending: otel.startSpan({ name: 'old-pending' })!,
+      snapshot: capture.snapshot(),
+      result: action(() => task.promise, 'privacy.old-action')(),
+    }
+  })
+  await submit(false)
+  expect(other.run(() => otel.startSpan({ name: 'denied' }))).toBeUndefined()
+  await submit(true)
+  pending.finish()
+  task.reject(new Error('old-error'))
+  await expect(result).rejects.toThrow('old-error')
+  other.run(() => {
+    capture.log({ eventName: 'old-delayed', timeMs: 2, snapshot })
+    otel.startSpan({ name: 'new-grant' })!.finish()
+  })
+  await otel.flush()
+  expect(wire().includes('old-')).toBe(false)
+  expect(wire()).toContain('public-kept')
+  expect(wire()).toContain('new-grant')
+})
+
+test('withConsent follows a computed policy, fails closed and detaches on disposal', async () => {
+  const { otel, wire } = start()
+  const allowed = atom<boolean | null>(false, 'app.allowed')
+  const source = computed(() => {
+    if (allowed() === null) throw new Error('policy unavailable')
+    return { diagnostics: allowed() === true }
+  }, 'app.policy')
+  const bound = otel.extend(withConsent(source))
+  expect(bound.consentSource).toBe(source)
+  expect(() => otel.extend(withGDPR({ persist: false }))).toThrow()
+  expect(otel.startSpan({ name: 'denied' })).toBeUndefined()
+  allowed.set(true)
+  otel.startSpan({ name: 'withdrawn' })!.finish()
+  allowed.set(null)
+  expect(otel.startSpan({ name: 'unavailable' })).toBeUndefined()
+  allowed.set(true)
+  otel.startSpan({ name: 'restored' })!.finish()
+  await otel.flush()
+  expect(wire().includes('withdrawn')).toBe(false)
+  expect(wire()).toContain('restored')
+  otel.dispose()
+  allowed.set(false)
+  expect(otel().consent?.diagnostics).toBe(true)
+})
+
+test('root-local signal changes leave other roots queued and pending', async () => {
+  const { otel, wire } = start()
+  const policy = atom({ diagnostics: true }, 'app.policy')
+  otel.extend(withConsent(policy))
+  const pending = context.start(() => {
+    otel.startSpan({ name: 'independent-queued' })!.finish()
+    return otel.startSpan({ name: 'independent-pending' })!
+  })
+  otel.set((current) => ({ ...current, signals: { traces: false } }))
+  pending.finish()
+  await otel.flush()
+  expect(wire()).toContain('independent-queued')
+  expect(wire()).toContain('independent-pending')
+})
+
+test.each(['form', 'atom'])(
+  '%s withdrawal invalidates earlier batches even if regranted in one action',
+  async (kind) => {
+    const { otel, wire } = start()
+    const source = atom({ diagnostics: true }, 'app.consent')
+    const form =
+      kind === 'form'
+        ? otel.extend(
+            withGDPR({ categories: { diagnostics: false }, persist: false }),
+          ).gdpr
+        : undefined
+    if (!form) otel.extend(withConsent(source))
+    const set = (diagnostics: boolean) => {
+      if (form)
+        form.snapshot.set({ submitted: true, categories: { diagnostics } })
+      else source.set({ diagnostics })
+    }
+    set(true)
+    otel.startSpan({ name: 'prior-grant' })!.finish()
+    action(() => {
+      set(false)
+      set(true)
+      otel.startSpan({ name: 'current-grant' })!.finish()
+    }, '_policy.update')()
+    await otel.flush()
+    expect(wire().includes('prior-grant')).toBe(false)
+    expect(wire()).toContain('current-grant')
+  },
+)
+
+test.each(['shared consent', 'local switch'])(
+  'error promotion after a %s change respects the original root',
+  async (change) => {
+    const { otel, wire } = start({ sampling: { ratio: 0 } })
+    const policy = atom({ diagnostics: true }, 'app.policy')
+    otel.extend(withConsent(policy))
+    const runInTrace = (run: () => void) =>
+      context.start(() => {
+        action(() => {
+          const parent = otel.parseTraceparent(UNSAMPLED_PARENT)!
+          otel.traceVar.set(parent)
+          run()
+        }, 'privacy.holder')()
+      })
+    runInTrace(() => {
+      action(() => {
+        atom('before', 'privacy.held').set('held-log')
+        return 'held-span'
+      }, 'privacy.earlier')()
+    })
+    if (change === 'shared consent') {
+      policy.set({ diagnostics: false })
+      policy.set({ diagnostics: true })
+    } else {
+      otel.set((current) => ({
+        ...current,
+        signals: { logs: false, traces: false },
+      }))
+    }
+    runInTrace(() => {
+      const boom = action(() => {
+        throw new Error('promote')
+      }, 'privacy.boom')
+      expect(boom).toThrow('promote')
+    })
+    await otel.flush()
+    expect(wire()).toContain('privacy.boom')
+    expect(wire().includes('held-span')).toBe(change === 'local switch')
+    expect(wire().includes('held-log')).toBe(change === 'local switch')
+  },
+)

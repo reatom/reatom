@@ -36,6 +36,10 @@ const cases = {
     imports: `export { reatomOpentelemetry } from './src/index.ts'`,
     allowed: [],
   },
+  'reatom+policy+interop': {
+    imports: `export { reatomOpentelemetry, withConsent, runWithSpanContext } from './src/index.ts'`,
+    allowed: [],
+  },
   browser: {
     imports: `export { reatomBrowserTelemetry } from './src/index.ts'`,
     allowed: [],

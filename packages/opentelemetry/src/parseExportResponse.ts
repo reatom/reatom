@@ -1,3 +1,5 @@
+import type { OtlpHttpSignal } from './tracesUrl.ts'
+
 const invalidResponse = (): never => {
   throw new Error('Invalid OTLP export response')
 }
@@ -5,7 +7,7 @@ const invalidResponse = (): never => {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
-const parseRejectedSpans = (value: unknown, keptCount: number): number => {
+const parseRejectedCount = (value: unknown, keptCount: number): number => {
   if (typeof value === 'string' && /^\d+$/.test(value)) value = Number(value)
   if (
     typeof value !== 'number' ||
@@ -21,6 +23,7 @@ const parseRejectedSpans = (value: unknown, keptCount: number): number => {
 export const parseExportResponse = (
   text: string,
   keptCount: number,
+  signal: OtlpHttpSignal = 'traces',
 ): { accepted: number; rejected: number; errorMessage?: string } => {
   if (!Number.isSafeInteger(keptCount) || keptCount < 0) invalidResponse()
   if (text === '') return { accepted: keptCount, rejected: 0 }
@@ -37,10 +40,12 @@ export const parseExportResponse = (
 
   const partialSuccess = response.partialSuccess
   if (!isRecord(partialSuccess)) return invalidResponse()
+  const count =
+    signal === 'logs'
+      ? partialSuccess.rejectedLogRecords
+      : partialSuccess.rejectedSpans
   const rejected =
-    partialSuccess.rejectedSpans === undefined
-      ? 0
-      : parseRejectedSpans(partialSuccess.rejectedSpans, keptCount)
+    count === undefined ? 0 : parseRejectedCount(count, keptCount)
   const errorMessage = partialSuccess.errorMessage
   if (errorMessage !== undefined && typeof errorMessage !== 'string')
     return invalidResponse()
@@ -55,9 +60,10 @@ export const parseExportResponse = (
 export const readExportResponse = async (
   response: Response,
   keptCount: number,
+  signal: OtlpHttpSignal = 'traces',
 ) => {
   const reader = response.body?.getReader()
-  if (!reader) return parseExportResponse('', keptCount)
+  if (!reader) return parseExportResponse('', keptCount, signal)
   const decoder = new TextDecoder()
   let bytes = 0
   let text = ''
@@ -72,7 +78,7 @@ export const readExportResponse = async (
       }
       text += decoder.decode(value, { stream: true })
     }
-    return parseExportResponse(text + decoder.decode(), keptCount)
+    return parseExportResponse(text + decoder.decode(), keptCount, signal)
   } finally {
     reader.releaseLock()
   }

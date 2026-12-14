@@ -1,9 +1,9 @@
-import { createCaptureEngine } from '../captureEngine.ts'
 import type {
   BrowserTelemetry,
-  ReatomOpentelemetryInput,
   OtelOptions,
+  ReatomOpentelemetryInput,
 } from '../captureEngine.ts'
+import { createCaptureEngine } from '../captureEngine.ts'
 
 export type BrowserTelemetryOptions = Omit<
   OtelOptions,
@@ -24,23 +24,24 @@ export type BrowserTelemetryInput = Omit<
   | 'maxTraceMs'
   | 'extend'
   | 'skipGlobalExtension'
+  | 'instrumentation'
 >
+export type { CaptureSnapshot } from '../browserCapture.ts'
+export type { SpanKind } from '../buildSpan.ts'
 export type {
   BrowserTelemetry,
-  StartSpanOptions,
   ManualSpan,
+  StartSpanOptions,
   TraceContext,
 } from '../captureEngine.ts'
-export type { CaptureSnapshot } from '../browserCapture.ts'
+export type { LocalValues, LocalValuesMode } from '../localValues.ts'
 export type {
+  CapturedLog,
   CapturedRecord,
   CapturedSpan,
-  CapturedLog,
   CaptureStats,
 } from '../records.ts'
-export type { LocalValues, LocalValuesMode } from '../localValues.ts'
 export type { OtlpAttrValue } from '../toOtlpValue.ts'
-export type { SpanKind } from '../buildSpan.ts'
 
 /**
  * Local capture and explicit spans, with opt-in browser collectors and
