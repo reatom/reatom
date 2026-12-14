@@ -301,8 +301,9 @@ export const isStandardSchema = (thing: unknown): thing is StandardSchemaV1 =>
  * Performs a shallow equality comparison between two values. Handles
  * primitives, objects, dates, regular expressions, arrays, maps, and sets.
  *
- * For iterables, compares each item in sequence for equality. For objects,
- * compares direct property values but not nested objects deeply.
+ * Promises are compared by reference. For iterables, compares each item in
+ * sequence for equality. For objects, compares direct property values but not
+ * nested objects deeply.
  *
  * Tradeoff: `Map` / `Set` equality follows insertion order (iterator sequence),
  * not set-theoretic membership — cheaper, but order-sensitive.
@@ -320,7 +321,8 @@ export const isShallowEqual = (a: any, b: any, is = Object.is) => {
     !isObject(a) ||
     !isObject(b) ||
     a.__proto__ !== b.__proto__ ||
-    a instanceof Error
+    a instanceof Error ||
+    a instanceof Promise
   ) {
     return false
   }
@@ -363,8 +365,8 @@ export const isShallowEqual = (a: any, b: any, is = Object.is) => {
  * nested objects and arrays while properly handling cyclic references.
  *
  * Handles primitives, objects, dates, regular expressions, arrays, maps, and
- * sets. Uses a WeakMap to track visited objects to avoid infinite recursion
- * with circular references.
+ * sets. Promises are compared by reference. Uses a WeakMap to track visited
+ * objects to avoid infinite recursion with circular references.
  *
  * Same `Map` / `Set` insertion-order tradeoff as {@link isShallowEqual}.
  *
