@@ -1227,7 +1227,13 @@ export let createAtom: {
           `Can't call atom "${name}" with arguments, use .set instead`,
         )
       }
-      let args = reactive ? setParamsSlot.current : arguments
+      let args = setParamsSlot.current
+      if (!reactive) {
+        // Keep `arguments` from escaping so zero-argument atom reads can
+        // avoid materializing it. Only actions need a forwarded argument list.
+        args = []
+        for (let i = 0; i < arguments.length; i++) args.push(arguments[i])
+      }
       let write = args != undefined
       setParamsSlot.current = null
 
