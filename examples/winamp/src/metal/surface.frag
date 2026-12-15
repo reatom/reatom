@@ -8,7 +8,6 @@ uniform vec2 sliders;
 uniform float levels[11];
 uniform vec2 pressed;
 uniform float pressure;
-uniform bool playing;
 uniform float height;
 
 vec3 sampleSkin(vec2 p) {
@@ -111,27 +110,36 @@ void main() {
       float key = clamp(floor((p.x - 30.) / 134.5), 0., 4.);
       vec2 local = p - vec2(97. + key * 134.5, 974.5);
       float cap = box(local, vec2(61.,55.5), 15.);
-      float down = key == pressed.x ? pressure : 0.;
+      float travel = key == pressed.x ? pressure : 0.;
       z = plate(box(p - vec2(361.,975.), vec2(344.,69.), 13.));
       z -= 4. * (1. - smoothstep(1.,6.,cap));
       if (cap < 0.) {
-        // The socket stays put while the crowned key travels down into it.
-        float latch = key == 1. && playing ? 1. : 0.;
-        float travel = mix(.36 * latch, 1., down);
         float crown = 2.8 * (1. - dot(local,local) / 6700.);
-        float lip = 1. - smoothstep(0., 11., -cap);
-        float face = 20. + crown - 6. * lip - travel * (13. + local.y * .04);
+        float lip = exp(-cap * cap / 34.);
+        // A single smooth hollow peaks a quarter of the way down the key.
+        // Squaring the profile brings its slope to zero at every rim.
+        vec2 unit = local / vec2(61.,55.5);
+        vec2 arch = 1. - unit * unit;
+        float dip = arch.x * arch.y * (1. - unit.y) * (1. - unit.y) / 1.6875;
+        dip *= dip;
+        float face = 20. + crown - 6. * lip - 4.5 * dip;
+        face -= travel * (13. + local.y * .04);
         z = mix(z, face, smoothstep(0., 2.5, -cap));
-        metal = keyPaint(texel - vec2(0., 7. * travel * (1. - lip)));
+        // Center the double arrows within the moving face, leaving the socket fixed.
+        float shift = key == 0. ? 8.5 : key == 4. ? -6. : 0.;
+        vec2 bend = vec2(-.016 * local.x, 1.5) * dip;
+        vec2 offset = vec2(shift,7. * travel - .45) * smoothstep(2.,19.,-cap);
+        metal = keyPaint(texel - offset - bend);
+        metal *= 1. - .15 * dip;
 
-        // Graphite paint follows the crown without cutting into its surface.
+        // The graphite is painted directly on the curved face.
         float graphite = (1. - smoothstep(.05,.18,metal.b)) * (1. - lip);
-        metal = mix(metal, vec3(.155,.165,.19), graphite);
-        vec3 warm = metal * vec3(1.13,1.01,.81) + vec3(.07,.025,0.);
-        metal = mix(metal,warm,latch * (1. - graphite));
+        metal = mix(metal, vec3(.13,.135,.15), graphite);
         float rim = 1. - smoothstep(0.,20.,-cap);
         metal *= 1. - travel * (.24 + .63 * rim);
       }
+      // Remove the green cast baked into the previous key and its socket.
+      if (key == 0.) metal.g = min(metal.g, .5 * (metal.r + metal.b));
     } else {
       z = plate(box(p - vec2(981.,974.), vec2(270.,56.), 16.));
       float well = box(p - vec2(982.,974.), vec2(243.,29.), 16.);
@@ -171,9 +179,11 @@ void main() {
       float slot = box(fader, vec2(7.,halfTravel + 22.), 7.);
       float tick = abs(mod(fader.y + 8.33, 16.66) - 8.33);
       if ((abs(fader.x) < 30. && abs(fader.x) > 15. && abs(fader.y) < 89.) ||
-          (index > 0 && abs(fader.y) < 2.)) {
-        metal += .22 * falloff(vec2((tick - 1.7) / .7,0.));
-        metal *= .12 + .88 * smoothstep(.65, 1.6, tick);
+          (index > 0 && abs(fader.y) < 2. && p.x < 1236.)) {
+        // Stop the center line at the lip so it doesn't bend down the slot.
+        float mask = smoothstep(2.,4.,slot);
+        metal += .22 * mask * falloff(vec2((tick - 1.7) / .7,0.));
+        metal *= 1. - .88 * mask * (1. - smoothstep(.65, 1.6, tick));
       }
       metal = mix(metal, vec3(.012,.012,.02), 1. - smoothstep(-1.,1.,slot));
       z -= 7. * (1. - smoothstep(-1.,4.,slot));
@@ -241,11 +251,12 @@ void main() {
         groove = 1. - smoothstep(.8,2.1,abs(handle.x));
       } else {
         face -= 1.25 * unit.x * unit.x;
-        face += .24 * cos(handle.y * .42);
+        // A broad upper shoulder catches the light above the lower ridges.
+        face += mix(.24,.48,smoothstep(-3.,4.,handle.y)) * cos(handle.y * .42);
         groove = 1. - smoothstep(1.,2.6,abs(handle.y));
       }
       z = mix(z, face - 1.8 * groove, smoothstep(0., 4., -cap));
-      metal = vec3(.78,.57,.32) * (1. - .86 * groove);
+      metal = vec3(.78,.60,.42) * (1. - .88 * groove);
       grip = 1.;
     }
   }

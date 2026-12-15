@@ -34,10 +34,11 @@ export const equalizerBands = [
   { frequency: 16000, label: '16K', type: 'highshelf', q: 0.8 },
 ] as const satisfies readonly EqualizerBand[]
 
-export const defaultEqualizerGains = equalizerBands.map(() => 0)
+const flatGains = equalizerBands.map(() => 0)
+export const defaultEqualizerGains = [6, 5, 0, -6, -4, 1, 7, 9, 10, 10] as const
 
 export const equalizerPresets = [
-  { id: 'flat', label: 'Flat', gains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
+  { id: 'flat', label: 'Flat', gains: flatGains },
   {
     id: 'classical',
     label: 'Classical',
@@ -53,7 +54,7 @@ export const equalizerPresets = [
   {
     id: 'full-bass-treble',
     label: 'Bass & Treble',
-    gains: [6, 5, 0, -6, -4, 1, 7, 9, 10, 10],
+    gains: defaultEqualizerGains,
   },
   {
     id: 'full-treble',
@@ -155,7 +156,7 @@ export const applyEqPreset = action((presetId: string) => {
 
 export const resetEqBandGains = action(() => {
   preamp.set(0)
-  eqBandGains.set(defaultEqualizerGains.slice())
+  eqBandGains.set(flatGains.slice())
 }, 'resetEqBandGains')
 
 export const toggleEq = action(() => {

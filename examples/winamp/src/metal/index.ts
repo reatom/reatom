@@ -1,14 +1,10 @@
-import { atom, effect, withLocalStorage } from '@reatom/core'
+import { effect } from '@reatom/core'
 
 import { getEqualizerGains, preamp } from '../equalizer'
-import { duration, isPlaying, position, volume } from '../model'
+import { duration, position, volume } from '../model'
 import { playerWindow } from '../windowControls'
 import fragment from './chrome.frag?raw'
 import surface from './surface.frag?raw'
-
-export const shadowIntensity = atom(100, 'shadowIntensity').extend(
-  withLocalStorage('winamp.shadowIntensity'),
-)
 
 const vertex = `#version 300 es
 out vec2 uv;
@@ -188,7 +184,6 @@ function createRenderer(
     const levels = gl.getUniformLocation(geometry, 'levels[0]')
     const control = gl.getUniformLocation(geometry, 'pressed')
     const pressure = gl.getUniformLocation(geometry, 'pressure')
-    const playing = gl.getUniformLocation(geometry, 'playing')
     const size = gl.getUniformLocation(geometry, 'height')
     gl.useProgram(lighting)
     gl.uniform1i(gl.getUniformLocation(lighting, 'paint'), 1)
@@ -196,7 +191,6 @@ function createRenderer(
     const light = gl.getUniformLocation(lighting, 'light')
     const glint = gl.getUniformLocation(lighting, 'flash')
     const height = gl.getUniformLocation(lighting, 'height')
-    const shadows = gl.getUniformLocation(lighting, 'shadows')
     return {
       dispose,
       buildSurface(
@@ -204,14 +198,12 @@ function createRenderer(
         pressed: Float32Array,
         travel: number,
         state: Float32Array,
-        active: boolean,
       ) {
         gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer)
         gl.viewport(0, 0, 1280, ySize)
         gl.useProgram(geometry)
         gl.uniform1f(size, ySize)
         gl.uniform1f(pressure, travel)
-        gl.uniform1i(playing, Number(active))
         gl.uniform2fv(control, pressed)
         gl.uniform2f(sliders, state[0], state[1])
         gl.uniform1fv(levels, state, 2, 11)
@@ -220,18 +212,12 @@ function createRenderer(
         gl.activeTexture(gl.TEXTURE2)
         gl.generateMipmap(gl.TEXTURE_2D)
       },
-      draw(
-        ySize: number,
-        pointer: Float32Array,
-        flash: number,
-        shadowStrength: number,
-      ) {
+      draw(ySize: number, pointer: Float32Array, flash: number) {
         gl.useProgram(lighting)
         gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight)
         gl.uniform1f(height, ySize)
         gl.uniform4fv(light, pointer)
         gl.uniform1f(glint, flash)
-        gl.uniform1f(shadows, shadowStrength)
         gl.drawArrays(gl.TRIANGLES, 0, 3)
       },
     }
@@ -255,7 +241,6 @@ export function bindMetal(canvas: HTMLCanvasElement) {
   const events = new AbortController()
   const options = { signal: events.signal }
   const state = new Float32Array(13)
-  let shadowStrength = 1
   let needsSurface = true
   let renderer: ReturnType<typeof createRenderer> | undefined
   let frame = 0
@@ -270,7 +255,6 @@ export function bindMetal(canvas: HTMLCanvasElement) {
   // The range controls follow the same order as state (seek, volume, EQ).
   const ranges = Array.from(player.querySelectorAll('input[type="range"]'))
   const pressed = new Float32Array([-1, -1])
-  let active = false
   let tapPending = false
   let releaseAfter = 0
   let intensity = 0
@@ -323,16 +307,10 @@ export function bindMetal(canvas: HTMLCanvasElement) {
     const travel = holding ? 1 : pressure
     if (needsSurface || pointer[3] !== travel) {
       pointer[3] = holding ? 1 : ease(pointer[3], travel)
-      renderer.buildSurface(
-        canvas.offsetHeight,
-        pressed,
-        pointer[3],
-        state,
-        active,
-      )
+      renderer.buildSurface(canvas.offsetHeight, pressed, pointer[3], state)
       needsSurface = false
     }
-    renderer.draw(canvas.offsetHeight, pointer, flash, shadowStrength)
+    renderer.draw(canvas.offsetHeight, pointer, flash)
     if (!player.hasAttribute('data-metal')) player.dataset.metal = ''
     flash *= Math.exp(-dt / 110)
     if (
@@ -405,7 +383,6 @@ export function bindMetal(canvas: HTMLCanvasElement) {
   motion.addEventListener('change', leave, options)
 
   const sync = effect(() => {
-    active = isPlaying()
     state.set([
       duration() ? position() / duration() : 0,
       volume(),
@@ -415,11 +392,6 @@ export function bindMetal(canvas: HTMLCanvasElement) {
     needsSurface = true
     requestDraw()
   }, 'metal.controls')
-
-  const syncShadows = effect(() => {
-    shadowStrength = shadowIntensity() / 100
-    requestDraw()
-  }, 'metal.shadows')
 
   function start() {
     Promise.all(tiles.map(loadTile))
@@ -455,7 +427,6 @@ export function bindMetal(canvas: HTMLCanvasElement) {
     syncWindow.unsubscribe()
     observer.disconnect()
     sync.unsubscribe()
-    syncShadows.unsubscribe()
     stop()
   }
 }

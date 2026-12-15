@@ -11,10 +11,9 @@ From this directory, run `pnpm install` and `pnpm dev`, then open the localhost 
 - **ADD** opens files or a folder and replaces the current playlist. You can also drop audio files onto the player.
 - **FIND** searches the playlist by name or path. Enter plays the first result and Escape closes the search.
 - **MISC** controls shuffle and repeat, restores the demos, or clears the playlist. Picture in picture appears in browsers that support it.
-- **EQ** bypasses or enables the equalizer. **FLAT** resets all gains, including the preamp. **SET** opens the preset list. Double-click a fader to reset it.
+- The equalizer starts with **Bass & Treble** enabled. **EQ** bypasses or enables it. **FLAT** resets all gains, including the preamp. **SET** opens the preset list. Double-click a fader to reset it.
 - Click **VOLUME** to mute or unmute. The title bar’s **overlapping windows** button moves the live player into a [Document Picture-in-Picture window](https://developer.mozilla.org/en-US/docs/Web/API/Document_Picture-in-Picture_API), with a regular pop-up as a fallback. Press it again or close the pop-out to return to the tab.
 - The middle button toggles fullscreen. **×** requests that the browser close the current window. If the browser [blocks closing the tab](https://developer.mozilla.org/en-US/docs/Web/API/Window/close), playback stops and the player shows a message.
-- **Cursor shadows** adjusts the shadows cast by the moving light from 0% to 300%. Focus the number field, move the pointer over the player, and use the up and down arrow keys to tune the shadows in place. The browser remembers the setting. This control is available with WebGL 2 and motion enabled.
 
 Keyboard shortcuts include Space for play and pause, the left and right arrows for track navigation, M for mute, / for search, and Ctrl or Command + O for the ADD menu.
 
@@ -36,5 +35,5 @@ Files stay on your device. Where the File System Access API is available, the pl
 - [model.ts](src/model.ts) coordinates the queue, playback, and browser media events.
 - [audioGraph.ts](src/audioGraph.ts) connects ten EQ bands and a preamp to the spectrum analyser.
 - [Visualizer.tsx](src/components/Visualizer.tsx) draws the initial spectrum and switches to live frequency data during playback.
-- [The WebGL 2 renderer](src/metal/index.ts) uses two passes. The [surface shader](src/metal/surface.frag) builds a height map for the raised lettering, brass grips, and [skin artwork](src/skin/). The [lighting shader](src/metal/chrome.frag) uses that map to calculate reflections and trace shadows toward the cursor light. Reduced motion disables pointer lighting.
+- [The WebGL 2 renderer](src/metal/index.ts) uses two passes. The [surface shader](src/metal/surface.frag) builds a height map for the raised lettering, gold grips, and [skin artwork](src/skin/). The [lighting shader](src/metal/chrome.frag) traces rays from a centered camera into that map, then calculates reflections and shadows at the visible surface. The faceplate stays aligned with the native controls. Reduced motion disables pointer lighting.
 - [player.css](src/player.css) lays out the native controls on a 1280 × 1560 design grid (1280 × 1704 in compact mode) and supplies a static skin when WebGL 2 is unavailable.

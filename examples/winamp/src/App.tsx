@@ -4,7 +4,7 @@ import { Equalizer } from './components/Equalizer'
 import { dismissMenu, menu, Playlist } from './components/Playlist'
 import { Transport } from './components/Transport'
 import { Visualizer } from './components/Visualizer'
-import { bindMetal, shadowIntensity } from './metal'
+import { bindMetal } from './metal'
 import {
   bindAudioElement,
   isPlaying,
@@ -93,35 +93,6 @@ function handleKeys(event: KeyboardEvent) {
   event.preventDefault()
 }
 
-const ShadowControl = () => (
-  <div class="shadow-control">
-    <label for="shadow-intensity">Cursor shadows</label>
-    <input
-      type="range"
-      aria-label="Cursor shadow intensity"
-      min={0}
-      max={300}
-      model:valueAsNumber={shadowIntensity}
-    />
-    <input
-      type="number"
-      id="shadow-intensity"
-      min={0}
-      max={300}
-      value={shadowIntensity}
-      on:input={({ currentTarget }) => {
-        const value = currentTarget.valueAsNumber
-        if (Number.isFinite(value))
-          shadowIntensity.set(Math.max(0, Math.min(300, Math.round(value))))
-      }}
-      on:blur={({ currentTarget }) => {
-        currentTarget.valueAsNumber = shadowIntensity()
-      }}
-    />
-    %
-  </div>
-)
-
 export const App = () => (
   <div style:display="contents">
     <audio hidden ref={bindAudioElement} />
@@ -174,7 +145,6 @@ export const App = () => (
         <canvas aria-hidden="true" class="metal" ref={bindMetal} />
       </div>
     </main>
-    <ShadowControl />
     {() =>
       inPicture() && (
         <button class="return" on:click={closePicture}>

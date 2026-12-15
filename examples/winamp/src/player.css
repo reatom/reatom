@@ -60,73 +60,6 @@ main {
   overflow: clip;
 }
 
-.shadow-control {
-  position: fixed;
-  top: 12px;
-  right: 12px;
-  display: none;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 10px;
-  border: 1px solid #536176;
-  border-radius: 10px;
-  background: linear-gradient(#293142, #10131d);
-  color: #d3deec;
-  font:
-    600 14px Arial,
-    sans-serif;
-  box-shadow:
-    inset 0 1px #ffffff26,
-    0 5px 16px #0009;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  main:has([data-metal]) + .shadow-control {
-    display: flex;
-  }
-}
-
-.shadow-control input[type='number'] {
-  width: 60px;
-  padding: 4px;
-  border: 1px solid #4f5c6e;
-  border-radius: 5px;
-  background: #070a0f;
-  color: #ffda9a;
-  color-scheme: dark;
-  text-align: center;
-  font: 16px monospace;
-  cursor: text;
-}
-
-.shadow-control input[type='range'] {
-  --width: 14px;
-  --height: 16px;
-  --thumb: linear-gradient(#fff5db, #eab879 60%, #896039);
-  width: min(94px, 19vw);
-  height: 28px;
-  background: linear-gradient(#03050a, #454b59) center / 100% 5px no-repeat;
-}
-
-.shadow-control input:focus-visible {
-  --focus-ring: 2px solid #b6cbe2;
-  outline-offset: 1px;
-}
-
-/* Leave a strip above the player when the controls can't fit beside it. */
-@media ((width < calc(80dvh + 680px)) or (height <= 500px)) and (prefers-reduced-motion: no-preference) {
-  #app:has([data-metal]) {
-    padding-top: 64px;
-  }
-  #app main:has([data-metal]) {
-    max-width: calc((100dvh - 76px) * 1280 / var(--player-height));
-  }
-  .shadow-control {
-    right: 50%;
-    transform: translateX(50%);
-  }
-}
-
 .player {
   position: absolute;
   inset: 0;
@@ -488,9 +421,19 @@ input[type='range']:focus-visible {
   backdrop-filter: contrast(0.73);
 }
 
-.player:not([data-metal]) .keys button[aria-pressed='true'] {
-  box-shadow: inset 0 3px 16px 3px #612e0988;
-  backdrop-filter: contrast(0.73) sepia(0.36);
+/* Desaturate the previous key's rim without losing the brass arrow outlines. */
+.player:not([data-metal]) .keys::before {
+  content: '';
+  position: absolute;
+  inset: -8px auto -9px -12px;
+  width: 144px;
+  pointer-events: none;
+  backdrop-filter: grayscale(1);
+  mask-image: radial-gradient(
+    ellipse 50% 40% at 50% 38%,
+    transparent 55%,
+    black
+  );
 }
 
 .player:not([data-metal]) .keys button:active {
@@ -958,12 +901,6 @@ input[type='range']:focus-visible {
 @media (max-height: 500px) and (orientation: landscape) {
   #app main {
     width: min(95vw, 760px);
-  }
-  #app main:has([data-metal]) {
-    max-width: none;
-  }
-  .shadow-control {
-    position: absolute;
   }
 }
 
