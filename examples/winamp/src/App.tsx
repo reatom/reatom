@@ -123,7 +123,7 @@ const ShadowControl = () => (
 )
 
 export const App = () => (
-  <>
+  <div style:display="contents">
     <audio hidden ref={bindAudioElement} />
     <main
       aria-label="Winamp music player"
@@ -182,5 +182,5 @@ export const App = () => (
         </button>
       )
     }
-  </>
+  </div>
 )

@@ -1,7 +1,7 @@
 import { effect } from '@reatom/core'
 
 import { analyser } from '../audioGraph'
-import { sampleRate } from '../demo'
+import { bitsPerSample, sampleRate } from '../demo'
 import {
   currentTrack,
   duration,
@@ -160,7 +160,7 @@ export const Visualizer = () => (
         {() => {
           const track = currentTrack()
           if (!track) return ''
-          if ('demo' in track) return '16-bit PCM'
+          if ('demo' in track) return `${bitsPerSample}-bit PCM`
           if ('file' in track && duration())
             return `${Math.round((track.file.size * 8) / duration() / 1000)} kbps`
           return ''

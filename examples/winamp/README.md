@@ -1,6 +1,6 @@
 # Winamp · Reatom JSX
 
-A local music player built with `@reatom/core`, `@reatom/jsx`, and the Web Audio API. Press **Play** to hear the first of four original synth demos. The browser generates the audio on demand. No music service or account is required.
+A local music player built with `@reatom/core`, `@reatom/jsx`, and the Web Audio API. Press **Play** to hear the first of four original 8-bit chiptunes inspired by [Reatom’s history](../../docs/src/content/docs/handbook/history.md). The browser generates the audio on demand. No music service or account is required.
 
 ## Run
 
@@ -17,6 +17,15 @@ From this directory, run `pnpm install` and `pnpm dev`, then open the localhost 
 - **Cursor shadows** adjusts the shadows cast by the moving light from 0% to 300%. Focus the number field, move the pointer over the player, and use the up and down arrow keys to tune the shadows in place. The browser remembers the setting. This control is available with WebGL 2 and motion enabled.
 
 Keyboard shortcuts include Space for play and pause, the left and right arrows for track navigation, M for mute, / for search, and Ctrl or Command + O for the ADD menu.
+
+## Demo tracks
+
+- **Composition** opens with a square-wave hook in D major. The bass and arpeggios fill the gaps in the melody, a nod to “Composition beats configuration.”
+- **December 2019** is a bell-led waltz for the month Reatom shipped its first long-term support release.
+- **Across the Stack** plays with delayed answers to a syncopated pulse melody, inspired by how `wrap` carries context across an `await`.
+- **Epoch 1000** marks the move to epoch versioning with a fast E-minor finale and a sawtooth lead.
+
+The [score](src/music.ts) uses one character per sixteenth note. Edit a phrase and press Play to hear the [synthesizer](src/demo.ts) render it as 8-bit stereo PCM at 44.1 kHz.
 
 ## Local storage
 

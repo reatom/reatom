@@ -40,7 +40,16 @@ function makeQueue(tracks: Track[], shuffle = false) {
 type Queue = ReturnType<typeof makeQueue>
 
 const savedQueue = atom(makeQueue(demoTracks), 'savedQueue').extend(
-  withIndexedDb('winamp.queue'),
+  withIndexedDb({
+    key: 'winamp.queue',
+    // Keep the saved play order, but use the titles and durations of the current demos.
+    fromSnapshot: (saved: Queue) => ({
+      ...saved,
+      tracks: saved.tracks.map((track) =>
+        'demo' in track ? demoTracks[track.demo] : track,
+      ),
+    }),
+  }),
 )
 const fileQueue = atom<Queue | null>(null, 'fileQueue')
 export const queue = computed(() => fileQueue() ?? savedQueue(), 'queue')
