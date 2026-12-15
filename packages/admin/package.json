@@ -110,7 +110,7 @@
     "@vitest/browser-playwright": "catalog:",
     "@vitest/ui": "catalog:",
     "eslint-plugin-simple-import-sort": "catalog:",
-    "kahraman": "^0.4.0",
+    "kahraman": "catalog:",
     "playwright": "catalog:",
     "msw": "^3.0.3",
     "msw-storybook-addon": "^3.0.3",

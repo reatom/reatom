@@ -1,69 +1,36 @@
 import type { Meta, StoryObj } from '@storybook/html'
 
-import { mockFolderTree } from '../__fixtures__/mockData'
-import { StoryWrapper } from '../shared/StoryWrapper'
-import { createMyself, type Locator } from '../shared/test'
+import { App } from '../App'
 import { loadGalleryState } from '../shared/testSetup'
-import { FilterPanel } from './FilterPanel'
-import { filterPanelOpen } from './panelState'
+import { controlGallery, createControlsActor } from '../testing/controls'
 
-const waitForUpdate = () => new Promise<void>((r) => setTimeout(r, 50))
-
-const loc = {
-  filterHeadingAppears: (canvas) =>
-    canvas.findByRole('heading', { name: 'Filters' }),
-  searchInputAppears: (canvas) =>
-    canvas.findByPlaceholderText('Search by filename...'),
-  jpgCheckboxAppears: (canvas) =>
-    canvas.findByRole('checkbox', { name: /JPG/i }),
-} satisfies Record<string, Locator>
-
-const I = createMyself((I) => ({
-  seeFilterPanelOpen: async () => {
-    await I.see(loc.filterHeadingAppears)
-    await I.see(loc.searchInputAppears)
-  },
-  toggleJpgFilter: async () => {
-    await I.click(loc.jpgCheckboxAppears)
-    await waitForUpdate()
-  },
-}))
-
-const meta: Meta = {
+export default {
   title: 'Components/FilterPanel',
-  loaders: [(ctx) => void I.init(ctx)],
-}
-
-export default meta
-
-type Story = StoryObj
-
-export const OpenNoFilters: Story = {
   render: () => {
-    loadGalleryState({ tree: mockFolderTree })
-    filterPanelOpen.set(true)
-    return (
-      <StoryWrapper>
-        <FilterPanel />
-      </StoryWrapper>
-    )
+    loadGalleryState({ tree: controlGallery() })
+    return <App />
   },
-  play: async () => {
-    await I.seeFilterPanelOpen()
+} satisfies Meta
+
+export const OpenNoFilters: StoryObj = {
+  name: 'Filters start with an empty search and all types',
+  play: async (context) => {
+    const I = createControlsActor(context)
+    await I.openFilters()
+    await I.seeFilenameSearch('')
+    await I.seeTypeChoice('All types')
   },
 }
 
-export const ToggleTypeFilter: Story = {
-  render: () => {
-    loadGalleryState({ tree: mockFolderTree })
-    filterPanelOpen.set(true)
-    return (
-      <StoryWrapper>
-        <FilterPanel />
-      </StoryWrapper>
-    )
-  },
-  play: async () => {
-    await I.toggleJpgFilter()
+export const ToggleTypeFilter: StoryObj = {
+  name: 'Choosing JPG removes both PNG files',
+  play: async (context) => {
+    const I = createControlsActor(context)
+    await I.seeFilesInOrder('apng.png', 'green.png', 'Landscape_1.jpg')
+    await I.openFilters()
+    await I.toggleFileType('JPG')
+    await I.seeCheckedType('JPG')
+    await I.closeFilters()
+    await I.seeFilesInOrder('Landscape_1.jpg')
   },
 }

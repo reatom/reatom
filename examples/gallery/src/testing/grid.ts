@@ -1,0 +1,165 @@
+import { within } from '@testing-library/dom'
+import { button, heading, role, type StoryContext, text } from 'kahraman'
+import { expect, waitFor } from 'storybook/test'
+
+import { createGalleryActor } from './actor'
+import { paintedSize } from './paintedSize'
+
+const card = (file: string) => button(`Open ${file}`)
+const preview = (file: string) => role('dialog', `Image preview: ${file}`)
+const checkbox = (file: string) =>
+  role('checkbox', `Select ${file}`).within(card(file))
+
+async function focus(element: HTMLElement) {
+  element.focus()
+  await expect(element).toHaveFocus()
+}
+
+export function createGridActor(context: StoryContext) {
+  return createGalleryActor(context).extend((I) => ({
+    async seeWelcome(title: string) {
+      await I.see(heading(title).wait())
+      await I.see(button('Open Folder'))
+    },
+    async seeImageCount(count: number) {
+      await I.see(text(`${count} images`).wait())
+    },
+    async seeResetButton() {
+      await I.see(button('Reset'))
+    },
+    async resetOpenedFolder() {
+      await I.click(button('Reset'))
+    },
+    async seeFolderClosed() {
+      await I.dontSee(button('Reset'))
+      await I.dontSee(button(/^Open .+\.\w+$/).within(role('main')))
+    },
+    async seeThumbnail(file: string) {
+      const image = await I.see(role('img', file).within(card(file)).wait())
+      await expect(image).toBeVisible()
+      await waitFor(() =>
+        expect((image as HTMLImageElement).naturalWidth).toBeGreaterThan(0),
+      )
+    },
+    async seeArtworkOnTransparentBackground(file: string) {
+      const image = await I.see(role('img', file).within(card(file)))
+      if (!(image instanceof HTMLImageElement))
+        throw new Error('Expected an image')
+      const ctx = new OffscreenCanvas(32, 32).getContext('2d')!
+      ctx.drawImage(image, 0, 0, 32, 32)
+      const pixels = ctx.getImageData(0, 0, 32, 32).data
+      const alpha = pixels.filter((_, index) => index % 4 === 3)
+      await expect(Math.max(...alpha)).toBeGreaterThan(0)
+      await expect(Math.min(...alpha)).toBe(0)
+    },
+    async openPhoto(file: string) {
+      await I.click(card(file).wait())
+    },
+    async seePreviewOf(file: string) {
+      const dialog = await I.see(preview(file).wait())
+      await expect(dialog).toBeVisible()
+      // The decoded canvas can replace a temporary thumbnail during loading.
+      await waitFor(() => {
+        const image = within(dialog).getByRole('img', { name: file })
+        expect(image).toBeVisible()
+        paintedSize(image)
+      })
+    },
+    async closePreview(file: string) {
+      await I.click(button('Close preview').within(preview(file)))
+    },
+    async seeNoPreview() {
+      await I.dontSee(role('dialog'))
+    },
+    async switchToTable() {
+      await I.click(button('table view').within(role('group', 'View mode')))
+    },
+    async focusRow(file: string) {
+      await focus(await I.see(role('row', `Open ${file}`).wait()))
+    },
+    async pressSpace() {
+      await I.press(' ')
+    },
+    async seeSlideshowPaused(file: string) {
+      await I.see(button('Play slideshow').within(preview(file)))
+      await I.dontSee(button('Pause slideshow').within(preview(file)))
+    },
+    async seeEmptyGrid(message: string) {
+      await I.see(text(message).within(role('status')).wait())
+      await I.dontSee(button(/^Open /))
+    },
+    async seeHiddenCaption(file: string) {
+      const photo = await I.see(card(file))
+      await waitFor(() =>
+        expect(photo.closest('[data-view-mode]')).toHaveAttribute(
+          'data-density',
+          'micro',
+        ),
+      )
+      const caption = photo.querySelector('[data-caption]')
+      await expect(caption).toBeInTheDocument()
+      await expect(caption).not.toBeVisible()
+    },
+    async focusBeforeGrid() {
+      await focus(await I.see(button('Before grid')))
+    },
+    async pressTab() {
+      // Chromium needs trusted keyboard input for :focus-visible in automation.
+      if (import.meta.env.TEST) {
+        const { userEvent } = await import('vitest/browser')
+        await userEvent.tab()
+      } else {
+        await context.userEvent.tab()
+      }
+    },
+    async seeFocusedPhoto(file: string) {
+      await expect(await I.see(card(file))).toHaveFocus()
+    },
+    async seeLoupeFor(file: string) {
+      // The visual loupe is intentionally hidden from assistive technology.
+      await waitFor(() => {
+        const loupe = context.canvasElement.querySelector('#gallery-loupe')
+        expect(loupe).toHaveAttribute('data-open', 'true')
+        expect(loupe?.querySelector('[data-loupe-name]')).toHaveTextContent(
+          file,
+        )
+        expect(loupe).toBeVisible()
+      })
+    },
+    async focusPhoto(file: string) {
+      await focus(await I.see(card(file)))
+    },
+    async seeHiddenControls(file: string) {
+      const control = await I.see(checkbox(file))
+      await expect(control).not.toBeVisible()
+    },
+    async seeVisibleControls(file: string) {
+      const control = await I.see(checkbox(file))
+      await waitFor(() =>
+        expect(control.parentElement).toHaveStyle({ opacity: '1' }),
+      )
+      await expect(control).toBeVisible()
+    },
+    async selectPhoto(file: string) {
+      await I.click(checkbox(file))
+    },
+    async focusSelectionCheckbox(file: string) {
+      await focus(await I.see(checkbox(file)))
+    },
+    async seeUnselectedPhoto(file: string) {
+      await I.dontSeeChecked(checkbox(file))
+    },
+    async seeSelectedPhoto(file: string) {
+      await I.seeChecked(
+        role('checkbox', `Deselect ${file}`).within(card(file)),
+      )
+      await expect(await I.see(card(file))).toHaveAttribute(
+        'data-selected',
+        'true',
+      )
+    },
+    async seeSelectionCount(count: number) {
+      await I.see(text(`${count} selected`).within(role('banner')))
+    },
+  }))
+}

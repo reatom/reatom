@@ -1,88 +1,62 @@
 import type { Meta, StoryObj } from '@storybook/html'
 
 import { mockFolderTree } from '../__fixtures__/mockData'
-import {
-  assertFocusVisible,
-  assertHoverChangesPaint,
-} from '../design-system/testing/paint'
 import { StoryWrapper } from '../shared/StoryWrapper'
-import { createMyself, type Locator } from '../shared/test'
 import { loadGalleryState } from '../shared/testSetup'
+import { createAppearanceActor } from '../testing/controlsAppearance'
 import { settingsPanelOpen } from './panelState'
 import { SettingsPanel } from './SettingsPanel'
 
-const loc = {
-  settingsHeadingAppears: (canvas) =>
-    canvas.findByRole('heading', { name: 'Settings' }),
-} satisfies Record<string, Locator>
-
-const I = createMyself((I) => ({
-  seeSettingsPanelOpen: async () => {
-    await I.see(loc.settingsHeadingAppears)
-  },
-}))
-
-const meta: Meta = {
-  title: 'Components/SettingsPanel',
-  loaders: [(ctx) => void I.init(ctx)],
-}
-
-export default meta
-
-type Story = StoryObj
-
-export const OpenWithDefaults: Story = {
-  render: () => {
-    loadGalleryState({ tree: mockFolderTree })
-    settingsPanelOpen.set(true)
-    return (
-      <StoryWrapper>
-        <SettingsPanel />
-      </StoryWrapper>
-    )
-  },
-  play: async () => {
-    await I.seeSettingsPanelOpen()
-  },
-}
-
-const renderCartoonSettings = (mode: 'light' | 'dark') => {
+function renderSettings(pack: 'paper' | 'cartoon', mode: 'light' | 'dark') {
   loadGalleryState({ tree: mockFolderTree })
   settingsPanelOpen.set(true)
   return (
-    <StoryWrapper pack="cartoon" mode={mode}>
+    <StoryWrapper pack={pack} mode={mode}>
       <SettingsPanel />
     </StoryWrapper>
   )
 }
 
-const playCartoonControlStates = async () => {
-  await I.seeSettingsPanelOpen()
-  await assertHoverChangesPaint(
-    await I.see(async (canvas) => {
-      const gaps = await canvas.findAllByRole('button', { name: 'none' })
-      return gaps[0] ?? null
-    }),
-  )
-  await assertHoverChangesPaint(
-    await I.see((canvas) => canvas.findByRole('button', { name: 'medium' })),
-  )
-  await assertHoverChangesPaint(
-    await I.see((canvas) =>
-      canvas.findByRole('switch', { name: 'Show File Sizes' }),
-    ),
-  )
-  await assertFocusVisible(
-    await I.see((canvas) => canvas.findByRole('button', { name: 'small' })),
-  )
+export default { title: 'Components/SettingsPanel' } satisfies Meta
+
+export const OpenWithDefaults: StoryObj = {
+  name: 'Settings start with medium spacing and file sizes hidden',
+  render: () => renderSettings('paper', 'light'),
+  play: async (context) => {
+    const I = createAppearanceActor(context)
+    await I.seeSettings()
+    await I.seeGridGap('medium')
+    await I.seeSwitch('Show File Sizes', false)
+    await I.seeSwitch('Wrap at Folder Ends', true)
+    await I.seeSwitch('Keep Zoom While Navigating', false)
+    await I.seeSwitch('Show Folder Scrubber', true)
+  },
 }
 
-export const CartoonLightControlStates: Story = {
-  render: () => renderCartoonSettings('light'),
+const playCartoonControlStates: NonNullable<StoryObj['play']> = async (
+  context,
+) => {
+  const I = createAppearanceActor(context)
+  await I.seeSettings()
+  await I.seeGridGap('medium')
+  await I.seeSwitch('Show File Sizes', false)
+  // Only the browser runner can move the native pointer to trigger CSS :hover.
+  if (import.meta.env.TEST) {
+    await I.seeGridGapHoverFeedback('large')
+    await I.seeGridGapHoverFeedback('medium')
+    await I.seeSwitchHoverFeedback('Show File Sizes')
+  }
+  await I.seeGridGapFocusRing('small')
+}
+
+export const CartoonLightControlStates: StoryObj = {
+  name: 'Cartoon light shows feedback on gap choices and switches',
+  render: () => renderSettings('cartoon', 'light'),
   play: playCartoonControlStates,
 }
 
-export const CartoonDarkControlStates: Story = {
-  render: () => renderCartoonSettings('dark'),
+export const CartoonDarkControlStates: StoryObj = {
+  name: 'Cartoon dark shows feedback on gap choices and switches',
+  render: () => renderSettings('cartoon', 'dark'),
   play: playCartoonControlStates,
 }

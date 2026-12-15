@@ -1,114 +1,58 @@
 import type { Meta, StoryObj } from '@storybook/html'
 
-import { mockFolderTree } from '../__fixtures__/mockData'
-import { currentImages, lightboxImage, lightboxOpen } from '../model'
-import { StoryWrapper } from '../shared/StoryWrapper'
-import {
-  type Canvas,
-  createMyself,
-  type DefiniteLocator,
-  type Locator,
-} from '../shared/test'
-import {
-  loadEmptyState,
-  loadGalleryState,
-  loadGalleryStateWithImageModels,
-} from '../shared/testSetup'
-import { ImageInfoPanel } from './ImageInfoPanel'
-import { imageInfoPanelOpen } from './panelState'
+import { App } from '../App'
+import { loadEmptyState, loadGalleryState } from '../shared/testSetup'
+import { controlGallery, createControlsActor } from '../testing/controls'
 
-const loc = {
-  panelAppears: (canvas: Canvas) =>
-    canvas.findByRole('dialog', { name: 'Image details' }),
-  panelDoesNotAppear: (canvas: Canvas) =>
-    canvas.queryByRole('dialog', { name: 'Image details' }),
-  imageNameAppears:
-    (name: string): Locator =>
-    async (canvas) => {
-      const matches = await canvas.findAllByText(name)
-      return matches[0] ?? null
-    },
-} satisfies Record<string, Locator | ((name: string) => Locator)>
-
-const I = createMyself((I) => ({
-  seeImageName: async (name: string) => {
-    await I.see(loc.panelAppears as DefiniteLocator)
-    await I.see(loc.imageNameAppears(name))
-  },
-  dontSeePanel: async () => {
-    await I.dontSee(loc.panelDoesNotAppear)
-  },
-}))
-
-const meta: Meta = {
+export default {
   title: 'Components/ImageInfoPanel',
-  loaders: [(ctx) => void I.init(ctx)],
-}
-
-export default meta
-
-type Story = StoryObj
-
-export const WithSelectedImage: Story = {
   render: () => {
-    loadGalleryState({ tree: mockFolderTree })
-    return (
-      <StoryWrapper>
-        <ImageInfoPanel />
-      </StoryWrapper>
-    )
+    loadGalleryState({ tree: controlGallery() })
+    return <App />
   },
-  play: async () => {
-    await I.dontSeePanel()
+} satisfies Meta
+
+export const WithSelectedImage: StoryObj = {
+  name: 'Selecting a file leaves image details closed',
+  play: async (context) => {
+    const I = createControlsActor(context)
+    await I.selectFile('green.png')
+    await I.seeSelectedFile('green.png')
+    await I.seeDetailsClosed()
   },
 }
 
-export const NoImageSelected: Story = {
-  render: () => {
-    loadGalleryState({ tree: mockFolderTree })
-    return (
-      <StoryWrapper>
-        <ImageInfoPanel />
-      </StoryWrapper>
-    )
-  },
-  play: async () => {
-    await I.dontSeePanel()
+export const NoImageSelected: StoryObj = {
+  name: 'Image details stay closed without a selection',
+  play: async (context) => {
+    const I = createControlsActor(context)
+    await I.seeFilesInOrder('apng.png', 'green.png', 'Landscape_1.jpg')
+    await I.seeNoSelection()
+    await I.seeDetailsClosed()
   },
 }
 
-export const WithLightboxImage: Story = {
-  render: () => {
-    loadGalleryStateWithImageModels({ tree: mockFolderTree })
-    const model = currentImages().find(
-      (node) => node.source.name === 'photo1.jpg',
-    )
-    if (model) {
-      lightboxImage.set(() => model)
-      lightboxOpen.setTrue()
-      imageInfoPanelOpen.setTrue()
-    }
-    return (
-      <StoryWrapper>
-        <ImageInfoPanel />
-      </StoryWrapper>
-    )
-  },
-  play: async () => {
-    await I.seeImageName('photo1.jpg')
+export const WithLightboxImage: StoryObj = {
+  name: 'Image details describe the preview even when another file is selected',
+  play: async (context) => {
+    const I = createControlsActor(context)
+    await I.selectFile('green.png')
+    await I.seeSelectedFile('green.png')
+    await I.openPreview('Landscape_1.jpg')
+    await I.showDetails('Landscape_1.jpg')
+    await I.seeDetailsFor('Landscape_1.jpg')
   },
 }
 
-export const EmptyGallery: Story = {
+export const EmptyGallery: StoryObj = {
+  name: 'An unopened gallery has no image details',
   render: () => {
     loadEmptyState()
-    return (
-      <StoryWrapper>
-        <ImageInfoPanel />
-      </StoryWrapper>
-    )
+    return <App />
   },
-  play: async () => {
-    await I.dontSeePanel()
+  play: async (context) => {
+    const I = createControlsActor(context)
+    await I.seeEmptyGallery()
+    await I.seeDetailsClosed()
   },
 }

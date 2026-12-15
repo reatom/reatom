@@ -61,6 +61,8 @@ npx skills add reatom/reatom --skill reatom-async
 npx skills add reatom/reatom --skill reatom-jsx
 npx skills add reatom/reatom --skill reatom-review
 npx skills add reatom/reatom --skill reatom-api-design
+npx skills add reatom/reatom --skill kahraman
+npx skills add reatom/reatom --skill kahraman-reatom
 ```
 
 | Skill               | Bundled reference                                                       |
@@ -70,5 +72,21 @@ npx skills add reatom/reatom --skill reatom-api-design
 | `reatom-jsx`        | `REFERENCE.md` — `@reatom/jsx` package docs                             |
 | `reatom-review`     | review checklist (loads `reatom` skill for API reference)               |
 | `reatom-api-design` | design workflow and Zen rubric (loads `reatom` skill for API reference) |
+
+## Executable specifications
+
+The workspace root and test packages use the same `kahraman` dev dependency
+through the [pnpm catalog](../pnpm-workspace.yaml). Declare `"kahraman": "catalog:"`
+in a new consumer and keep its Storybook peer compatible.
+
+Use [kahraman](kahraman/SKILL.md) to write executable specifications in one
+product vocabulary across Storybook, module and unit tests. The separately maintained
+[upstream skill](kahraman-storybook-testing/SKILL.md) covers Kahraman mechanics
+and optional Storybook integrations.
+
+Add [kahraman-reatom](kahraman-reatom/SKILL.md) for Reatom projects. It covers
+the split between stories, models and API tests, plus isolation and review.
+Both skills include review checks so authors and reviewers use the same rules.
+Use [reatom-review](reatom-review/SKILL.md) for a wider code review.
 
 Full docs: [v1001.reatom.dev](https://v1001.reatom.dev)

@@ -1,0 +1,3 @@
+interface:
+  display_name: "Kahraman for Reatom"
+  short_description: "Split product stories from isolated Reatom model tests"

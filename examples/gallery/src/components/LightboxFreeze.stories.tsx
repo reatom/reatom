@@ -1,123 +1,68 @@
-import { context, effect } from '@reatom/core'
+import { effect } from '@reatom/core'
 import type { Meta, StoryObj } from '@storybook/html'
-import { expect } from 'storybook/test'
 
 import { buildLargeFixtureFolderTree } from '../__fixtures__/fixtureLoader'
 import { currentImages, openLightbox } from '../model'
 import { viewportSize } from '../models/viewport'
 import { StoryWrapper } from '../shared/StoryWrapper'
-import { createMyself, type Locator } from '../shared/test'
-import { loadGalleryStateWithImageModels } from '../shared/testSetup'
-import type { FolderNode } from '../types'
+import { loadGalleryState } from '../shared/testSetup'
+import { createImageActor } from '../testing/images'
 import { Lightbox } from './Lightbox'
 
-const loc = {
-  lightboxCounterAppears: (canvas) =>
-    canvas.findByRole('button', { name: 'Close preview' }),
-  zoomInButton: (canvas) => canvas.findByRole('button', { name: 'Zoom in' }),
-} satisfies Record<string, Locator>
+export default { title: 'Regression/LightboxFreeze' } satisfies Meta
 
-const I = createMyself((I) => ({
-  seeLightboxOpen: async () => {
-    await I.see(loc.lightboxCounterAppears)
+// Two simultaneous observers once invalidated each other indefinitely.
+// Mount both in the same frame and surface their work for interactive review.
+export const ViewportSizeSubscribersSettle: StoryObj = {
+  render: () => (
+    <StoryWrapper>
+      {['A', 'B'].map((name) => (
+        <p>
+          Viewport {name} readings:{' '}
+          <output
+            aria-label={`Viewport ${name} readings`}
+            ref={(element) => {
+              let runs = 0
+              const watcher = effect(() => {
+                viewportSize()
+                element.textContent = String(++runs)
+              }, `freezeRepro.watcher${name}`)
+              return () => watcher.unsubscribe()
+            }}
+          />
+        </p>
+      ))}
+    </StoryWrapper>
+  ),
+  play: async (context) => {
+    const I = createImageActor(context)
+    await I.seeNextFrameWithin(2000)
+    await I.seeBothObserversSettleBelow(10)
   },
-  zoomIn: async () => {
-    await I.click(loc.zoomInButton)
-  },
-  seeMainThreadResponsive: async (label: string) => {
-    const start = performance.now()
-    await new Promise<void>((resolve) => setTimeout(resolve, 50))
-    const elapsed = performance.now() - start
-    await expect
-      .soft(elapsed, `main thread stalled during: ${label}`)
-      .toBeLessThan(2_000)
-  },
-}))
-
-let largeTree: FolderNode | null = null
-
-const loadLargeTree = () => {
-  largeTree = buildLargeFixtureFolderTree()
 }
 
-const meta: Meta = {
-  title: 'Regression/LightboxFreeze',
-  loaders: [(ctx) => void I.init(ctx)],
-}
-
-export default meta
-
-type Story = StoryObj
-
-/**
- * Minimal reproduction of the tab freeze: `viewportSize` returns a fresh object
- * identity from `getState` on every read, so two reactive subscribers
- * invalidate each other forever. The lightbox subscribes it several times (one
- * `displayTargetSize` per windowed image plus the debouncer effect), which is
- * why opening any image froze the tab.
- */
-export const ViewportSizeSubscribersSettle: Story = {
+export const OpenImageKeepsMainThreadResponsive: StoryObj = {
   render: () => {
-    const container = document.createElement('div')
-    container.textContent = 'viewport subscribers probe'
-    return container
-  },
-  play: async () => {
-    let runsA = 0
-    let runsB = 0
-    const frame = context.start()
-    const [watcherA, watcherB] = frame.run(() => [
-      effect(() => {
-        runsA += 1
-        viewportSize()
-      }, 'freezeRepro.watcherA'),
-      effect(() => {
-        runsB += 1
-        viewportSize()
-      }, 'freezeRepro.watcherB'),
-    ])
-
-    try {
-      await I.seeMainThreadResponsive('two viewportSize subscribers')
-      await expect(runsA + runsB).toBeLessThan(10)
-    } finally {
-      watcherA.unsubscribe()
-      watcherB.unsubscribe()
-    }
-  },
-}
-
-/**
- * End-to-end angle: open the lightbox on a large fixture and make sure the main
- * thread stays responsive while the sized-image pipeline reacts to the display
- * target. Times out if the reactive loop freezes the tab.
- */
-export const OpenImageKeepsMainThreadResponsive: Story = {
-  loaders: [loadLargeTree],
-  render: () => {
-    if (!largeTree) throw new Error('Large fixture tree is not loaded')
-    loadGalleryStateWithImageModels({ tree: largeTree })
-    const target = currentImages()[0]
-    if (target) openLightbox(target)
+    loadGalleryState({ tree: buildLargeFixtureFolderTree() })
+    openLightbox(currentImages()[0]!)
     return (
       <StoryWrapper>
         <Lightbox />
       </StoryWrapper>
     )
   },
-  play: async () => {
-    await I.seeLightboxOpen()
-    await I.seeMainThreadResponsive('lightbox open')
-
-    // Give thumbnailMeta time to resolve: the display-target computeds only
-    // start reading `viewportSize` once the image dimensions are known, which
-    // is the moment the real app froze.
-    await new Promise<void>((resolve) => setTimeout(resolve, 2_000))
-    await I.seeMainThreadResponsive('after image meta resolved')
-
+  play: async (context) => {
+    const I = createImageActor(context)
+    await I.seePreviewOf('large-01.jpg')
+    await I.seeNextFrameWithin(2000)
+    // Fit requires the source dimensions, which activate the viewport readers.
+    await I.seeSharpFit('large-01.jpg')
+    await I.seeNextFrameWithin(2000)
     await I.zoomIn()
-    await I.seeMainThreadResponsive('after zoom in')
+    await I.seeNextFrameWithin(2000)
+    await I.seeLargerPhoto('large-01.jpg', 1.5)
     await I.zoomIn()
-    await I.seeMainThreadResponsive('after second zoom in')
+    await I.seeNextFrameWithin(2000)
+    await I.seeLargerPhoto('large-01.jpg', 2.25)
   },
 }

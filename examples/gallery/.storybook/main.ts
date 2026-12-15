@@ -1,5 +1,7 @@
 import type { StorybookConfig } from '@storybook/html-vite'
 
+import viteConfig from '../vite.config.js'
+
 const config: StorybookConfig = {
   stories: ['../src/**/*.stories.@(ts|tsx)'],
   addons: ['@storybook/addon-vitest', '@storybook/addon-a11y'],
@@ -10,13 +12,14 @@ const config: StorybookConfig = {
       define: process.env.VITEST
         ? { 'import.meta.env.TEST': JSON.stringify(true) }
         : {},
-      esbuild: {
-        jsxFactory: 'h',
-        jsxFragment: 'hf',
-        jsxInject: `import { h, hf } from "@reatom/jsx";`,
-      },
+      oxc: viteConfig.oxc,
       optimizeDeps: {
-        include: ['@testing-library/dom', 'storybook/test'],
+        include: [
+          '@testing-library/dom',
+          'storybook/test',
+          'kahraman',
+          'kahraman/preview',
+        ],
       },
     })
   },

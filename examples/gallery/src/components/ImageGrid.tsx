@@ -19,6 +19,7 @@ import { GridLoupe } from './GridLoupe'
 import { SearchIcon } from './Icons'
 import { ImageList } from './ImageList'
 import { ImageTable } from './ImageTable'
+import { createThumbnailRenderer } from './thumbnailRenderer'
 
 const gridEntryCss = `
   ${pack.container('bauhaus')} {
@@ -187,24 +188,37 @@ export const ImageGrid = () => (
         <NoImagesMessage />
       ) : null
     }
-    {() => {
-      if (!hasVisibleImages()) return null
-
-      const mode = viewMode()
-      if (mode === 'table') return <ImageTable />
-
-      return (
-        <div css="display: contents;">
-          {mode === 'list' ? (
-            <ImageList />
-          ) : (
-            <FolderImageTree
-              renderImage={(image) => <GridImage image={image} />}
-            />
-          )}
-        </div>
-      )
-    }}
+    {createImageView()}
     <GridLoupe />
   </div>
 )
+
+function createImageView() {
+  const renderers = {
+    grid: createThumbnailRenderer('grid'),
+    list: createThumbnailRenderer('list'),
+    table: createThumbnailRenderer('table'),
+  }
+  return () => {
+    if (!hasVisibleImages()) return null
+
+    const mode = viewMode()
+    const renderThumbnail = renderers[mode]
+    if (mode === 'table')
+      return <ImageTable renderThumbnail={renderThumbnail} />
+
+    return (
+      <div css="display: contents;">
+        {mode === 'list' ? (
+          <ImageList renderThumbnail={renderThumbnail} />
+        ) : (
+          <FolderImageTree
+            renderImage={(image) => (
+              <GridImage renderThumbnail={renderThumbnail} image={image} />
+            )}
+          />
+        )}
+      </div>
+    )
+  }
+}

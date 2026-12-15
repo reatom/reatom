@@ -25,6 +25,7 @@
     "eslint-plugin-unused-imports": "catalog:",
     "globals": "catalog:",
     "husky": "catalog:",
+    "kahraman": "catalog:",
     "prettier": "catalog:",
     "prettier-plugin-astro": "catalog:",
     "prettier-plugin-jsdoc": "catalog:",

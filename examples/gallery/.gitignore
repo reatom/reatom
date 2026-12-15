@@ -28,3 +28,10 @@ dist-ssr
 .vercel
 .vitest-attachments
 __screenshots__
+.vitest/
+# Keep only reviewed reference images for the generated large fixtures.
+!src/__screenshots__/
+src/__screenshots__/*
+!src/__screenshots__/VisualReference.stories.tsx/
+src/__screenshots__/VisualReference.stories.tsx/*
+!src/__screenshots__/VisualReference.stories.tsx/large-fixtures-*-chromium-darwin.png

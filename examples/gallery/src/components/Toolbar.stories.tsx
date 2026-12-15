@@ -1,116 +1,58 @@
 import type { Meta, StoryObj } from '@storybook/html'
-import { expect } from 'storybook/test'
 
-import { mockFolderTree } from '../__fixtures__/mockData'
-import { StoryWrapper } from '../shared/StoryWrapper'
-import {
-  createMyself,
-  type DefiniteLocator,
-  type Locator,
-} from '../shared/test'
+import { App } from '../App'
 import { loadEmptyState, loadGalleryState } from '../shared/testSetup'
-import { Toolbar } from './Toolbar'
+import { controlGallery, createControlsActor } from '../testing/controls'
 
-const waitForUpdate = () => new Promise<void>((r) => setTimeout(r, 50))
-
-const loc = {
-  openButtonAppears: (canvas) => canvas.findByRole('button', { name: /Open/i }),
-  resetButtonAppears: (canvas) =>
-    canvas.findByRole('button', { name: /^Reset$/ }),
-  maybeResetButton: (canvas) =>
-    canvas.queryByRole('button', { name: /^Reset$/ }),
-  searchInputAppears: (canvas) =>
-    canvas.findByPlaceholderText('Search images...'),
-  listViewButtonAppears: (canvas) =>
-    canvas.findByRole('button', { name: 'list view' }),
-} satisfies Record<string, Locator>
-
-const I = createMyself((I) => ({
-  seeToolbarWithGallery: async () => {
-    await I.see(loc.openButtonAppears)
-    await I.see(loc.resetButtonAppears)
-    await I.see(loc.searchInputAppears)
-  },
-  seeToolbarEmpty: async () => {
-    await I.see(loc.openButtonAppears)
-    await I.dontSee(loc.maybeResetButton)
-  },
-  resetOpenedFolder: async () => {
-    await I.click(loc.resetButtonAppears as DefiniteLocator)
-    await waitForUpdate()
-    await I.dontSee(loc.maybeResetButton)
-  },
-  switchToListView: async () => {
-    await I.click(loc.listViewButtonAppears as DefiniteLocator)
-    await waitForUpdate()
-    const listBtn = await I.resolveLocator(
-      loc.listViewButtonAppears as DefiniteLocator,
-    )
-    await expect(listBtn).toHaveAttribute('aria-pressed', 'true')
-  },
-}))
-
-const meta: Meta = {
+export default {
   title: 'Components/Toolbar',
-  loaders: [(ctx) => void I.init(ctx)],
-}
-
-export default meta
-
-type Story = StoryObj
-
-export const WithLoadedGallery: Story = {
   render: () => {
-    loadGalleryState({ tree: mockFolderTree })
-    return (
-      <StoryWrapper>
-        <Toolbar />
-      </StoryWrapper>
-    )
+    loadGalleryState({ tree: controlGallery() })
+    return <App />
   },
-  play: async () => {
-    await I.seeToolbarWithGallery()
+} satisfies Meta
+
+export const WithLoadedGallery: StoryObj = {
+  name: 'An open gallery offers Open, Reset and search',
+  play: async (context) => {
+    const I = createControlsActor(context)
+    await I.seeOpenFolderControl()
+    await I.seeResetControl()
+    await I.seeImageSearch()
+    await I.seeFilesInOrder('apng.png', 'green.png', 'Landscape_1.jpg')
   },
 }
 
-export const EmptyState: Story = {
+export const EmptyState: StoryObj = {
+  name: 'An empty gallery offers Open without Reset',
   render: () => {
     loadEmptyState()
-    return (
-      <StoryWrapper>
-        <Toolbar />
-      </StoryWrapper>
-    )
+    return <App />
   },
-  play: async () => {
-    await I.seeToolbarEmpty()
+  play: async (context) => {
+    const I = createControlsActor(context)
+    await I.seeOpenFolderControl()
+    await I.seeEmptyGallery()
   },
 }
 
-export const ResetOpenedFolder: Story = {
-  render: () => {
-    loadGalleryState({ tree: mockFolderTree })
-    return (
-      <StoryWrapper>
-        <Toolbar />
-      </StoryWrapper>
-    )
-  },
-  play: async () => {
+export const ResetOpenedFolder: StoryObj = {
+  name: 'Reset removes the files and returns to Open Folder',
+  play: async (context) => {
+    const I = createControlsActor(context)
+    await I.seeFilesInOrder('apng.png', 'green.png', 'Landscape_1.jpg')
     await I.resetOpenedFolder()
+    await I.seeEmptyGallery()
   },
 }
 
-export const ViewModeToggle: Story = {
-  render: () => {
-    loadGalleryState({ tree: mockFolderTree })
-    return (
-      <StoryWrapper>
-        <Toolbar />
-      </StoryWrapper>
-    )
-  },
-  play: async () => {
-    await I.switchToListView()
+export const ViewModeToggle: StoryObj = {
+  name: 'List view lays the images out in separate rows',
+  play: async (context) => {
+    const I = createControlsActor(context)
+    await I.seeActiveView('grid')
+    await I.switchView('list')
+    await I.seeActiveView('list')
+    await I.seeListRows('apng.png', 'green.png')
   },
 }

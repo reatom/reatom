@@ -1,88 +1,45 @@
 import type { Meta, StoryObj } from '@storybook/html'
-import { expect } from 'storybook/test'
 
-import { mockFolderTree } from '../__fixtures__/mockData'
-import { StoryWrapper } from '../shared/StoryWrapper'
-import {
-  createMyself,
-  type DefiniteLocator,
-  type Locator,
-} from '../shared/test'
+import { App } from '../App'
 import { loadGalleryState } from '../shared/testSetup'
-import { SortPanel } from './SortPanel'
+import { controlGallery, createControlsActor } from '../testing/controls'
 
-const waitForUpdate = () => new Promise<void>((r) => setTimeout(r, 50))
-
-const loc = {
-  nameSortButtonAppears: (canvas) =>
-    canvas.findByRole('button', { name: 'Name' }),
-  orderButtonAppears: (canvas) =>
-    canvas.findByRole('button', { name: /Sort (ascending|descending)/ }),
-  sizeSortButtonAppears: (canvas) =>
-    canvas.findByRole('button', { name: 'Size' }),
-} satisfies Record<string, Locator>
-
-const I = createMyself((I) => ({
-  seeSortControls: async () => {
-    await I.see(loc.nameSortButtonAppears)
-    await I.see(loc.orderButtonAppears)
-  },
-  clickSortBySize: async () => {
-    await I.click(loc.sizeSortButtonAppears as DefiniteLocator)
-    await waitForUpdate()
-  },
-  seeSortedBySize: async () => {
-    const sizeBtn = await I.resolveLocator(
-      loc.sizeSortButtonAppears as DefiniteLocator,
-    )
-    await expect(sizeBtn).toHaveAttribute('aria-pressed', 'true')
-  },
-  toggleSortOrder: async () => {
-    const orderBtn = await I.resolveLocator(
-      loc.orderButtonAppears as DefiniteLocator,
-    )
-    const initialName = orderBtn.getAttribute('title')
-    await I.click(loc.orderButtonAppears as DefiniteLocator)
-    await waitForUpdate()
-    const orderBtnAfter = await I.resolveLocator(
-      loc.orderButtonAppears as DefiniteLocator,
-    )
-    await expect(orderBtnAfter.getAttribute('title')).not.toBe(initialName)
-  },
-}))
-
-const meta: Meta = {
+export default {
   title: 'Components/SortPanel',
   render: () => {
-    loadGalleryState({ tree: mockFolderTree })
-    return (
-      <StoryWrapper>
-        <SortPanel />
-      </StoryWrapper>
-    )
+    loadGalleryState({ tree: controlGallery() })
+    return <App />
   },
-  loaders: [(ctx) => void I.init(ctx)],
-}
+} satisfies Meta
 
-export default meta
-
-type Story = StoryObj
-
-export const Default: Story = {
-  play: async () => {
-    await I.seeSortControls()
+export const Default: StoryObj = {
+  name: 'Files start in ascending name order',
+  play: async (context) => {
+    const I = createControlsActor(context)
+    await I.seeSortField('Name')
+    await I.seeSortOrder('ascending')
+    await I.seeFilesInOrder('apng.png', 'green.png', 'Landscape_1.jpg')
   },
 }
 
-export const ClickSortField: Story = {
-  play: async () => {
-    await I.clickSortBySize()
-    await I.seeSortedBySize()
+export const ClickSortField: StoryObj = {
+  name: 'Sorting by size puts the smallest image first',
+  play: async (context) => {
+    const I = createControlsActor(context)
+    await I.seeFilesInOrder('apng.png', 'green.png', 'Landscape_1.jpg')
+    await I.sortBy('Size')
+    await I.seeSortField('Size')
+    await I.seeFilesInOrder('green.png', 'apng.png', 'Landscape_1.jpg')
   },
 }
 
-export const ToggleOrder: Story = {
-  play: async () => {
-    await I.toggleSortOrder()
+export const ToggleOrder: StoryObj = {
+  name: 'Reversing name order reverses the files',
+  play: async (context) => {
+    const I = createControlsActor(context)
+    await I.seeFilesInOrder('apng.png', 'green.png', 'Landscape_1.jpg')
+    await I.reverseSortOrder()
+    await I.seeSortOrder('descending')
+    await I.seeFilesInOrder('Landscape_1.jpg', 'green.png', 'apng.png')
   },
 }

@@ -1,0 +1,3 @@
+interface:
+  display_name: "Kahraman"
+  short_description: "Share executable specs across Storybook, module and unit tests"

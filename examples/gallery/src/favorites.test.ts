@@ -1,36 +1,53 @@
-import { clearStack, context } from '@reatom/core'
+import { clearStack, context, urlAtom } from '@reatom/core'
 import { expect, test } from 'vitest'
 
 import { mockFolderTree } from './__fixtures__/mockData'
 import { favoriteImages, favoritesCount } from './favorites'
-import { visibleIndexMap } from './model'
+import { currentImages, searchQuery, visibleImages } from './model'
 import { loadGalleryState } from './shared/testSetup'
 
-test.beforeEach(() => {
-  clearStack()
-})
+test.beforeEach(() => clearStack())
 
-test('favoriteImages returns only favorited images from visible list', () =>
+function openGallery() {
+  urlAtom.set(new URL('http://localhost/'))
+  loadGalleryState({ tree: mockFolderTree })
+}
+
+function toggleFavorite(file: string) {
+  const photo = currentImages().find((item) => item.source.name === file)
+  if (!photo) throw new Error(`Missing fixture ${file}`)
+  photo.favorite.toggle()
+}
+
+function seeFavorites(...files: string[]) {
+  expect(
+    favoriteImages()
+      .map((photo) => photo.name)
+      .sort(),
+  ).toEqual(files.toSorted())
+  expect(favoritesCount()).toBe(files.length)
+}
+
+test('removing a favorite leaves the other one in the collection', () =>
   context.start(() => {
-    loadGalleryState({ tree: mockFolderTree })
-    const models = [...visibleIndexMap().keys()]
-    models[0]!.favorite.toggle()
-    models[2]!.favorite.toggle()
-    const favs = favoriteImages()
-    expect(favs.length).toBe(2)
-    expect(favs.map((i) => i.id)).toContain(models[0]!.id)
-    expect(favs.map((i) => i.id)).toContain(models[2]!.id)
+    openGallery()
+    seeFavorites()
+    toggleFavorite('photo1.jpg')
+    seeFavorites('photo1.jpg')
+    toggleFavorite('landscape.gif')
+    seeFavorites('photo1.jpg', 'landscape.gif')
+    toggleFavorite('photo1.jpg')
+    seeFavorites('landscape.gif')
   }))
 
-test('favoritesCount returns correct count', () =>
+test('a filename search leaves favorites in the current folder intact', () =>
   context.start(() => {
-    loadGalleryState({ tree: mockFolderTree })
-    const models = [...visibleIndexMap().keys()]
-    expect(favoritesCount()).toBe(0)
-    models[0]!.favorite.toggle()
-    expect(favoritesCount()).toBe(1)
-    models[1]!.favorite.toggle()
-    expect(favoritesCount()).toBe(2)
-    models[0]!.favorite.toggle()
-    expect(favoritesCount()).toBe(1)
+    openGallery()
+    toggleFavorite('photo1.jpg')
+    toggleFavorite('landscape.gif')
+    searchQuery.set('portrait')
+    expect(visibleImages().map((photo) => photo.source.name)).toEqual([
+      'portrait.webp',
+    ])
+    seeFavorites('photo1.jpg', 'landscape.gif')
   }))

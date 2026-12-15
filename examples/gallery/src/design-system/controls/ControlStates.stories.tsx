@@ -1,36 +1,24 @@
 import { atom, reatomBoolean } from '@reatom/core'
 import type { Meta, StoryObj } from '@storybook/html'
-import { expect, fn } from 'storybook/test'
+import { button, role, type StoryContext } from 'kahraman'
+import { expect } from 'storybook/test'
 
 import { StoryWrapper } from '../../shared/StoryWrapper'
-import { createMyself, type Locator } from '../../shared/test'
+import { createGalleryActor } from '../../testing/actor'
 import { assertFocusVisible, assertHoverChangesPaint } from '../testing/paint'
 import { Button } from './Button'
 import { ChoiceButton } from './ChoiceButton'
 import { IconButton } from './IconButton'
 import { Switch } from './Switch'
 
-const loc = {
-  actionAppears: (canvas) => canvas.findByRole('button', { name: 'Save' }),
-  quietAppears: (canvas) => canvas.findByRole('button', { name: 'Cancel' }),
-  unselectedAppears: (canvas) =>
-    canvas.findByRole('button', { name: 'Unselected' }),
-  selectedAppears: (canvas) =>
-    canvas.findByRole('button', { name: 'Selected' }),
-  switchAppears: (canvas) => canvas.findByRole('switch', { name: 'Enabled' }),
-  disabledAppears: (canvas) =>
-    canvas.findByRole('button', { name: 'Disabled' }),
-  iconAppears: (canvas) => canvas.findByRole('button', { name: 'Favorite' }),
-} satisfies Record<string, Locator>
-
-const I = createMyself()
-
 const selected = atom(true, 'controlStates.selected')
 const checked = reatomBoolean(false, 'controlStates.checked')
-const onAction = fn()
+const actionCount = atom(0, 'controlStates.actionCount')
+const onAction = () => actionCount.set((count) => count + 1)
 
 const Specimen = () => (
   <div css="display: flex; flex-wrap: wrap; gap: 12px; align-items: center;">
+    <output aria-label="Actions">{actionCount}</output>
     <Button label="Save" onClick={onAction} />
     <Button appearance="quiet" label="Cancel" onClick={onAction} />
     <ChoiceButton
@@ -61,73 +49,95 @@ const Specimen = () => (
   </div>
 )
 
-const meta: Meta = {
-  title: 'Design System/ControlStates',
-  loaders: [(ctx) => void I.init(ctx)],
+export default { title: 'Design System/ControlStates' } satisfies Meta
+
+function controls(context: StoryContext) {
+  return createGalleryActor(context).extend((I) => ({
+    async seeButtonSize(label: string, minHeight: string, padding: string) {
+      const style = getComputedStyle(await I.see(button(label)))
+      await expect(style.minHeight).toBe(minHeight)
+      await expect(style.padding).toBe(padding)
+    },
+    async seeFontSize(label: string, size: string) {
+      const style = getComputedStyle(await I.see(button(label)))
+      await expect(style.fontSize).toBe(size)
+    },
+    async seeIconWidth(label: string, width: string) {
+      const style = getComputedStyle(await I.see(button(label)))
+      await expect(style.width).toBe(width)
+    },
+    async seeButtonHover(label: string) {
+      await assertHoverChangesPaint(await I.see(button(label)))
+    },
+    async seeSwitchHover(label: string) {
+      await assertHoverChangesPaint(await I.see(role('switch', label)))
+    },
+    async seeFocusRing(label: string) {
+      await assertFocusVisible(await I.see(button(label)))
+    },
+    async tryDisabledButton(label: string) {
+      await I.seeDisabled(button(label))
+      // Native activation must also respect disabled when CSS blocks pointer input.
+      const disabled = await I.see(button(label))
+      disabled.click()
+    },
+    async seeActionCount(count: number) {
+      const output = await I.see(role('status', 'Actions'))
+      await expect(output.textContent).toBe(String(count))
+    },
+  }))
 }
 
-export default meta
-
-type Story = StoryObj
-
-export const CartoonLight: Story = {
+export const CartoonLight: StoryObj = {
   render: () => (
     <StoryWrapper pack="cartoon" mode="light">
       <Specimen />
     </StoryWrapper>
   ),
-  play: async () => {
-    const unselected = await I.see(loc.unselectedAppears)
-    await expect(getComputedStyle(unselected).fontSize).toBe('13px')
-    await assertHoverChangesPaint(unselected)
-    const selectedButton = await I.see(loc.selectedAppears)
-    await assertHoverChangesPaint(selectedButton)
-    const switchControl = await I.see(loc.switchAppears)
-    await assertHoverChangesPaint(switchControl)
-    await I.see(loc.actionAppears)
-    await pageKeyboardFocus(await I.see(loc.quietAppears))
-    const sized = await I.see((canvas) =>
-      canvas.findByRole('button', { name: 'Sized' }),
-    )
-    await expect(getComputedStyle(sized).width).toBe('24px')
-    const small = await I.see((canvas) =>
-      canvas.findByRole('button', { name: 'Small action' }),
-    )
-    const medium = await I.see((canvas) =>
-      canvas.findByRole('button', { name: 'Medium action' }),
-    )
-    const large = await I.see((canvas) =>
-      canvas.findByRole('button', { name: 'Large action' }),
-    )
-    await expect(getComputedStyle(small).minHeight).toBe('28px')
-    await expect(getComputedStyle(small).padding).toBe('5px 10px')
-    await expect(getComputedStyle(medium).minHeight).toBe('32px')
-    await expect(getComputedStyle(medium).padding).toBe('7px 13px')
-    await expect(getComputedStyle(large).minHeight).toBe('48px')
-    await expect(getComputedStyle(large).padding).toBe('13px 26px')
-    await expect(getComputedStyle(large).fontSize).toBe('16px')
-    const disabled = await I.see(loc.disabledAppears)
-    await expect(disabled).toBeDisabled()
-    onAction.mockClear()
-    disabled.click()
-    await expect(onAction).not.toHaveBeenCalled()
+  play: async (context) => {
+    const I = controls(context)
+    await I.seeFontSize('Unselected', '13px')
+    await I.see(button('Unselected').options({ pressed: false }))
+    await I.see(button('Selected').options({ pressed: true }))
+    await I.see(role('switch', 'Enabled').options({ checked: false }))
+    if (import.meta.env.TEST) {
+      await I.seeButtonHover('Unselected')
+      await I.seeButtonHover('Selected')
+      await I.seeSwitchHover('Enabled')
+    }
+    await I.seeFocusRing('Cancel')
+    await I.seeIconWidth('Sized', '24px')
+    await I.seeButtonSize('Small action', '28px', '5px 10px')
+    await I.seeButtonSize('Medium action', '32px', '7px 13px')
+    await I.seeButtonSize('Large action', '48px', '13px 26px')
+    await I.seeFontSize('Large action', '16px')
+    await I.tryDisabledButton('Disabled')
+    await I.seeActionCount(0)
+    await I.click(button('Save'))
+    await I.seeActionCount(1)
   },
 }
 
-export const CartoonDark: Story = {
+export const CartoonDark: StoryObj = {
   render: () => (
     <StoryWrapper pack="cartoon" mode="dark">
       <Specimen />
     </StoryWrapper>
   ),
-  play: async () => {
-    await assertHoverChangesPaint(await I.see(loc.unselectedAppears))
-    await assertHoverChangesPaint(await I.see(loc.selectedAppears))
-    await assertHoverChangesPaint(await I.see(loc.switchAppears))
+  play: async (context) => {
+    const I = controls(context)
+    await I.see(button('Unselected').options({ pressed: false }))
+    await I.see(button('Selected').options({ pressed: true }))
+    await I.see(role('switch', 'Enabled').options({ checked: false }))
+    if (import.meta.env.TEST) {
+      await I.seeButtonHover('Unselected')
+      await I.seeButtonHover('Selected')
+      await I.seeSwitchHover('Enabled')
+    }
   },
 }
 
-export const BlueprintLightSizes: Story = {
+export const BlueprintLightSizes: StoryObj = {
   render: () => (
     <StoryWrapper pack="blueprint" mode="light">
       <div css="display: flex; flex-wrap: wrap; gap: 12px; align-items: center;">
@@ -137,29 +147,18 @@ export const BlueprintLightSizes: Story = {
       </div>
     </StoryWrapper>
   ),
-  play: async () => {
-    const small = await I.see((canvas) =>
-      canvas.findByRole('button', { name: 'Small action' }),
-    )
-    const medium = await I.see((canvas) =>
-      canvas.findByRole('button', { name: 'Medium action' }),
-    )
-    const large = await I.see((canvas) =>
-      canvas.findByRole('button', { name: 'Large action' }),
-    )
-    await expect(getComputedStyle(small).minHeight).toBe('28px')
-    await expect(getComputedStyle(small).padding).toBe('5px 10px')
-    await expect(getComputedStyle(small).fontSize).toBe('13px')
-    await expect(getComputedStyle(medium).minHeight).toBe('32px')
-    await expect(getComputedStyle(medium).padding).toBe('7px 13px')
-    await expect(getComputedStyle(medium).fontSize).toBe('13px')
-    await expect(getComputedStyle(large).minHeight).toBe('48px')
-    await expect(getComputedStyle(large).padding).toBe('13px 26px')
-    await expect(getComputedStyle(large).fontSize).toBe('16px')
+  play: async (context) => {
+    const I = controls(context)
+    await I.seeButtonSize('Small action', '28px', '5px 10px')
+    await I.seeFontSize('Small action', '13px')
+    await I.seeButtonSize('Medium action', '32px', '7px 13px')
+    await I.seeFontSize('Medium action', '13px')
+    await I.seeButtonSize('Large action', '48px', '13px 26px')
+    await I.seeFontSize('Large action', '16px')
   },
 }
 
-export const ReverseMountOrder: Story = {
+export const ReverseMountOrder: StoryObj = {
   render: () => (
     <div>
       <StoryWrapper pack="paper" mode="light">
@@ -171,23 +170,13 @@ export const ReverseMountOrder: Story = {
       </StoryWrapper>
     </div>
   ),
-  play: async () => {
-    const paperLabel = await I.see((canvas) =>
-      canvas.findByText('Paper specimen'),
-    )
-    const { page } = await import('vitest/browser')
-    await page.elementLocator(paperLabel).hover()
-    const paper = await I.see((canvas) =>
-      canvas.findByRole('button', { name: 'Paper first' }),
-    )
-    const cartoon = await I.see((canvas) =>
-      canvas.findByRole('button', { name: 'Cartoon second' }),
-    )
-    await assertHoverChangesPaint(paper)
-    await assertHoverChangesPaint(cartoon)
+  play: async (context) => {
+    const I = controls(context)
+    await I.see(button('Paper first'))
+    await I.see(button('Cartoon second'))
+    if (import.meta.env.TEST) {
+      await I.seeButtonHover('Paper first')
+      await I.seeButtonHover('Cartoon second')
+    }
   },
-}
-
-const pageKeyboardFocus = async (element: HTMLElement) => {
-  await assertFocusVisible(element)
 }

@@ -8,6 +8,7 @@ import { reatomImageWindow } from '../models/imageWindow'
 import { reatomList } from '../shared/reatomList'
 import { ImageTableFilters } from './ImageTableFilters'
 import { ImageTableRow } from './ImageTableRow'
+import type { ThumbnailRenderer } from './thumbnailRenderer'
 
 const selectColumnWidth = 68
 const previewColumnPadding = 20
@@ -40,7 +41,11 @@ const tableHeaderCellCss = `
   text-overflow: ellipsis;
 `
 
-export const ImageTable = () => {
+export const ImageTable = ({
+  renderThumbnail,
+}: {
+  renderThumbnail: ThumbnailRenderer
+}) => {
   const window = reatomImageWindow(true)
   const columns = reatomList(visibleExifColumnNames, 'gallery.tableColumns')
   return (
@@ -162,7 +167,11 @@ export const ImageTable = () => {
               style:height={() => `${window.padding().before}px`}
             />
             {window.reatomMap((image) => (
-              <ImageTableRow image={image} exifColumns={columns} />
+              <ImageTableRow
+                renderThumbnail={renderThumbnail}
+                image={image}
+                exifColumns={columns}
+              />
             ))}
             <tr
               aria-hidden="true"

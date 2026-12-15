@@ -896,8 +896,9 @@ test('deactivate retains the exact thumbnail and metadata while releasing displa
       expect(decode).toHaveBeenCalledTimes(1)
       expect(await wrap(image.fullImageUrl())).toBe('blob:display')
       image.dispose()
-      image.dispose()
       expect(revoke).toHaveBeenCalledExactlyOnceWith(artifact)
+      image.dispose()
+      expect(revoke).toHaveBeenCalledTimes(1)
     })
   } finally {
     vi.restoreAllMocks()

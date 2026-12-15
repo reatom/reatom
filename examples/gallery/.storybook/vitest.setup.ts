@@ -1,11 +1,9 @@
-import { setProjectAnnotations } from '@storybook/html-vite'
 import { afterEach } from 'vitest'
 import { page } from 'vitest/browser'
 
-import * as previewAnnotations from './preview'
-
-setProjectAnnotations([previewAnnotations])
-
-afterEach(async () => {
-  await page.screenshot()
-})
+// Chromium already captures failures. Keep bulk screenshots opt-in for review.
+if (import.meta.env.VITE_GALLERY_SCREENSHOTS === '1') {
+  afterEach(async () => {
+    await page.screenshot()
+  })
+}

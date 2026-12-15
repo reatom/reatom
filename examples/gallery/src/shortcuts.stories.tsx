@@ -1,97 +1,54 @@
 import type { Meta, StoryObj } from '@storybook/html'
-import { context } from '@reatom/core'
-import { expect, userEvent } from 'storybook/test'
 
-import { mockFolderTree } from './__fixtures__/mockData'
+import { buildFixtureFolderTree } from './__fixtures__/fixtureLoader'
 import { App } from './App'
-import { currentImages, openLightbox, slideshowPlaying } from './model'
-import { createMyself, type Locator } from './shared/test'
-import {
-  loadGalleryState,
-  loadGalleryStateWithImageModels,
-} from './shared/testSetup'
+import { loadGalleryState } from './shared/testSetup'
+import { createGridActor } from './testing/grid'
 
-const waitForUpdate = () => new Promise<void>((r) => setTimeout(r, 50))
-
-const loc = {
-  lightboxAppears: (canvas) =>
-    canvas.findByRole('button', { name: 'Close preview' }),
-  maybeLightbox: (canvas) =>
-    canvas.queryByRole('button', { name: 'Close preview' }),
-  closeButtonAppears: (canvas) =>
-    canvas.findByRole('button', { name: 'Close preview' }),
-  imageCountAppears: (canvas) => canvas.findByText(/\d+ images/),
-} satisfies Record<string, Locator>
-
-const I = createMyself((I) => ({
-  seeLightboxOpen: async () => {
-    await I.see(loc.lightboxAppears)
-  },
-  seeLightboxClosed: async () => {
-    await I.dontSee(loc.maybeLightbox)
-  },
-  closeLightbox: async () => {
-    await I.click(loc.closeButtonAppears)
-    await waitForUpdate()
-  },
-  seeImageCount: async () => {
-    await I.see(loc.imageCountAppears)
-  },
-}))
-
-const meta: Meta = {
+export default {
   title: 'Integration/KeyboardShortcuts',
   parameters: { layout: 'fullscreen' },
-  loaders: [(ctx) => void I.init(ctx)],
-}
-
-export default meta
-
-type Story = StoryObj
-
-export const CloseLightbox: Story = {
   render: () => {
-    loadGalleryStateWithImageModels({ tree: mockFolderTree })
-    const first = currentImages()[0]
-    if (first) openLightbox(first)
+    loadGalleryState({ tree: buildFixtureFolderTree('tier-a', 'exif') })
     return <App />
   },
-  play: async () => {
-    await I.seeLightboxOpen()
-    await I.closeLightbox()
-    await I.seeLightboxClosed()
+} satisfies Meta
+
+export const CloseLightbox: StoryObj = {
+  play: async (context) => {
+    const I = createGridActor(context)
+    await I.openPhoto('Landscape_2.jpg')
+    await I.seePreviewOf('Landscape_2.jpg')
+    await I.closePreview('Landscape_2.jpg')
+    await I.seeNoPreview()
+    await I.seeThumbnail('Landscape_2.jpg')
   },
 }
 
-export const FullAppWithShortcuts: Story = {
-  render: () => {
-    loadGalleryState({ tree: mockFolderTree })
-    return <App />
-  },
-  play: async () => {
-    await I.seeImageCount()
+export const FullAppWithShortcuts: StoryObj = {
+  play: async (context) => {
+    const I = createGridActor(context)
+    await I.seeImageCount(16)
+    await I.openPhoto('Landscape_1.jpg')
+    await I.seePreviewOf('Landscape_1.jpg')
+    await I.press('{ArrowRight}')
+    await I.seePreviewOf('Landscape_2.jpg')
+    await I.press('{ArrowLeft}')
+    await I.seePreviewOf('Landscape_1.jpg')
+    await I.press('{Escape}')
+    await I.seeNoPreview()
+    await I.seeThumbnail('Landscape_1.jpg')
   },
 }
 
-export const TableRowSpaceDoesNotStartSlideshow: Story = {
-  render: () => {
-    loadGalleryState({ tree: mockFolderTree })
-    return <App />
-  },
-  play: async () => {
-    await I.seeImageCount()
-    const tableView = await I.see((canvas) =>
-      canvas.findByRole('button', { name: 'table view' }),
-    )
-    tableView.click()
-    await waitForUpdate()
-    const row = await I.see((canvas) =>
-      canvas.findByRole('row', { name: /photo1\.jpg/i }),
-    )
-    row.focus()
-    await userEvent.keyboard(' ')
-    await I.seeLightboxOpen()
-    const playing = context.start(() => slideshowPlaying())
-    await expect(playing).toBe(false)
+export const TableRowSpaceDoesNotStartSlideshow: StoryObj = {
+  play: async (context) => {
+    const I = createGridActor(context)
+    await I.seeImageCount(16)
+    await I.switchToTable()
+    await I.focusRow('Landscape_1.jpg')
+    await I.pressSpace()
+    await I.seePreviewOf('Landscape_1.jpg')
+    await I.seeSlideshowPaused('Landscape_1.jpg')
   },
 }

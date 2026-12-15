@@ -1,292 +1,169 @@
 import type { Meta, StoryObj } from '@storybook/html'
-import { waitFor } from '@testing-library/dom'
-import { expect } from 'storybook/test'
+import type { StoryContext } from 'kahraman'
 
 import {
+  buildFixtureFolderTree,
   buildLargeFixtureFolderTree,
-  largeFixtureEntries,
-  type LargeFixtureEntry,
 } from '../__fixtures__/fixtureLoader'
-import { mockFolderTree } from '../__fixtures__/mockData'
-import { assertHoverChangesPaint } from '../design-system/testing/paint'
+import { App } from '../App'
 import { currentImages, openLightbox } from '../model'
 import { StoryWrapper } from '../shared/StoryWrapper'
-import { createMyself, type Locator } from '../shared/test'
-import { loadGalleryStateWithImageModels } from '../shared/testSetup'
-import type { FolderNode } from '../types'
+import { loadGalleryState } from '../shared/testSetup'
+import { createImageActor } from '../testing/images'
 import { Lightbox } from './Lightbox'
 
-const largeFixtureByName = new Map<string, LargeFixtureEntry>(
-  largeFixtureEntries.map((entry) => [entry.name, entry]),
-)
-
-const loc = {
-  lightboxCounterAppears: (canvas) =>
-    canvas.findByRole('button', { name: 'Close preview' }),
-  closeButtonAppears: (canvas) =>
-    canvas.findByRole('button', { name: 'Close preview' }),
-  scrubberAppears: (canvas) =>
-    canvas.findByRole('slider', { name: 'Folder position' }),
-  nextButton: (canvas) => canvas.findByRole('button', { name: 'Next image' }),
-} satisfies Record<string, Locator>
-
-const largePhotoDecodeTimeoutMs = 60_000
-
-const I = createMyself((I) => ({
-  seeLightboxOpen: async () => {
-    await I.see(loc.lightboxCounterAppears)
-    await I.see(loc.closeButtonAppears)
-    await I.see(loc.scrubberAppears)
-  },
-  seeFullResolutionImage: async (name: string) => {
-    const fixture = largeFixtureByName.get(name)
-    if (!fixture) throw new Error(`Unknown large fixture: ${name}`)
-
-    await waitFor(
-      async () => {
-        const image = await I.resolveLocator((canvas) =>
-          canvas.findByAltText(name),
-        )
-        await expect(image).toBeInstanceOf(HTMLImageElement)
-        const { naturalWidth } = image as HTMLImageElement
-        await expect(naturalWidth).toBe(fixture.width)
-      },
-      { timeout: largePhotoDecodeTimeoutMs },
-    )
-  },
-  goToNextImage: async () => {
-    await I.click(loc.nextButton)
-  },
-}))
-
-let largeTree: FolderNode | null = null
-let restoreNativeImage: (() => void) | null = null
-
-const loadLargeTree = () => {
-  largeTree = buildLargeFixtureFolderTree()
-}
-
-const renderLightboxAtIndex = (index: number) => {
-  if (!largeTree) throw new Error('Large fixture tree is not loaded')
-  loadGalleryStateWithImageModels({ tree: largeTree })
-  const target = currentImages()[index]
-  if (target) openLightbox(target)
+function renderPreview(file: string, cartoon?: 'light' | 'dark') {
+  loadGalleryState({
+    tree: file.startsWith('large-')
+      ? buildLargeFixtureFolderTree()
+      : buildFixtureFolderTree('tier-a', 'exif'),
+  })
+  const photo = currentImages().find((image) => image.source.name === file)
+  if (!photo) throw new Error(`Missing ${file}`)
+  openLightbox(photo)
   return (
-    <StoryWrapper>
+    <StoryWrapper pack={cartoon && 'cartoon'} mode={cartoon}>
       <Lightbox />
     </StoryWrapper>
   )
 }
 
-const largePhotoStoryParameters = {
-  vitest: { testTimeout: largePhotoDecodeTimeoutMs },
-}
-
-const meta: Meta = {
+export default {
   title: 'Components/Lightbox',
-  loaders: [(ctx) => void I.init(ctx)],
-}
+  render: () => renderPreview('Landscape_1.jpg'),
+} satisfies Meta
 
-export default meta
-
-type Story = StoryObj
-
-export const OpenWithImages: Story = {
-  render: () => {
-    loadGalleryStateWithImageModels({ tree: mockFolderTree })
-    const first = currentImages()[0]
-    if (first) openLightbox(first)
-    return (
-      <StoryWrapper>
-        <Lightbox />
-      </StoryWrapper>
-    )
-  },
-  play: async () => {
-    await I.seeLightboxOpen()
+export const OpenWithImages: StoryObj = {
+  play: async (context) => {
+    const I = createImageActor(context)
+    await I.seePreviewOf('Landscape_1.jpg')
+    await I.seeSharpFit('Landscape_1.jpg')
   },
 }
 
-export const KeepsFilmstripButtonsAcrossNavigation: Story = {
-  ...OpenWithImages,
-  play: async () => {
-    await I.seeLightboxOpen()
-    const thumbnail = await I.see((canvas) =>
-      canvas.findByRole('button', { current: true }),
-    )
-    const label = thumbnail.getAttribute('aria-label')
-    await expect(label).toBeTruthy()
-    await I.goToNextImage()
-    await waitFor(async () => {
-      await expect(
-        await I.resolveLocator((canvas) =>
-          canvas.findByRole('button', { name: label! }),
-        ),
-      ).toBe(thumbnail)
-      await expect(thumbnail).not.toHaveAttribute('aria-current')
-    })
-    const nextThumbnail = await I.see((canvas) =>
-      canvas.findByRole('button', { current: true }),
-    )
-    await expect(nextThumbnail).not.toBe(thumbnail)
+export const KeepsFilmstripButtonsAcrossNavigation: StoryObj = {
+  play: async (context) => {
+    const I = createImageActor(context)
+    await I.seePreviewOf('Landscape_1.jpg')
+    await I.rememberSelectedThumbnail('Landscape_1.jpg')
+    await I.nextPhoto()
+    await I.seePreviewOf('Landscape_2.jpg')
+    await I.seeSameThumbnailUnselected('Landscape_1.jpg')
+    await I.seeSelectedThumbnail('Landscape_2.jpg')
   },
 }
 
-const renderCartoonLightbox = (mode: 'light' | 'dark') => {
-  loadGalleryStateWithImageModels({ tree: mockFolderTree })
-  const first = currentImages()[0]
-  if (first) openLightbox(first)
-  return (
-    <StoryWrapper pack="cartoon" mode={mode}>
-      <Lightbox />
-    </StoryWrapper>
-  )
+async function playCartoonLightboxControls(context: StoryContext) {
+  const I = createImageActor(context)
+  await I.seePreviewOf('Landscape_1.jpg')
+  if (import.meta.env.TEST) {
+    await I.seeHoverFeedback('Close preview')
+    await I.seeHoverFeedback('Next image')
+  }
 }
 
-const playCartoonLightboxControls = async () => {
-  await I.seeLightboxOpen()
-  await assertHoverChangesPaint(await I.see(loc.closeButtonAppears))
-  await assertHoverChangesPaint(await I.see(loc.nextButton))
-}
-
-export const CartoonLightControlStates: Story = {
-  render: () => renderCartoonLightbox('light'),
+export const CartoonLightControlStates: StoryObj = {
+  render: () => renderPreview('Landscape_1.jpg', 'light'),
   play: playCartoonLightboxControls,
 }
 
-export const CartoonDarkControlStates: Story = {
-  render: () => renderCartoonLightbox('dark'),
+export const CartoonDarkControlStates: StoryObj = {
+  render: () => renderPreview('Landscape_1.jpg', 'dark'),
   play: playCartoonLightboxControls,
 }
 
-/**
- * Regression on generated ~54 MP JPEGs from `__fixtures__/large/`. Navigating
- * to the preloaded neighbor used to get stuck on preview quality because
- * concurrent full-size decodes rejected with EncodingError.
- */
-export const FullResolutionAcrossNavigation: Story = {
-  parameters: largePhotoStoryParameters,
-  loaders: [loadLargeTree],
-  render: () => renderLightboxAtIndex(0),
-  play: async () => {
-    await I.seeLightboxOpen()
-    await I.seeFullResolutionImage('large-01.jpg')
-
-    await I.goToNextImage()
-    await I.seeFullResolutionImage('large-02.jpg')
-
-    await I.goToNextImage()
-    await I.seeFullResolutionImage('large-03.jpg')
-
-    await I.goToNextImage()
-    await I.seeFullResolutionImage('large-04.jpg')
+// Each navigation resets zoom. A display-sized canvas is correct at fit,
+// but stopping there would miss a failed original decode on a preloaded photo.
+export const FullResolutionAcrossNavigation: StoryObj = {
+  render: () => renderPreview('large-01.jpg'),
+  play: async (context) => {
+    const I = createImageActor(context)
+    await I.seePreviewOf('large-01.jpg')
+    await I.seeSharpFit('large-01.jpg')
+    await I.zoomToMaximum()
+    await I.seeOriginalResolution('large-01.jpg')
+    await I.nextPhoto()
+    await I.seeSharpFit('large-02.jpg')
+    await I.zoomToMaximum()
+    await I.seeOriginalResolution('large-02.jpg')
+    await I.nextPhoto()
+    await I.seeSharpFit('large-03.jpg')
+    await I.zoomToMaximum()
+    await I.seeOriginalResolution('large-03.jpg')
+    await I.nextPhoto()
+    await I.seeSharpFit('large-04.jpg')
+    await I.zoomToMaximum()
+    await I.seeOriginalResolution('large-04.jpg')
   },
 }
 
-/**
- * Navigation must keep a paint-ready preview on screen while the next image's
- * sized/full decode is still in flight. A blank frame until full resolution
- * lands is the regression this story guards against.
- */
-export const PreviewRemainsVisibleAcrossNavigation: Story = {
-  parameters: largePhotoStoryParameters,
-  loaders: [loadLargeTree],
-  render: () => renderLightboxAtIndex(0),
-  play: async () => {
-    await I.seeLightboxOpen()
-    await I.seeFullResolutionImage('large-01.jpg')
-
-    await I.goToNextImage()
-
-    await waitFor(
-      async () => {
-        const preview = await I.resolveLocator((canvas) =>
-          canvas.findByRole('img', { name: 'large-02.jpg' }),
-        )
-        if (preview instanceof HTMLImageElement) {
-          await expect(preview.naturalWidth).toBeGreaterThan(0)
-          return
-        }
-        if (preview instanceof HTMLCanvasElement) {
-          await expect(preview.width).toBeGreaterThan(0)
-          return
-        }
-        throw new Error('Expected a paint-ready lightbox preview')
-      },
-      { timeout: 5_000 },
-    )
-
-    await I.seeFullResolutionImage('large-02.jpg')
-  },
-}
-
-/** Same regression from the "open the second image first" angle. */
-export const FullResolutionFromMiddleImage: Story = {
-  parameters: largePhotoStoryParameters,
-  loaders: [loadLargeTree],
-  render: () => renderLightboxAtIndex(1),
-  play: async () => {
-    await I.seeLightboxOpen()
-    await I.seeFullResolutionImage('large-02.jpg')
-
-    await I.goToNextImage()
-    await I.seeFullResolutionImage('large-03.jpg')
-
-    await I.goToNextImage()
-    await I.seeFullResolutionImage('large-04.jpg')
-  },
-}
-
-/**
- * Overlapping `img.decode()` on large photos rejects with EncodingError when
- * decoded frames exceed Chrome's working-set budget. Serialization plus the
- * loaded-bytes fallback must still reach full resolution on the large
- * fixtures.
- */
-export const FullResolutionUnderDecodePressure: Story = {
-  parameters: largePhotoStoryParameters,
-  loaders: [loadLargeTree],
+export const PreviewRemainsVisibleAcrossNavigation: StoryObj = {
   render: () => {
+    loadGalleryState({ tree: buildLargeFixtureFolderTree() })
+    openLightbox(currentImages()[0]!)
+    return <App />
+  },
+  play: async (context) => {
+    const I = createImageActor(context)
+    await I.seePreviewOf('large-01.jpg')
+    await I.seeSharpFit('large-01.jpg')
+    await I.zoomToMaximum()
+    await I.seeOriginalResolution('large-01.jpg')
+    await I.seeDecodedThumbnail('large-02.jpg')
+    await I.nextPhotoWithoutBlankFrame('large-02.jpg')
+    await I.seeSharpFit('large-02.jpg')
+    await I.zoomToMaximum()
+    await I.seeOriginalResolution('large-02.jpg')
+  },
+}
+
+export const FullResolutionFromMiddleImage: StoryObj = {
+  render: () => renderPreview('large-02.jpg'),
+  play: async (context) => {
+    const I = createImageActor(context)
+    await I.seePreviewOf('large-02.jpg')
+    await I.seeSharpFit('large-02.jpg')
+    await I.zoomToMaximum()
+    await I.seeOriginalResolution('large-02.jpg')
+    await I.nextPhoto()
+    await I.seeSharpFit('large-03.jpg')
+    await I.zoomToMaximum()
+    await I.seeOriginalResolution('large-03.jpg')
+    await I.nextPhoto()
+    await I.seeSharpFit('large-04.jpg')
+    await I.zoomToMaximum()
+    await I.seeOriginalResolution('large-04.jpg')
+  },
+}
+
+export const FullResolutionUnderDecodePressure: StoryObj = {
+  // Reject even serialized decodes after bytes load, so a successful run
+  // actually needs the EncodingError fallback.
+  beforeEach() {
     const NativeImage = window.Image
-    let inFlightDecodes = 0
-
-    class DecodePressureImage extends NativeImage {
-      override decode(): Promise<void> {
-        inFlightDecodes += 1
-        const overloaded = inFlightDecodes > 1
-        return super
-          .decode()
-          .finally(() => {
-            inFlightDecodes -= 1
-          })
-          .then(() => {
-            if (overloaded) {
-              throw new DOMException(
-                'The source image cannot be decoded.',
-                'EncodingError',
-              )
-            }
-          })
+    window.Image = class extends NativeImage {
+      override async decode() {
+        await super.decode()
+        throw new DOMException(
+          'The source image cannot be decoded.',
+          'EncodingError',
+        )
       }
     }
-
-    window.Image = DecodePressureImage
-    restoreNativeImage = () => {
+    return () => {
       window.Image = NativeImage
-      restoreNativeImage = null
     }
-
-    return renderLightboxAtIndex(0)
   },
-  play: async () => {
-    try {
-      await I.seeLightboxOpen()
-      await I.seeFullResolutionImage('large-01.jpg')
-
-      await I.goToNextImage()
-      await I.seeFullResolutionImage('large-02.jpg')
-    } finally {
-      restoreNativeImage?.()
-    }
+  render: () => renderPreview('large-01.jpg'),
+  play: async (context) => {
+    const I = createImageActor(context)
+    await I.seePreviewOf('large-01.jpg')
+    await I.seeSharpFit('large-01.jpg')
+    await I.zoomToMaximum()
+    await I.seeOriginalResolution('large-01.jpg')
+    await I.nextPhoto()
+    await I.seeSharpFit('large-02.jpg')
+    await I.zoomToMaximum()
+    await I.seeOriginalResolution('large-02.jpg')
   },
 }

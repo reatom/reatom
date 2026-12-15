@@ -1,62 +1,33 @@
-import type { Meta, StoryObj } from '@storybook/html'
 import { wrap } from '@reatom/core'
-import { waitFor } from '@testing-library/dom'
-import { expect } from 'storybook/test'
+import type { Meta, StoryObj } from '@storybook/html'
 
-import { Button } from '../design-system'
 import { createMockImage, mockEmptyFolder } from '../__fixtures__/mockData'
+import { Button } from '../design-system'
 import {
-  currentFolder,
   currentImages,
   folderTree,
   includeSubfolders,
   openFolder,
-  publishFolderScan,
   resetOpenedFolder,
+  selectFolder,
   sortField,
   sortOrder,
   viewMode,
 } from '../model'
+import { bindGalleryRoute } from '../models/folderRoute'
+import { activeGalleryScope } from '../models/galleryScope'
 import { StoryWrapper } from '../shared/StoryWrapper'
-import { createMyself, type Locator } from '../shared/test'
 import { loadGalleryState } from '../shared/testSetup'
+import {
+  createColumnActor,
+  createProgressiveActor,
+} from '../testing/imagesProgressive'
 import type { FolderNode, ViewMode } from '../types'
-import { ImageGrid } from './ImageGrid'
 import { GalleryWorkspace } from './GalleryWorkspace'
-
-const loc = {
-  firstImage: (canvas) => canvas.findByRole('img', { name: 'b.png' }),
-  appendBatch: (canvas) =>
-    canvas.findByRole('button', { name: 'Parse next batch' }),
-  reverseOrder: (canvas) =>
-    canvas.findByRole('button', { name: 'Reverse order' }),
-  upgradeQuality: (canvas) =>
-    canvas.findByRole('button', { name: 'Upgrade image quality' }),
-} satisfies Record<string, Locator>
-
-const I = createMyself((I) => ({
-  seeDecodedImage: async () => {
-    const image = (await I.see(loc.firstImage)) as HTMLImageElement
-    await waitFor(() => expect(image.naturalWidth).toBeGreaterThan(0))
-    return image
-  },
-  parseNextBatch: () => I.click(loc.appendBatch),
-  reverseOrder: () => I.click(loc.reverseOrder),
-  upgradeQuality: () => I.click(loc.upgradeQuality),
-  seeSameDecodedImage: async (original: HTMLImageElement) => {
-    // Identity is intentional: remounting an identical URL restarts lazy image
-    // presentation and was the source of flicker on every parsing batch.
-    await waitFor(async () => {
-      await expect(await I.resolveLocator(loc.firstImage)).toBe(original)
-      await expect(original.naturalWidth).toBeGreaterThan(0)
-      await expect(original).toBeInTheDocument()
-    })
-  },
-}))
+import { ImageGrid } from './ImageGrid'
 
 const meta: Meta = {
   title: 'Regression/ProgressiveImages',
-  loaders: [(ctx) => void I.init(ctx)],
 }
 export default meta
 
@@ -98,15 +69,14 @@ function progressiveStory(mode: ViewMode): Story {
           <Button
             label="Parse next batch"
             onClick={() => {
-              const tree = folderTree()!
+              const scope = activeGalleryScope()!
+              const tree = scope.source()!
               // The first append also changes the position of the existing image.
               const images = [
                 ...tree.images,
                 image(`${batch++ === 0 ? 'a' : 'c'}.png`),
               ]
-              publishFolderScan({
-                tree: { ...tree, images, imageCount: images.length },
-              })
+              scope.source.set({ ...tree, images, imageCount: images.length })
             }}
           />
           <Button label="Reverse order" onClick={() => sortOrder.setDesc()} />
@@ -134,19 +104,20 @@ function progressiveStory(mode: ViewMode): Story {
         </StoryWrapper>
       )
     },
-    play: async () => {
-      const original = await I.seeDecodedImage()
-      await I.parseNextBatch()
-      await I.seeSameDecodedImage(original)
-      await I.parseNextBatch()
-      await I.seeSameDecodedImage(original)
+    play: async (context) => {
+      const I = createProgressiveActor(context)
+      await I.rememberThumbnails('b.png')
+      await I.publishNextBatch()
+      await I.seeSameThumbnails('b.png')
+      await I.seeFilesInOrder('a.png', 'b.png')
+      await I.publishNextBatch()
+      await I.seeSameThumbnails('b.png')
+      await I.seeFilesInOrder('a.png', 'b.png', 'c.png')
       await I.reverseOrder()
-      await I.seeSameDecodedImage(original)
-      const previewUrl = original.src
+      await I.seeSameThumbnails('b.png')
+      await I.seeFilesInOrder('c.png', 'b.png', 'a.png')
       await I.upgradeQuality()
-      await I.seeSameDecodedImage(original)
-      await expect(original.src).not.toBe(previewUrl)
-      await waitFor(() => expect(original.naturalWidth).toBe(64))
+      await I.seeUpgradedThumbnail('b.png', 64)
     },
   }
 }
@@ -174,19 +145,12 @@ export const GridKeepsScrollHeight: Story = {
       </StoryWrapper>
     )
   },
-  play: async () => {
-    const photos = await I.see((canvas) =>
-      canvas.findByRole('region', { name: 'Photos' }),
-    )
-    await I.see((canvas) => canvas.findByAltText('photo-100.png'))
-    const height = photos.scrollHeight
-    await expect(height).toBeGreaterThan(photos.clientHeight)
-    photos.scrollTop = height
-    const last = await I.see((canvas) => canvas.findByAltText('photo-195.png'))
-    await waitFor(() =>
-      expect((last as HTMLImageElement).naturalWidth).toBeGreaterThan(0),
-    )
-    await expect(photos.scrollHeight).toBe(height)
+  play: async (context) => {
+    const I = createProgressiveActor(context)
+    await I.rememberThumbnails('photo-100.png')
+    await I.scrollToBottom()
+    await I.rememberThumbnails('photo-195.png')
+    await I.seeSameScrollHeight()
   },
 }
 
@@ -210,17 +174,20 @@ function folderScopeStory(mode: ViewMode): Story {
   )
   const sub = tree.children[0]!
   const deep = sub.children[0]!
-  const names = ['root.png', 'sub.png', 'deep.png']
   return {
     render: () => {
+      includeSubfolders.setTrue()
       loadGalleryState({ tree })
       viewMode.set(mode)
-      includeSubfolders.setTrue()
       return (
         <StoryWrapper>
-          <Button label="Open root" onClick={() => currentFolder.set(tree)} />
-          <Button label="Open sub" onClick={() => currentFolder.set(sub)} />
-          <Button label="Open deep" onClick={() => currentFolder.set(deep)} />
+          <Button
+            ref={() => bindGalleryRoute()}
+            label="Open root"
+            onClick={() => selectFolder(tree)}
+          />
+          <Button label="Open sub" onClick={() => selectFolder(sub)} />
+          <Button label="Open deep" onClick={() => selectFolder(deep)} />
           <Button
             label="Toggle subfolders"
             onClick={() => includeSubfolders.toggle()}
@@ -229,39 +196,22 @@ function folderScopeStory(mode: ViewMode): Story {
         </StoryWrapper>
       )
     },
-    play: async () => {
-      const originals = new Map<string, HTMLImageElement>()
-      for (const name of names) {
-        const element = (await I.see((canvas) =>
-          canvas.findByRole('img', { name }),
-        )) as HTMLImageElement
-        await waitFor(() => expect(element.naturalWidth).toBeGreaterThan(0))
-        originals.set(name, element)
-      }
-      const open = (label: string) =>
-        I.click((canvas) => canvas.findByRole('button', { name: label }))
-      // Leaving a scope drops preview demand; returning must reuse the same
-      // decoded <img> instead of remounting and reloading the shared preview.
-      for (const label of [
-        'Open sub',
-        'Open deep',
-        'Open sub',
-        'Toggle subfolders',
-        'Open root',
-        'Toggle subfolders',
-      ]) {
-        await open(label)
-      }
-      await waitFor(async () => {
-        for (const [name, original] of originals) {
-          await expect(
-            await I.resolveLocator((canvas) =>
-              canvas.findByRole('img', { name }),
-            ),
-          ).toBe(original)
-          await expect(original.naturalWidth).toBeGreaterThan(0)
-        }
-      })
+    play: async (context) => {
+      const I = createProgressiveActor(context)
+      await I.rememberThumbnails('root.png', 'sub.png', 'deep.png')
+      await I.openFolder('sub')
+      await I.seeFilesInOrder('sub.png', 'deep.png')
+      await I.openFolder('deep')
+      await I.seeFilesInOrder('deep.png')
+      await I.openFolder('sub')
+      await I.seeFilesInOrder('sub.png', 'deep.png')
+      await I.toggleSubfolders()
+      await I.seeFilesInOrder('sub.png')
+      await I.openFolder('root')
+      await I.seeFilesInOrder('root.png')
+      await I.toggleSubfolders()
+      await I.seeFilesInOrder('root.png', 'sub.png', 'deep.png')
+      await I.seeSameThumbnails('root.png', 'sub.png', 'deep.png')
     },
   }
 }
@@ -296,56 +246,30 @@ export const TableKeepsExifControlsAndCells: Story = {
         />
         <Button
           label="Discover camera column"
+          // Metadata arrives in the background. The fixture control must
+          // not steal keyboard focus from the reader's column selection.
+          ref={(button) => {
+            button.onmousedown = (event) => event.preventDefault()
+          }}
           onClick={() => setColumns({ Artist: 'Alice', Make: 'Camera' })}
         />
         <ImageGrid />
       </StoryWrapper>
     )
   },
-  play: async () => {
-    await I.click((canvas) =>
-      canvas.findByRole('button', { name: 'Read artist column' }),
-    )
-    const artist = await I.see((canvas) =>
-      canvas.findByRole('checkbox', { name: 'Artist' }),
-    )
-    const header = await I.see((canvas) =>
-      canvas.findByRole('columnheader', { name: 'Artist' }),
-    )
-    const cell = await I.see((canvas) =>
-      canvas.findByRole('cell', { name: 'Alice' }),
-    )
-    artist.focus()
-    await I.click((canvas) =>
-      canvas.findByRole('button', { name: 'Discover camera column' }),
-    )
-    await I.see((canvas) => canvas.findByRole('checkbox', { name: 'Make' }))
-    await expect(
-      await I.see((canvas) =>
-        canvas.findByRole('checkbox', { name: 'Artist' }),
-      ),
-    ).toBe(artist)
-    await expect(document.activeElement).toBe(artist)
-    await expect(
-      await I.see((canvas) =>
-        canvas.findByRole('columnheader', { name: 'Artist' }),
-      ),
-    ).toBe(header)
-    await expect(
-      await I.see((canvas) => canvas.findByRole('cell', { name: 'Alice' })),
-    ).toBe(cell)
-    await I.click((canvas) => canvas.findByRole('checkbox', { name: 'Make' }))
-    await waitFor(async () => {
-      await expect(
-        await I.see((canvas) => canvas.findByRole('cell', { name: 'Alice' })),
-      ).toBe(cell)
-    })
-    await I.dontSee((canvas) =>
-      canvas.queryByRole('columnheader', { name: 'Make' }),
-    )
-    await I.click((canvas) => canvas.findByRole('checkbox', { name: 'Make' }))
-    await I.see((canvas) => canvas.findByRole('columnheader', { name: 'Make' }))
-    await I.see((canvas) => canvas.findByRole('cell', { name: 'Camera' }))
+  play: async (context) => {
+    const I = createColumnActor(context)
+    await I.readArtist()
+    await I.focusColumn('Artist', 'Alice')
+    await I.discoverCamera()
+    await I.seeColumn('Make', 'Camera')
+    await I.seeSameFocusedColumn('Artist')
+    await I.seeSameCell('Alice')
+    await I.toggleColumn('Make')
+    await I.seeColumnHidden('Make')
+    await I.seeSameCell('Alice')
+    await I.toggleColumn('Make')
+    await I.seeColumn('Make', 'Camera')
   },
 }
 
@@ -379,12 +303,22 @@ export const FirstThumbnailWhileScanning1200Files: Story = {
       <StoryWrapper>
         <Button
           label="Open 1200 images"
+          ref={() => () => {
+            resetOpenedFolder()
+            for (const release of resume) release()
+          }}
           onClick={() => {
             void openFolder(root)
           }}
         />
         <Button label="Continue parsing" onClick={() => resume.shift()?.()} />
-        <Button label="Stop parsing" onClick={resetOpenedFolder} />
+        <Button
+          label="Stop parsing"
+          onClick={() => {
+            resetOpenedFolder()
+            for (const release of resume.splice(0)) release()
+          }}
+        />
         <output aria-label="Scan state">
           {() => (openFolder.pending() ? 'Parsing' : 'Complete')}
         </output>
@@ -395,57 +329,17 @@ export const FirstThumbnailWhileScanning1200Files: Story = {
       </StoryWrapper>
     )
   },
-  play: async () => {
-    await I.click((canvas) =>
-      canvas.findByRole('button', { name: 'Open 1200 images' }),
-    )
-    const loading = await I.see((canvas) =>
-      canvas.findByRole('status', { name: 'Scanning folder' }),
-    )
-    await expect(loading.parentElement).toHaveAttribute(
-      'id',
-      'gallery-folder-count',
-    )
-    await expect(loading.parentElement).toHaveTextContent('0 images')
-    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      const animations = loading.getAnimations()
-      await expect(animations).toHaveLength(1)
-      await expect(animations[0]!.playState).toBe('running')
-      const initialTransform = getComputedStyle(loading).transform
-      await waitFor(() =>
-        expect(getComputedStyle(loading).transform).not.toBe(initialTransform),
-      )
-    }
-    await I.dontSee((canvas) => canvas.queryByText('No images found'))
-    await I.click((canvas) =>
-      canvas.findByRole('button', { name: 'Continue parsing' }),
-    )
-    const original = await I.seeDecodedImage()
-    await I.seeText((canvas) => canvas.findByLabelText('Scan state'), 'Parsing')
-    const parsed = await I.see((canvas) =>
-      canvas.findByLabelText('Parsed images'),
-    )
-    const firstCount = Number(parsed.textContent)
-    await expect(firstCount).toBeGreaterThan(0)
-    await expect(firstCount).toBeLessThanOrEqual(65)
-    await I.click((canvas) =>
-      canvas.findByRole('button', { name: 'Continue parsing' }),
-    )
-    await waitFor(async () => {
-      await expect(Number(parsed.textContent)).toBeGreaterThan(65)
-    })
-    await I.seeText((canvas) => canvas.findByLabelText('Scan state'), 'Parsing')
-    await I.seeSameDecodedImage(original)
-    await I.see((canvas) =>
-      canvas.findByRole('status', { name: 'Scanning folder' }),
-    )
-    await I.click((canvas) =>
-      canvas.findByRole('button', { name: 'Stop parsing' }),
-    )
-    await waitFor(async () =>
-      I.dontSee((canvas) =>
-        canvas.queryByRole('status', { name: 'Scanning folder' }),
-      ),
-    )
+  play: async (context) => {
+    const I = createProgressiveActor(context)
+    await I.startScan()
+    await I.seeScanStart()
+    await I.releaseNextBatch()
+    await I.rememberThumbnails('b.png')
+    await I.seeStillScanningBetween(1, 65)
+    await I.releaseNextBatch()
+    await I.seeStillScanningBetween(66, 129)
+    await I.seeSameThumbnails('b.png')
+    await I.stopScan()
+    await I.seeScanStopped()
   },
 }

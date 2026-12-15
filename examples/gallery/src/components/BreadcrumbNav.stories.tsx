@@ -1,91 +1,46 @@
 import type { Meta, StoryObj } from '@storybook/html'
 
-import { mockFolderTree } from '../__fixtures__/mockData'
-import { StoryWrapper } from '../shared/StoryWrapper'
-import { createMyself, type Locator } from '../shared/test'
+import { App } from '../App'
 import { loadGalleryState } from '../shared/testSetup'
-import { BreadcrumbNav } from './BreadcrumbNav'
+import { createControlsActor, nestedGallery } from '../testing/controls'
 
-const loc = {
-  navigationAppears: (canvas) => canvas.findByRole('navigation'),
-  galleryButtonAppears: (canvas) =>
-    canvas.findByRole('button', { name: 'Gallery' }),
-} satisfies Record<string, Locator>
-
-const I = createMyself((I) => ({
-  seeNavContains: async (text: string) => {
-    await I.seeText(loc.navigationAppears, text)
-  },
-  clickBreadcrumb: async (name: string) => {
-    await I.click((canvas) => canvas.findByRole('button', { name }))
-  },
-}))
-
-const meta: Meta = {
+export default {
   title: 'Components/BreadcrumbNav',
   render: () => {
-    loadGalleryState({ tree: mockFolderTree })
-    return (
-      <StoryWrapper>
-        <BreadcrumbNav />
-      </StoryWrapper>
-    )
+    const tree = nestedGallery()
+    loadGalleryState({ tree, currentFolderNode: tree.children[0] })
+    return <App />
   },
-  loaders: [(ctx) => void I.init(ctx)],
-}
+} satisfies Meta
 
-export default meta
-
-type Story = StoryObj
-
-export const RootFolder: Story = {
+export const RootFolder: StoryObj = {
+  name: 'The root path shows only the gallery',
   render: () => {
-    loadGalleryState({
-      tree: mockFolderTree,
-      currentFolderNode: mockFolderTree,
-    })
-    return (
-      <StoryWrapper>
-        <BreadcrumbNav />
-      </StoryWrapper>
-    )
+    loadGalleryState({ tree: nestedGallery() })
+    return <App />
   },
-  play: async () => {
-    await I.seeNavContains('Gallery')
+  play: async (context) => {
+    const I = createControlsActor(context)
+    await I.seeFolderPath('Gallery')
   },
 }
 
-export const NestedFolder: Story = {
-  render: () => {
-    loadGalleryState({
-      tree: mockFolderTree,
-      currentFolderNode: mockFolderTree.children[0]!,
-    })
-    return (
-      <StoryWrapper>
-        <BreadcrumbNav />
-      </StoryWrapper>
-    )
-  },
-  play: async () => {
-    await I.seeNavContains('Gallery')
-    await I.seeNavContains('subfolder')
+export const NestedFolder: StoryObj = {
+  name: 'The path includes the parent and current folder',
+  play: async (context) => {
+    const I = createControlsActor(context)
+    await I.seeFolderPath('Gallery/subfolder')
   },
 }
 
-export const ClickBreadcrumb: Story = {
-  render: () => {
-    loadGalleryState({
-      tree: mockFolderTree,
-      currentFolderNode: mockFolderTree.children[0]!,
-    })
-    return (
-      <StoryWrapper>
-        <BreadcrumbNav />
-      </StoryWrapper>
-    )
-  },
-  play: async () => {
-    await I.clickBreadcrumb('Gallery')
+export const ClickBreadcrumb: StoryObj = {
+  name: 'Following the parent breadcrumb restores the root files',
+  play: async (context) => {
+    const I = createControlsActor(context)
+    await I.seeFolderPath('Gallery/subfolder')
+    await I.seeFilesInOrder('Landscape_1.jpg')
+    await I.followBreadcrumb('Gallery')
+    await I.seeFolderPath('Gallery')
+    await I.seeFilesInOrder('apng.png', 'green.png', 'Landscape_1.jpg')
   },
 }

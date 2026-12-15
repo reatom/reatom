@@ -1,5 +1,5 @@
-import { longEdge, type Size } from './decodePolicy'
 import { browserAppliesExifToBitmaps } from './bitmapOrientationProbe'
+import { longEdge, type Size } from './decodePolicy'
 import {
   applyOrientationToImageBitmap,
   getOrientationFromExif,
@@ -178,6 +178,31 @@ export async function decodeOrientedBitmap(
   options: OrientedBitmapOptions,
 ): Promise<OrientedBitmap> {
   const { ignoreExifOrientation, target, signal } = options
+  // Chromium can render SVG in an image element even when decoding the
+  // same Blob with createImageBitmap fails. Rasterize at the requested size.
+  if (meta?.format === 'svg' && typeof Image !== 'undefined') {
+    throwIfBitmapDecodeAborted(signal, [])
+    const url = URL.createObjectURL(source)
+    try {
+      const image = new Image()
+      image.src = url
+      await image.decode()
+      throwIfBitmapDecodeAborted(signal, [])
+      const { width, height } = target ?? meta
+      const canvas = new OffscreenCanvas(width, height)
+      const ctx = canvas.getContext('2d')
+      if (!ctx) throw new Error('Failed to get SVG canvas context')
+      ctx.drawImage(image, 0, 0, width, height)
+      return {
+        bitmap: canvas.transferToImageBitmap(),
+        orientationBaked: false,
+        browserOriented: false,
+      }
+    } finally {
+      URL.revokeObjectURL(url)
+    }
+  }
+
   const orientation = getOrientationFromExif(meta?.exif)
   const needsTransform = orientationNeedsTransform(orientation)
   const swapsAxes = orientationSwapsAxes(orientation)

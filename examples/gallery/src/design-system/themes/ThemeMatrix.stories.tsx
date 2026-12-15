@@ -1,18 +1,16 @@
 import type { Meta, StoryObj } from '@storybook/html'
+import { button } from 'kahraman'
 
 import { StoryWrapper } from '../../shared/StoryWrapper'
-import { createMyself } from '../../shared/test'
+import { createGalleryActor } from '../../testing/actor'
 import { Button } from '../controls/Button'
 import { ChoiceButton } from '../controls/ChoiceButton'
 import { Switch } from '../controls/Switch'
 import { assertHoverChangesPaint } from '../testing/paint'
 import { THEME_PACKS } from './registry'
 
-const I = createMyself()
-
 const meta: Meta = {
   title: 'Design System/ThemeMatrix',
-  loaders: [(ctx) => void I.init(ctx)],
 }
 
 export default meta
@@ -60,21 +58,22 @@ export const AllPacksAndModes: Story = {
       )}
     </div>
   ),
-  play: async () => {
+  play: async (context) => {
+    const I = createGalleryActor(context).extend((I) => ({
+      async seeHoverFeedback(label: string) {
+        await assertHoverChangesPaint(await I.see(button(label)))
+      },
+    }))
     for (const pack of THEME_PACKS) {
-      for (const mode of ['light', 'dark'] as const) {
-        const choice = await I.see((canvas) =>
-          canvas.findByRole('button', {
-            name: `${pack.value} ${mode} choice`,
-          }),
-        )
-        await assertHoverChangesPaint(choice)
-        const selected = await I.see((canvas) =>
-          canvas.findByRole('button', {
-            name: `${pack.value} ${mode} selected`,
-          }),
-        )
-        await assertHoverChangesPaint(selected)
+      for (const mode of ['light', 'dark']) {
+        const choice = `${pack.value} ${mode} choice`
+        const selected = `${pack.value} ${mode} selected`
+        await I.see(button(choice).options({ pressed: false }))
+        await I.see(button(selected).options({ pressed: true }))
+        if (import.meta.env.TEST) {
+          await I.seeHoverFeedback(choice)
+          await I.seeHoverFeedback(selected)
+        }
       }
     }
   },

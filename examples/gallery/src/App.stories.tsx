@@ -1,108 +1,82 @@
 import type { Meta, StoryObj } from '@storybook/html'
 
-import { fixtureFolderTree, mockFolderTree } from './__fixtures__/mockData'
+import { buildFixtureFolderTree } from './__fixtures__/fixtureLoader'
+import { fixtureFolderTree } from './__fixtures__/mockData'
 import { App } from './App'
-import { createMyself, type Locator } from './shared/test'
 import { loadEmptyState, loadGalleryState } from './shared/testSetup'
+import { createGridActor } from './testing/grid'
 
-const waitForUpdate = () => new Promise<void>((r) => setTimeout(r, 50))
-
-const loc = {
-  galleryHeadingAppears: (canvas) =>
-    canvas.findByRole('heading', { name: 'Your images, polished fast' }),
-  openFolderButtonAppears: (canvas) =>
-    canvas.findByRole('button', { name: /Open Folder/i }),
-  resetButtonAppears: (canvas) =>
-    canvas.findByRole('button', { name: /^Reset$/ }),
-  imageCountAppears: (canvas) => canvas.findByText(/\d+ images/),
-  lightboxCounterAppears: (canvas) =>
-    canvas.findByRole('button', { name: 'Close preview' }),
-  firstImageButtonAppears: (canvas) =>
-    canvas.findByRole('button', { name: 'Open photo1.jpg' }),
-} satisfies Record<string, Locator>
-
-const I = createMyself((I) => {
-  const seeEmptyState = async () => {
-    await I.see(loc.galleryHeadingAppears)
-    await I.see(loc.openFolderButtonAppears)
-  }
-
-  return {
-    seeEmptyState,
-    seeGalleryLoaded: async () => {
-      await I.see(loc.imageCountAppears)
-      await I.see(loc.resetButtonAppears)
-    },
-    resetOpenedFolder: async () => {
-      await I.click(loc.resetButtonAppears)
-      await waitForUpdate()
-      await seeEmptyState()
-    },
-    openLightboxByClickingFirstImage: async () => {
-      const firstImage = await I.see(loc.firstImageButtonAppears)
-      firstImage.click()
-      await waitForUpdate()
-      await I.see(loc.lightboxCounterAppears)
-    },
-  }
-})
-
-const meta: Meta = {
+export default {
   title: 'Integration/Gallery',
   parameters: { layout: 'fullscreen' },
-  loaders: [(ctx) => void I.init(ctx)],
-}
+  render: () => {
+    loadGalleryState({ tree: buildFixtureFolderTree('tier-a', 'exif') })
+    return <App />
+  },
+} satisfies Meta
 
-export default meta
-
-type Story = StoryObj
-
-export const EmptyState: Story = {
+export const EmptyState: StoryObj = {
   render: () => {
     loadEmptyState()
     return <App />
   },
-  play: async () => {
-    await I.seeEmptyState()
+  play: async (context) => {
+    const I = createGridActor(context)
+    await I.seeWelcome('Your images, polished fast')
+    await I.seeFolderClosed()
   },
 }
 
-export const GalleryLoaded: Story = {
-  render: () => {
-    loadGalleryState({ tree: mockFolderTree })
-    return <App />
-  },
-  play: async () => {
-    await I.seeGalleryLoaded()
+export const GalleryLoaded: StoryObj = {
+  play: async (context) => {
+    const I = createGridActor(context)
+    await I.seeImageCount(16)
+    await I.seeResetButton()
+    await I.seeThumbnail('Landscape_1.jpg')
   },
 }
 
-export const GalleryWithFixtures: Story = {
+export const GalleryWithFixtures: StoryObj = {
   render: () => {
     loadGalleryState({ tree: fixtureFolderTree })
     return <App />
   },
-  play: async () => {
-    await I.seeGalleryLoaded()
+  play: async (context) => {
+    const I = createGridActor(context)
+    await I.seeImageCount(43)
+    await I.seeResetButton()
+    await I.seeThumbnail('Landscape_1.jpg')
   },
 }
 
-export const LightboxFlow: Story = {
-  render: () => {
-    loadGalleryState({ tree: mockFolderTree })
-    return <App />
-  },
-  play: async () => {
-    await I.openLightboxByClickingFirstImage()
+export const LightboxFlow: StoryObj = {
+  play: async (context) => {
+    const I = createGridActor(context)
+    await I.openPhoto('Landscape_2.jpg')
+    await I.seePreviewOf('Landscape_2.jpg')
   },
 }
 
-export const ResetOpenedFolder: Story = {
-  render: () => {
-    loadGalleryState({ tree: mockFolderTree })
-    return <App />
-  },
-  play: async () => {
+export const ResetOpenedFolder: StoryObj = {
+  play: async (context) => {
+    const I = createGridActor(context)
+    await I.seeImageCount(16)
+    await I.seeThumbnail('Landscape_1.jpg')
     await I.resetOpenedFolder()
+    await I.seeWelcome('Your images, polished fast')
+    await I.seeFolderClosed()
+  },
+}
+
+export const SvgThumbnail: StoryObj = {
+  name: 'An SVG with physical dimensions gets a thumbnail',
+  render: () => {
+    loadGalleryState({ tree: buildFixtureFolderTree('tier-a', 'svg') })
+    return <App />
+  },
+  play: async (context) => {
+    const I = createGridActor(context)
+    await I.seeThumbnail('shapes_and_text.svg')
+    await I.seeArtworkOnTransparentBackground('shapes_and_text.svg')
   },
 }

@@ -1,17 +1,16 @@
-import { computed, type LLNode, type LinkedListSource } from '@reatom/core'
+import type { LinkedListSource, LLNode } from '@reatom/core'
 
 import { focusableRowAttrs } from '../a11y'
 import { formatExifDisplayValue } from '../image-engine/exifDisplay'
-import { resolveImageOrientationStyle } from '../image-engine/orientation'
 import type { ImageModel } from '../model'
 import {
-  ignoreExifOrientation,
   openLightbox,
   tablePreviewHeight,
   tablePreviewWidth,
   visibleIndexMap,
 } from '../model'
 import { ImageFavoriteButton, ImageSelectButton } from './ImageControls'
+import type { ThumbnailRenderer } from './thumbnailRenderer'
 
 export const tableCellCss = `
   min-width: 0;
@@ -26,32 +25,13 @@ export const tableCellCss = `
 
 export const ImageTableRow = ({
   image,
+  renderThumbnail,
   exifColumns,
 }: {
   image: ImageModel
+  renderThumbnail: ThumbnailRenderer
   exifColumns: LinkedListSource<LLNode<{ value: string }>>
 }) => {
-  const hasThumbnail = computed(
-    () => Boolean(image.display.thumbnail()),
-    `tableImage.${image.id}.hasThumbnail`,
-  )
-  const displayThumbnail = () =>
-    hasThumbnail() ? (
-      <img
-        src={() => image.display.thumbnail()?.url ?? ''}
-        alt={image.source.name}
-        loading="lazy"
-        style:image-orientation={() =>
-          resolveImageOrientationStyle(
-            image.meta.data()?.exif,
-            ignoreExifOrientation(),
-            image.display.thumbnail()?.orientationBaked ||
-              image.display.isRawPipeline(),
-          )
-        }
-      />
-    ) : null
-
   const openLabel = `Open ${image.source.name}`
 
   return (
@@ -105,7 +85,7 @@ export const ImageTableRow = ({
             }
           `}
         >
-          {displayThumbnail}
+          {renderThumbnail(image)}
         </div>
       </td>
       <td css={tableCellCss}>

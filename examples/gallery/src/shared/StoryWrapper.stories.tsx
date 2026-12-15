@@ -1,53 +1,43 @@
-import { context } from '@reatom/core'
 import type { Meta, StoryObj } from '@storybook/html'
+import { button, role } from 'kahraman'
 import { expect } from 'storybook/test'
 
 import { Button } from '../design-system'
-import { themeMode, themePack } from '../model'
-import { createMyself } from './test'
+import { themeMode, themePack } from '../models/preferences'
+import { createGalleryActor } from '../testing/actor'
 import { StoryWrapper } from './StoryWrapper'
 
-const I = createMyself()
+export default { title: 'Shared/StoryWrapper' } satisfies Meta
 
-let preferenceSnapshot = {
-  pack: 'paper' as ReturnType<typeof themePack>,
-  mode: 'system' as ReturnType<typeof themeMode>,
-}
-
-const meta: Meta = {
-  title: 'Shared/StoryWrapper',
-  loaders: [
-    (ctx) => {
-      I.init(ctx)
-      preferenceSnapshot = context.start(() => ({
-        pack: themePack(),
-        mode: themeMode(),
-      }))
-    },
-  ],
-}
-
-export default meta
-
-type Story = StoryObj
-
-export const ExplicitThemeDoesNotMutatePreferences: Story = {
-  render: () => (
-    <StoryWrapper pack="bauhaus" mode="light">
-      <Button label="bauhaus specimen" onClick={() => {}} />
-    </StoryWrapper>
-  ),
-  play: async () => {
-    const after = context.start(() => ({
-      pack: themePack(),
-      mode: themeMode(),
-    }))
-    await expect(after).toEqual(preferenceSnapshot)
-    const specimen = await I.see((canvas) =>
-      canvas.findByRole('button', { name: 'bauhaus specimen' }),
+export const ExplicitThemeDoesNotMutatePreferences: StoryObj = {
+  render: () => {
+    themePack.setPaper()
+    themeMode.setDark()
+    return (
+      <div>
+        <output aria-label="Gallery theme">
+          {() => `${themePack()} ${themeMode()}`}
+        </output>
+        <StoryWrapper pack="bauhaus" mode="light">
+          <Button label="Bauhaus specimen" onClick={() => {}} />
+        </StoryWrapper>
+      </div>
     )
-    const root = specimen.closest('[data-theme-pack]')
-    await expect(root).toHaveAttribute('data-theme-pack', 'bauhaus')
-    await expect(root).toHaveAttribute('data-theme-mode', 'light')
+  },
+  play: async (context) => {
+    const I = createGalleryActor(context).extend((I) => ({
+      async seeSpecimenTheme(pack: string, mode: string) {
+        const specimen = await I.see(button('Bauhaus specimen'))
+        const root = specimen.closest('[data-theme-pack]')
+        await expect(root).toHaveAttribute('data-theme-pack', pack)
+        await expect(root).toHaveAttribute('data-theme-mode', mode)
+      },
+      async seeGalleryTheme(theme: string) {
+        const current = await I.see(role('status', 'Gallery theme'))
+        await expect(current.textContent).toBe(theme)
+      },
+    }))
+    await I.seeSpecimenTheme('bauhaus', 'light')
+    await I.seeGalleryTheme('paper dark')
   },
 }

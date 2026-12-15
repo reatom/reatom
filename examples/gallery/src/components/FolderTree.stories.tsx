@@ -1,122 +1,70 @@
 import type { Meta, StoryObj } from '@storybook/html'
-import { expect } from 'storybook/test'
 
 import { mockEmptyFolder, mockFolderTree } from '../__fixtures__/mockData'
 import { Button } from '../design-system'
 import { folderTree, folderTreeSidebarVisible } from '../model'
 import { StoryWrapper } from '../shared/StoryWrapper'
-import { createMyself, type Locator } from '../shared/test'
 import { loadGalleryState } from '../shared/testSetup'
+import { createFolderActor } from '../testing/controlsFolders'
 import { FolderTree } from './FolderTree'
 
-const waitForUpdate = () => new Promise<void>((r) => setTimeout(r, 50))
-
-const loc = {
-  galleryFolderAppears: (canvas) => canvas.findByText('Gallery'),
-  subfolderAppears: (canvas) => canvas.findByText('subfolder'),
-  emptyFolderAppears: (canvas) => canvas.findByText('EmptyFolder'),
-} satisfies Record<string, Locator>
-
-const I = createMyself((I) => ({
-  seeNestedFolders: async () => {
-    await I.see(loc.galleryFolderAppears)
-    await I.see(loc.subfolderAppears)
-  },
-  seeEmptyFolder: async () => {
-    await I.see(loc.emptyFolderAppears)
-  },
-  expandFirstFolder: async () => {
-    const el = I._canvasElement
-    if (!el) throw new Error('Actor not initialized')
-    const expandBtn = el.querySelector('button[data-expanded]')
-    if (expandBtn) {
-      ;(expandBtn as HTMLElement).click()
-      await waitForUpdate()
-    }
-  },
-}))
-
-const meta: Meta = {
-  title: 'Components/FolderTree',
-  loaders: [(ctx) => void I.init(ctx)],
-}
-
-export default meta
-
-type Story = StoryObj
-
-const renderFolderTree = () => (
-  <StoryWrapper>
-    <div style="padding: 20px; width: 280px;">
+function renderTree(tree = mockFolderTree) {
+  loadGalleryState({ tree })
+  folderTreeSidebarVisible.setTrue()
+  return (
+    <StoryWrapper pack="paper" mode="light">
       <FolderTree />
-    </div>
-  </StoryWrapper>
-)
+    </StoryWrapper>
+  )
+}
 
-export const WithNestedFolders: Story = {
-  render: () => {
-    loadGalleryState({ tree: mockFolderTree })
-    return renderFolderTree()
-  },
-  play: async () => {
-    await I.seeNestedFolders()
+export default {
+  title: 'Components/FolderTree',
+  render: () => renderTree(),
+} satisfies Meta
+
+export const WithNestedFolders: StoryObj = {
+  name: 'The tree shows image counts for the root and its child',
+  play: async (context) => {
+    const I = createFolderActor(context)
+    await I.seeFolder('Gallery, 6 images')
+    await I.seeFolder('subfolder, 2 images')
   },
 }
 
-export const SingleFolder: Story = {
-  render: () => {
-    loadGalleryState({ tree: mockEmptyFolder })
-    return renderFolderTree()
-  },
-  play: async () => {
-    await I.seeEmptyFolder()
-  },
-}
-
-export const ExpandCollapse: Story = {
-  render: () => {
-    loadGalleryState({ tree: mockFolderTree })
-    return renderFolderTree()
-  },
-  play: async () => {
-    await I.expandFirstFolder()
+export const SingleFolder: StoryObj = {
+  name: 'An empty folder still appears in the tree',
+  render: () => renderTree(mockEmptyFolder),
+  play: async (context) => {
+    const I = createFolderActor(context)
+    await I.seeEmptyFolder('EmptyFolder')
   },
 }
 
-export const TogglePositionFollowsSidebarWidth: Story = {
-  render: () => {
-    loadGalleryState({ tree: mockFolderTree })
-    folderTreeSidebarVisible.setTrue()
-    return renderFolderTree()
-  },
-  play: async () => {
-    const openToggle = await I.see((canvas) =>
-      canvas.findByRole('button', { name: 'Hide folder tree' }),
-    )
-    const sidebarWidth = Number.parseFloat(
-      getComputedStyle(openToggle).getPropertyValue('--sidebar-width').trim() ||
-        '240px',
-    )
-    const toggleInset = Number.parseFloat(
-      getComputedStyle(openToggle)
-        .getPropertyValue('--folder-toggle-inset')
-        .trim() || '8px',
-    )
-    await expect(getComputedStyle(openToggle).left).toBe(
-      `${sidebarWidth + toggleInset}px`,
-    )
-
-    openToggle.click()
-    await waitForUpdate()
-
-    const closedToggle = await I.see((canvas) =>
-      canvas.findByRole('button', { name: 'Show folder tree' }),
-    )
-    await expect(getComputedStyle(closedToggle).left).toBe('8px')
+export const ExpandCollapse: StoryObj = {
+  name: 'Collapsing Gallery hides its child until expanded again',
+  play: async (context) => {
+    const I = createFolderActor(context)
+    await I.seeFolder('subfolder, 2 images')
+    await I.collapseFolder('Gallery')
+    await I.dontSeeFolder('subfolder')
+    await I.expandFolder('Gallery')
+    await I.seeFolder('subfolder, 2 images')
   },
 }
 
-export const ProgressiveRootDiscovery: Story = {
+export const TogglePositionFollowsSidebarWidth: StoryObj = {
+  name: 'The toggle follows the sidebar edge when hidden',
+  play: async (context) => {
+    const I = createFolderActor(context)
+    await I.seeToggleBesideSidebar(8)
+    await I.hideFolderTree()
+    await I.seeToggleAtLeftEdge(8)
+  },
+}
+
+export const ProgressiveRootDiscovery: StoryObj = {
+  name: 'Newly discovered folders appear under the expanded root',
   render: () => {
     loadGalleryState({
       tree: {
@@ -128,7 +76,7 @@ export const ProgressiveRootDiscovery: Story = {
       },
     })
     return (
-      <StoryWrapper>
+      <StoryWrapper pack="paper" mode="light">
         <Button
           label="Publish folder names"
           onClick={() =>
@@ -146,16 +94,12 @@ export const ProgressiveRootDiscovery: Story = {
       </StoryWrapper>
     )
   },
-  play: async () => {
-    await I.see(loc.galleryFolderAppears)
-    await I.click((canvas) =>
-      canvas.findByRole('button', { name: 'Publish folder names' }),
-    )
-    await I.see((canvas) =>
-      canvas.findByRole('treeitem', { name: /^subfolder,/ }),
-    )
-    await I.see((canvas) =>
-      canvas.findByRole('button', { name: 'Collapse Gallery' }),
-    )
+  play: async (context) => {
+    const I = createFolderActor(context)
+    await I.seeFolder('Gallery, not loaded')
+    await I.dontSeeFolder('subfolder')
+    await I.publishFolderNames()
+    await I.seeExpandedFolder('Gallery')
+    await I.seeFolder('subfolder, 2 images')
   },
 }

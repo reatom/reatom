@@ -5,7 +5,7 @@ import { storybookTest } from '@storybook/addon-vitest/vitest-plugin'
 import { playwright } from '@vitest/browser-playwright'
 import { defineConfig, mergeConfig } from 'vitest/config'
 
-import viteConfig from './vite.config'
+import viteConfig from './vite.config.js'
 
 const dir = dirname(fileURLToPath(import.meta.url))
 
@@ -65,11 +65,17 @@ export default mergeConfig(
           ],
           test: {
             name: 'storybook',
-            include: ['./src/**/*.stories.@(ts|tsx)'],
+            // One journey can decode four 54 MP originals. Individual UI
+            // milestones and responsiveness checks have tighter limits.
+            testTimeout: 30_000,
             exclude: ['./src/**/*.test.ts'],
             browser: {
               enabled: true,
-              provider: playwright(),
+              provider: playwright({
+                contextOptions: process.env.RECORD_DIR
+                  ? { recordVideo: { dir: process.env.RECORD_DIR } }
+                  : {},
+              }),
               headless: true,
               instances: [{ browser: 'chromium' }],
             },

@@ -1,120 +1,95 @@
 import type { Meta, StoryObj } from '@storybook/html'
 
-import { context, top } from '@reatom/core'
-import { expect, userEvent } from 'storybook/test'
-
-import {
-  createMockImage,
-  mockEmptyFolder,
-  mockFolderTree,
-} from '../__fixtures__/mockData'
+import { buildFixtureFolderTree } from '../__fixtures__/fixtureLoader'
+import { mockEmptyFolder } from '../__fixtures__/mockData'
+import { App } from '../App'
 import { Button } from '../design-system'
-import {
-  gridColumns,
-  lightboxOpen,
-  searchQuery,
-  viewMode,
-  visibleImages,
-} from '../model'
+import { gridColumns } from '../model'
 import { StoryWrapper } from '../shared/StoryWrapper'
-import { createMyself, type Locator } from '../shared/test'
 import { loadGalleryState } from '../shared/testSetup'
+import { createGridActor } from '../testing/grid'
+import {
+  bindScrollport,
+  createScrollingActor,
+  loadLongFolder,
+} from '../testing/gridScrolling'
 import { ImageGrid } from './ImageGrid'
+import { Toolbar } from './Toolbar'
 
-const waitForFrame = () =>
-  new Promise<void>((resolve) => {
-    requestAnimationFrame(() => resolve())
-  })
+function loadPhotos() {
+  loadGalleryState({ tree: buildFixtureFolderTree('tier-a', 'exif') })
+}
 
-const loc = {
-  firstImageAppears: (canvas) =>
-    canvas.findByRole('button', { name: 'Open photo1.jpg' }),
-  noImagesTextAppears: (canvas) => canvas.findByText('No images found'),
-} satisfies Record<string, Locator>
-
-const I = createMyself((I) => ({
-  seeImages: async () => {
-    await I.see(loc.firstImageAppears)
-  },
-  seeNoImages: async () => {
-    await I.see(loc.noImagesTextAppears)
-  },
-}))
-
-const meta: Meta = {
+export default {
   title: 'Components/ImageGrid',
-  loaders: [(ctx) => void I.init(ctx)],
-}
-
-export default meta
-
-type Story = StoryObj
-
-const renderImageGrid = () => (
-  <StoryWrapper>
-    <div style="padding: 20px;">
-      <ImageGrid />
-    </div>
-  </StoryWrapper>
-)
-
-export const WithImages: Story = {
   render: () => {
-    loadGalleryState({ tree: mockFolderTree })
-    return renderImageGrid()
+    loadPhotos()
+    return <App />
   },
-  play: async () => {
-    await I.seeImages()
+} satisfies Meta
+
+export const WithImages: StoryObj = {
+  render: () => {
+    loadPhotos()
+    return (
+      <StoryWrapper pack="terminal" mode="light">
+        <ImageGrid />
+      </StoryWrapper>
+    )
+  },
+  play: async (context) => {
+    const I = createGridActor(context)
+    await I.seeThumbnail('Landscape_1.jpg')
+    await I.seeThumbnail('Landscape_2.jpg')
   },
 }
 
-export const EmptyState: Story = {
+export const EmptyState: StoryObj = {
   render: () => {
     loadGalleryState({ tree: mockEmptyFolder })
-    return renderImageGrid()
-  },
-  play: async () => {
-    await I.seeNoImages()
-  },
-}
-
-export const SelectionCheckbox: Story = {
-  render: () => {
-    loadGalleryState({ tree: mockFolderTree })
-    return renderImageGrid()
-  },
-  play: async () => {
-    await I.seeImages()
-  },
-}
-
-export const NestedControlKeyboard: Story = {
-  render: () => {
-    loadGalleryState({ tree: mockFolderTree })
-    return renderImageGrid()
-  },
-  play: async () => {
-    const card = await I.see(loc.firstImageAppears)
-    const select = await I.see((canvas) =>
-      canvas.findByRole('checkbox', { name: 'Select photo1.jpg' }),
+    return (
+      <StoryWrapper pack="terminal" mode="light">
+        <ImageGrid />
+      </StoryWrapper>
     )
-    select.focus()
-    await waitForFrame()
-    await userEvent.keyboard(' ')
-    await waitForFrame()
-    await expect(select).toHaveAttribute('aria-checked', 'true')
-    await expect(card).toHaveAttribute('data-selected', 'true')
-    const lightboxWasOpened = context.start(() => lightboxOpen())
-    await expect(lightboxWasOpened).toBe(false)
+  },
+  play: async (context) => {
+    const I = createGridActor(context)
+    await I.seeEmptyGrid('No images found')
   },
 }
 
-export const DenseGridKeyboardLoupe: Story = {
+export const SelectionCheckbox: StoryObj = {
+  play: async (context) => {
+    const I = createGridActor(context)
+    await I.seeThumbnail('Landscape_2.jpg')
+    await I.seeUnselectedPhoto('Landscape_2.jpg')
+    await I.selectPhoto('Landscape_2.jpg')
+    await I.seeSelectedPhoto('Landscape_2.jpg')
+    await I.seeSelectionCount(1)
+    await I.seeUnselectedPhoto('Landscape_1.jpg')
+    await I.seeNoPreview()
+  },
+}
+
+export const NestedControlKeyboard: StoryObj = {
+  play: async (context) => {
+    const I = createGridActor(context)
+    await I.seeUnselectedPhoto('Landscape_1.jpg')
+    await I.focusSelectionCheckbox('Landscape_1.jpg')
+    await I.pressSpace()
+    await I.seeSelectedPhoto('Landscape_1.jpg')
+    await I.seeSelectionCount(1)
+    await I.seeNoPreview()
+  },
+}
+
+export const DenseGridKeyboardLoupe: StoryObj = {
   render: () => {
-    loadGalleryState({ tree: mockFolderTree })
+    loadPhotos()
     gridColumns.set(12)
     return (
-      <StoryWrapper>
+      <StoryWrapper pack="terminal" mode="light">
         <div style="padding: 20px; width: 600px;">
           <Button label="Before grid" appearance="quiet" onClick={() => {}} />
           <ImageGrid />
@@ -122,94 +97,45 @@ export const DenseGridKeyboardLoupe: Story = {
       </StoryWrapper>
     )
   },
-  play: async () => {
-    try {
-      const card = await I.see((canvas) =>
-        canvas.findByRole('button', { name: 'Open Hiring plan.jpg' }),
-      )
-      await expect(card.closest('[data-view-mode]')).toHaveAttribute(
-        'data-density',
-        'micro',
-      )
-      await expect(card.querySelector('[data-caption]')).not.toBeVisible()
-
-      const beforeGrid = await I.see((canvas) =>
-        canvas.findByRole('button', { name: 'Before grid' }),
-      )
-      beforeGrid.focus()
-      const { userEvent: trustedUserEvent } = await import('vitest/browser')
-      await trustedUserEvent.tab()
-      await waitForFrame()
-      await expect(document.activeElement?.getAttribute('aria-label')).toBe(
-        card.getAttribute('aria-label'),
-      )
-
-      const loupe = document.getElementById('gallery-loupe')
-      await expect(loupe).toHaveAttribute('data-open', 'true')
-      await expect(loupe?.querySelector('[data-loupe-name]')).toHaveTextContent(
-        'Hiring plan.jpg',
-      )
-    } finally {
-      localStorage.removeItem('gallery.gridColumns')
-    }
+  play: async (context) => {
+    const I = createGridActor(context)
+    await I.seeHiddenCaption('Landscape_1.jpg')
+    await I.focusBeforeGrid()
+    await I.pressTab()
+    await I.seeFocusedPhoto('Landscape_1.jpg')
+    await I.seeLoupeFor('Landscape_1.jpg')
   },
 }
 
-export const TerminalOverlayFocus: Story = {
+export const TerminalOverlayFocus: StoryObj = {
   render: () => {
-    loadGalleryState({ tree: mockFolderTree })
+    loadPhotos()
     return (
       <StoryWrapper pack="terminal" mode="dark">
-        <div style="padding: 20px;">
-          <ImageGrid />
-        </div>
+        <ImageGrid />
       </StoryWrapper>
     )
   },
-  play: async () => {
-    const card = await I.see(loc.firstImageAppears)
-    const overlay = card.querySelector(':scope > div:nth-of-type(2)')
-    if (!(overlay instanceof HTMLElement)) {
-      throw new Error('Expected grid overlay')
-    }
-    await expect(getComputedStyle(overlay).opacity).toBe('0')
-    card.focus()
-    await waitForFrame()
-    await expect(card.matches(':focus-within')).toBe(true)
-    await expect(
-      getComputedStyle(card).getPropertyValue('--overlay-opacity').trim(),
-    ).toBe('1')
-    await expect(getComputedStyle(overlay).opacity).toBe('1')
-    const select = await I.see((canvas) =>
-      canvas.findByRole('checkbox', { name: 'Select photo1.jpg' }),
-    )
-    select.focus()
-    await waitForFrame()
-    await expect(card.matches(':focus-within')).toBe(true)
-    await expect(getComputedStyle(overlay).opacity).toBe('1')
+  play: async (context) => {
+    const I = createGridActor(context)
+    await I.seeHiddenControls('Landscape_2.jpg')
+    await I.focusPhoto('Landscape_2.jpg')
+    await I.seeVisibleControls('Landscape_2.jpg')
+    await I.focusSelectionCheckbox('Landscape_2.jpg')
+    await I.seeVisibleControls('Landscape_2.jpg')
   },
 }
 
-let galleryFrame: ReturnType<typeof top>
-export const VirtualScrolling: Story = {
+export const VirtualScrolling: StoryObj = {
   render: () => {
-    galleryFrame = top()
-    const images = Array.from({ length: 403 }, (_, index) =>
-      createMockImage({ name: `photo-${String(index).padStart(3, '0')}.png` }),
-    )
-    loadGalleryState({
-      tree: {
-        ...mockFolderTree,
-        images,
-        children: [],
-        imageCount: images.length,
-      },
-    })
-    gridColumns.set(4)
+    loadLongFolder(403)
     return (
-      <StoryWrapper>
+      <StoryWrapper pack="terminal" mode="light">
+        <Toolbar />
         <div
-          data-scrollport
+          ref={bindScrollport}
+          role="region"
+          aria-label="Photos"
           style="width: 720px; height: 360px; overflow: auto; padding: 20px;"
         >
           <ImageGrid />
@@ -217,89 +143,44 @@ export const VirtualScrolling: Story = {
       </StoryWrapper>
     )
   },
-  play: async ({ canvasElement }) => {
-    const settle = async () => {
-      for (let frame = 0; frame < 4; frame++) await waitForFrame()
-    }
-    const outer = canvasElement.querySelector<HTMLElement>('[data-scrollport]')!
-    const cards = () => outer.querySelectorAll('[data-selected]')
-    const first = '[aria-label="Open photo-000.png"]'
-    const last = '[aria-label="Open photo-402.png"]'
-    for (const mode of ['grid', 'list', 'table'] as const) {
-      galleryFrame.run(() => viewMode.set(mode))
-      await settle()
-      const port =
-        mode === 'table' ? outer.querySelector('table')!.parentElement! : outer
-      await expect(outer.querySelector(first)).toBeTruthy()
-      await expect(cards().length).toBeLessThan(60)
-      if (mode === 'grid') {
-        galleryFrame.run(() => gridColumns.set(5))
-        await settle()
-        await expect(cards().length % 5).toBe(0)
-      }
-      const height = port.scrollHeight
-      port.scrollTop = height / 2
-      await settle()
-      await expect(outer.querySelector(first)).toBeNull()
-      await expect(
-        outer.querySelector('[aria-label="Open photo-201.png"]'),
-      ).toBeTruthy()
-      if (mode === 'grid') {
-        const top = () => outer.getBoundingClientRect().top + 20
-        const anchor = Array.from(cards()).find(
-          (card) => card.getBoundingClientRect().bottom > top(),
-        )!
-        const label = anchor.getAttribute('aria-label')
-        const position = anchor.getBoundingClientRect().top - top()
-        for (const [width, count] of [
-          [640, 5],
-          [640, 4],
-          [560, 3],
-          [720, 5],
-          [560, 0],
-          [760, 0],
-          [720, 5],
-        ] as const) {
-          galleryFrame.run(() => gridColumns.set(count))
-          if (count === 0 && width === 760) {
-            // Drag through the auto-fill breakpoint without waiting for idle.
-            for (const step of [580, 620, 660, 700, 740]) {
-              outer.style.width = `${step}px`
-              await waitForFrame()
-              const active = outer.querySelector(`[aria-label="${label}"]`)
-              await expect(
-                Math.abs(
-                  active!.getBoundingClientRect().top - top() - position,
-                ),
-              ).toBeLessThan(2)
-            }
-          }
-          outer.style.width = `${width}px`
-          await settle()
-          const item = outer.querySelector(`[aria-label="${label}"]`)
-          await expect(item).toBeTruthy()
-          await expect(
-            Math.abs(item!.getBoundingClientRect().top - top() - position),
-          ).toBeLessThan(2)
-        }
-      }
-      port.scrollTop = height
-      await settle()
-      await expect(outer.querySelector(first)).toBeNull()
-      await expect(outer.querySelector(last)).toBeTruthy()
-      await expect(Math.abs(port.scrollHeight - height)).toBeLessThan(3)
-      await expect(
-        galleryFrame.run(() => visibleImages()[0]!.previewLoadPriority()),
-      ).toBe('off')
-      await expect(
-        galleryFrame.run(() => visibleImages().at(-1)!.previewLoadPriority()),
-      ).toBe('high')
-      galleryFrame.run(() => searchQuery.set('photo-000'))
-      await settle()
-      await expect(cards().length).toBe(1)
-      await expect(outer.querySelector(first)).toBeTruthy()
-      galleryFrame.run(() => searchQuery.set(''))
-      await settle()
+  play: async (context) => {
+    const I = createScrollingActor(context)
+    await I.seeFirstPhoto('photo-000.png')
+    await I.seeFewerThanMountedPhotos(60)
+    await I.setGridColumns(5)
+    await I.scrollToMiddle()
+    await I.seeMiddlePhoto('photo-201.png')
+    await I.rememberFirstVisiblePhoto()
+    await I.resizeGridAndKeepPhotoInPlace(640, 5)
+    await I.resizeGridAndKeepPhotoInPlace(640, 4)
+    await I.resizeGridAndKeepPhotoInPlace(560, 3)
+    await I.resizeGridAndKeepPhotoInPlace(720, 5)
+    await I.resizeGridAndKeepPhotoInPlace(560, 'auto')
+    await I.dragGridAndKeepPhotoInPlace([580, 620, 660, 700, 740, 760])
+    await I.resizeGridAndKeepPhotoInPlace(720, 5)
+    await I.scrollToEnd()
+    await I.seeLastPhoto('photo-402.png')
+    await I.seeStableScrollHeight()
+    await I.seePreviewPriority('photo-000.png', 'off')
+    await I.seePreviewPriority('photo-402.png', 'high')
+    await I.searchFor('photo-000')
+    await I.seeOnlyPhoto('photo-000.png')
+    await I.clearSearch()
+
+    for (const view of ['list', 'table'] as const) {
+      await I.switchTo(view)
+      await I.seeFirstPhoto('photo-000.png')
+      await I.seeFewerThanMountedPhotos(60)
+      await I.scrollToMiddle()
+      await I.seeMiddlePhoto('photo-201.png')
+      await I.scrollToEnd()
+      await I.seeLastPhoto('photo-402.png')
+      await I.seeStableScrollHeight()
+      await I.seePreviewPriority('photo-000.png', 'off')
+      await I.seePreviewPriority('photo-402.png', 'high')
+      await I.searchFor('photo-000')
+      await I.seeOnlyPhoto('photo-000.png')
+      await I.clearSearch()
     }
   },
 }

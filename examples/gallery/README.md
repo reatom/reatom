@@ -180,15 +180,22 @@ Theme packs and defaults live in `src/theme.tsx` and persisted UI atoms live in 
 - Browser may prompt for permission on each page reload
 - Some file systems may not support recursive access
 
+### Reviewing behavior
+
+Run `pnpm --filter gallery storybook` from the workspace root. Open
+**Integration → Gallery → Lightbox Flow** to try the current preview journey.
+See the [Storybook guide](.storybook/README.md) for playback and focused tests,
+and the [test map](docs/testing.md) for model coverage and benchmarking.
+
 ### Test fixtures
 
-Binary image corpora live under `src/__fixtures__/images/` in three tiers:
+The three fixture tiers live in `src/__fixtures__/images/`. Run the following commands from `examples/gallery`.
 
-| Tier     | Size             | Use                                                      |
-| -------- | ---------------- | -------------------------------------------------------- |
-| `tier-a` | ~4 MB            | Default CI — EXIF, PNG/WebP/AVIF/GIF/SVG/BMP smoke tests |
-| `tier-b` | ~40 MB           | Extended parser/decode and stress cases                  |
-| `tier-c` | ~62 MB (Git LFS) | Real NEF/DNG/ARW/ORF embedded-preview tests              |
+| Tier     | Size             | Use                                         |
+| -------- | ---------------- | ------------------------------------------- |
+| `tier-a` | ~4 MB            | EXIF, PNG/WebP/AVIF/GIF/SVG/BMP smoke tests |
+| `tier-b` | ~40 MB           | Extended parser/decode and stress cases     |
+| `tier-c` | ~62 MB (Git LFS) | Real NEF/DNG/ARW/ORF embedded-preview tests |
 
 ```bash
 # Re-download from pinned upstream URLs (updates manifest sha256)

@@ -1,13 +1,11 @@
 import { computed } from '@reatom/core'
 
 import { focusableCardAttrs } from '../a11y'
-import { resolveImageOrientationStyle } from '../image-engine/orientation'
 import { splitFileNameForTruncation } from '../imageFormat'
 import type { ImageModel } from '../model'
 import {
   gridGap,
   hideLoupe,
-  ignoreExifOrientation,
   imageGrid,
   openLightbox,
   showFileSizes,
@@ -15,6 +13,7 @@ import {
 } from '../model'
 import { galleryCardMotionCss } from './galleryMotion'
 import { ImageFavoriteButton, ImageSelectButton } from './ImageControls'
+import type { ThumbnailRenderer } from './thumbnailRenderer'
 
 const overlayControlCss = `
   pointer-events: auto;
@@ -35,31 +34,15 @@ const showSizeLabel = computed(
   'gallery.showGridSizeLabel',
 )
 
-export const GridImage = ({ image }: { image: ImageModel }) => {
+export const GridImage = ({
+  image,
+  renderThumbnail,
+}: {
+  image: ImageModel
+  renderThumbnail: ThumbnailRenderer
+}) => {
   const imageName = image.source.name
   const { head, tail } = splitFileNameForTruncation(imageName)
-
-  const hasThumbnail = computed(
-    () => Boolean(image.display.thumbnail()),
-    `gridImage.${image.id}.hasThumbnail`,
-  )
-  const displayImage = () =>
-    hasThumbnail() ? (
-      <img
-        src={() => image.display.thumbnail()?.url ?? ''}
-        alt={imageName}
-        loading="lazy"
-        decoding="async"
-        style:image-orientation={() =>
-          resolveImageOrientationStyle(
-            image.thumbnailMeta.data()?.exif,
-            ignoreExifOrientation(),
-            image.display.thumbnail()?.orientationBaked ||
-              image.display.isRawPipeline(),
-          )
-        }
-      />
-    ) : null
 
   const openLabel = () => `Open ${imageName}`
 
@@ -142,7 +125,7 @@ export const GridImage = ({ image }: { image: ImageModel }) => {
           }
         `}
       >
-        {displayImage}
+        {renderThumbnail(image)}
       </div>
 
       <div

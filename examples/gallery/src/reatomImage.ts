@@ -476,13 +476,8 @@ export function reatomImage(
       if (maxSize > peek(thumbnailLongEdge)) {
         thumbnailLongEdge.set(maxSize)
       }
-      // Keep the current URL alive across recompute/abort; only revoke this
-      // result once a newer thumbnail replaces it (or its owner calls dispose()).
-      abortVar.subscribe(() => {
-        if (peek(thumbnailArtifact) !== thumbnailResult) {
-          revokeThumbnail(thumbnailResult)
-        }
-      })
+      // Ownership transferred to thumbnailArtifact. Replacement or disposal
+      // revokes it, even when resetting this query also aborts its producer.
       return thumbnailResult
     } finally {
       thumbnailSlot.release()

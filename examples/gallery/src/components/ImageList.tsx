@@ -1,26 +1,18 @@
-import { computed } from '@reatom/core'
-
 import { focusableCardAttrs } from '../a11y'
 import type { ImageModel } from '../model'
 import { listPreviewHeight, listPreviewWidth, openLightbox } from '../model'
 import { FolderImageTree } from './FolderImageTree'
 import { galleryCardMotionCss } from './galleryMotion'
 import { ImageFavoriteButton, ImageSelectButton } from './ImageControls'
+import type { ThumbnailRenderer } from './thumbnailRenderer'
 
-const ListImage = ({ image }: { image: ImageModel }) => {
-  const hasThumbnail = computed(
-    () => Boolean(image.display.thumbnail()),
-    `listImage.${image.id}.hasThumbnail`,
-  )
-  const displayThumbnail = () =>
-    hasThumbnail() ? (
-      <img
-        src={() => image.display.thumbnail()?.url ?? ''}
-        alt={image.source.name}
-        loading="lazy"
-      />
-    ) : null
-
+const ListImage = ({
+  image,
+  renderThumbnail,
+}: {
+  image: ImageModel
+  renderThumbnail: ThumbnailRenderer
+}) => {
   const openLabel = () => `Open ${image.source.name}`
 
   return (
@@ -78,7 +70,7 @@ const ListImage = ({ image }: { image: ImageModel }) => {
           }
         `}
       >
-        {displayThumbnail}
+        {renderThumbnail(image)}
       </div>
 
       <div css="min-width: 0;">
@@ -119,6 +111,14 @@ const ListImage = ({ image }: { image: ImageModel }) => {
   )
 }
 
-export const ImageList = () => (
-  <FolderImageTree renderImage={(image) => <ListImage image={image} />} />
+export const ImageList = ({
+  renderThumbnail,
+}: {
+  renderThumbnail: ThumbnailRenderer
+}) => (
+  <FolderImageTree
+    renderImage={(image) => (
+      <ListImage renderThumbnail={renderThumbnail} image={image} />
+    )}
+  />
 )
