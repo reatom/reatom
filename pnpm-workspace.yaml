@@ -5,6 +5,21 @@ packages:
 
 linkWorkspacePackages: true
 
+# Keep published examples on the checkout even when their npm ranges diverge.
+overrides:
+  'agent-debugger>@reatom/admin': 'workspace:*'
+  'agent-debugger>@reatom/core': 'workspace:*'
+  'agent-debugger>@reatom/jsx': 'workspace:*'
+  'agent-debugger>@reatom/opentelemetry': 'workspace:*'
+  'chat>@reatom/core': 'workspace:*'
+  'chat>@reatom/jsx': 'workspace:*'
+  'gallery>@reatom/core': 'workspace:*'
+  'gallery>@reatom/jsx': 'workspace:*'
+  'lens-calculator>@reatom/core': 'workspace:*'
+  'lens-calculator>@reatom/jsx': 'workspace:*'
+  'winamp>@reatom/core': 'workspace:*'
+  'winamp>@reatom/jsx': 'workspace:*'
+
 catalog:
   '@commitlint/cli': ^21.2.3
   '@commitlint/config-conventional': ^21.2.3

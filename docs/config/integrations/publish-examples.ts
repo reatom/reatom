@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
-import { cpSync, mkdirSync, rmSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { cpSync, mkdirSync, readFileSync, realpathSync, rmSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import type { AstroIntegration } from 'astro'
@@ -20,23 +20,16 @@ export function publishExamples(): AstroIntegration {
         const distDir = fileURLToPath(dir)
         const repoRoot = resolve(distDir, '../..')
         const viteBasePrefix = withTrailingSlash(siteBase)
-        // Build the examples' workspace dependencies in topological order.
-        // Their package exports point to dist, which is absent in a clean checkout.
-        execFileSync(
-          'pnpm',
-          [
-            ...publishedExamples.flatMap((name) => [
-              '--filter',
-              `{./examples/${name}}^...`,
-            ]),
-            'run',
-            'build',
-          ],
-          {
+        const filters = localReatomPackages(repoRoot).flatMap((pkg) => [
+          '--filter',
+          `${pkg}...`,
+        ])
+        if (filters.length) {
+          execFileSync('pnpm', [...filters, 'run', 'build'], {
             cwd: repoRoot,
             stdio: 'inherit',
-          },
-        )
+          })
+        }
 
         for (const name of publishedExamples) {
           const exampleDir = resolve(repoRoot, 'examples', name)
@@ -56,6 +49,34 @@ export function publishExamples(): AstroIntegration {
       },
     },
   }
+}
+
+// pnpm's example dependency filters use the original semver ranges, even
+// when workspace overrides have linked a newer local version.
+function localReatomPackages(repoRoot: string) {
+  const packagesDir = realpathSync(resolve(repoRoot, 'packages'))
+  const packages = new Set<string>()
+  for (const name of publishedExamples) {
+    const exampleDir = resolve(repoRoot, 'examples', name)
+    const manifest = JSON.parse(
+      readFileSync(resolve(exampleDir, 'package.json'), 'utf8'),
+    )
+    const dependencies = {
+      ...manifest.dependencies,
+      ...manifest.devDependencies,
+    }
+    for (const pkg of Object.keys(dependencies)) {
+      if (!pkg.startsWith('@reatom/')) continue
+      const installed = realpathSync(resolve(exampleDir, 'node_modules', pkg))
+      if (dirname(installed) !== packagesDir) {
+        throw new Error(
+          `Cannot publish ${name}: ${pkg} resolves to ${installed}. Check the workspace overrides and run pnpm install.`,
+        )
+      }
+      packages.add(pkg)
+    }
+  }
+  return [...packages]
 }
 
 function withTrailingSlash(base: string): string {

@@ -160,6 +160,20 @@ catalogs:
       specifier: ^8.8.5
       version: 8.8.5
 
+overrides:
+  agent-debugger>@reatom/admin: workspace:*
+  agent-debugger>@reatom/core: workspace:*
+  agent-debugger>@reatom/jsx: workspace:*
+  agent-debugger>@reatom/opentelemetry: workspace:*
+  chat>@reatom/core: workspace:*
+  chat>@reatom/jsx: workspace:*
+  gallery>@reatom/core: workspace:*
+  gallery>@reatom/jsx: workspace:*
+  lens-calculator>@reatom/core: workspace:*
+  lens-calculator>@reatom/jsx: workspace:*
+  winamp>@reatom/core: workspace:*
+  winamp>@reatom/jsx: workspace:*
+
 importers:
 
   .:
@@ -310,10 +324,10 @@ importers:
         specifier: workspace:*
         version: link:../../packages/admin
       '@reatom/core':
-        specifier: 1001.*.*
+        specifier: workspace:*
         version: link:../../packages/core
       '@reatom/jsx':
-        specifier: 1001.*.*
+        specifier: workspace:*
         version: link:../../packages/jsx
       '@reatom/opentelemetry':
         specifier: workspace:*
@@ -399,10 +413,10 @@ importers:
         specifier: workspace:*
         version: link:../../packages/admin
       '@reatom/core':
-        specifier: 1001.*.*
+        specifier: workspace:*
         version: link:../../packages/core
       '@reatom/jsx':
-        specifier: 1001.*.*
+        specifier: workspace:*
         version: link:../../packages/jsx
       '@reatom/opentelemetry':
         specifier: workspace:*
@@ -451,10 +465,10 @@ importers:
   examples/lens-calculator:
     dependencies:
       '@reatom/core':
-        specifier: 1001.*.*
+        specifier: workspace:*
         version: link:../../packages/core
       '@reatom/jsx':
-        specifier: 1001.*.*
+        specifier: workspace:*
         version: link:../../packages/jsx
     devDependencies:
       typescript:
@@ -696,10 +710,10 @@ importers:
   examples/winamp:
     dependencies:
       '@reatom/core':
-        specifier: 1001.*.*
+        specifier: workspace:*
         version: link:../../packages/core
       '@reatom/jsx':
-        specifier: 1001.*.*
+        specifier: workspace:*
         version: link:../../packages/jsx
       idb-keyval:
         specifier: ^6.3.0
