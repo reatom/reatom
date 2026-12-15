@@ -15,7 +15,7 @@ execFileSync(
     '--filter',
     '@reatom/jsx...',
     '--filter',
-    './examples/*...',
+    '{./examples/*}...',
     'install',
     '--frozen-lockfile',
   ],
