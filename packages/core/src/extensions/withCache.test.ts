@@ -2,14 +2,14 @@ import { expect, expectTypeOf, subscribe, test, vi } from 'test'
 
 import { withAsyncData } from '../async/withAsyncData'
 import { action, atom, computed, context, top } from '../core'
-import { schedule, wrap } from '../methods'
+import { abortVar, schedule, wrap } from '../methods'
 import { createMemStorage, type PersistRecord, reatomPersist } from '../persist'
 import {
   type AbstractRender,
   reatomAbstractRender,
 } from '../reatomAbstractRender'
 import { withSearchParams } from '../routing'
-import { type Fn, noop, type Rec, sleep } from '../utils'
+import { type Fn, noop, type Rec, sleep, toAbortError } from '../utils'
 import { urlAtom } from '../web'
 import { withCache, type WithCacheOptions } from './withCache'
 
@@ -316,6 +316,21 @@ test('Infinity cache invalidation', async () => {
 
   await wrap(fetchData.cacheAtom.invalidate())
   expect(effect.mock.calls.length).toBe(3)
+})
+
+test('public abort reaches the running cache body with the same reason', async () => {
+  let signal!: AbortSignal
+  const query = computed(async () => {
+    signal = abortVar.require().signal
+    await wrap(sleep())
+    return 1
+  }).extend(withAsyncData({ initState: 0 }), withCache())
+
+  const result = query().catch((error) => error)
+  const reason = toAbortError('cancel query')
+  query.abort(reason)
+  expect(signal.reason).toBe(reason)
+  expect(await wrap(result)).toBe(reason)
 })
 
 test('reactive cache', async () => {

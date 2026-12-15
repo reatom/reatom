@@ -42,3 +42,25 @@ test('onEvent abort following', async () => {
   controller.abort()
   expect(cb).toBeCalledTimes(0)
 })
+
+test('onEvent unsubscribe and external abort only remove their own listeners', () => {
+  const target = new EventTarget()
+  const external = new AbortController()
+  const manual = vi.fn()
+  const linked = vi.fn()
+  const sibling = vi.fn()
+  const unsubscribe = onEvent(target, 'ping', manual)
+  onEvent(target, 'ping', linked, { signal: external.signal })
+  const detach = onEvent(target, 'ping', sibling)
+
+  target.dispatchEvent(new Event('ping'))
+  unsubscribe()
+  external.abort()
+  onEvent(target, 'ping', linked, { signal: external.signal })
+  target.dispatchEvent(new Event('ping'))
+  detach()
+
+  expect(manual).toHaveBeenCalledTimes(1)
+  expect(linked).toHaveBeenCalledTimes(1)
+  expect(sibling).toHaveBeenCalledTimes(2)
+})

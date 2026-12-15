@@ -7,6 +7,7 @@ import {
 } from '../core'
 import type { AbortError, Unsubscribe } from '../utils'
 import { isAbort, throwIfAborted, toAbortError } from '../utils'
+import { onAbortSubscriptionChange } from './context'
 import { Variable } from './variable'
 import { wrap } from './wrap'
 
@@ -23,6 +24,9 @@ let unsubscribeReason: AbortError | undefined
  *   (default: `false`)
  */
 export class ReatomAbortController extends AbortController {
+  /** @internal */
+  declare [onAbortSubscriptionChange]?: (delta: 1 | -1) => void
+
   constructor(
     public name: string,
     public spawned: boolean = false,
@@ -46,7 +50,7 @@ export interface AbortSubscription {
   [Symbol.dispose]: Unsubscribe
   [Symbol.asyncDispose]: Unsubscribe
   /**
-   * Controller that managed the subscribtion itself, mostly for internal usage.
+   * Aborted when this subscription ends, even if its frame stays active.
    *
    * @private
    */
@@ -157,8 +161,7 @@ export class AbortVariable extends Variable<
     let listenerController = new AbortController()
 
     // `abort()` without a reason builds a DOMException with a stack trace.
-    // `listenerController` only detaches the listeners below and nobody reads
-    // its reason, so every unsubscribe shares one.
+    // Every unsubscribe can share the same reason.
     let unsubscribe = () =>
       listenerController.abort(
         (unsubscribeReason ??= toAbortError('unsubscribe')),
@@ -169,6 +172,22 @@ export class AbortVariable extends Variable<
       thisController.abort(signal.reason)
       cb?.(signal.reason)
     }, frame)
+
+    // A subscription can outlive the current call, but must be detachable
+    // without aborting any of the frames it follows.
+    const controllers: ReatomAbortController[] = []
+    const onAbort = (event: Event) => listener(event.target as AbortSignal)
+    listenerController.signal.addEventListener(
+      'abort',
+      () => {
+        for (const controller of controllers) {
+          controller.signal.removeEventListener('abort', onAbort)
+          controller[onAbortSubscriptionChange]?.(-1)
+        }
+        controllers.length = 0
+      },
+      { once: true },
+    )
 
     this.find(
       (
@@ -183,13 +202,11 @@ export class AbortVariable extends Variable<
           throw thisController.signal.reason
         }
 
-        controller?.signal.addEventListener(
-          'abort',
-          (event) => {
-            listener(event.target as AbortSignal)
-          },
-          listenerController,
-        )
+        if (controller) {
+          controllers.push(controller)
+          controller.signal.addEventListener('abort', onAbort)
+          controller[onAbortSubscriptionChange]?.(1)
+        }
 
         /* return nothing to continue the traverse */
       },

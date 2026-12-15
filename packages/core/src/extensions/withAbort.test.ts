@@ -304,6 +304,32 @@ test('manual: controllers cleanup', async () => {
   expect(getActiveControllers(someAction).length).toBe(0)
 })
 
+test('manual: nested subscriptions keep the parent active until the last unsubscribe', () => {
+  const child = action(() => abortVar.subscribe())
+  const parent = action(() => [child(), child()] as const).extend(
+    withAbort('manual'),
+  )
+  const [first, second] = parent()
+  notify()
+
+  first.unsubscribe()
+  first.unsubscribe()
+  expect(getActiveControllers(parent)).toHaveLength(1)
+  second.unsubscribe()
+  expect(getActiveControllers(parent)).toHaveLength(0)
+})
+
+test('manual: a child remains cancellable after its parent promise settles', async () => {
+  const child = action(() => abortVar.subscribe())
+  const parent = action(async () => child()).extend(withAbort('manual'))
+
+  const subscription = await wrap(parent())
+  expect(getActiveControllers(parent)).toHaveLength(1)
+  parent.abort()
+  expect(subscription.controller.signal.aborted).toBe(true)
+  expect(getActiveControllers(parent)).toHaveLength(0)
+})
+
 test('manual: parallel outdated abort', async () => {
   const name = 'manualParallelOutdatedAbort'
 

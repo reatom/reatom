@@ -1,6 +1,7 @@
 import { action, context, top } from '../core'
 import { abortVar, wrap } from '../methods'
 import type { Fn, Unsubscribe } from '../utils'
+import { noop } from '../utils'
 
 type EventOfCallback<Callback> =
   NonNullable<Callback> extends (
@@ -129,29 +130,29 @@ export const onEvent: {
     })
   }
 
+  if (options?.signal?.aborted) return noop
+
   let frame = top()
   let name = frame.atom === context ? '' : `${frame.atom.name}.`
   name += `_onEvent.${Object.getPrototypeOf(target).constructor.name}.${type}`
 
-  let abortSubscription = abortVar.subscribe()
+  let { listenerController, unsubscribe } = abortVar.subscribe()
 
-  options?.signal?.addEventListener('abort', abortSubscription.unsubscribe, {
-    signal: abortSubscription.listenerController.signal,
-  })
+  options?.signal?.addEventListener('abort', unsubscribe, listenerController)
 
   let listener = wrap(
     action((event: Event) => {
-      if (options?.once) abortSubscription.unsubscribe()
+      if (options?.once) unsubscribe()
       return cb(event)
     }, name),
   )
 
   target.addEventListener(type, listener, {
     ...options,
-    signal: abortSubscription.controller.signal,
+    signal: listenerController.signal,
   })
 
-  return abortSubscription.unsubscribe
+  return unsubscribe
 }
 
 // export const withEvent: {

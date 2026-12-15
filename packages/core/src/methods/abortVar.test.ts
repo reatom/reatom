@@ -49,3 +49,16 @@ test('unsubscribe detaches listeners while active subscriptions receive the pare
     expect(subscription.listenerController.signal.aborted).toBe(true)
     expect(subscription.listenerController.signal.reason).not.toBe(reason)
   }))
+
+test('subscribe reports an already aborted ancestor synchronously and detaches', () =>
+  abortVar.createAndRun(() => {
+    const reason = toAbortError('parent cancelled')
+    abortVar.require().abort(reason)
+    const callback = vi.fn()
+    action(() => {
+      const child = abortVar.set()
+      expect(() => abortVar.subscribe(callback)).toThrow(reason)
+      expect(child.signal.reason).toBe(reason)
+      expect(callback).toHaveBeenCalledExactlyOnceWith(reason)
+    })()
+  }))

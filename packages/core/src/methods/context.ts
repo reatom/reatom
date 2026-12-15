@@ -1,6 +1,11 @@
 import type { AtomLike, Frame } from '../core'
 import { _read, top } from '../core'
 
+/** @internal Shared by abortVar and withAbort across copies of core. */
+export const onAbortSubscriptionChange = Symbol.for(
+  'reatom.onAbortSubscriptionChange',
+)
+
 export let _getPrevFrame = (frame = top()): null | Frame => {
   let rec = frame.root.frames.get(frame.atom)
 

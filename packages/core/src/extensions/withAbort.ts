@@ -2,7 +2,7 @@ import type { Action, AssignerExt, Frame } from '../core'
 import { _enqueue, _read, action, top, withMiddleware } from '../core'
 import { memoKey, ReatomAbortController } from '../methods'
 import { abortVar } from '../methods'
-import { _getPrevFrame } from '../methods/context'
+import { _getPrevFrame, onAbortSubscriptionChange } from '../methods/context'
 import { throwAbort, throwIfAborted } from '../utils'
 import { type Fn } from '../utils'
 import { isAbort, noop, removeItem } from '../utils'
@@ -96,23 +96,9 @@ export let withAbort =
         new ReatomAbortController(`${target.name}.withAbort`),
       )
       let subscriptions = 0
-
-      // TODO: remove monkey patching
-      {
-        let addEventListener = thisController.signal.addEventListener
-        // @ts-ignore
-        thisController.signal.addEventListener = (type, listener, options) => {
-          addEventListener.call(thisController.signal, type, listener, options)
-          // abortVar.subscribe
-          if (options instanceof AbortController) {
-            subscriptions++
-            options.signal.addEventListener('abort', () => {
-              if (--subscriptions === 0) {
-                removeItem(activeControllers, thisController)
-              }
-            })
-          }
-        }
+      thisController[onAbortSubscriptionChange] = (delta) => {
+        subscriptions += delta
+        if (subscriptions === 0) removeItem(activeControllers, thisController)
       }
 
       let computationError: unknown
@@ -203,13 +189,10 @@ export let withAbort =
         } else {
           state.at(-1)!.payload = wrappedPromise
         }
-      } else {
-        if (subscriptions === 0) {
-          _enqueue(() => {
-            if (subscriptions === 0)
-              removeItem(activeControllers, thisController)
-          }, 'effect')
-        }
+      } else if (subscriptions === 0) {
+        _enqueue(() => {
+          if (subscriptions === 0) removeItem(activeControllers, thisController)
+        }, 'effect')
       }
 
       return state
