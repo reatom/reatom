@@ -119,7 +119,10 @@ of `withGDPR`. Its source can be an atom or computed value.
 ```ts
 import { withConsent } from '@reatom/opentelemetry'
 
-const permissions = atom({ diagnostics: false, analytics: false }, 'permissions')
+const permissions = atom(
+  { diagnostics: false, analytics: false },
+  'permissions',
+)
 const telemetry = reatomOpentelemetry({
   name: 'support',
   serviceName: 'support-web',

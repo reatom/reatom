@@ -669,7 +669,10 @@ export function buildCausalGraph(input: readonly CausalEvent[]): CausalGraph {
           while (true) {
             let child = i * 2 + 1
             if (child >= heapSize) break
-            if (child + 1 < heapSize && lessNode(heap[child + 1]!, heap[child]!))
+            if (
+              child + 1 < heapSize &&
+              lessNode(heap[child + 1]!, heap[child]!)
+            )
               child++
             const cv = heap[child]!
             if (!lessNode(cv, tail)) break
@@ -1714,7 +1717,8 @@ export function insertCausalGraph(
     const after = pos > 0 ? order[pos - 1]! : null
     insertions[step] = { key, after }
     if (pos === order.length) {
-      if (pos > 0 && eStart < orderStarts[pos - 1]!) index.orderMonotonic = false
+      if (pos > 0 && eStart < orderStarts[pos - 1]!)
+        index.orderMonotonic = false
       order.push(key)
       orderStarts.push(eStart)
       orderRanks.set(key, pos)
@@ -1760,9 +1764,7 @@ export function insertCausalGraph(
     cyclic: graph.cyclic,
     components,
     identity: {},
-    ...(allAtTail
-      ? { tailOf: graph.identity }
-      : { patchOf: graph.identity }),
+    ...(allAtTail ? { tailOf: graph.identity } : { patchOf: graph.identity }),
     appended: appendedKeys,
     appendedEdges: newEdges,
     insertions,

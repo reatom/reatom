@@ -237,10 +237,7 @@ test('insertCausalGraph matches buildCausalGraph across out-of-order async spans
       event('7', ['6'], { start: 13 }),
       event('8', ['5'], { start: 50 }),
     ],
-    [
-      event('9', [], { start: 5 }),
-      event('10', ['4', '9'], { start: 16 }),
-    ],
+    [event('9', [], { start: 5 }), event('10', ['4', '9'], { start: 16 })],
     [
       event('11', ['2'], { start: 25 }),
       event('12', ['missing_other'], { start: 60 }),

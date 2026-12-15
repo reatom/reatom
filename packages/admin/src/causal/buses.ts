@@ -368,7 +368,10 @@ const groupEdgeSubset = (
     inBucket.indices.push(i)
     let outBucket = outByKey.get(edge.from)
     if (!outBucket)
-      outByKey.set(edge.from, (outBucket = { rank: fromRanks[i]!, indices: [] }))
+      outByKey.set(
+        edge.from,
+        (outBucket = { rank: fromRanks[i]!, indices: [] }),
+      )
     outBucket.indices.push(i)
   }
 
@@ -815,7 +818,8 @@ const mergeEdgesSorted = (
   added: readonly CausalEdge[],
   mutate: boolean,
 ): CausalEdge[] => {
-  if (added.length === 0) return mutate ? (existing as CausalEdge[]) : existing.slice()
+  if (added.length === 0)
+    return mutate ? (existing as CausalEdge[]) : existing.slice()
   const target = mutate ? (existing as CausalEdge[]) : existing.slice()
   if (target.length === 0 || target[target.length - 1]!.key < added[0]!.key) {
     for (let i = 0; i < added.length; i++) target.push(added[i]!)
@@ -868,9 +872,9 @@ const stripIncidentsFrom = (
 
 /**
  * Incrementally extend a bus projection for tail appends or near-tail sink
- * insertions while preserving exact equivalence to `groupCausalBuses`.
- * Returns `null` without mutating `previous` when regrouping or wide shifts
- * require a full rebuild.
+ * insertions while preserving exact equivalence to `groupCausalBuses`. Returns
+ * `null` without mutating `previous` when regrouping or wide shifts require a
+ * full rebuild.
  */
 export function appendCausalBusProjection(
   previous: CausalBusProjection,
@@ -1964,7 +1968,10 @@ export function appendCausalBusLayout(
   return layout
 }
 
-/** O(budget * log R + returned trunks), including a window with both ends offscreen. */
+/**
+ * O(budget * log R + returned trunks), including a window with both ends
+ * offscreen.
+ */
 export function crossingBuses(
   layout: CausalBusLayout,
   start: number,

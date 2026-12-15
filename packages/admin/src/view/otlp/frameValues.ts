@@ -300,7 +300,9 @@ export function appendEqualStateRecordIds(
       break
     }
   }
-  const ordered = sorted ? records : [...records].sort((a, b) => a.start - b.start)
+  const ordered = sorted
+    ? records
+    : [...records].sort((a, b) => a.start - b.start)
   let added = 0
   for (let i = 0; i < ordered.length; i++) {
     const record = ordered[i]!

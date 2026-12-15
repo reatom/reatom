@@ -1206,10 +1206,7 @@ test('out-of-order async spans and localValuesLimit trims stay incremental witho
     const initial = [
       span('root', '0', 100, ['dropped_ancestor']),
       ...Array.from({ length: 20 }, (_, i) =>
-        span(`event ${i + 1}`, String(i + 1), 110 + i * 10, [
-          '0',
-          String(i),
-        ]),
+        span(`event ${i + 1}`, String(i + 1), 110 + i * 10, ['0', String(i)]),
       ),
     ]
     admin.ingest(initial)

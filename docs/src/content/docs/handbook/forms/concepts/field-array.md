@@ -191,7 +191,11 @@ import { reatomFieldArray, reatomListMap } from '@reatom/core'
 
 const emails = reatomFieldArray(['home@example.com'], 'emails')
 const EmailInputs = () => (
-  <div>{reatomListMap(emails, (email) => <input model:value={email} />)}</div>
+  <div>
+    {reatomListMap(emails, (email) => (
+      <input model:value={email} />
+    ))}
+  </div>
 )
 ```
 

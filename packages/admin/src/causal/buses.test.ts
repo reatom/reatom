@@ -535,7 +535,11 @@ test('incremental bus projection and layout match full rebuild across hubs, chai
       // 2. Near-tail patch inserting an async span 6 rows before the tail
       const asyncKey = `async${seq++}`
       const anchor = order[order.length - 10]!
-      step([asyncKey], [edge('h1', asyncKey), edge(anchor, asyncKey)], order.length - 6)
+      step(
+        [asyncKey],
+        [edge('h1', asyncKey), edge(anchor, asyncKey)],
+        order.length - 6,
+      )
 
       // 3. Another pure tail append after the near-tail patch
       const k3 = `n${seq++}`

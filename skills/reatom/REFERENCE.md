@@ -472,12 +472,23 @@ Disabled actions do nothing. Creating the model performs no IO.
 #### Page numbers and local data
 
 ```ts
-import { atom, reatomIndexPagination, reatomListView, withComputed } from '@reatom/core'
+import {
+  atom,
+  reatomIndexPagination,
+  reatomListView,
+  withComputed,
+} from '@reatom/core'
 
-const rows = atom(Array.from({ length: 96 }, (_, id) => ({ id })), 'rows')
+const rows = atom(
+  Array.from({ length: 96 }, (_, id) => ({ id })),
+  'rows',
+)
 const paging = reatomIndexPagination({ pageSize: 10, windowSize: 5 })
 paging.total.extend(withComputed(() => rows().length))
-const view = reatomListView(rows, { offset: paging.offset, limit: paging.pageSize })
+const view = reatomListView(rows, {
+  offset: paging.offset,
+  limit: paging.pageSize,
+})
 
 paging.index.set(6)
 paging.pages() // [4, 5, 6, 7, 8]
@@ -497,24 +508,33 @@ configured starting index. Use `paging.pages()` for numbered buttons and
 #### An async resource with a virtual viewport
 
 ```ts
-import { abortVar, computed, reatomIndexPagination, reatomListVirtual, withAsyncData, wrap } from '@reatom/core'
+import {
+  abortVar,
+  computed,
+  reatomIndexPagination,
+  reatomListVirtual,
+  withAsyncData,
+  wrap,
+} from '@reatom/core'
 
 type Row = { id: string }
-declare function readRows(offset: number, limit: number, signal: AbortSignal):
-  Promise<{ items: Row[]; total: number }>
+declare function readRows(
+  offset: number,
+  limit: number,
+  signal: AbortSignal,
+): Promise<{ items: Row[]; total: number }>
 
 const paging = reatomIndexPagination({ pageSize: 50 })
 const resource = computed(async () => {
-  const page = await wrap(readRows(paging.offset(), paging.pageSize(), abortVar.require().signal))
+  const page = await wrap(
+    readRows(paging.offset(), paging.pageSize(), abortVar.require().signal),
+  )
   paging.total.set(page.total)
   return page.items
-}, 'rows').extend(
-  withAsyncData({ initState: new Array<Row>() }),
-  target => ({
-    paging,
-    list: reatomListVirtual(target.data, { itemSize: 32, paging }),
-  }),
-)
+}, 'rows').extend(withAsyncData({ initState: new Array<Row>() }), (target) => ({
+  paging,
+  list: reatomListVirtual(target.data, { itemSize: 32, paging }),
+}))
 ```
 
 Bind the scroller and render the virtual items as usual. Scrolling to a
@@ -527,10 +547,17 @@ in the viewport. Omit `paging` for manual navigation.
 #### Cursor navigation
 
 ```ts
-import { computed, reatomCursorPagination, withAsyncData, wrap } from '@reatom/core'
+import {
+  computed,
+  reatomCursorPagination,
+  withAsyncData,
+  wrap,
+} from '@reatom/core'
 
-declare function readPage(cursor: string | null, limit: number):
-  Promise<{ items: string[]; after: string | null; before?: string | null }>
+declare function readPage(
+  cursor: string | null,
+  limit: number,
+): Promise<{ items: string[]; after: string | null; before?: string | null }>
 
 const paging = reatomCursorPagination<string>({ pageSize: 25 })
 const messages = computed(async () => {
@@ -659,13 +686,18 @@ rescanning from the list head.
 directional loading to a View, including a filtered/projected Virtual:
 
 ```ts
-import { reatomListFilter, reatomListVirtual, withListLoading } from '@reatom/core'
+import {
+  reatomListFilter,
+  reatomListVirtual,
+  withListLoading,
+} from '@reatom/core'
 
 const logs = reatomLogList('production')
 const visible = reatomListFilter(logs, (row) => row.message.includes('error'))
-const virtual = reatomListVirtual(visible, { itemSize: 24, overscan: 6 }).extend(
-  withListLoading(logs.pagination, { prefetch: 10, maxPages: 3 }),
-)
+const virtual = reatomListVirtual(visible, {
+  itemSize: 24,
+  overscan: 6,
+}).extend(withListLoading(logs.pagination, { prefetch: 10, maxPages: 3 }))
 
 // In the route/init scope that owns the displayed list:
 const stopLoading = virtual.loading.start()

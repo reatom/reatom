@@ -766,12 +766,12 @@ Edit the source with `create`, `createMany`, `insertMany`, `remove`, `removeMany
 
 Walk the list with `getListPrev(list, node)` and `getListNext(list, node)`. Use `list.array()` for consumers that require arrays of live nodes and `deatomize(list)` for a plain snapshot.
 
-| Scenario                                  | Use                                                           |
-| ----------------------------------------- | ------------------------------------------------------------- |
-| Tiny list, rare edits                     | Atom + `{() => items().map(...)}`                              |
-| Feeds, drag-and-drop, tables, field arrays | `reatomLinkedList` + optional `reatomListMap(source, render)`    |
-| Lookup by id                              | `reatomLinkedList({ create, key: 'id' })` + `list.map()`         |
-| Thousands of rows in a scroll container   | `reatomListMap(reatomListVirtual(rows, options), render)`       |
+| Scenario                                   | Use                                                           |
+| ------------------------------------------ | ------------------------------------------------------------- |
+| Tiny list, rare edits                      | Atom + `{() => items().map(...)}`                             |
+| Feeds, drag-and-drop, tables, field arrays | `reatomLinkedList` + optional `reatomListMap(source, render)` |
+| Lookup by id                               | `reatomLinkedList({ create, key: 'id' })` + `list.map()`      |
+| Thousands of rows in a scroll container    | `reatomListMap(reatomListVirtual(rows, options), render)`     |
 
 `reatomListMap(virtual, render)` renders only the rows near the viewport and keeps each row's element while it stays there. Put `ref={virtual.bindScroller}` on the scroll container, size two spacer `div`s with `virtual.padding()`, and wrap the rows in a `position: sticky` element whose `top` and `bottom` are `virtual.stickyInset()`, so a fast scroll sticks the rows to the viewport edge instead of showing a blank area.
 

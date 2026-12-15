@@ -39,20 +39,20 @@ Browser collectors and persistent storage remain page-wide.
 `reatomOpentelemetry` captures locally; it has no endpoint, transport, retry or delivery
 queue configuration. Apply [withOTLP](#delivery-and-transports) to export.
 
-| Constructor input                                     | Default and behavior                                                                                                                               |
-| ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `name`, `serviceName`                                 | Required nonempty registry name and producing-service identity. Native `.name` is `otel.<name>`; `.instanceName` is the raw registry/storage name. |
-| `serviceVersion`, `environment`, `resourceAttributes` | Construction-time resource metadata, exposed as readonly `.resource`.                                                                              |
-| `recordLimit`                                         | `1000` retained canonical records; positive safe integer. Fixed at construction.                                                                   |
-| `maxActive`                                           | `1000` unfinished local operations; positive safe integer. Fixed at construction. Local admission is bounded independently of an export queue.     |
-| `instrumentation` | `'application'` observes future targets across roots. `'root'` limits automatic target creation, invocation and core logs to the constructing root. `'manual'` requires explicit targets and skips core logs. |
-| `onDuplicate` | `'throw'` preserves the existing instance. `'replace'` disposes it and warns in development. |
-| `skipGlobalExtension`                                 | `false`; observe future actions/updates automatically. True retains core logs and explicit `withOTel`.                                 |
-| `extend(target, withOTel)`                            | Construction hook for future model definitions, distinct from native `otel.extend(...)`.                                                           |
-| `serialize(value, key)`                               | Fixed automatic-value transform replacing instance redact; sensitive-key masking still follows.                                                    |
-| `valueCapture`                                        | Capture factory for automatic snapshots. Defaults to the lean serializer. Pass `strictValueCapture` from `@reatom/opentelemetry`.                  |
-| `version`                                             | Scope version, default `''`, separate from serviceVersion. Captured with each record.                                                              |
-| Live settings below                                   | Also accepted as initial constructor settings.                                                                                                     |
+| Constructor input                                     | Default and behavior                                                                                                                                                                                          |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`, `serviceName`                                 | Required nonempty registry name and producing-service identity. Native `.name` is `otel.<name>`; `.instanceName` is the raw registry/storage name.                                                            |
+| `serviceVersion`, `environment`, `resourceAttributes` | Construction-time resource metadata, exposed as readonly `.resource`.                                                                                                                                         |
+| `recordLimit`                                         | `1000` retained canonical records; positive safe integer. Fixed at construction.                                                                                                                              |
+| `maxActive`                                           | `1000` unfinished local operations; positive safe integer. Fixed at construction. Local admission is bounded independently of an export queue.                                                                |
+| `instrumentation`                                     | `'application'` observes future targets across roots. `'root'` limits automatic target creation, invocation and core logs to the constructing root. `'manual'` requires explicit targets and skips core logs. |
+| `onDuplicate`                                         | `'throw'` preserves the existing instance. `'replace'` disposes it and warns in development.                                                                                                                  |
+| `skipGlobalExtension`                                 | `false`; observe future actions/updates automatically. True retains core logs and explicit `withOTel`.                                                                                                        |
+| `extend(target, withOTel)`                            | Construction hook for future model definitions, distinct from native `otel.extend(...)`.                                                                                                                      |
+| `serialize(value, key)`                               | Fixed automatic-value transform replacing instance redact; sensitive-key masking still follows.                                                                                                               |
+| `valueCapture`                                        | Capture factory for automatic snapshots. Defaults to the lean serializer. Pass `strictValueCapture` from `@reatom/opentelemetry`.                                                                             |
+| `version`                                             | Scope version, default `''`, separate from serviceVersion. Captured with each record.                                                                                                                         |
+| Live settings below                                   | Also accepted as initial constructor settings.                                                                                                                                                                |
 
 A random `service.instance.id`, SDK metadata and available low-entropy browser
 hints enter the construction resource; no raw user agent is collected. Recreate
