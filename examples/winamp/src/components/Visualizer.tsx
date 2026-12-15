@@ -36,10 +36,10 @@ function idleLevel(x: number, jitter: number) {
 }
 
 function dotColor(x: number, y: number, jitter: number, white: boolean) {
-  const warm = x + y * 0.18 < 44 + 3 * jitter
-  if (!warm) return white ? '#e5fff8' : '#65e5d6'
-  if (white) return '#fff2ce'
-  return x < 31 ? '#ffac62' : '#ff8043'
+  const warm = x + y * 0.18 < 46 + 3 * jitter
+  if (!warm) return white ? '#eefffa' : '#59eddb'
+  if (white) return '#fff3cd'
+  return x < 31 ? '#ffc564' : '#ff8238'
 }
 
 function drawSpectrum(canvas: HTMLCanvasElement) {
@@ -99,18 +99,24 @@ function drawSpectrum(canvas: HTMLCanvasElement) {
         heights[x] = level
         for (let y = 0; y < Math.min(rows, Math.ceil(peaks[x])); y++) {
           const noise = Math.sin(x * 33.67 + y * 17.1 + Math.cos(y * x)) ** 2
-          const white = noise > 0.85 || Math.abs(y - level * 0.54) < 1.15
+          const white = noise > 0.78 || Math.abs(y - level * 0.54) < 1.4
           const base = y < 2 || (y === 2 && noise < 0.65)
           ctx.fillStyle = base ? baseline : dotColor(x, y, jitter, white)
-          const brightness = base || white ? 1 : 0.32 + 0.68 * noise
-          ctx.globalAlpha = y >= level ? 0.1 + 0.62 * noise : brightness
-          ctx.fillRect(18 + x * pitchX, 498 - y * pitchY, 7.1, 6.5)
+          const brightness = base || white ? 1 : 0.64 + 0.36 * noise
+          const intensity = y >= level ? 0.08 + 0.83 * noise : brightness
+          const centerX = grid[0] + (x + 0.5) * pitchX
+          const centerY = grid[1] + (rows - y - 0.5) * pitchY
+          // A tight halo around the core keeps the gaps dark at every scale.
+          ctx.globalAlpha = intensity * 0.24
+          ctx.fillRect(centerX - 4.6, centerY - 4.3, 9.2, 8.6)
+          ctx.globalAlpha = intensity
+          ctx.fillRect(centerX - 3.4, centerY - 3.2, 6.8, 6.4)
         }
       }
       halo.drawImage(canvas, ...grid, 0, 0, columns, rows)
       ctx.save()
-      ctx.globalCompositeOperation = 'lighter'
-      ctx.globalAlpha = 0.32
+      ctx.globalCompositeOperation = 'screen'
+      ctx.globalAlpha = 0.17
       ctx.drawImage(bloom, ...grid)
       ctx.restore()
     }

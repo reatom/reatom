@@ -16,6 +16,7 @@ const vec3 gold = vec3(1.,.85,.64);
 const float focalLength = 1750.;
 const float panelZ = 9.;
 const float lampZ = 105.;
+const float lampRadius = 18.;
 const vec2 keyDir = normalize(vec2(-.48,-.88));
 const vec3 warm = vec3(1.,.94,.83);
 const vec3 cool = vec3(.68,.84,1.);
@@ -66,10 +67,11 @@ float grain(vec2 p) {
 
 // Follow the line from this surface point to the light. Sample densely near
 // contact and widen the penumbra as the blocker moves away from the receiver.
-float visibility(vec2 p, float z, vec3 lamp) {
+float visibility(vec2 p, float z, vec3 lamp, float radius) {
   float distance = length(lamp.xy);
   if (distance < .001) return 1.;
   float slope = lamp.z / distance;
+  float spread = .09 + radius / distance;
   vec2 dir = lamp.xy / distance;
   float horizon = -1.;
   for (int i = 0; i < 20; ++i) {
@@ -78,7 +80,7 @@ float visibility(vec2 p, float z, vec3 lamp) {
     float h = z + slope * d;
     if (h > 25.) break;
     float blocker = depthAt(p + dir * d, log2(1. + d * .26)) - h;
-    float width = .7 + d * (.09 + 18. / distance);
+    float width = .7 + d * spread;
     horizon = max(horizon, (blocker - .6) / width);
   }
   return 1. - smoothstep(-1.,1.,horizon);
@@ -132,7 +134,7 @@ void main() {
     float recess = box(back - vec2(642.,432.),vec2(575.,329.),14.);
     float shade = .64 * smoothstep(-17.,9.,recess);
     if (power > .001 && glass > -65.) {
-      float blocked = 1. - visibility(back,1.,vec3(lampXY - back,lampZ - 1.));
+      float blocked = 1. - visibility(back,1.,vec3(lampXY - back,lampZ - 1.),lampRadius);
       shade += (1. - shade) * (1. - exp(-power * blocked));
     }
     float sheen = power * (.07 * exp(-dot(delta,delta) / 23000.)
@@ -178,7 +180,7 @@ void main() {
   float key = dot(n.xy,keyDir);
   // Lift the midtones without washing out ink, grooves or contact shadows.
   float luma = dot(metal,vec3(.28,.6,.12));
-  metal += ink * (.17 * (metal - luma) + .36 * metal * (1. - metal));
+  metal += ink * (mix(.33,.17,gilding) * (metal - luma) + .36 * metal * (1. - metal));
   vec3 surface = metal * (1.02 + .5 * min(key,0.));
   surface += tint * ink * (.49 * warm * max(key,0.) + .19 * cool * max(-key,0.));
 
@@ -191,15 +193,24 @@ void main() {
     float facing = dot(outward,keyDir);
     float d = abs(edge - (glass < -outer ? 4.5 : 2.8));
     vec2 bands = max(vec2(0.),1. - d / vec2(max(1.55,1.5 * pixelWidth),5.5));
-    rim = max(bands.x * bands.x,.38 * bands.y * bands.y);
+    rim = max(bands.x * bands.x,.38 * bands.y * bands.y) + .09 * exp(-.28 * d);
     vec3 shine = warm * max(facing,0.) + .58 * cool * max(-facing,0.);
     surface += rim * ink * shine * (1.12 - clamp(surface,0.,1.));
   }
-  surface += .034 * brush + .013 * grain(floor(p));
+  surface += .021 * brush + .009 * grain(floor(p));
   // The polished trim retains the studio reflection inside the recessed rail.
   float polish = gilding * (1. - grip) * smoothstep(.3,.9,luma);
   float sheen = .62 + .38 * smoothstep(0.,.18,bevel);
-  float ambient = .59 + .41 * visibility(p,z,vec3(keyDir,1.05));
+  // The directional key has a fixed angular spread. Only the cursor lamp
+  // uses a physical radius in panel pixels.
+  float keyLight = visibility(p,z,vec3(keyDir,1.05),.55);
+  float overhead = 1. - smoothstep(0.,1100.,p.y);
+  float raised = smoothstep(13.,20.,z);
+  float silverMask = ink * (1. - gilding);
+  float exposure = .82 + silverMask * (.13 * overhead + .09 * raised);
+  vec3 ceiling = mix(vec3(1.,.97,1.02),vec3(1.,.97,.88),smoothstep(.16,.22,-ray.x));
+  surface *= mix(vec3(1.),ceiling,overhead * silverMask);
+  float ambient = exposure * (.68 + .32 * keyLight);
   surface *= (1. - cavity) * mix(ambient,1.,polish * sheen);
   // Let the brightest parts of the rolled lip approach ivory.
   surface += polish * mix(vec3(.07,.025,0.),vec3(.16,.15,.14),smoothstep(.85,1.,luma));
@@ -224,12 +235,15 @@ void main() {
       float along = dot(delta,vec2(-outward.y,outward.x));
       reflection += rim * 1.3 * exp(-along * along / 1500.);
     }
-    float direct = visibility(p,z,lamp) * smoothstep(-.16,.22,dot(n,l));
+    float direct = visibility(p,z,lamp,lampRadius) * smoothstep(-.16,.22,dot(n,l));
     float shade = exp(-power * (1. - direct) * .92);
     float falloff = power * lamp.z * inversesqrt(dot(lamp,lamp));
     vec3 fill = (metal * .16 + tint * .08) * facing + mix(tint,vec3(1.,.94,.8),grip) * reflection;
     surface *= shade;
     surface += ink * falloff * direct * fill * max(vec3(0.), 1.21 - .94 * surface);
   }
+  // Ease bright glints into white so the colored shoulders survive.
+  vec3 peak = max(surface - .95,0.);
+  surface -= peak * peak / (.05 + peak);
   color = vec4(surface,1. - smoothstep(-1.,1.,outer));
 }
