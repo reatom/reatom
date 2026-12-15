@@ -85,6 +85,8 @@ export const equalizerPresets = [
   { id: 'techno', label: 'Techno', gains: [8, 6, 0, -6, -4, 0, 8, 10, 10, 10] },
 ] as const satisfies readonly EqualizerPreset[]
 
+export const preamp = atom(0, 'preamp').extend(idb)
+
 export const eqEnabled = atom(true, 'eqEnabled').extend(idb)
 
 export const eqBandGains = atom<number[]>(
@@ -152,6 +154,7 @@ export const applyEqPreset = action((presetId: string) => {
 }, 'applyEqPreset')
 
 export const resetEqBandGains = action(() => {
+  preamp.set(0)
   eqBandGains.set(defaultEqualizerGains.slice())
 }, 'resetEqBandGains')
 

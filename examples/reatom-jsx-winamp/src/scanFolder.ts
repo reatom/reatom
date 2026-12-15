@@ -16,7 +16,7 @@ function extensionOf(name: string): string {
   return dot === -1 ? '' : name.slice(dot).toLowerCase()
 }
 
-function isAudioFileName(name: string): boolean {
+export function isAudioFileName(name: string): boolean {
   return AUDIO_EXTENSIONS.has(extensionOf(name))
 }
 
@@ -30,7 +30,7 @@ function isDirectoryHandle(
   return entry.kind === 'directory'
 }
 
-export type PlaylistEntry = {
+export type FolderTrack = {
   relativePath: string
   fileName: string
   handle: FileSystemFileHandle
@@ -40,7 +40,7 @@ async function collectFromDirectory(
   dirHandle: FileSystemDirectoryHandle,
   prefix: string,
   depth: number,
-  out: PlaylistEntry[],
+  out: FolderTrack[],
 ): Promise<void> {
   if (depth > MAX_DEPTH) {
     return
@@ -65,8 +65,8 @@ async function collectFromDirectory(
 
 export async function scanFolderForAudio(
   rootHandle: FileSystemDirectoryHandle,
-): Promise<PlaylistEntry[]> {
-  const collected: PlaylistEntry[] = []
+): Promise<FolderTrack[]> {
+  const collected: FolderTrack[] = []
   await collectFromDirectory(rootHandle, '', 0, collected)
   collected.sort((a, b) =>
     a.relativePath.localeCompare(b.relativePath, undefined, {
@@ -80,15 +80,10 @@ export function isFileSystemAccessSupported(): boolean {
   return typeof window !== 'undefined' && 'showDirectoryPicker' in window
 }
 
-export async function pickMusicFolder(): Promise<{
-  name: string
-  handle: FileSystemDirectoryHandle
-  tracks: PlaylistEntry[]
-} | null> {
+export async function pickMusicFolder() {
   try {
     const handle = await window.showDirectoryPicker()
-    const tracks = await scanFolderForAudio(handle)
-    return { name: handle.name, handle, tracks }
+    return await scanFolderForAudio(handle)
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') {
       return null

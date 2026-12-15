@@ -1,415 +1,165 @@
-import { action, atom } from '@reatom/core'
+import { effect } from '@reatom/core'
 
+import { analyser } from '../audioGraph'
+import { sampleRate } from '../demo'
 import {
-  activeEqPresetId,
-  activeEqPresetLabel,
-  applyEqPreset,
-  EQ_GAIN_MAX,
-  EQ_GAIN_MIN,
-  eqEnabled,
-  equalizerBands,
-  equalizerPresets,
-  getEqualizerGains,
-  resetEqBandGains,
-  setEqBandGain,
-  toggleEq,
-} from '../equalizer'
+  currentTrack,
+  duration,
+  formatClock,
+  isPlaying,
+  message,
+  openFolder,
+  position,
+  queue,
+  trackTitle,
+} from '../model'
 
-const chromeButton = `
-  min-width: 0;
-  height: 18px;
-  padding: 0 5px;
-  border: 1px solid var(--skin-border-dark);
-  background: linear-gradient(
-    180deg,
-    var(--skin-button-top) 0%,
-    var(--skin-button-face) 55%,
-    var(--skin-button-bottom) 100%
-  );
-  box-shadow:
-    inset 1px 1px 0 #ffffff,
-    inset -1px -1px 0 var(--skin-button-shadow-mid);
-  color: var(--skin-button-text);
-  font-family: var(--pixel-font);
-  font-size: 7px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  cursor: pointer;
+const columns = 100
+const rows = 45
 
-  &:hover {
-    filter: brightness(1.03);
-  }
-
-  &:active {
-    box-shadow:
-      inset 1px 1px 0 var(--skin-button-shadow-mid),
-      inset -1px -1px 0 #ffffff;
-  }
-`
-
-const gainMarkers = [EQ_GAIN_MAX, 0, EQ_GAIN_MIN]
-
-const eqPresetMenuOpen = atom(false, 'eqPresetMenuOpen')
-
-const closeEqPresetMenu = action(() => {
-  eqPresetMenuOpen.set(false)
-}, 'closeEqPresetMenu')
-
-const toggleEqPresetMenu = action(() => {
-  eqPresetMenuOpen.set(!eqPresetMenuOpen())
-}, 'toggleEqPresetMenu')
-
-export const Visualizer = () => {
-  return (
-    <section
-      role="region"
-      aria-label="Equalizer"
-      on:keydown={(event) => {
-        if (event.key === 'Escape') {
-          closeEqPresetMenu()
-        }
-      }}
-      css={`
-        position: relative;
-        display: grid;
-        grid-template-rows: auto minmax(116px, 1fr);
-        gap: 4px;
-        height: 100%;
-        min-height: 0;
-        padding: 4px;
-        border: 1px solid var(--skin-border-dark);
-        background: linear-gradient(
-          180deg,
-          rgba(95, 100, 148, 0.98) 0%,
-          var(--skin-panel) 26%,
-          var(--skin-panel-dark) 100%
-        );
-        box-shadow:
-          inset 1px 1px 0 var(--skin-border-light),
-          inset -1px -1px 0 var(--skin-panel-inset-dark);
-      `}
-    >
-      <div
-        css={`
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          gap: 8px;
-          padding: 0 1px;
-          color: #dde2f3;
-          font-family: var(--pixel-font);
-          font-size: 8px;
-          line-height: 1;
-          letter-spacing: 0.08em;
-          text-transform: uppercase;
-        `}
-      >
-        <div
-          css={`
-            display: flex;
-            align-items: center;
-            gap: 5px;
-            min-width: 0;
-          `}
-        >
-          <span>EQ</span>
-          <span
-            css={`
-              min-width: 0;
-              color: #ffdc73;
-              white-space: nowrap;
-              overflow: hidden;
-              text-overflow: ellipsis;
-            `}
-          >
-            {() => activeEqPresetLabel()}
-          </span>
-        </div>
-        <div
-          css={`
-            display: flex;
-            gap: 3px;
-            align-items: center;
-          `}
-        >
-          <button
-            type="button"
-            on:click={() => toggleEq()}
-            prop:aria-pressed={() => eqEnabled()}
-            css={`
-              ${chromeButton}
-              color: ${eqEnabled()
-                ? 'var(--skin-display-text)'
-                : 'var(--skin-button-text)'};
-            `}
-          >
-            {() => (eqEnabled() ? 'On' : 'Off')}
-          </button>
-          <button
-            type="button"
-            on:click={() => toggleEqPresetMenu()}
-            aria-haspopup="menu"
-            prop:aria-expanded={() => eqPresetMenuOpen()}
-            css={`
-              ${chromeButton}
-              color: ${eqPresetMenuOpen()
-                ? 'var(--skin-display-text)'
-                : 'var(--skin-button-text)'};
-            `}
-          >
-            Prs
-          </button>
-          <button
-            type="button"
-            on:click={() => resetEqBandGains()}
-            css={chromeButton}
-          >
-            Rst
-          </button>
-        </div>
-      </div>
-
-      {() =>
-        eqPresetMenuOpen() && (
-          <div
-            role="menu"
-            aria-label="Equalizer presets"
-            css={`
-              position: absolute;
-              top: 23px;
-              right: 4px;
-              z-index: 5;
-              width: 142px;
-              max-height: 178px;
-              overflow: auto;
-              display: grid;
-              padding: 2px;
-              border: 1px solid #000000;
-              background: linear-gradient(180deg, #d5d9e9 0%, #b1b7cf 100%);
-              box-shadow:
-                1px 1px 0 rgba(7, 9, 24, 0.9),
-                inset 1px 1px 0 #f8f9ff,
-                inset -1px -1px 0 #6f7690;
-            `}
-          >
-            {equalizerPresets.map((preset) => (
-              <button
-                type="button"
-                role="menuitemradio"
-                prop:aria-checked={() => activeEqPresetId() === preset.id}
-                on:click={() => {
-                  applyEqPreset(preset.id)
-                  closeEqPresetMenu()
-                }}
-                css={() => `
-                  min-width: 0;
-                  display: flex;
-                  align-items: center;
-                  justify-content: space-between;
-                  gap: 6px;
-                  height: 18px;
-                  padding: 0 5px;
-                  border: 1px solid transparent;
-                  background: ${activeEqPresetId() === preset.id ? '#2a3157' : 'transparent'};
-                  color: ${activeEqPresetId() === preset.id ? '#ffef9c' : '#22263e'};
-                  font-family: var(--pixel-font);
-                  font-size: 7px;
-                  letter-spacing: 0.06em;
-                  text-transform: uppercase;
-                  text-align: left;
-                  cursor: pointer;
-
-                  &:hover {
-                    background: ${activeEqPresetId() === preset.id ? '#2a3157' : '#596084'};
-                    color: ${activeEqPresetId() === preset.id ? '#ffef9c' : '#f7f8ff'};
-                  }
-                `}
-              >
-                <span
-                  css={`
-                    min-width: 0;
-                    white-space: nowrap;
-                    overflow: hidden;
-                    text-overflow: ellipsis;
-                  `}
-                >
-                  {preset.label}
-                </span>
-                <span>
-                  {() => (activeEqPresetId() === preset.id ? '*' : '')}
-                </span>
-              </button>
-            ))}
-          </div>
-        )
-      }
-
-      <div
-        css={`
-          min-height: 0;
-          display: grid;
-          grid-template-columns: 22px minmax(0, 1fr);
-          gap: 4px;
-          padding: 4px 3px 5px;
-          border: 1px solid #000000;
-          background: linear-gradient(180deg, #dadde8 0%, #b6bbd0 100%);
-          box-shadow:
-            inset 1px 1px 0 #f8f9ff,
-            inset -1px -1px 0 #6f7690;
-        `}
-      >
-        <div
-          css={`
-            display: grid;
-            grid-template-rows: repeat(3, minmax(0, 1fr));
-            align-items: center;
-            color: #5a617b;
-            font-family: var(--pixel-font);
-            font-size: 7px;
-            line-height: 1;
-            letter-spacing: 0.06em;
-          `}
-        >
-          {gainMarkers.map((marker) => (
-            <span>{marker > 0 ? `+${marker}` : marker}</span>
-          ))}
-        </div>
-        <div
-          css={() => `
-            min-height: 0;
-            display: grid;
-            grid-template-rows: minmax(0, 1fr) auto;
-            gap: 4px;
-            opacity: ${eqEnabled() ? 1 : 0.58};
-          `}
-        >
-          <div
-            css={`
-              min-height: 0;
-              display: grid;
-              grid-template-columns: repeat(10, minmax(0, 1fr));
-              gap: 4px;
-              padding: 2px 3px 0;
-              border: 1px solid #6c728c;
-              background:
-                linear-gradient(
-                  180deg,
-                  rgba(255, 255, 255, 0.2),
-                  transparent 18%
-                ),
-                repeating-linear-gradient(
-                  180deg,
-                  rgba(255, 255, 255, 0.18) 0 1px,
-                  transparent 1px 24px
-                );
-            `}
-          >
-            {equalizerBands.map((band, index) => (
-              <div
-                css={`
-                  min-width: 0;
-                  display: grid;
-                  place-items: center;
-                `}
-              >
-                <input
-                  type="range"
-                  min={EQ_GAIN_MIN}
-                  max={EQ_GAIN_MAX}
-                  step={0.5}
-                  aria-label={`${band.label} equalizer band`}
-                  title={`${band.label} Hz`}
-                  prop:value={() => getEqualizerGains()[index] ?? 0}
-                  on:input={(event) => {
-                    setEqBandGain({
-                      index,
-                      gain: Number(event.currentTarget.value),
-                    })
-                  }}
-                  css={`
-                    width: 14px;
-                    height: 102px;
-                    margin: 0;
-                    writing-mode: vertical-lr;
-                    direction: rtl;
-                    appearance: none;
-                    background: transparent;
-                    cursor: pointer;
-
-                    &::-webkit-slider-runnable-track {
-                      width: 6px;
-                      border: 1px solid #0a0a0a;
-                      background: linear-gradient(
-                        180deg,
-                        #4b4f61 0%,
-                        #303446 100%
-                      );
-                    }
-
-                    &::-webkit-slider-thumb {
-                      appearance: none;
-                      width: 12px;
-                      height: 10px;
-                      margin-left: -4px;
-                      border: 1px solid var(--skin-border-dark);
-                      background: linear-gradient(
-                        180deg,
-                        #f6d76f 0%,
-                        #d7b453 100%
-                      );
-                      box-shadow:
-                        inset 1px 1px 0 #fff3bb,
-                        inset -1px -1px 0 #8b6f2e;
-                    }
-
-                    &::-moz-range-track {
-                      width: 6px;
-                      border: 1px solid #0a0a0a;
-                      background: linear-gradient(
-                        180deg,
-                        #4b4f61 0%,
-                        #303446 100%
-                      );
-                    }
-
-                    &::-moz-range-thumb {
-                      width: 12px;
-                      height: 10px;
-                      border: 1px solid var(--skin-border-dark);
-                      background: linear-gradient(
-                        180deg,
-                        #f6d76f 0%,
-                        #d7b453 100%
-                      );
-                      box-shadow:
-                        inset 1px 1px 0 #fff3bb,
-                        inset -1px -1px 0 #8b6f2e;
-                    }
-                  `}
-                />
-              </div>
-            ))}
-          </div>
-          <div
-            css={`
-              display: grid;
-              grid-template-columns: repeat(10, minmax(0, 1fr));
-              gap: 4px;
-              color: #4a5067;
-              font-family: var(--pixel-font);
-              font-size: 7px;
-              line-height: 1;
-              letter-spacing: 0.04em;
-              text-transform: uppercase;
-              text-align: center;
-            `}
-          >
-            {equalizerBands.map((band) => (
-              <span>{band.label}</span>
-            ))}
-          </div>
-        </div>
-      </div>
-    </section>
-  )
+function glow(x: number, center: number, width: number) {
+  return Math.exp(-(((x - center) / width) ** 2))
 }
+
+function idleLevel(x: number, jitter: number) {
+  const shape =
+    1.8 +
+    5 * glow(x, 21, 10) +
+    32 * glow(x, 36, 11) +
+    10 * glow(x, 52, 16) +
+    8 * glow(x, 73, 10)
+  return 1 + (0.52 + 0.48 * jitter) * shape
+}
+
+function dotColor(x: number, y: number, jitter: number, white: boolean) {
+  if (y < 3 && x > 32 && x < 82) return '#ff673b'
+  const warm = y < 2 || x + y * 0.22 < 44 + 3 * jitter
+  if (!warm) return white ? '#ebfff4' : '#70f5df'
+  if (white) return '#ffefbf'
+  return x < 33 ? '#ffb452' : '#ff793e'
+}
+
+function addGlow(ctx: CanvasRenderingContext2D) {
+  if (!('filter' in ctx)) return
+  ctx.save()
+  ctx.globalCompositeOperation = 'lighter'
+  ctx.filter = 'blur(4px) saturate(180%)'
+  ctx.globalAlpha = 0.9
+  ctx.drawImage(ctx.canvas, 0, 0)
+  ctx.filter = 'blur(12px) saturate(180%)'
+  ctx.globalAlpha = 0.4
+  ctx.drawImage(ctx.canvas, 0, 0)
+  ctx.restore()
+}
+
+function drawSpectrum(canvas: HTMLCanvasElement) {
+  const ctx = canvas.getContext('2d')!
+  const heights = new Float32Array(columns)
+  const peaks = new Float32Array(columns)
+  const motion = matchMedia('(prefers-reduced-motion: reduce)')
+  let frame = 0
+
+  const rendering = effect(() => {
+    cancelAnimationFrame(frame)
+    const meter = analyser()
+    const playing = isPlaying()
+    const bins = new Uint8Array(meter?.frequencyBinCount ?? 0)
+    const hz = meter ? meter.context.sampleRate / meter.fftSize : 1
+    let previous = -Infinity
+
+    function draw(time: number) {
+      if (playing && !motion.matches) frame = requestAnimationFrame(draw)
+      if (time - previous < 32) return
+      previous = time
+      ctx.clearRect(0, 0, canvas.width, canvas.height)
+      if (playing) meter?.getByteFrequencyData(bins)
+
+      for (let x = 0; x < columns; x++) {
+        const jitter = Math.sin(x * 13.41 + Math.cos(x * 7.72)) ** 2
+        let level = heights[x]
+        if (playing) {
+          const start = Math.floor((35 * 500 ** (x / columns)) / hz)
+          const end = Math.ceil((35 * 500 ** ((x + 1) / columns)) / hz)
+          let strength = 0
+          for (let i = start; i < end; i++)
+            strength = Math.max(strength, bins[i] ?? 0)
+          level = Math.max(level - 1.1, 1 + 41 * (strength / 255) ** 2.6)
+          peaks[x] = Math.max(level, peaks[x] - 0.32)
+        } else if (!level) {
+          level = idleLevel(x, jitter)
+          peaks[x] = level * (1 + jitter * 0.34)
+        }
+        heights[x] = level
+        for (let y = 0; y < Math.min(rows, Math.ceil(peaks[x])); y++) {
+          const noise = Math.sin(x * 33.67 + y * 17.1 + Math.cos(y * x)) ** 2
+          const white = noise > 0.82 || Math.abs(y - level * 0.62) < 1.5
+          ctx.fillStyle = dotColor(x, y, jitter, white)
+          const brightness = y < 3 || white ? 1 : 0.38 + 0.62 * noise
+          ctx.globalAlpha = y >= level ? 0.18 + 0.45 * noise : brightness
+          ctx.fillRect(18 + x * 11.15, 498 - y * 11, 6.6, 6.5)
+        }
+      }
+      addGlow(ctx)
+    }
+    draw(0)
+  }, 'renderSpectrum')
+
+  return () => {
+    rendering.unsubscribe()
+    cancelAnimationFrame(frame)
+  }
+}
+
+function statusLine() {
+  const track = currentTrack()
+  if (message()) return message()
+  if (openFolder.pending()) return 'Reading music folder…'
+  if (!track) return 'Use ADD to open files or a music folder'
+  const length = duration() ? ` (${formatClock(duration())})` : ''
+  return `${queue().slot + 1}. ${trackTitle(track)}${length} - WINAMP`
+}
+
+function formatInfo() {
+  const track = currentTrack()
+  if (!track) return 'STOPPED'
+  if ('demo' in track) return 'STEREO'
+  return track.fileName.split('.').pop()?.toUpperCase()
+}
+
+export const Visualizer = () => (
+  <section class="display" aria-label="Now playing">
+    <canvas
+      width={1150}
+      height={510}
+      ref={drawSpectrum}
+      aria-label="Audio spectrum"
+    />
+    <div class="readout">
+      <time>{() => formatClock(position())}</time>
+      <span class="format">{formatInfo}</span>
+      <span>
+        {() => {
+          const track = currentTrack()
+          if (!track) return ''
+          if ('demo' in track) return '16-bit PCM'
+          if ('file' in track && duration())
+            return `${Math.round((track.file.size * 8) / duration() / 1000)} kbps`
+          return ''
+        }}
+      </span>
+      <span>
+        {() => {
+          const track = currentTrack()
+          const rate =
+            track && 'demo' in track
+              ? sampleRate
+              : analyser()?.context.sampleRate
+          return rate ? `${rate / 1000} kHz` : ''
+        }}
+      </span>
+    </div>
+    <div class="current-title" aria-live="polite" title={statusLine}>
+      {statusLine}
+    </div>
+  </section>
+)

@@ -1,469 +1,280 @@
-import type { GenericExt } from '@reatom/core'
 import {
   action,
   atom,
   computed,
   effect,
+  isAbort,
   onEvent,
   reatomEnum,
   withAbort,
   withAsync,
-  withChangeHook,
   withIndexedDb,
   withLocalStorage,
   wrap,
 } from '@reatom/core'
 
-import { ensureAudioGraph, resumeAudioGraph } from './audioGraph'
-import { pickMusicFolder, type PlaylistEntry } from './scanFolder'
-import { PLAYER_THEME_IDS } from './themes'
+import { createAudioGraph } from './audioGraph'
+import { demoTracks, renderDemo } from './demo'
+import {
+  type FolderTrack,
+  isAudioFileName,
+  pickMusicFolder,
+} from './scanFolder'
 
-export type { PlaylistEntry }
+type Track =
+  FolderTrack | (typeof demoTracks)[number] | { fileName: string; file: File }
 
-const idb: GenericExt = (target) =>
-  target.extend(withIndexedDb({ key: target.name, version: 1 }))
+function makeQueue(tracks: Track[], shuffle = false) {
+  const order = tracks.map((_, index) => index)
+  if (shuffle) {
+    for (let i = order.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1))
+      const previous = order[i]
+      order[i] = order[j]
+      order[j] = previous
+    }
+  }
+  return { tracks, order, shuffle, slot: tracks.length ? 0 : -1 }
+}
 
-export const folderLabel = atom('', 'folderLabel').extend(idb)
+type Queue = ReturnType<typeof makeQueue>
 
-export const playlist = atom<PlaylistEntry[]>([], 'playlist').extend(idb)
-
-export const playOrder = atom<number[]>([], 'playOrder').extend(idb)
-
-export const currentSlot = atom(-1, 'currentSlot').extend(idb)
-
-export const shuffleEnabled = atom(false, 'shuffleEnabled').extend(idb)
+const savedQueue = atom(makeQueue(demoTracks), 'savedQueue').extend(
+  withIndexedDb('winamp.queue'),
+)
+const fileQueue = atom<Queue | null>(null, 'fileQueue')
+export const queue = computed(() => fileQueue() ?? savedQueue(), 'queue')
+export const currentTrack = computed<Track | null>(() => {
+  const { tracks, order, slot } = queue()
+  return tracks[order[slot]] ?? null
+}, 'currentTrack')
 
 export const repeatMode = reatomEnum(
   ['none', 'all', 'one'],
   'repeatMode',
-).extend(idb)
-
-export const volume = atom(0.75, 'volume').extend(idb)
-
-export const playerTheme = reatomEnum(PLAYER_THEME_IDS, {
-  name: 'playerTheme',
-  initState: 'classic',
-}).extend(
-  withLocalStorage('playerTheme'),
-  withChangeHook((value) => {
-    if (value === 'classic') {
-      delete document.documentElement.dataset.playerTheme
-    } else {
-      document.documentElement.dataset.playerTheme = value
-    }
-  }),
+).extend(withLocalStorage('winamp.repeat'))
+export const volume = atom(0.75, 'volume').extend(
+  withLocalStorage('winamp.volume'),
 )
-
+const lastVolume = atom(0.75, 'lastVolume')
 export const isPlaying = atom(false, 'isPlaying')
+export const position = atom(0, 'position')
+export const message = atom('', 'message')
+const durations = atom(new Map<Track, number>(), 'durations')
 
-export const positionSec = atom(0, 'positionSec')
+export function trackDuration(track: Track | null) {
+  if (!track) return 0
+  return 'demo' in track ? track.duration : (durations().get(track) ?? 0)
+}
 
-export const durationSec = atom(0, 'durationSec')
-
-export const audioElementHost = atom<HTMLAudioElement | null>(
-  null,
-  'audioElementHost',
+export const duration = computed(
+  () => trackDuration(currentTrack()),
+  'duration',
 )
 
-export const currentObjectUrl = atom<string | null>(null, 'currentObjectUrl')
-
-export const lastAudibleVolume = atom(0.75, 'lastAudibleVolume')
-
-export const currentEntry = computed(() => {
-  const slot = currentSlot()
-  const order = playOrder()
-  const list = playlist()
-  if (slot < 0 || slot >= order.length || list.length === 0) {
-    return null
-  }
-  return list[order[slot]!] ?? null
-}, 'currentEntry')
-
-export const trackCount = computed(() => playOrder().length, 'trackCount')
-
-export const nowPlayingTitle = computed(() => {
-  return currentEntry()?.relativePath ?? 'Nothing queued'
-}, 'nowPlayingTitle')
-
-function folderPathLabel(relativePath: string) {
-  const lastSlash = relativePath.lastIndexOf('/')
-  if (lastSlash === -1) {
-    return 'Root folder'
-  }
-  return relativePath.slice(0, lastSlash).split('/').join(' / ')
+export function trackTitle(track: Track) {
+  return track.fileName.replace(/\.[a-z0-9]{2,5}$/i, '')
 }
 
-export const nowPlayingFileName = computed(() => {
-  return currentEntry()?.fileName ?? 'Nothing queued'
-}, 'nowPlayingFileName')
-
-export const nowPlayingContext = computed(() => {
-  const entry = currentEntry()
-  if (!entry) {
-    return 'Open a folder to turn local files into a playable queue.'
-  }
-  return folderPathLabel(entry.relativePath)
-}, 'nowPlayingContext')
-
-function shuffledIndices(length: number): number[] {
-  const indices = Array.from({ length }, (_, index) => index)
-  for (let i = indices.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1))
-    const tmp = indices[i]
-    indices[i] = indices[j]!
-    indices[j] = tmp!
-  }
-  return indices
+export function formatClock(seconds: number) {
+  const minutes = Math.floor(seconds / 60)
+  return [minutes, Math.floor(seconds % 60)]
+    .map((value) => String(value).padStart(2, '0'))
+    .join(':')
 }
 
-function revokeCurrentObjectUrl() {
-  const url = currentObjectUrl()
-  if (url) {
-    URL.revokeObjectURL(url)
-    currentObjectUrl.set(null)
-  }
-}
+let audio: HTMLAudioElement
+let graph: ReturnType<typeof createAudioGraph>
+let loaded: Track | null = null
 
-function clearMediaElementSource() {
-  const mediaElement = audioElementHost()
-  if (!mediaElement) {
-    return
+function releaseTrack() {
+  audio.pause()
+  if (audio.src) {
+    URL.revokeObjectURL(audio.src)
+    audio.removeAttribute('src')
+    audio.load()
   }
-  mediaElement.pause()
-  mediaElement.removeAttribute('src')
-  mediaElement.load()
-}
-
-function resetPlaybackState() {
-  revokeCurrentObjectUrl()
-  clearMediaElementSource()
+  loaded = null
+  position.set(0)
   isPlaying.set(false)
-  positionSec.set(0)
-  durationSec.set(0)
 }
 
-async function ensureFileReadAccess(handle: FileSystemFileHandle) {
-  const readMode = { mode: 'read' as const }
-  let allowed = (await handle.queryPermission(readMode)) === 'granted'
-  if (!allowed) {
-    allowed = (await handle.requestPermission(readMode)) === 'granted'
+async function readTrack(track: Track) {
+  if ('file' in track) return track.file
+  if ('demo' in track) return renderDemo(track.demo)
+  const { handle } = track
+  if (
+    (await handle.queryPermission()) !== 'granted' &&
+    (await handle.requestPermission()) !== 'granted'
+  ) {
+    throw new Error('Allow read access to play this track.')
   }
-  return allowed
+  return handle.getFile()
 }
 
-function handleTrackEnded() {
-  const el = audioElementHost()
-  const mode = repeatMode()
-  if (mode === 'one') {
-    if (el) {
-      el.currentTime = 0
-      void wrap(el.play())
+export const play = action(async () => {
+  const track = currentTrack()
+  if (!track) {
+    message.set('Use ADD to open files or a music folder')
+    return
+  }
+  message.set('')
+  try {
+    const resume = graph.resume()
+    if (loaded !== track) {
+      const [blob] = await wrap(Promise.all([readTrack(track), resume]))
+      if (currentTrack() !== track) return
+      audio.src = URL.createObjectURL(blob)
+      loaded = track
+      audio.currentTime = position()
+    } else {
+      await wrap(resume)
     }
-    return
+    await wrap(audio.play())
+  } catch (error) {
+    if (isAbort(error)) return
+    releaseTrack()
+    message.set('Unable to play this track. Check file access and format.')
   }
+}, 'play').extend(withAsync(), withAbort())
 
-  const order = playOrder()
-  const lastIndex = order.length - 1
-  const slot = currentSlot()
-  if (lastIndex < 0) {
-    return
-  }
-  if (slot < lastIndex) {
-    currentSlot.set(slot + 1)
-    void loadCurrentTrack()
-  } else if (mode === 'all') {
-    currentSlot.set(0)
-    void loadCurrentTrack()
-  } else {
-    isPlaying.set(false)
-  }
-}
-
-export const loadCurrentTrack = action(async () => {
-  const el = audioElementHost()
-  if (!el) {
-    return
-  }
-  const slot = currentSlot()
-  const order = playOrder()
-  const list = playlist()
-  if (slot < 0 || slot >= order.length) {
-    return
-  }
-  const entry = list[order[slot]!]
-  if (!entry) {
-    return
-  }
-  const canRead = await wrap(ensureFileReadAccess(entry.handle))
-  if (!canRead) {
-    resetPlaybackState()
-    return
-  }
-  revokeCurrentObjectUrl()
-  const file = await wrap(entry.handle.getFile())
-  const url = URL.createObjectURL(file)
-  currentObjectUrl.set(url)
-  positionSec.set(0)
-  durationSec.set(0)
-  el.src = url
-  await wrap(resumeAudioGraph())
-  await wrap(el.play())
-}, 'loadCurrentTrack').extend(withAsync(), withAbort())
-
-function applyScannedTracks(folderName: string, tracks: PlaylistEntry[]) {
-  folderLabel.set(folderName)
-  playlist.set(tracks)
-  const trackCount = tracks.length
-  if (trackCount === 0) {
-    playOrder.set([])
-    currentSlot.set(-1)
-    resetPlaybackState()
-    return
-  }
-  const order = shuffleEnabled()
-    ? shuffledIndices(trackCount)
-    : Array.from({ length: trackCount }, (_, index) => index)
-  playOrder.set(order)
-  currentSlot.set(0)
-  void loadCurrentTrack()
-}
-
-export const openFolder = action(async () => {
-  const picked = await wrap(pickMusicFolder())
-  if (!picked) {
-    return
-  }
-  applyScannedTracks(picked.name, picked.tracks)
-}, 'openFolder').extend(withAsync())
-
-export const clearQueue = action(() => {
-  folderLabel.set('')
-  playlist.set([])
-  playOrder.set([])
-  currentSlot.set(-1)
-  resetPlaybackState()
-}, 'clearQueue')
-
-// TODO remove (need withIndexedDb fix)
-effect(() => {
-  const list = playlist()
-  const order = playOrder()
-  let slot = currentSlot()
-  if (list.length === 0) {
-    if (order.length !== 0) {
-      playOrder.set([])
-    }
-    if (slot !== -1) {
-      currentSlot.set(-1)
-    }
-    resetPlaybackState()
-    return
-  }
-  const permutationOk =
-    order.length === list.length &&
-    order.every((idx: number) => idx >= 0 && idx < list.length) &&
-    new Set(order).size === order.length
-  if (!permutationOk) {
-    const rebuilt = shuffleEnabled()
-      ? shuffledIndices(list.length)
-      : Array.from({ length: list.length }, (_, index) => index)
-    playOrder.set(rebuilt)
-    slot = Math.min(Math.max(slot, 0), rebuilt.length - 1)
-    currentSlot.set(slot)
-    void loadCurrentTrack()
-    return
-  }
-  if (slot < 0 || slot >= order.length) {
-    currentSlot.set(0)
-    void loadCurrentTrack()
-  }
-}, 'reconcilePlaybackWithPlaylist')
-
-export const togglePlay = action(async () => {
-  const el = audioElementHost()
-  if (!el) {
-    return
-  }
-  if (!el.src) {
-    const slot = currentSlot()
-    const order = playOrder()
-    const list = playlist()
-    if (
-      list.length === 0 ||
-      order.length === 0 ||
-      slot < 0 ||
-      slot >= order.length
-    ) {
-      return
-    }
-    await loadCurrentTrack()
-    return
-  }
-  if (isPlaying()) {
-    el.pause()
-  } else {
-    await wrap(resumeAudioGraph())
-    await wrap(el.play())
-  }
-}, 'togglePlay')
-
-export const stopPlayback = action(() => {
-  const el = audioElementHost()
-  if (!el) {
-    return
-  }
-  el.pause()
-  el.currentTime = 0
+export const pause = action(() => {
+  play.abort()
+  audio.pause()
   isPlaying.set(false)
-  positionSec.set(0)
-}, 'stopPlayback')
+}, 'pause')
 
-export const nextTrack = action(() => {
-  const order = playOrder()
-  const lastIndex = order.length - 1
-  if (lastIndex < 0) {
-    return
-  }
-  const slot = currentSlot()
-  if (slot < lastIndex) {
-    currentSlot.set(slot + 1)
-  } else if (repeatMode() === 'all') {
-    currentSlot.set(0)
-  } else {
-    return
-  }
-  void loadCurrentTrack()
-}, 'nextTrack')
+export const stop = action(() => {
+  pause()
+  if (loaded) audio.currentTime = 0
+  position.set(0)
+}, 'stop')
 
-export const prevTrack = action(() => {
-  const el = audioElementHost()
-  const order = playOrder()
-  if (order.length === 0) {
-    return
-  }
-  if (el && el.currentTime > 3) {
-    el.currentTime = 0
-    positionSec.set(0)
-    return
-  }
-  const slot = currentSlot()
-  if (slot > 0) {
-    currentSlot.set(slot - 1)
-    void loadCurrentTrack()
-  } else if (repeatMode() === 'all') {
-    currentSlot.set(order.length - 1)
-    void loadCurrentTrack()
-  }
-}, 'prevTrack')
+export const seek = action((seconds: number) => {
+  position.set(Math.max(0, Math.min(duration(), seconds)))
+  if (loaded) audio.currentTime = position()
+}, 'seek')
 
-export const selectPlayOrderSlot = action(async (slot: number) => {
-  const order = playOrder()
-  if (slot < 0 || slot >= order.length) {
-    return
-  }
-  currentSlot.set(slot)
-  await loadCurrentTrack()
-}, 'selectPlayOrderSlot')
+function updateQueue(next: Queue) {
+  if (fileQueue()) fileQueue.set(next)
+  else savedQueue.set(next)
+}
+
+export const selectTrack = action((slot: number) => {
+  const state = queue()
+  if (slot < 0 || slot >= state.order.length) return
+  stop()
+  updateQueue({ ...state, slot })
+  void play()
+}, 'selectTrack')
+
+export const skip = action((direction: 1 | -1) => {
+  const { order, slot } = queue()
+  if (!order.length) return
+  if (direction === -1 && position() > 3) seek(0)
+  else selectTrack((slot + direction + order.length) % order.length)
+}, 'skip')
 
 export const toggleShuffle = action(() => {
-  const list = playlist()
-  const length = list.length
-  if (length === 0) {
-    return
-  }
-  const slot = currentSlot()
-  const order = playOrder()
-  const playingPlaylistIndex =
-    slot >= 0 && slot < order.length ? order[slot]! : 0
-  shuffleEnabled.set(!shuffleEnabled())
-  const nextOrder = shuffleEnabled()
-    ? shuffledIndices(length)
-    : Array.from({ length }, (_, index) => index)
-  playOrder.set(nextOrder)
-  const newSlot = nextOrder.indexOf(playingPlaylistIndex)
-  currentSlot.set(newSlot >= 0 ? newSlot : 0)
+  const { tracks, order, shuffle, slot } = queue()
+  const next = makeQueue(tracks, !shuffle)
+  next.slot = next.order.indexOf(order[slot])
+  updateQueue(next)
 }, 'toggleShuffle')
 
 export const cycleRepeat = action(() => {
-  const sequence = Object.values(repeatMode.enum)
-  const index = sequence.indexOf(repeatMode())
-  repeatMode.set(sequence[(index + 1) % sequence.length]!)
+  const modes = Object.values(repeatMode.enum)
+  repeatMode.set(modes[(modes.indexOf(repeatMode()) + 1) % modes.length])
 }, 'cycleRepeat')
 
 export const toggleMute = action(() => {
-  const currentVolume = volume()
-  if (currentVolume > 0) {
-    lastAudibleVolume.set(currentVolume)
+  if (volume()) {
+    lastVolume.set(volume())
     volume.set(0)
-    return
-  }
-  volume.set(lastAudibleVolume() || 0.75)
+  } else volume.set(lastVolume())
 }, 'toggleMute')
 
-export const seekToRatio = action((ratio: number) => {
-  const el = audioElementHost()
-  const duration = durationSec()
-  if (!el || !Number.isFinite(duration) || duration <= 0) {
-    return
-  }
-  const clamped = Math.min(1, Math.max(0, ratio))
-  el.currentTime = clamped * duration
-  positionSec.set(el.currentTime)
-}, 'seekToRatio')
-
-export function bindAudioElement(el: HTMLAudioElement | null) {
-  if (!el) {
-    revokeCurrentObjectUrl()
-    audioElementHost.set(null)
-    return
-  }
-
-  audioElementHost.set(el)
-  ensureAudioGraph(el)
-  el.volume = volume()
-
-  const unsubs = [
-    onEvent(el, 'timeupdate', () => {
-      positionSec.set(el.currentTime)
-    }),
-    onEvent(el, 'loadedmetadata', () => {
-      durationSec.set(Number.isFinite(el.duration) ? el.duration : 0)
-    }),
-    onEvent(el, 'ended', () => {
-      handleTrackEnded()
-    }),
-    onEvent(el, 'play', () => {
-      isPlaying.set(true)
-    }),
-    onEvent(el, 'pause', () => {
-      isPlaying.set(false)
-    }),
-  ]
-
-  return () => {
-    unsubs.forEach((unsub) => unsub())
-    revokeCurrentObjectUrl()
-    audioElementHost.set(null)
-  }
+function replaceQueue(tracks: Track[], temporary = false) {
+  stop()
+  message.set('')
+  durations.set(new Map())
+  const next = makeQueue(tracks, queue().shuffle)
+  fileQueue.set(temporary ? next : null)
+  if (!temporary) savedQueue.set(next)
 }
 
-effect(() => {
-  const level = volume()
-  const el = audioElementHost()
-  if (level > 0) {
-    lastAudibleVolume.set(level)
-  }
-  if (el) {
-    el.volume = level
-  }
-}, 'syncVolume')
+export const restoreDemos = action(() => {
+  openFolder.abort()
+  replaceQueue(demoTracks)
+}, 'restoreDemos')
+export const clearQueue = action(() => {
+  openFolder.abort()
+  replaceQueue([])
+}, 'clearQueue')
 
-export function formatClock(seconds: number): string {
-  if (!Number.isFinite(seconds) || seconds < 0) {
-    return '00:00'
+export const openFiles = action((files: FileList) => {
+  const tracks = Array.from(files)
+    .filter(
+      (file) => file.type.startsWith('audio/') || isAudioFileName(file.name),
+    )
+    .map((file) => ({ file, fileName: file.name }))
+  if (!tracks.length) {
+    message.set('No supported audio files found')
+    return
   }
-  const total = Math.floor(seconds)
-  const minutes = Math.floor(total / 60)
-  const secs = total % 60
-  return `${String(minutes).padStart(2, '0')}:${String(secs).padStart(2, '0')}`
+  openFolder.abort()
+  replaceQueue(tracks, true)
+  void play()
+}, 'openFiles')
+
+export const openFolder = action(async () => {
+  try {
+    const tracks = await wrap(pickMusicFolder())
+    if (!tracks) return
+    if (!tracks.length) {
+      message.set('No audio files found in this folder')
+      return
+    }
+    replaceQueue(tracks)
+    void play()
+  } catch (error) {
+    if (!isAbort(error)) message.set('Could not open this folder')
+  }
+}, 'openFolder').extend(withAsync(), withAbort())
+
+export function bindAudioElement(element: HTMLAudioElement) {
+  audio = element
+  graph = createAudioGraph(element)
+  const sync = effect(() => {
+    element.volume = volume()
+    const track = currentTrack()
+    if (loaded && loaded !== track) releaseTrack()
+  }, 'syncMedia')
+
+  const cleanup = [
+    onEvent(element, 'timeupdate', () => {
+      if (loaded) position.set(element.currentTime)
+    }),
+    onEvent(element, 'loadedmetadata', () => {
+      if (loaded && Number.isFinite(element.duration)) {
+        durations.set(new Map(durations()).set(loaded, element.duration))
+      }
+    }),
+    onEvent(element, 'play', () => isPlaying.set(true)),
+    onEvent(element, 'pause', () => isPlaying.set(false)),
+    onEvent(element, 'ended', () => {
+      const { slot, order } = queue()
+      if (repeatMode() === 'one') selectTrack(slot)
+      else if (slot < order.length - 1 || repeatMode() === 'all') skip(1)
+      else stop()
+    }),
+  ]
+  return () => {
+    play.abort()
+    openFolder.abort()
+    sync.unsubscribe()
+    cleanup.forEach((dispose) => dispose())
+    releaseTrack()
+    graph.dispose()
+  }
 }

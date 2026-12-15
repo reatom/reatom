@@ -1,118 +1,51 @@
-import { effect } from '@reatom/core'
+import { atom, effect } from '@reatom/core'
 
-import { eqEnabled, equalizerBands, getEqualizerGains } from './equalizer'
+import {
+  eqEnabled,
+  equalizerBands,
+  getEqualizerGains,
+  preamp,
+} from './equalizer'
 
-type AudioGraph = {
-  context: AudioContext
-  element: HTMLAudioElement
-  source: MediaElementAudioSourceNode
-  filters: BiquadFilterNode[]
-  output: GainNode
-}
+export const analyser = atom<AnalyserNode | null>(null, 'analyser')
 
-let audioGraph: AudioGraph | null = null
+export function createAudioGraph(element: HTMLAudioElement) {
+  const context = new AudioContext()
+  const source = context.createMediaElementSource(element)
+  const gain = context.createGain()
+  const meter = context.createAnalyser()
+  meter.fftSize = 4096
+  meter.smoothingTimeConstant = 0.78
+  analyser.set(meter)
 
-function createFilters(context: AudioContext) {
-  return equalizerBands.map((band) => {
+  const filters = equalizerBands.map((band) => {
     const filter = context.createBiquadFilter()
     filter.type = band.type
     filter.frequency.value = band.frequency
     filter.Q.value = band.q
-    filter.gain.value = 0
     return filter
   })
-}
 
-function connectFilters(
-  source: MediaElementAudioSourceNode,
-  filters: readonly BiquadFilterNode[],
-  output: GainNode,
-) {
-  let currentNode: AudioNode = source
+  let output: AudioNode = source
+  for (const filter of filters) output = output.connect(filter)
+  output.connect(gain).connect(meter).connect(context.destination)
 
-  for (const filter of filters) {
-    currentNode.connect(filter)
-    currentNode = filter
-  }
+  const sync = effect(() => {
+    const enabled = eqEnabled()
+    const gains = getEqualizerGains()
+    const time = context.currentTime
+    filters.forEach((filter, index) => {
+      filter.gain.setTargetAtTime(enabled ? gains[index] : 0, time, 0.015)
+    })
+    gain.gain.setTargetAtTime(enabled ? 10 ** (preamp() / 20) : 1, time, 0.015)
+  }, 'syncEqualizer')
 
-  currentNode.connect(output)
-  output.connect(source.context.destination)
-}
-
-function disconnectGraph(graph: AudioGraph) {
-  graph.source.disconnect()
-
-  for (const filter of graph.filters) {
-    filter.disconnect()
-  }
-
-  graph.output.disconnect()
-}
-
-function syncAudioGraph() {
-  if (!audioGraph) {
-    return
-  }
-
-  const gains = getEqualizerGains()
-  const enabled = eqEnabled()
-  const time = audioGraph.context.currentTime
-
-  audioGraph.filters.forEach((filter, index) => {
-    const nextGain = enabled ? (gains[index] ?? 0) : 0
-    filter.gain.cancelScheduledValues(time)
-    filter.gain.setValueAtTime(filter.gain.value, time)
-    filter.gain.linearRampToValueAtTime(nextGain, time + 0.04)
-  })
-}
-
-export function ensureAudioGraph(element: HTMLAudioElement) {
-  if (audioGraph?.element === element) {
-    syncAudioGraph()
-    return
-  }
-
-  const context = audioGraph?.context ?? new AudioContext()
-
-  if (audioGraph) {
-    disconnectGraph(audioGraph)
-  }
-
-  const source = context.createMediaElementSource(element)
-  const filters = createFilters(context)
-  const output = context.createGain()
-
-  connectFilters(source, filters, output)
-
-  audioGraph = {
-    context,
-    element,
-    source,
-    filters,
-    output,
-  }
-
-  syncAudioGraph()
-}
-
-export async function resumeAudioGraph() {
-  if (!audioGraph) {
-    return
-  }
-
-  if (audioGraph.context.state === 'running') {
-    return
-  }
-
-  try {
-    await audioGraph.context.resume()
-  } catch {
-    // ignore
+  return {
+    resume: () => context.resume(),
+    dispose() {
+      sync.unsubscribe()
+      analyser.set(null)
+      void context.close()
+    },
   }
 }
-
-effect(() => {
-  eqEnabled()
-  getEqualizerGains()
-  syncAudioGraph()
-}, 'syncAudioGraph')

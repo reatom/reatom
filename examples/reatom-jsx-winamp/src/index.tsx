@@ -1,7 +1,10 @@
-import './setup'
-
 import { mount } from '@reatom/jsx'
 
 import { App } from './App'
 
-mount(document.getElementById('app')!, <App />)
+const { unmount } = mount(document.getElementById('app')!, <App />)
+
+if (import.meta.hot) {
+  import.meta.hot.dispose(() => unmount())
+  import.meta.hot.accept()
+}
