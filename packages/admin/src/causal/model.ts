@@ -1,21 +1,23 @@
 import {
   action,
+  type Atom,
   atom,
   changesSince,
+  type Computed,
   computed,
   effect,
+  getListNext,
+  getListPrev,
   isAbort,
+  type ListPagination,
+  type LLNode,
   peek,
   reatomBoolean,
-  reatomFilter,
   reatomLinkedList,
-  reatomVirtual,
+  reatomListFilter,
+  reatomListVirtual,
   withListLoading,
   wrap,
-  type Atom,
-  type Computed,
-  type LLNode,
-  type ListPagination,
 } from '@reatom/core'
 
 import { barGeometry, type GanttTime } from '../gantt'
@@ -189,7 +191,7 @@ export function reatomCausalTimeline(
       return (!scope || scope(record)) && test(record)
     }
   }, `${name}.predicate`)
-  const visible = reatomFilter(ordered, prepared, `${name}.visible`)
+  const visible = reatomListFilter(ordered, prepared, `${name}.visible`)
   const rangeCache = atom(
     () => ({ version: -1, content: -1, value: null as GanttTime | null }),
     `${name}._range`,
@@ -219,12 +221,7 @@ export function reatomCausalTimeline(
         if (change.kind === 'insert') for (const row of change.nodes) take(row)
       }
     else
-      for (
-        let row = source.head;
-        row;
-        row = row[source.LL_NEXT] as LLNode<TimelineRow> | null
-      )
-        take(row)
+      for (let row = source.head; row; row = getListNext(source, row)) take(row)
     cache.version = source.version
     cache.content = revision
     return (cache.value = value)
@@ -250,11 +247,7 @@ export function reatomCausalTimeline(
           for (const row of change.nodes) value += Number(peek(row.synthetic))
       }
     else
-      for (
-        let row = source.head;
-        row;
-        row = row[source.LL_NEXT] as LLNode<TimelineRow> | null
-      )
+      for (let row = source.head; row; row = getListNext(source, row))
         value += Number(peek(row.synthetic))
     cache.version = source.version
     cache.content = revision
@@ -284,7 +277,7 @@ export function reatomCausalTimeline(
     () => (sections.logs() && !sections.time() ? 36 : CAUSAL_ROW_HEIGHT),
     `${name}.rowHeight`,
   )
-  const virtual = reatomVirtual(
+  const virtual = reatomListVirtual(
     visible,
     { itemSize: rowHeight, overscan: 6, stickToEnd: options.follow },
     `${name}.virtual`,
@@ -499,11 +492,7 @@ export function reatomCausalTimeline(
             }
           } else {
             const rebuilt: string[] = []
-            for (
-              let row = state.head;
-              row;
-              row = row[state.LL_NEXT] as LLNode<TimelineRow> | null
-            )
+            for (let row = state.head; row; row = getListNext(state, row))
               rebuilt.push(row.key)
             cache.keys = rebuilt
             canPatchBuses = false
@@ -557,11 +546,7 @@ export function reatomCausalTimeline(
       }
     }
     const keys: string[] = []
-    for (
-      let row = state.head;
-      row;
-      row = row[state.LL_NEXT] as LLNode<TimelineRow> | null
-    )
+    for (let row = state.head; row; row = getListNext(state, row))
       keys.push(row.key)
     const allVisible =
       state.size === raw.events.size && inScope.size === raw.events.size
@@ -791,11 +776,7 @@ export function reatomCausalTimeline(
       scope = new Set<string>()
     for (const [key, event] of raw.events)
       if (!inScope || inScope(event.record)) scope.add(key)
-    for (
-      let row = state.head;
-      row;
-      row = row[state.LL_NEXT] as LLNode<TimelineRow> | null
-    )
+    for (let row = state.head; row; row = getListNext(state, row))
       keys.push(row.key)
     const projected = projectCausalEdges(raw, new Set(keys), scope)
     return Object.assign(layoutCausalLanes(keys, projected.edges, previous), {
@@ -892,17 +873,30 @@ export function reatomCausalTimeline(
     options.select(row.record())
   }, `${name}.select`)
   const move = action(async (delta: number) => {
-    let rows = visible.array(),
-      selected = selectedRow(),
-      index = selected ? rows.indexOf(selected) : -1
-    if (!rows.length) return
+    const origin = selectedRow()
+    const forward = delta > 0
+    const step = forward ? getListNext : getListPrev
+    const walk = (row: LLNode<TimelineRow>, clamp: boolean) => {
+      const state = visible()
+      for (let i = 0; i < Math.abs(delta); i++) {
+        const neighbor = step(state, row)
+        if (!neighbor) return clamp ? row : null
+        row = neighbor
+      }
+      return row
+    }
+    const selected = origin && visible.has(origin)
+    let next = selected
+      ? walk(origin, false)
+      : forward
+        ? visible().head
+        : visible().tail
     if (
+      selected &&
+      !next &&
       loading &&
-      (!options.paginationActive || options.paginationActive()) &&
-      index >= 0 &&
-      (index + delta < 0 || index + delta >= rows.length)
+      (!options.paginationActive || options.paginationActive())
     ) {
-      const origin = selected
       try {
         await wrap(delta < 0 ? loading.before() : loading.after())
       } catch (error) {
@@ -914,24 +908,12 @@ export function reatomCausalTimeline(
           return
         throw error
       }
-      if (selectedRow() !== origin) return
-      rows = visible.array()
-      if (!rows.length || !origin) return
-      index = rows.indexOf(origin)
-      if (index < 0) return
+      if (selectedRow() !== origin || !visible.has(origin)) return
     }
-    const next =
-      rows[
-        Math.max(
-          0,
-          Math.min(
-            rows.length - 1,
-            index < 0 ? (delta > 0 ? 0 : rows.length - 1) : index + delta,
-          ),
-        )
-      ]!
+    if (!next && selected) next = walk(origin, true)
+    if (!next) return
     select(next)
-    virtual.scrollToIndex(rows.indexOf(next), 'nearest')
+    virtual.scrollToItem(next, 'nearest')
   }, `${name}.move`)
   const zoom = action((factor: number, anchor?: number) => {
     const time = visibleTime()
@@ -997,7 +979,11 @@ export function reatomCausalTimeline(
       state.byKey.clear()
       state.handles.clear()
       state.logs.clear()
-      for (let record = source.head; record; record = record[source.LL_NEXT])
+      for (
+        let record = source.head;
+        record;
+        record = getListNext(source, record)
+      )
         records.push(record)
       if (!reset) {
         const ids = new Set(records.map((record) => record.id))
@@ -1234,16 +1220,18 @@ export function reatomCausalTimeline(
       }
       const next = buildCausalGraph(events)
       const wanted = next.order.map((key) => byKey.get(key)!)
-      const wantedSet = new Set(wanted),
-        previous = ordered.array(),
-        present = new Set(previous)
-      ordered.removeMany(previous.filter((row) => !wantedSet.has(row)))
+      const wantedSet = new Set(wanted)
+      const previous = ordered()
+      const removed: LLNode<TimelineRow>[] = []
+      for (let row = previous.head; row; row = getListNext(previous, row))
+        if (!wantedSet.has(row)) removed.push(row)
+      if (removed.length) ordered.removeMany(removed)
       let after: LLNode<TimelineRow> | null = null
       let edits = 0
       for (let i = 0; i < wanted.length;) {
         const row = wanted[i]!
         const current: LLNode<TimelineRow> | null = after
-          ? after[ordered.LL_NEXT]
+          ? getListNext(ordered, after)
           : ordered().head
         if (current === row) {
           after = row
@@ -1257,17 +1245,16 @@ export function reatomCausalTimeline(
           ordered.insertMany(wanted, null)
           break
         }
-        if (present.has(row)) {
+        if (ordered.has(row)) {
           ordered.move(row, after)
           after = row
           i++
           continue
         }
         const run: LLNode<TimelineRow>[] = []
-        while (i < wanted.length && !present.has(wanted[i]!)) {
+        while (i < wanted.length && !ordered.has(wanted[i]!)) {
           const node = wanted[i++]!
           run.push(node)
-          present.add(node)
         }
         ordered.insertMany(run, after)
         after = run.at(-1) ?? after

@@ -13,7 +13,7 @@ import {
   computed,
   isLinkedListAtom,
   named,
-  reatomVirtual,
+  reatomListVirtual,
 } from '@reatom/core'
 
 /**
@@ -60,8 +60,8 @@ export interface GanttOptions<Node, Key = Node> {
   /** Initial mode. Defaults to `waterfall`. */
   mode?: GanttMode
   /**
-   * Row virtualization, see `reatomVirtual`. Defaults to `{ itemSize: 1 }`, so
-   * scroll offsets and the viewport size count rows.
+   * Row virtualization, see `reatomListVirtual`. Defaults to `{ itemSize: 1 }`,
+   * so scroll offsets and the viewport size count rows.
    */
   virtual?: VirtualOptions<Node>
 }
@@ -181,11 +181,11 @@ export const barGeometry = (
 
 /**
  * Headless Gantt model over a sequence of timed nodes: a row sequence (span
- * tree or flat log), a virtualized row window through `reatomVirtual`, a time
- * axis, and selection.
+ * tree or flat log), a virtualized row window through `reatomListVirtual`, a
+ * time axis, and selection.
  *
  * @remarks
- *   The source is a `reatomLinkedList`, a `reatomMap` list, or any atom of an
+ *   The source is a `reatomLinkedList`, a `reatomListMap` list, or any atom of an
  *   array, for example a computed of filtered records. Gantt keeps no copy of
  *   the nodes: `rows` and `virtual.items` hold the same objects. Without `key`,
  *   the expand set and the selection use node identity, and a selected node
@@ -218,7 +218,7 @@ export const barGeometry = (
  *   )
  *
  *   const unbind = gantt.virtual.bindScroller(scrollerElement)
- *   const rowElements = gantt.virtual.reatomMap((row) => {
+ *   const rowElements = reatomListMap(gantt.virtual, (row) => {
  *     const bar = gantt.bar(row)
  *     return renderRow(row, gantt.depth(row), bar && bar.left * trackWidth)
  *   })
@@ -336,7 +336,7 @@ export function reatomGantt<Node, Key = Node>(
 
   const rows = computed(() => layout().rows, `${name}.rows`)
 
-  const virtual = reatomVirtual(
+  const virtual = reatomListVirtual(
     rows,
     options.virtual ?? { itemSize: 1 },
     `${name}.virtual`,

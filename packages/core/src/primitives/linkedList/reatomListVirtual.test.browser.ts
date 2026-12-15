@@ -5,7 +5,7 @@ import { atom, notify } from '../../core'
 import { effect, take, wrap } from '../../methods'
 import { rAF } from '../../web/rAF'
 import { reatomIndexPagination } from '../pagination/index'
-import { reatomVirtual } from './reatomVirtual'
+import { reatomListVirtual } from './reatomListVirtual'
 
 const ROW = 20
 
@@ -23,7 +23,7 @@ const mountList = (
     Array.from({ length: count }, (_, id) => ({ id })),
     'browserRows',
   )
-  const virtual = reatomVirtual(
+  const virtual = reatomListVirtual(
     rows,
     { itemSize: rowHeight, overscan: 2, stickToEnd: following, paging },
     'browserVirtual',

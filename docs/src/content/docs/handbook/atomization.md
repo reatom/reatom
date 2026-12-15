@@ -142,12 +142,12 @@ deatomize(user)
 
 ### Linked lists
 
-[`reatomLinkedList`](/reference/primitives#reatomlinkedlist) stores ordered data in a linked structure, not a plain array. The atom state is a `LinkedList` object with `head`, `tail`, `size`, and internal links — so `list()` is not what you send to an API or validate with a schema.
+[`reatomLinkedList`](/reference/primitives#reatomlinkedlist) stores ordered objects or functions. Read `list().head`, `list().tail`, and `list().size` for the endpoints and count. Walk the nodes with `getListNext(list, node)` or `getListPrev(list, node)`. Both return `null` at the boundary.
 
-For ordered nodes in UI code, use `list.array()`. For a plain serializable snapshot, use `deatomize(list)`:
+Use `reatomListMap(list, render)` to keep each row's identity in Reatom JSX. Use `list.array()` when an API needs an array of live nodes, and `deatomize(list)` for a plain snapshot.
 
 ```ts
-import { atom, deatomize, reatomLinkedList } from '@reatom/core'
+import { atom, deatomize, getListNext, reatomLinkedList } from '@reatom/core'
 
 const uploads = reatomLinkedList(
   (fileName: string) => ({
@@ -157,11 +157,11 @@ const uploads = reatomLinkedList(
   'uploads',
 )
 
-uploads.create('cover.png')
+const cover = uploads.create('cover.png')
 uploads.create('hero.png')
 
-uploads().size // linked list metadata
-uploads.array() // ordered nodes with reactive fields
+uploads().size // 2
+getListNext(uploads, cover)?.fileName // 'hero.png'
 
 deatomize(uploads)
 // [
@@ -173,6 +173,36 @@ deatomize(uploads)
 When list nodes are atoms themselves, `JSON.stringify(list)` also works because each node serializes through its own `toJSON`. For object nodes with nested atoms, prefer `deatomize(list)` to unwrap everything.
 
 Linked lists also define `fromJSON` for restoring from an array snapshot. That is used automatically by [`withPersist`](/handbook/persist#json-protocol-tojson--fromjson).
+
+### Reactive totals
+
+Use `reatomListReduce` to sum a value that depends on each item's own atoms. For a basket, store prices in integer cents and make the quantity reactive.
+
+```ts
+import { atom, reatomLinkedList, reatomListReduce } from '@reatom/core'
+
+const basket = reatomLinkedList((priceInCents: number) => ({
+  priceInCents,
+  quantity: atom(1),
+}))
+
+const total = reatomListReduce(
+  basket,
+  (item) => item.priceInCents * item.quantity(),
+)
+
+const tea = basket.create(250)
+basket.create(400)
+total() // 650
+tea.quantity.set(3)
+total() // 1150
+basket.remove(tea)
+total() // 400
+```
+
+When the quantity changes, only the tea's callback reruns. The total drops the saved 250 cents and adds 750. Removing the tea drops its contribution and stops tracking its quantity. Moving or swapping items leaves the total unchanged.
+
+After a quantity edit, the aggregate checks the cached contributions in one pass. For a custom order-independent aggregate, pass `{ initial, add, remove }` as the third argument. Both functions receive the current accumulator and one contribution. Return a new accumulator when it changes, and make `remove` undo `add`.
 
 ## Reasonability
 

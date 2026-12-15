@@ -1,41 +1,40 @@
 import type { Computed } from '../../core'
-import { computed, isAtom, named } from '../../core'
+import { atom, computed, isAtom, named } from '../../core'
 import { withDisconnectHook } from '../../extensions'
+import { peek } from '../../methods/peek'
 import {
   attachList,
   changesSince,
+  clearLL,
   containsLL,
   createLinks,
   deriveList,
+  getListNext,
+  getListPrev,
   placeChain,
   reconcileLL,
   recordLL,
-  toArray,
 } from './linkedList'
-import type {
-  LLNode,
-  LL_PREV,
-  LinkedList,
-  LinkedListSource,
-} from './reatomLinkedList'
-import { peek } from '../../methods/peek'
+import type { LinkedList, LinkedListSource, LLNode } from './reatomLinkedList'
 
 /**
  * A plain predicate is static. A computed predicate tracks configuration and
  * returns a new predicate to invalidate membership. Row evaluation is
  * untracked.
  */
-export const reatomFilter = <Node extends LLNode>(
+export const reatomListFilter = <Node extends LLNode>(
   source: LinkedListSource<Node>,
   predicate: ((node: Node) => boolean) | Computed<(node: Node) => boolean>,
-  filterName: string = named(`${source.name}.reatomFilter`),
+  filterName: string = named(`${source.name}.reatomListFilter`),
 ): LinkedListSource<Node> => {
   const links = createLinks('filter ')
+  const revision = atom(0, `${filterName}.revision`)
   type Value = LinkedList<Node> & {
     sourceVersion: number
     predicate: (node: Node) => boolean
   }
   const target = computed((previous?: Value): Value => {
+    revision()
     const input = source()
     const test = isAtom(predicate) ? predicate() : predicate
     if (
@@ -50,20 +49,37 @@ export const reatomFilter = <Node extends LLNode>(
     return deriveList(links, previous, bookkeeping, (state) => {
       const isVisible = (node: Node) => containsLL(state, node)
       const isPassed = (node: Node) => peek(test, node)
+      const collect = () => {
+        const nodes: Node[] = []
+        for (let node = input.head; node; node = getListNext(input, node))
+          if (isPassed(node)) nodes.push(node)
+        return nodes
+      }
       const changes =
         previous?.predicate === test &&
         changesSince(previous.sourceVersion, input)
       if (!changes) {
-        return reconcileLL(state, (toArray(input) as Node[]).filter(isPassed))
+        return reconcileLL(state, collect())
       }
       if (changes.some((change) => change.kind === 'clear')) {
-        const nodes = input.size
-          ? (toArray(input) as Node[]).filter(isPassed)
-          : []
+        const nodes = input.size ? collect() : []
         if (state.size) recordLL(state, { kind: 'clear' })
         if (nodes.length)
           recordLL(state, { kind: 'insert', nodes, after: null })
         return
+      }
+      if (changes.length === 1 && changes[0]!.kind === 'insert') {
+        const { nodes } = changes[0]!
+        if (nodes[nodes.length - 1] === input.tail) {
+          const visible = nodes.filter(isPassed)
+          if (visible.length)
+            recordLL(state, {
+              kind: 'insert',
+              nodes: visible,
+              after: state.tail,
+            })
+          return
+        }
       }
       if (changes.length === 1 && changes[0]!.kind === 'swap') {
         const swap = changes[0]!
@@ -137,16 +153,15 @@ export const reatomFilter = <Node extends LLNode>(
       }
 
       if (removed.size) recordLL(state, { kind: 'remove', nodes: [...removed] })
-      const inputPrev: LL_PREV = input.LL_PREV
       const pending = [...toPlace]
       for (let p = pending.length - 1; p >= 0; p--) {
         const start = pending[p]!
         if (!toPlace.has(start)) continue
         const chain: Node[] = [start]
-        let cursor = start[inputPrev] as Node | null
+        let cursor = getListPrev(input, start)
         while (cursor && (!isVisible(cursor) || toPlace.has(cursor))) {
           if (toPlace.has(cursor)) chain.push(cursor)
-          cursor = cursor[inputPrev] as Node | null
+          cursor = getListPrev(input, cursor)
         }
         chain.reverse()
         for (const node of chain) toPlace.delete(node)
@@ -154,22 +169,15 @@ export const reatomFilter = <Node extends LLNode>(
       }
     })
   }, filterName)
-  const list: LinkedListSource<Node> = attachList(target, links)
+  const list: LinkedListSource<Node> = attachList(target)
   list.extend(
     withDisconnectHook((filter) => {
       const state = peek(filter) as undefined | Value
       if (!state?.head) return
-      let node: null | LLNode = state.head
-      state.head = null
-      state.tail = null
-      state.size = 0
+      clearLL(state)
       state.sourceVersion = -1
-      while (node) {
-        const next: null | LLNode = node[state.LL_NEXT]
-        node[state.LL_PREV] = null
-        node[state.LL_NEXT] = null
-        node = next
-      }
+      // The next read must rebuild even when the source has stayed quiet.
+      revision.set((value) => value + 1)
     }),
   )
   return list

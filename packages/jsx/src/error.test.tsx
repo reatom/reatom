@@ -5,6 +5,7 @@ import {
   computed,
   context,
   reatomLinkedList,
+  reatomListMap,
   sleep,
   withInit,
   wrap,
@@ -569,7 +570,7 @@ test('ErrorBoundary walks a linked list child instead of calling it', () =>
   context.start(async () => {
     const list = reatomLinkedList((value: string) => ({ value }), 'list')
     list.create('a')
-    const rows = list.reatomMap((row) => <p>{row.value}</p>, 'rows')
+    const rows = reatomListMap(list, (row) => <p>{row.value}</p>, 'rows')
 
     const host = (
       <div>

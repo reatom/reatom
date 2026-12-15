@@ -1,21 +1,30 @@
 import type { Action, Atom, AtomLike, Computed } from '../../core'
-import { action, atom, computed, isAtom, named, ReatomError, top } from '../../core'
+import {
+  action,
+  atom,
+  computed,
+  isAtom,
+  named,
+  ReatomError,
+  top,
+} from '../../core'
 import { wrap } from '../../methods'
-import type { Rec, Unsubscribe } from '../../utils'
+import type { Unsubscribe } from '../../utils'
 import type { PageNavigation } from '../pagination/index'
 import {
   changesSince,
   containsLL,
+  getListNext,
+  getListPrev,
   isSameItems,
   isWeak,
   linkedListCursorShift,
-  reatomArrayLinkedList,
   sliceLinkedListWindow,
   walkLinkedListIndex,
 } from './linkedList'
 import type { LinkedList, LinkedListSource, LLNode } from './reatomLinkedList'
 import { isLinkedListAtom } from './reatomLinkedList'
-import type { ViewAtom, ViewState } from './reatomView'
+import type { ViewAtom, ViewState } from './reatomListView'
 
 export type VirtualAlign = 'start' | 'center' | 'end' | 'nearest'
 
@@ -54,10 +63,6 @@ export interface VirtualAtom<Item> extends ViewAtom<Item> {
   scrollToItem: Action<[item: Item, align?: VirtualAlign], void>
   captureAnchor: () => VirtualAnchor<Item> | null
   restoreAnchor: Action<[anchor: VirtualAnchor<Item>], void>
-  reatomMap: <T extends Rec>(
-    render: (item: Item) => T,
-    name?: string,
-  ) => LinkedListSource<LLNode<T>>
   /** Disable viewport observation when the host measures its own insets. */
   bindScroller: (
     scroller: HTMLElement,
@@ -133,17 +138,17 @@ const resolveArrayAnchor = (prev: CoreState, arr: ReadonlyArray<unknown>) => {
  * Virtualized rendering state over a sequence driven by scroll geometry,
  * cursor-based incremental windowing, and built-in identity scroll anchoring.
  */
-export function reatomVirtual<Node extends LLNode>(
+export function reatomListVirtual<Node extends LLNode>(
   source: LinkedListSource<Node>,
   options: VirtualOptions<Node>,
   name?: string,
 ): VirtualAtom<Node>
-export function reatomVirtual<Item>(
+export function reatomListVirtual<Item>(
   source: Computed<ReadonlyArray<Item>>,
   options: VirtualOptions<Item>,
   name?: string,
 ): VirtualAtom<Item>
-export function reatomVirtual(
+export function reatomListVirtual(
   source: LinkedListSource | Computed<ReadonlyArray<unknown>>,
   options: VirtualOptions<unknown>,
   name: string = named(`${source.name}.virtual`),
@@ -195,7 +200,11 @@ export function reatomVirtual(
     let start = 0
     if (isLL) {
       const list = src as LinkedList
-      for (let node = list.head, i = 0; node; node = node[list.LL_NEXT], i++) {
+      for (
+        let node = list.head, i = 0;
+        node;
+        node = getListNext(list, node), i++
+      ) {
         const size = sizeAt(node, i)
         if (match(node, i, start, size)) return { index: i, start, size }
         start += size
@@ -541,7 +550,7 @@ export function reatomVirtual(
     const itemAt = (cur: null | LLNode, i: number) => (list ? cur : array![i])
     const stepBack = () => {
       index--
-      if (list) node = node ? node[list.LL_PREV]! : list.tail!
+      if (list) node = node ? getListPrev(list, node)! : list.tail!
       pos -= sizeAt(itemAt(node, index), index)
     }
 
@@ -552,7 +561,7 @@ export function reatomVirtual(
       if (pos + size > nextScroll) break
       pos += size
       index++
-      if (list) node = node![list.LL_NEXT]
+      if (list) node = getListNext(list, node!)
     }
 
     const [visIndex, visPos, visNode] = [index, pos, node]
@@ -570,7 +579,7 @@ export function reatomVirtual(
       windowSizes.push(size)
       windowSize += size
       curPos += size
-      if (list) node = node![list.LL_NEXT]
+      if (list) node = getListNext(list, node!)
       index++
     }
     while (index < visIndex) pushItem()
@@ -786,11 +795,6 @@ export function reatomVirtual(
     jumpTo(loc.start + clampAnchor(anchor.offset, loc.size), state.totalSize, loc.index)
   }, `${name}.restoreAnchor`)
 
-  const reatomMap = <T extends Rec>(
-    render: (item: unknown) => T,
-    mapName: string = named(`${name}.reatomMap`),
-  ) => reatomArrayLinkedList(items, render, mapName)
-
   const bindScroller: VirtualAtom<unknown>['bindScroller'] = (
     scroller,
     { observeViewport = true } = {},
@@ -901,7 +905,6 @@ export function reatomVirtual(
     scrollToItem,
     captureAnchor,
     restoreAnchor,
-    reatomMap,
     bindScroller,
   })) as VirtualAtom<unknown>
 }

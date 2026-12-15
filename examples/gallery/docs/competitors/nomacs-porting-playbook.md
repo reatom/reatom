@@ -1321,7 +1321,7 @@ Tracing `vacation.jpg` illustrates how nomacs concepts map to gallery code witho
 9. **`fullImageUrl`** uses `createObjectURL` on full blob (not EXIF thumb).
 10. **`fullImage`** decodes; applies `image-orientation: from-image` because bake was only for thumb.
 11. **Info panel** `buildCameraHudRows` shows `f/2.8`, `1/500 sec`, flash label from `FLASH_MODES` map.
-12. **Navigate right** `navigateLightbox(1)` walks `LL_NEXT` until `visible()` true.
+12. **Navigate right** `navigateLightbox(1)` uses `findVisibleNeighbor` to select the next visible image.
 13. **Close** `closeLightbox`; user toggles favorite → `favorite` atom persists to localStorage.
 14. **Leave folder** `resetGallery` calls `dispose()` on each model → revokes blob URLs.
 

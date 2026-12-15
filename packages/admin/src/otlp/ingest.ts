@@ -4,6 +4,7 @@ import {
   computed,
   reatomBoolean,
   reatomLinkedList,
+  toArray,
 } from '@reatom/core'
 
 import { stringifyJson } from '../serialize'
@@ -212,7 +213,7 @@ export function reatomOtlpStore(options: OtlpStoreOptions) {
   )
   const records = computed(() => {
     contentChanges()
-    return recordList.array().slice()
+    return toArray(recordList())
   }, `${PREFIX}.records`)
   const spanRecords = atom(
     () => new Map<string, AdminRecord[]>(),

@@ -1,5 +1,6 @@
+import { reatomListMap } from '@reatom/core'
+
 import { Button } from '../design-system'
-import { reatomList } from '../shared/reatomList'
 import {
   exifColumnNames,
   hiddenExifColumns,
@@ -8,6 +9,7 @@ import {
   toggleExifColumn,
   visibleExifColumnNames,
 } from '../model'
+import { reatomList } from '../shared/reatomList'
 
 export const ImageTableFilters = () => {
   const columns = reatomList(exifColumnNames, 'gallery.columnFilters')
@@ -68,7 +70,7 @@ export const ImageTableFilters = () => {
         >
           No EXIF columns found yet
         </span>
-        {columns.reatomMap(({ value: columnName }) => (
+        {reatomListMap(columns, ({ value: columnName }) => (
           <label
             css={`
               display: inline-flex;

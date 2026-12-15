@@ -2,14 +2,20 @@ import { describe, expect, subscribe, test, vi } from 'test'
 
 import type { Atom } from '../../core'
 import { atom, computed, context, notify } from '../../core'
-import { deatomize, reatomFilter, reatomReduce, wrap } from '../../methods'
+import { deatomize, wrap } from '../../methods'
 import { sleep } from '../../utils'
-import { getLinkedListOrder, reatomArrayLinkedList } from './linkedList'
+import { getLinkedListOrder } from './compareListNodes'
 import {
   changesSince,
+  compareListNodes,
+  getListNext,
+  getListPrev,
   reatomLinkedList,
-  reatomView,
-  reatomVirtual,
+  reatomListFilter,
+  reatomListMap,
+  reatomListReduce,
+  reatomListView,
+  reatomListVirtual,
   toArray,
 } from './index'
 
@@ -33,6 +39,44 @@ describe('linked list derivations', () => {
     expect(ids(list.array())).toEqual([2, 3, 1, 5, 6, 4])
   })
 
+  test('moveMany only writes the boundaries in root and mapped lists', () => {
+    const list = reatomLinkedList((id: number) => ({ id }))
+    const [a, b, c, d, e] = list.createMany([[1], [2], [3], [4], [5]])
+    const mapped = reatomListMap(list, (row) => ({ id: row.id }))
+    const middle = mapped.array()[2]!
+    Object.freeze(c!)
+    Object.freeze(middle)
+    list.moveMany([b!, c!, d!], e!)
+    expect(ids(mapped.array())).toEqual([1, 5, 2, 3, 4])
+    list.moveMany([b!, c!, d!], null)
+    expect(ids(mapped.array())).toEqual([2, 3, 4, 1, 5])
+    expect(getListNext(list, d!)).toBe(a)
+    expect(getListPrev(mapped, middle)?.id).toBe(2)
+    expect(getListNext(mapped, middle)?.id).toBe(4)
+    expect(list()).not.toHaveProperty('LL_NEXT')
+  })
+
+  for (const method of ['createMany', 'insertMany'] as const) {
+    test(
+      method + ' validates before linking and isolates the returned array',
+      () => {
+        const list = reatomLinkedList((row: { id: number }) => row)
+        const first = list.create({ id: 1 })
+        const mapped = reatomListMap(list, (row) => ({ id: row.id }))
+        mapped()
+        const insert = (rows: { id: number }[]) =>
+          method === 'createMany'
+            ? list.createMany(rows.map((row) => [row]))
+            : list.insertMany(rows, first)
+        const row = { id: 2 }
+        expect(() => insert([row, row])).toThrow('already')
+        expect(getListNext(list, first)).toBeNull()
+        insert([row, { id: 3 }]).reverse()
+        expect(ids(mapped.array())).toEqual([1, 2, 3])
+      },
+    )
+  }
+
   test('moveMany copies a single-node run so mutating the input is ignored', () => {
     const list = reatomLinkedList((id: number) => ({ id }), 'moveManyCopy')
     const [a, b, c] = list.createMany([[1], [2], [3]])
@@ -46,17 +90,19 @@ describe('linked list derivations', () => {
   test('unsubscribing a filter unlinks its chain so source can drop removed nodes', async () => {
     const list = reatomLinkedList((id: number) => ({ id }), 'filterLeak.source')
     const [a, b, c] = list.createMany([[1], [2], [3]])
-    const visible = reatomFilter(list, () => true, 'filterLeak.visible')
+    const visible = reatomListFilter(list, () => true, 'filterLeak.visible')
     const watch = subscribe(visible)
     await wrap(sleep())
-    expect(a![visible.LL_NEXT]).toBe(b)
+    expect(getListNext(visible, a!)).toBe(b)
+    const detached = visible()
     watch.unsubscribe()
     await wrap(sleep())
-    expect(a![visible.LL_NEXT]).toBeNull()
-    expect(b![visible.LL_PREV]).toBeNull()
-    expect(b![visible.LL_NEXT]).toBeNull()
+    expect(getListNext(detached, a!)).toBeNull()
+    expect(getListPrev(detached, b!)).toBeNull()
+    expect(getListNext(detached, b!)).toBeNull()
+    expect(ids(visible.array())).toEqual([1, 2, 3])
     list.remove(b!)
-    expect(a![list.LL_NEXT]).toBe(c)
+    expect(getListNext(list, a!)).toBe(c)
     expect(ids(visible.array())).toEqual([1, 3])
   })
 
@@ -69,8 +115,8 @@ describe('linked list derivations', () => {
       id: row.id,
       open: atom(false, `row#${row.id}.open`),
     }))
-    const state = list.reatomMap(allocate, 'state')
-    const visible = reatomFilter(
+    const state = reatomListMap(list, allocate, 'state')
+    const visible = reatomListFilter(
       state,
       computed(() => {
         const min = minimum()
@@ -82,8 +128,12 @@ describe('linked list derivations', () => {
     const render = vi.fn((row: { id: number; open: Atom<boolean> }) => ({
       row,
     }))
-    const rendered = visible.reatomMap(render, 'rendered')
-    const final = reatomFilter(rendered, (view) => view.row.id % 2 === 1, 'odd')
+    const rendered = reatomListMap(visible, render, 'rendered')
+    const final = reatomListFilter(
+      rendered,
+      (view) => view.row.id % 2 === 1,
+      'odd',
+    )
     const keep = subscribe(final.array)
     const first = final.array()[0]!
     first.row.open.set(true)
@@ -104,7 +154,7 @@ describe('linked list derivations', () => {
     const source = reatomLinkedList((id: number) => ({ id }))
     const [one] = source.createMany([[1], [2]])
     let isBroken = false
-    const mapped = source.reatomMap((row) => {
+    const mapped = reatomListMap(source, (row) => {
       if (isBroken && row.id === 3) throw new Error('broken')
       return { id: row.id }
     })
@@ -126,7 +176,7 @@ describe('linked list derivations', () => {
     const list = reatomLinkedList((id: number) => ({ id }), 'lazy')
     const [a, b] = list.createMany([[1], [2]])
     const create = vi.fn((row: { id: number }) => ({ id: row.id }))
-    const mapped = list.reatomMap(create, 'lazy.map')
+    const mapped = reatomListMap(list, create, 'lazy.map')
     const original = mapped.array()
     list.remove(a!)
     list.create(3)
@@ -136,63 +186,118 @@ describe('linked list derivations', () => {
     expect(create).toHaveBeenCalledTimes(3)
   })
 
-  test('pure reduction replays a commit and rebuilds after missed versions', () => {
-    const list = reatomLinkedList((id: number) => ({ id }), 'reduce')
-    const total = (rows: readonly { id: number }[]) =>
-      rows.reduce((n, row) => n + row.id, 0)
-    const apply = vi.fn((sum: number, change: any) => {
-      if (change.kind === 'insert') return sum + total(change.nodes)
-      if (change.kind === 'remove') return sum - total(change.nodes)
-      return sum
-    })
-    const rebuild = vi.fn(
-      (_previous: number | undefined, state: ReturnType<typeof list>) =>
-        toArray(state).reduce((n, row) => n + row.id, 0),
+  test('basket updates replace only the changed line and unsubscribe removed items', () => {
+    const basket = reatomLinkedList((price: number, quantity: number) => ({
+      price: atom(price),
+      quantity: atom(quantity),
+    }))
+    const [a, b, c] = basket.createMany([
+      [200, 1],
+      [300, 2],
+      [400, 1],
+    ])
+    const line = vi.fn(
+      (row: NonNullable<typeof a>) => row.price() * row.quantity(),
     )
-    const sum = reatomReduce(list, { init: () => 0, apply, rebuild }, 'sum')
-    const watch = subscribe(sum)
-    list.create(2)
+    const total = reatomListReduce(basket, line)
+    const watch = subscribe(total)
+    expect(total()).toBe(1200)
+    expect(line).toHaveBeenCalledTimes(3)
+    line.mockClear()
+    a!.quantity.set(3)
     notify()
-    const old = sum()
+    expect(total()).toBe(1600)
+    expect(line.mock.calls).toEqual([[a]])
+    line.mockClear()
+    basket.moveMany([a!, b!], c!)
+    basket.swap(c!, a!)
+    expect(total()).toBe(1600)
+    expect(line).not.toHaveBeenCalled()
+    basket.remove(a!)
+    notify()
+    a!.price.set(999)
+    notify()
+    expect(line).not.toHaveBeenCalled()
+    expect(total()).toBe(1000)
+    b!.quantity.set(0)
+    c!.price.set(500)
+    expect(total()).toBe(500)
+    basket.clear()
+    expect(total()).toBe(0)
+    watch.unsubscribe()
+  })
+
+  test('a sum recovers when a non-finite value changes or leaves', () => {
+    const list = reatomLinkedList((value: number) => ({ value: atom(value) }))
+    const [a, b] = list.createMany([[5], [NaN]])
+    const total = reatomListReduce(list, (row) => row.value())
+    expect(total()).toBeNaN()
+    b!.value.set(3)
+    expect(total()).toBe(8)
+    a!.value.set(Infinity)
+    expect(total()).toBe(Infinity)
+    list.remove(a!)
+    expect(total()).toBe(3)
+  })
+
+  test('cleanup sees the saved value before replacement, including skipped edits', () => {
+    const list = reatomLinkedList((n: number) => ({ value: atom(n) }))
+    const log: string[] = []
+    const total = reatomListReduce(list, (row) => row.value(), {
+      initial: 0,
+      add: (sum, n) => {
+        log.push('+' + n)
+        return sum + n
+      },
+      remove: (sum, n) => {
+        log.push('-' + n)
+        return sum - n
+      },
+    })
+    expect(total()).toBe(0)
+    const [a, b] = list.createMany([[1], [2]])
+    expect(total()).toBe(3)
+    a!.value.set(5)
+    expect(total()).toBe(7)
+    expect(log).toEqual(['+1', '+2', '-1', '+5'])
+    list.remove(b!)
+    notify()
+    b!.value.set(10)
     list.create(3)
     notify()
-    expect(sum().state).toBe(5)
-    expect(old.state).toBe(2)
-    expect(apply).toHaveBeenCalledTimes(2)
-    watch.unsubscribe()
-    list.create(4)
-    notify()
-    list.create(5)
-    expect(sum().state).toBe(14)
-    expect(rebuild).toHaveBeenCalledTimes(2)
+    expect(total()).toBe(8)
+    expect(log.slice(4)).toEqual(['-2', '+3'])
+    list.clear()
+    expect(total()).toBe(0)
+    expect(log.slice(6)).toEqual(['-5', '-3'])
   })
 
   test('comparison survives inserts, exhausted gaps and moves', () => {
     const list = reatomLinkedList((id: number) => ({ id }), 'order')
     const [a, b] = list.createMany([[1], [2]])
-    expect(list.compare(a!, b!)).toBe(-1)
+    expect(compareListNodes(list, a!, b!)).toBe(-1)
     for (let i = 3; i < 70; i++) {
       const [node] = list.insertMany([{ id: i }], a!)
-      expect(list.compare(a!, node!)).toBe(-1)
-      expect(list.compare(node!, b!)).toBe(-1)
+      expect(compareListNodes(list, a!, node!)).toBe(-1)
+      expect(compareListNodes(list, node!, b!)).toBe(-1)
     }
     list.move(b!, null)
-    expect(list.compare(a!, b!)).toBe(1)
+    expect(compareListNodes(list, a!, b!)).toBe(1)
     list.remove(b!)
-    expect(() => list.compare(b!, a!)).toThrow('present')
+    expect(() => compareListNodes(list, b!, a!)).toThrow('present')
   })
 
   test('comparison handles runs larger than the function argument limit', () => {
     const list = reatomLinkedList((id: number) => ({ id }), 'largeRun')
     const a = list.create(0),
       b = list.create(1)
-    expect(list.compare(a, b)).toBe(-1)
+    expect(compareListNodes(list, a, b)).toBe(-1)
     const nodes = Array.from({ length: 140_000 }, (_, index) => ({
       id: index + 2,
     }))
     const inserted = list.insertMany(nodes, b)
-    expect(list.compare(a, inserted.at(-1)!)).toBe(-1)
-    expect(list.compare(inserted[0]!, inserted.at(-1)!)).toBe(-1)
+    expect(compareListNodes(list, a, inserted.at(-1)!)).toBe(-1)
+    expect(compareListNodes(list, inserted[0]!, inserted.at(-1)!)).toBe(-1)
   })
 
   test('comparison agrees with the index through random multi-change commits', () => {
@@ -232,8 +337,8 @@ describe('linked list derivations', () => {
       const nodes = list.array()
       expect(nodes).toEqual(current())
       for (let i = 1; i < nodes.length; i++) {
-        expect(list.compare(nodes[i - 1]!, nodes[i]!)).toBe(-1)
-        expect(list.compare(nodes[i]!, nodes[0]!)).toBe(1)
+        expect(compareListNodes(list, nodes[i - 1]!, nodes[i]!)).toBe(-1)
+        expect(compareListNodes(list, nodes[i]!, nodes[0]!)).toBe(1)
       }
     }
   })
@@ -248,7 +353,7 @@ describe('linked list derivations', () => {
 
   test('a copy of a mapped node gets its own model', () => {
     const list = reatomLinkedList((row: { id: number }) => row, 'copies')
-    const models = list.reatomMap((row) => ({ row }))
+    const models = reatomListMap(list, (row) => ({ row }))
     const first = list.create({ id: 1 })
     expect(models.array().map(({ row }) => row)).toEqual([first])
     // The copy carries the hidden fields of the original, its model too.
@@ -272,11 +377,14 @@ describe('linked list derivations', () => {
 
   test('chained window reads live state across same-tick mutations', () => {
     const list = reatomLinkedList((id: number) => ({ id }), 'chainedWindow')
-    const mapped = reatomFilter(list, () => true).reatomMap((row) => ({
-      id: row.id,
-    }))
+    const mapped = reatomListMap(
+      reatomListFilter(list, () => true),
+      (row) => ({
+        id: row.id,
+      }),
+    )
     const offset = atom(0)
-    const view = reatomView(mapped, { offset, limit: atom(2) })
+    const view = reatomListView(mapped, { offset, limit: atom(2) })
     list.createMany([[1], [2], [3]])
     expect(ids([...view().items])).toEqual([1, 2])
     list.create(4)
@@ -288,8 +396,8 @@ describe('linked list derivations', () => {
     const source = reatomLinkedList((id: number) => ({ id }), 'mixed')
     const [a, hidden, b, c] = source.createMany([[1], [2], [3], [5]])
     const predicate = vi.fn((row: { id: number }) => row.id % 2 === 1)
-    const visible = reatomFilter(source, predicate)
-    const mapped = visible.reatomMap((row) => ({ id: row.id }))
+    const visible = reatomListFilter(source, predicate)
+    const mapped = reatomListMap(visible, (row) => ({ id: row.id }))
     const watch = subscribe(mapped.array)
     predicate.mockClear()
     source.insertMany([{ id: 7 }, { id: 8 }, { id: 9 }], hidden!)
@@ -310,8 +418,8 @@ describe('linked list derivations', () => {
       seed = 12345
     const random = (max: number) =>
       (seed = (seed * 1664525 + 1013904223) >>> 0) % max
-    const visible = reatomFilter(source, (row) => row.id % 3 !== 0)
-    const mapped = visible.reatomMap((row) => ({ id: row.id }))
+    const visible = reatomListFilter(source, (row) => row.id % 3 !== 0)
+    const mapped = reatomListMap(visible, (row) => ({ id: row.id }))
     const watch = subscribe(mapped.array)
     let reference: ReturnType<typeof source.array> = []
     for (let commit = 0; commit < 150; commit++) {
@@ -354,9 +462,9 @@ describe('linked list derivations', () => {
       )
       let previous = null
       for (const node of visible.array()) {
-        expect(node[visible.LL_PREV]).toBe(previous)
+        expect(getListPrev(visible, node)).toBe(previous)
         expect(visible.has(node)).toBe(true)
-        if (previous) expect(visible.compare(previous, node)).toBe(-1)
+        if (previous) expect(compareListNodes(visible, previous, node)).toBe(-1)
         previous = node
       }
     }
@@ -367,7 +475,7 @@ describe('linked list derivations', () => {
     const source = reatomLinkedList((id: number) => ({ id }), 'membership')
     source.createMany([[1], [2], [3], [4], [5]])
     const mode = atom(0)
-    const visible = reatomFilter(
+    const visible = reatomListFilter(
       source,
       computed(() => {
         const value = mode()
@@ -387,37 +495,25 @@ describe('linked list derivations', () => {
 
   test('a replayed clear keeps returning models and a replacement rebuilds', () => {
     const source = reatomLinkedList((id: number) => ({ id }), 'epochs')
-    const visible = reatomFilter(source, () => true)
+    const visible = reatomListFilter(source, () => true)
     const allocate = vi.fn((row: { id: number }) => ({ id: row.id }))
-    const mapped = visible.reatomMap(allocate)
-    const reduced = reatomReduce(mapped, {
-      init: () => 0,
-      apply: (sum, change) =>
-        change.kind === 'insert'
-          ? change.nodes.reduce((sum, row) => sum + row.id, sum)
-          : change.kind === 'remove'
-            ? change.nodes.reduce((sum, row) => sum - row.id, sum)
-            : change.kind === 'clear'
-              ? 0
-              : sum,
-      rebuild: (_previous, state) =>
-        toArray(state).reduce((sum, row) => sum + row.id, 0),
-    })
+    const mapped = reatomListMap(visible, allocate)
+    const reduced = reatomListReduce(mapped, (row) => row.id)
     const first = source.create(1)
     const original = mapped.array()[0]
-    expect(reduced().state).toBe(1)
+    expect(reduced()).toBe(1)
     source.clear()
-    expect(reduced().state).toBe(0)
+    expect(reduced()).toBe(0)
     source.insertMany([first], null)
     expect(mapped.array()[0]).toBe(original)
-    expect(reduced().state).toBe(1)
+    expect(reduced()).toBe(1)
     expect(allocate).toHaveBeenCalledTimes(1)
     source.set(source.initiateFromState([{ id: 2 }]))
     expect(ids(mapped.array())).toEqual([2])
-    expect(reduced().state).toBe(2)
+    expect(reduced()).toBe(2)
     source.set(source.initiateFromState([{ id: 3 }]))
     expect(ids(mapped.array())).toEqual([3])
-    expect(reduced().state).toBe(3)
+    expect(reduced()).toBe(3)
   })
 
   test('failed factory leaves the list untouched', () => {
@@ -437,51 +533,55 @@ describe('linked list derivations', () => {
   test('foreign context membership is false and fresh nodes remain independent', () => {
     const source = reatomLinkedList((id: number) => ({ id }))
     const [a, b] = source.createMany([[1], [2]])
-    const visible = reatomFilter(source, () => true)
+    const visible = reatomListFilter(source, () => true)
     visible()
     context.start(() => {
       const [c, d] = source.createMany([[3], [4]])
       expect(source.has(a!)).toBe(false)
       expect(visible.has(b!)).toBe(false)
-      expect(source.compare(c!, d!)).toBe(-1)
+      expect(compareListNodes(source, c!, d!)).toBe(-1)
       expect(() => source.move(a!, null)).toThrow()
     })
     expect(ids(source.array())).toEqual([1, 2])
-    expect(source.compare(a!, b!)).toBe(-1)
+    expect(compareListNodes(source, a!, b!)).toBe(-1)
   })
 
   test('failed derivations restore output links and recover on the next source change', () => {
     const source = reatomLinkedList((id: number) => ({ id }))
     source.create(1)
     let fail = false
-    const mapped = source.reatomMap((row) => {
+    let attempts = 0
+    const mapped = reatomListMap(source, (row) => {
+      if (row.id === 2) attempts++
       if (fail && row.id === 3) throw new Error('mapper')
       return { id: row.id }
     })
     const before = mapped()
-    source.createMany([[2], [3]])
+    source.create(2)
+    source.create(3)
     fail = true
     expect(() => mapped()).toThrow('mapper')
     expect(ids(toArray(before))).toEqual([1])
     fail = false
     source.create(4)
     expect(ids(mapped.array())).toEqual([1, 2, 3, 4])
+    expect(attempts).toBe(2)
   })
 
   test('derived sources are readonly and work with readonly consumers', () => {
     const source = reatomLinkedList((id: number) => ({ id }))
-    const visible = reatomFilter(source, () => true)
-    const mapped = visible.reatomMap((row) => ({ value: atom(row.id) }))
+    const visible = reatomListFilter(source, () => true)
+    const mapped = reatomListMap(visible, (row) => ({ value: atom(row.id) }))
     source.create(1)
     expect(deatomize(mapped)).toEqual([{ value: 1 }])
-    reatomVirtual(visible, { itemSize: 26 })
+    reatomListVirtual(visible, { itemSize: 26 })
   })
 
   test('positional edits use the correct window fallback and clamp after clear', () => {
     const source = reatomLinkedList((id: number) => ({ id }))
     source.createMany(Array.from({ length: 40 }, (_, id) => [id]))
     const offset = atom(17)
-    const view = reatomView(source, { offset, limit: atom(5) })
+    const view = reatomListView(source, { offset, limit: atom(5) })
     const check = () =>
       expect(view().items).toEqual(source.array().slice(offset(), offset() + 5))
     check()
@@ -500,7 +600,7 @@ describe('linked list derivations', () => {
     const source = reatomLinkedList((id: number) => ({ id }))
     source.createMany([[1], [2], [3]])
     const mode = atom(0)
-    const visible = reatomFilter(
+    const visible = reatomListFilter(
       source,
       computed(() => {
         const value = mode()
@@ -520,54 +620,52 @@ describe('linked list derivations', () => {
     expect(ids(visible.array())).toEqual([1, 4, 3])
   })
 
-  test('reducer callbacks are untracked, context-local and recover without mutating old results', () => {
+  test('reduction tracks conditional reads, recovers from throws and isolates contexts', () => {
     const source = reatomLinkedList({
       create: (id: number) => ({ id }),
       initSnapshot: [[1]],
     })
-    const incidental = atom(0)
-    const init = vi.fn(() => ({ sum: 0 }))
-    let fail = false
-    const reduced = reatomReduce(source, {
-      init,
-      apply: (previous, change) => {
-        incidental()
-        if (fail) throw new Error('reducer')
-        return {
-          sum:
-            previous.sum + (change.kind === 'insert' ? change.nodes[0]!.id : 0),
-        }
+    const enabled = atom(true)
+    const offset = atom(0)
+    const fail = atom(false)
+    const reduced = reatomListReduce(
+      source,
+      (row) => {
+        if (fail()) throw new Error('reducer')
+        return row.id + (enabled() ? offset() : 0)
       },
-      rebuild: (_, state) => ({
-        sum: toArray(state).reduce((sum, row) => sum + row.id, 0),
-      }),
-    })
+      {
+        initial: { sum: 0 },
+        add: (prev, value) => ({ sum: prev.sum + value }),
+        remove: (prev, value) => ({ sum: prev.sum - value }),
+      },
+    )
     const first = reduced()
-    incidental.set(1)
-    expect(reduced()).toBe(first)
+    offset.set(1)
+    expect(reduced().sum).toBe(2)
+    enabled.set(false)
+    const disabled = reduced()
+    offset.set(2)
+    expect(reduced()).toBe(disabled)
     source.create(2)
-    expect(reduced().state.sum).toBe(3)
-    expect(first.state.sum).toBe(1)
-    const good = reduced()
-    source.create(3)
-    fail = true
+    expect(reduced().sum).toBe(3)
+    expect(first.sum).toBe(1)
+    fail.set(true)
     expect(() => reduced()).toThrow('reducer')
-    expect(good.state.sum).toBe(3)
-    source.create(4)
-    fail = false
-    expect(reduced().state.sum).toBe(10)
+    fail.set(false)
+    expect(reduced().sum).toBe(3)
     context.start(() => {
-      expect(reduced().state.sum).toBe(1)
-      expect(reduced().state).not.toBe(first.state)
+      expect(reduced().sum).toBe(1)
+      expect(reduced()).not.toBe(first)
     })
-    expect(init).toHaveBeenCalledTimes(2)
+    expect(reduced().sum).toBe(3)
   })
 
   test('a clear keeps the cached model of an origin returning in the same tick', () => {
     const source = reatomLinkedList((id: number) => ({ id }))
     const [one] = source.createMany([[1], [2]])
     const onClear = vi.fn((state: { size: number }) => state.size)
-    const mapped = source.reatomMap((row) => ({ id: row.id }), { onClear })
+    const mapped = reatomListMap(source, (row) => ({ id: row.id }), { onClear })
     const before = mapped.array()
     source.clear()
     source.insertMany([one!], null)
@@ -586,7 +684,7 @@ describe('linked list derivations', () => {
     const [one, two] = source.createMany([[1], [2]])
     const onClear = vi.fn(),
       onRemove = vi.fn()
-    const mapped = source.reatomMap((row) => ({ id: row.id }), {
+    const mapped = reatomListMap(source, (row) => ({ id: row.id }), {
       onClear,
       onRemove,
     })
@@ -603,17 +701,10 @@ describe('linked list derivations', () => {
   test('a derived list that did not change keeps its state', () => {
     const source = reatomLinkedList((id: number) => ({ id }))
     source.create(2)
-    const even = reatomFilter(source, (row) => row.id % 2 === 0)
-    const mapped = even.reatomMap((row) => ({ id: row.id }))
-    const view = reatomView(mapped, { offset: atom(0), limit: atom(5) })
-    const sum = reatomReduce(even, {
-      init: () => 0,
-      apply: (sum, change) =>
-        change.kind === 'insert'
-          ? change.nodes.reduce((sum, row) => sum + row.id, sum)
-          : sum,
-      rebuild: (_, state) => toArray(state).reduce((n, row) => n + row.id, 0),
-    })
+    const even = reatomListFilter(source, (row) => row.id % 2 === 0)
+    const mapped = reatomListMap(even, (row) => ({ id: row.id }))
+    const view = reatomListView(mapped, { offset: atom(0), limit: atom(5) })
+    const sum = reatomListReduce(even, (row) => row.id)
     const track = subscribe(view)
     const before = { even: even(), mapped: mapped(), sum: sum() }
     source.createMany([[1], [3]])
@@ -628,7 +719,7 @@ describe('linked list derivations', () => {
       { kind: 'insert', nodes: [source.array()[3]], after: source.array()[0] },
     ])
     expect(changesSince(before.mapped.version, mapped())).toHaveLength(1)
-    expect(sum().state).toBe(6)
+    expect(sum()).toBe(6)
     track.unsubscribe()
   })
 
@@ -673,7 +764,7 @@ describe('linked list derivations', () => {
     const onCreate = vi.fn(),
       onRemove = vi.fn(),
       onClear = vi.fn()
-    const mapped = source.reatomMap((row) => ({ id: row.id }), {
+    const mapped = reatomListMap(source, (row) => ({ id: row.id }), {
       onCreate,
       onRemove,
       onClear,
@@ -712,8 +803,8 @@ describe('linked list derivations', () => {
     const [one] = source.createMany([[1], [2]])
     const before = Object.getOwnPropertySymbols(one!).length
     // Short-lived maps, e.g. one per component mount, over long-lived origins.
-    const first = source.reatomMap((row) => ({ id: row.id }))
-    const second = source.reatomMap((row) => ({ id: row.id }))
+    const first = reatomListMap(source, (row) => ({ id: row.id }))
+    const second = reatomListMap(source, (row) => ({ id: row.id }))
     const model = first.array()[0]!
     expect(second.array()[0]).not.toBe(model)
     // Nothing is written to the origin, so it can't keep a dead map's models.
@@ -744,7 +835,7 @@ describe('linked list derivations', () => {
       if (shouldThrow && row.id === 99) throw new Error('boom')
       return row.active
     })
-    const visible = reatomFilter(source, predicate, 'filterBatch.visible')
+    const visible = reatomListFilter(source, predicate, 'filterBatch.visible')
     const watch = subscribe(visible)
     expect(ids(visible.array())).toEqual([1, 3, 5])
 
@@ -835,7 +926,7 @@ describe('linked list derivations', () => {
     const nodes = list.array()
     expect(initialLabels.get(nodes[0]!)!).toBeLessThan(0)
     for (let i = 1; i < nodes.length; i++) {
-      expect(list.compare(nodes[i - 1]!, nodes[i]!)).toBe(-1)
+      expect(compareListNodes(list, nodes[i - 1]!, nodes[i]!)).toBe(-1)
     }
   })
 
@@ -846,7 +937,7 @@ describe('linked list derivations', () => {
     expect(getLinkedListOrder(list)).toBe(order)
 
     const initialLabels = order().labels
-    expect(list.compare(a!, d!)).toBe(-1)
+    expect(compareListNodes(list, a!, d!)).toBe(-1)
 
     list.removeMany([a!, c!])
     const afterRemove = order().labels
@@ -854,20 +945,20 @@ describe('linked list derivations', () => {
     expect(afterRemove.get(a!)!).toBeLessThan(afterRemove.get(b!)!)
     expect(afterRemove.get(b!)!).toBeLessThan(afterRemove.get(c!)!)
     expect(afterRemove.get(c!)!).toBeLessThan(afterRemove.get(d!)!)
-    expect(() => list.compare(a!, b!)).toThrow('present')
-    expect(() => list.compare(c!, d!)).toThrow('present')
+    expect(() => compareListNodes(list, a!, b!)).toThrow('present')
+    expect(() => compareListNodes(list, c!, d!)).toThrow('present')
 
     // Re-inserting a removed node updates its label to its new position.
     list.insertMany([a!], d!)
     expect(order().labels.get(a!)!).toBeGreaterThan(order().labels.get(d!)!)
-    expect(list.compare(d!, a!)).toBe(-1)
+    expect(compareListNodes(list, d!, a!)).toBe(-1)
   })
 
-  test('reatomMap with cache: false creates fresh models when origins leave and return', () => {
+  test('reatomListMap with cache: false creates fresh models when origins leave and return', () => {
     const source = reatomLinkedList((id: number) => ({ id }), 'noCache')
     const [one, two, three] = source.createMany([[1], [2], [3]])
     const allocate = vi.fn((row: { id: number }) => ({ id: row.id }))
-    const mapped = source.reatomMap(allocate, { cache: false })
+    const mapped = reatomListMap(source, allocate, { cache: false })
 
     const [m1, m2] = mapped.array()
     expect(allocate).toHaveBeenCalledTimes(3)
@@ -913,14 +1004,14 @@ describe('linked list derivations', () => {
 
     // Filter toggle with cache: false creates a fresh model when shown again.
     const showAll = atom(true)
-    const visible = reatomFilter(
+    const visible = reatomListFilter(
       source,
       computed(() => {
         const all = showAll()
         return (row: { id: number }) => all || row.id !== 2
       }),
     )
-    const viewMapped = visible.reatomMap((row) => ({ id: row.id }), {
+    const viewMapped = reatomListMap(visible, (row) => ({ id: row.id }), {
       cache: false,
     })
     const initialViewTwo = viewMapped.array()[0]!
@@ -938,20 +1029,20 @@ describe('linked list derivations', () => {
     const initialLabels = order().labels
     for (let i = 0; i < 45; i++) {
       const [node] = list.insertMany([{ id: i + 3 }], a!)
-      expect(list.compare(a!, node!)).toBe(-1)
-      expect(list.compare(node!, b!)).toBe(-1)
+      expect(compareListNodes(list, a!, node!)).toBe(-1)
+      expect(compareListNodes(list, node!, b!)).toBe(-1)
     }
     expect(order().labels).toBe(initialLabels)
   })
 
-  test('reatomArrayLinkedList preserves distinct nodes for duplicate items', () => {
+  test('reatomListMap on a window preserves distinct nodes for duplicate items', () => {
     const shared = { id: 1 }
     const other = { id: 2 }
     const third = { id: 3 }
     const items = atom([shared, shared, other], 'dupItems')
     let renders = 0
-    const rendered = reatomArrayLinkedList(
-      items,
+    const rendered = reatomListMap(
+      reatomListView(items, { offset: atom(0), limit: atom(Infinity) }),
       (item) => ({ id: item.id, seq: ++renders }),
       'dupRendered',
     )
@@ -978,7 +1069,11 @@ describe('linked list derivations', () => {
 
   test('per-tick commit chain handles re-entrant subscriber updates cleanly', () => {
     const list = reatomLinkedList((id: number) => ({ id }), 'reentrant')
-    const mapped = list.reatomMap((row) => ({ id: row.id }), 'reentrant.map')
+    const mapped = reatomListMap(
+      list,
+      (row) => ({ id: row.id }),
+      'reentrant.map',
+    )
     let triggered = false
     const unsubList = list.subscribe((state) => {
       if (!triggered && state.size === 2) {

@@ -1,4 +1,4 @@
-import { effect } from '@reatom/core'
+import { effect, reatomListMap } from '@reatom/core'
 import type { JSX } from '@reatom/jsx'
 
 import { type ImageModel, visibleIndexMap } from '../model'
@@ -29,7 +29,7 @@ export const FolderImageTree = ({
         }
       }}
     >
-      {window.reatomMap((image) => {
+      {reatomListMap(window.rows, (image) => {
         const index = () => visibleIndexMap().get(image) ?? 0
         return (
           <div

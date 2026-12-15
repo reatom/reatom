@@ -1,4 +1,11 @@
-import { atom, computed, peek, reatomVirtual } from '@reatom/core'
+import {
+  atom,
+  computed,
+  getListNext,
+  peek,
+  reatomListMap,
+  reatomListVirtual,
+} from '@reatom/core'
 
 import type { OtlpAdmin } from '../../otlp'
 import { recordLabel } from '../../otlp'
@@ -50,7 +57,7 @@ export function CausalRelationships({ admin }: { admin: OtlpAdmin }) {
     if (compact) return
     const visible = model.visible()
     let index = 0
-    for (let row = visible.head; row; row = row[visible.LL_NEXT]) {
+    for (let row = visible.head; row; row = getListNext(visible, row)) {
       if (row.key === key) {
         model.virtual.scrollToIndex(index, 'nearest')
         break
@@ -77,7 +84,7 @@ export function CausalRelationships({ admin }: { admin: OtlpAdmin }) {
       )
     })
   }, `${name}.entries`)
-  const virtual = reatomVirtual(
+  const virtual = reatomListVirtual(
     entries,
     {
       itemSize: compact ? 48 : 76,
@@ -87,7 +94,7 @@ export function CausalRelationships({ admin }: { admin: OtlpAdmin }) {
     },
     `${name}.virtual`,
   )
-  const rows = virtual.reatomMap((edge) => {
+  const rows = reatomListMap(virtual, (edge) => {
     const target = () => (direction() === 'causes' ? edge.from : edge.to)
     const event = () => model.graph().events.get(target())!
     const description = () => {

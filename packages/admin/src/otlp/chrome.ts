@@ -5,11 +5,11 @@ import {
   changesSince,
   computed,
   effect,
+  getListNext,
   peek,
   reatomBoolean,
   reatomCursorPagination,
   reatomForm,
-  reatomReduce,
   withAsyncData,
   withMiddleware,
   withPagination,
@@ -642,51 +642,39 @@ function reatomOtlpAdminModel(options: OtlpAdminOptions) {
     },
     `${PREFIX}.gantt`,
   )
-  const hookFrames = reatomReduce(
-    store.recordList,
-    {
-      init: (): ReadonlySet<string> => new Set(),
-      apply: (previous, change, state) => {
-        if (change.kind === 'insert') {
-          const hooks = change.nodes.filter(
-            (record) =>
-              record.kind === 'span' &&
-              record.frameId !== undefined &&
-              record.name.endsWith('.withConnectHook'),
-          )
-          if (!hooks.length) return previous
-          return new Set([
-            ...previous,
-            ...hooks.map((record) => `${record.sourceId}:${record.frameId}`),
-          ])
-        }
-        if (change.kind === 'move' || change.kind === 'swap') return previous
-        const result = new Set<string>()
-        for (let record = state.head; record; record = record[state.LL_NEXT])
-          if (
-            record.kind === 'span' &&
-            record.frameId !== undefined &&
-            record.name.endsWith('.withConnectHook')
-          )
-            result.add(`${record.sourceId}:${record.frameId}`)
-        return result
-      },
-      rebuild: (_previous, state) => {
-        const result = new Set<string>()
-        for (let record = state.head; record; record = record[state.LL_NEXT])
-          if (
-            record.kind === 'span' &&
-            record.frameId !== undefined &&
-            record.name.endsWith('.withConnectHook')
-          )
-            result.add(`${record.sourceId}:${record.frameId}`)
-        return result
-      },
-    },
-    `${PREFIX}.hookFrames`,
-  )
+  // The index changes as a batch. Keep one set for the whole capture instead
+  // of retaining a new prefix set for each matching frame.
+  type HookIndex = { version: number; frames: ReadonlySet<string> }
+  const hookFrames = computed((previous?: HookIndex): HookIndex => {
+    const source = store.recordList()
+    const changes = changesSince(previous?.version, source)
+    const rebuild =
+      !changes ||
+      changes.some(
+        (change) => change.kind === 'remove' || change.kind === 'clear',
+      )
+    let next = rebuild ? new Set<string>() : undefined
+    const add = (record: AdminRecord) => {
+      if (
+        record.kind !== 'span' ||
+        record.frameId === undefined ||
+        !record.name.endsWith('.withConnectHook')
+      )
+        return
+      const key = `${record.sourceId}:${record.frameId}`
+      if (!next && previous!.frames.has(key)) return
+      ;(next ??= new Set(previous!.frames)).add(key)
+    }
+    if (rebuild) {
+      for (let row = source.head; row; row = getListNext(source, row)) add(row)
+    } else {
+      for (const change of changes)
+        if (change.kind === 'insert') for (const row of change.nodes) add(row)
+    }
+    return { version: source.version, frames: next ?? previous!.frames }
+  }, `${PREFIX}.hookFrames`)
   const hookFrameSet = computed(
-    () => hookFrames().state,
+    () => hookFrames().frames,
     `${PREFIX}.hookFrameSet`,
   )
   type RecordCounts = {
@@ -746,7 +734,11 @@ function reatomOtlpAdminModel(options: OtlpAdminOptions) {
           for (const record of change.nodes) take(record)
       }
     else
-      for (let record = source.head; record; record = record[source.LL_NEXT])
+      for (
+        let record = source.head;
+        record;
+        record = getListNext(source, record)
+      )
         take(record)
     Object.assign(cache, {
       version: source.version,

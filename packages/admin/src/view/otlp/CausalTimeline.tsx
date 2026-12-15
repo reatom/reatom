@@ -1,4 +1,4 @@
-import { atom, computed, wrap } from '@reatom/core'
+import { atom, computed, getListNext, reatomListMap, wrap } from '@reatom/core'
 
 import {
   crossingBuses,
@@ -159,7 +159,8 @@ export function CausalTimeline({ admin }: { admin: OtlpAdmin }) {
     context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`
     let labelWidth = 0
     // Explicit fitting can inspect all filtered names; scrolling never does.
-    for (const row of model.visible.array())
+    const visible = model.visible()
+    for (let row = visible.head; row; row = getListNext(visible, row))
       labelWidth = Math.max(
         labelWidth,
         context.measureText(recordLabel(row.record())).width,
@@ -278,7 +279,7 @@ export function CausalTimeline({ admin }: { admin: OtlpAdmin }) {
       ref={() => cancelDrag}
     />
   )
-  const rowElements = model.virtual.reatomMap((row) => {
+  const rowElements = reatomListMap(model.virtual, (row) => {
     const rank = () => {
       const window = model.virtual()
       return window.offset + window.items.indexOf(row)

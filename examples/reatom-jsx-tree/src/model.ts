@@ -4,10 +4,12 @@ import {
   type Computed,
   computed,
   getCalls,
+  getListNext,
   type LinkedListAtom,
   type LLNode,
   random,
   reatomLinkedList,
+  reatomListReduce,
 } from '@reatom/core'
 
 export type Tree = {
@@ -34,16 +36,15 @@ export const reatomTree = (
     `${name}.children`,
   )
 
-  const indeterminateChildren = computed(
-    () => children.array().some((child) => child.indeterminate()),
+  const indeterminateChildren = reatomListReduce(
+    children,
+    (child) => Number(child.indeterminate()),
     `${name}._indeterminateChildren`,
   )
 
-  const checkedCount = computed(
-    () =>
-      children
-        .array()
-        .reduce((acc, child) => (child.checked() ? acc + 1 : acc), 0),
+  const checkedCount = reatomListReduce(
+    children,
+    (child) => Number(child.checked()),
     `${name}._checkedCount`,
   )
 
@@ -51,12 +52,14 @@ export const reatomTree = (
     const count = checkedCount()
     const { size } = children()
 
-    return indeterminateChildren() || (count > 0 && count < size)
+    return indeterminateChildren() > 0 || (count > 0 && count < size)
   }, `${name}.indeterminate`)
 
   const toggle = action((state?: boolean) => {
     state ??= !indeterminate()
-    children.array().forEach((child) => child.toggle(state))
+    const list = children()
+    for (let child = list.head; child; child = getListNext(list, child))
+      child.toggle(state)
     return state
   }, `${name}.toggle`)
 

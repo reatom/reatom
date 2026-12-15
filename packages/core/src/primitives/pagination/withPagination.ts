@@ -7,6 +7,8 @@ import { withAbort } from '../../extensions/withAbort'
 import { abortVar, ReatomAbortController, wrap } from '../../methods'
 import type { Rec } from '../../utils'
 import { isObject, noop, throwAbort } from '../../utils'
+import type { LinkedListAtom, LLNode } from '../linkedList'
+import { compareListNodes, getListNext } from '../linkedList'
 import type {
   PaginationDirection,
   PaginationModel,
@@ -16,7 +18,6 @@ import type {
   PaginationState,
 } from './pagination'
 import { positive, validateTotal } from './pagination'
-import type { LinkedListAtom, LLNode } from '../linkedList'
 
 export type PaginationOperation<
   Params extends any[],
@@ -115,7 +116,8 @@ export const withPagination =
       cancel('Pagination source changed')
       const limit = positive(model.pageSize(), 'page size')
       const index = new Map<unknown, Node>()
-      for (const node of list.array()) {
+      const current = list()
+      for (let node = current.head; node; node = getListNext(current, node)) {
         const id = key(node)
         if (index.has(id))
           throw new ReatomError('Duplicate pagination entity key in source')
@@ -158,7 +160,7 @@ export const withPagination =
         if (existing) {
           if (direction === 'after' && fresh.length)
             throw new ReatomError('Pagination overlap after new items')
-          if (previous && list.compare(previous, existing) > 0)
+          if (previous && compareListNodes(list, previous, existing) > 0)
             throw new ReatomError('Pagination overlap reverses source order')
           previous = existing
         } else {

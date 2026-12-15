@@ -2,8 +2,10 @@ import {
   atom,
   computed,
   effect,
+  getListPrev,
   peek,
   reatomLinkedList,
+  reatomListMap,
   wrap,
 } from '@reatom/core'
 
@@ -76,7 +78,7 @@ export function CausalContinuations({ admin }: { admin: OtlpAdmin }) {
   )
   type Item = ReturnType<typeof items.create>
   const handles = new Map<string, Item>()
-  const controls = items.reatomMap((item) => {
+  const controls = reatomListMap(items, (item) => {
     const initial = item.entry()
     return (
       <span
@@ -195,7 +197,7 @@ export function CausalContinuations({ admin }: { admin: OtlpAdmin }) {
                 handles.set(entry.key, item)
               } else if (item.entry().count !== entry.count)
                 item.entry.set(entry)
-              if (item[items.LL_PREV] !== after) items.move(item, after)
+              if (getListPrev(items, item) !== after) items.move(item, after)
               after = item
             }
           })

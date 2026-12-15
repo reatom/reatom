@@ -60,38 +60,38 @@ const viewCursors = new WeakMap<
  * `limit` of them.
  *
  * @remarks
- *   Supports `reatomLinkedList`, `reatomMap` derived lists, and array atoms. Lens
- *   values are floored and clamped (`< 0` to `0`, `offset > size` to `size`,
- *   `limit = Infinity` takes the rest); `NaN` throws. `items` keeps the
+ *   Supports `reatomLinkedList`, `reatomListMap` derived lists, and array atoms.
+ *   Lens values are floored and clamped (`< 0` to `0`, `offset > size` to
+ *   `size`, `limit = Infinity` takes the rest); `NaN` throws. `items` keeps the
  *   previous array reference while the window elements are identical.
  *
  *   For linked lists, walking starts from the nearest of `head`, `tail`, or the
  *   previous window cursor. The cursor is preserved across tail appends and
  *   head prepends (shifting its offset by the prepended count). For pixel
- *   geometry, overscan, and scroll anchoring, use `reatomVirtual`.
+ *   geometry, overscan, and scroll anchoring, use `reatomListVirtual`.
  * @example
  *   const logs = reatomLinkedList((message: string) => ({ message }), 'logs')
  *   const firstRow = atom(0, 'firstRow')
  *   const rowsPerScreen = atom(20, 'rowsPerScreen')
- *   const visibleLogs = reatomView(
+ *   const visibleLogs = reatomListView(
  *     logs,
  *     { offset: firstRow, limit: rowsPerScreen },
  *     'visibleLogs',
  *   )
  */
-export function reatomView<Node extends LLNode>(
+export function reatomListView<Node extends LLNode>(
   source: LinkedListSource<Node>,
   lens: ViewLens,
   name?: string,
 ): ViewAtom<Node>
 
-export function reatomView<Item>(
+export function reatomListView<Item>(
   source: Computed<ReadonlyArray<Item>>,
   lens: ViewLens,
   name?: string,
 ): ViewAtom<Item>
 
-export function reatomView(
+export function reatomListView(
   source: LinkedListSource | Computed<ReadonlyArray<unknown>>,
   lens: ViewLens,
   name: string = named(`${source.name}.view`),

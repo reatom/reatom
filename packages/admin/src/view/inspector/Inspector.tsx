@@ -1,4 +1,12 @@
-import { atom, wrap, type AtomLike, computed, effect, peek } from '@reatom/core'
+import {
+  atom,
+  type AtomLike,
+  computed,
+  effect,
+  peek,
+  reatomListMap,
+  wrap,
+} from '@reatom/core'
 
 import {
   interactive,
@@ -474,7 +482,8 @@ const CollectionView = (props: NodeProps) => {
   const truncated = atom(false, nextName('truncated'))
   const fields = createInspectorFields(nextName('fields'))
   const ancestors = [...parents, value]
-  const fieldViews = fields.rows.reatomMap(
+  const fieldViews = reatomListMap(
+    fields.rows,
     (row) => (
       <ValueView
         row={row}

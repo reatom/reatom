@@ -13,6 +13,7 @@ import {
   action,
   atom,
   type Computed,
+  getListNext,
   isCausedBy,
   isFieldArrayAtom,
   isFieldAtom,
@@ -540,14 +541,17 @@ export function reatomForm<
   const setupFields = (element: unknown, insideHook = false) => {
     if (isFieldArrayAtom(element)) {
       setupField(element)
-      if (insideHook) element.array().forEach((el) => setupFields(el, true))
-      else {
+      if (insideHook) {
+        const list = element()
+        for (let node = list.head; node; node = getListNext(list, node))
+          setupFields(node, true)
+      } else {
         element.extend(
           withInit((state) => {
             let head = state.head
             while (head) {
               setupFields(head)
-              head = head[state.LL_NEXT]
+              head = getListNext(state, head)
             }
             return state
           }),

@@ -1,15 +1,16 @@
 import {
+  type Atom,
   atom,
   clearStack,
   computed,
   context,
   isConnected,
-  reatomFilter,
   reatomLinkedList,
+  reatomListFilter,
+  reatomListMap,
   sleep,
   withInit,
   wrap,
-  type Atom,
 } from '@reatom/core'
 import { expect, test, vi } from 'vitest'
 
@@ -33,7 +34,7 @@ const stripJsxCompilerProps = (value: string) =>
 test('linked list', () =>
   context.start(async () => {
     const list = reatomLinkedList((value: any) => atom(value))
-    const jsxList = list.reatomMap((n) => <span>{n}</span>)
+    const jsxList = reatomListMap(list, (n) => <span>{n}</span>)
     const one = list.create(1)
     const two = list.create(2)
 
@@ -223,10 +224,14 @@ test('linked list render inside a function child is not tracked', () =>
       <div>
         {() => (
           <ul>
-            {list.reatomMap((node) => {
-              mapperCalls++
-              return <li>{node.value}</li>
-            }, 'list.views')}
+            {reatomListMap(
+              list,
+              (node) => {
+                mapperCalls++
+                return <li>{node.value}</li>
+              },
+              'list.views',
+            )}
           </ul>
         )}
       </div>
@@ -243,10 +248,10 @@ test('linked list render inside a function child is not tracked', () =>
     expect(container.querySelectorAll('li').length).toBe(2)
   }))
 
-test('linked list createMany and removeMany with reatomMap', () =>
+test('linked list createMany and removeMany with reatomListMap', () =>
   context.start(async () => {
     const list = reatomLinkedList((value: number) => atom(value))
-    const jsxList = list.reatomMap((n) => <span>{n}</span>)
+    const jsxList = reatomListMap(list, (n) => <span>{n}</span>)
 
     const container = <div>{jsxList}</div>
     mount(parent(), container)
@@ -271,7 +276,8 @@ test('positional fragment runs keep live bindings and retained input focus', () 
   context.start(async () => {
     const value = atom('live', 'run.value')
     const rows = reatomLinkedList((id: number) => ({ id }), 'run.rows')
-    const views = rows.reatomMap(
+    const views = reatomListMap(
+      rows,
       (row) => (
         <>
           <label>{row.id}</label>
@@ -396,7 +402,7 @@ test('a row shown again through a filter is the same live element', () =>
   context.start(async () => {
     const list = reatomLinkedList((label: string) => ({ label: atom(label) }))
     const isHidden = atom(false, 'isHidden')
-    const visible = reatomFilter(
+    const visible = reatomListFilter(
       list,
       computed(() => {
         const hidden = isHidden()
@@ -407,7 +413,7 @@ test('a row shown again through a filter is the same live element', () =>
     const render = vi.fn((row: { label: Atom<string> }) => (
       <p on:click={() => clicks++}>{row.label}</p>
     ))
-    const rows = visible.reatomMap(render)
+    const rows = reatomListMap(visible, render)
     const [a] = list.createMany([['a']])
     const host = parent()
     const element = <div>{rows}</div>

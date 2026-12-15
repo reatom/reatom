@@ -4,7 +4,7 @@ import { withAsyncData } from '../../async/withAsyncData'
 import { atom, computed, context } from '../../core'
 import { wrap } from '../../methods'
 import { noop, sleep } from '../../utils'
-import { reatomVirtual } from '../linkedList'
+import { reatomListVirtual } from '../linkedList'
 import { reatomCursorPagination } from './reatomCursorPagination'
 import { reatomIndexPagination } from './reatomIndexPagination'
 
@@ -92,7 +92,7 @@ test('virtual pages turn on scroll, never on mount or viewport resize', () => {
   const rows = computed(() =>
     Array.from({ length: paging.pageSize() }, (_, i) => paging.offset() + i),
   )
-  const list = reatomVirtual(rows, {
+  const list = reatomListVirtual(rows, {
     paging,
     itemSize: 10,
     viewportSize: 30,
@@ -114,7 +114,7 @@ test('virtual pages turn on scroll, never on mount or viewport resize', () => {
 test('cursor viewport waits for the replacement page and respects exhaustion', () => {
   const paging = reatomCursorPagination()
   const rows = atom([1, 2, 3])
-  const list = reatomVirtual(rows, {
+  const list = reatomListVirtual(rows, {
     paging,
     itemSize: 10,
     viewportSize: 10,
@@ -145,7 +145,7 @@ test('a resource can expose navigation and virtualize its data directly', async 
     withAsyncData({ initState: new Array<number>() }),
     (target) => ({
       paging,
-      list: reatomVirtual(target.data, {
+      list: reatomListVirtual(target.data, {
         itemSize: 10,
         viewportSize: 10,
         overscan: 0,
@@ -213,7 +213,11 @@ test('index paging stays bounded for very large totals and isolates contexts', (
 test('scrolling while a replacement is pending cannot skip a page', () => {
   const paging = reatomIndexPagination({ total: 30, pageSize: 3 })
   const rows = atom([1, 2, 3])
-  const list = reatomVirtual(rows, { paging, itemSize: 10, viewportSize: 10 })
+  const list = reatomListVirtual(rows, {
+    paging,
+    itemSize: 10,
+    viewportSize: 10,
+  })
   list.scrollTo(20)
   list.scrollTo(10)
   list.scrollTo(20)

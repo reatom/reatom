@@ -13,6 +13,8 @@ const { rolldown } = await import(
 )
 const production = fileURLToPath(new URL('../dist/index.js', import.meta.url))
 const markers = {
+  compare: 'requires two present linked list nodes',
+  map: 'A linked list mapper must return distinct nodes',
   index: '.pageCount',
   cursor: '.setPage',
   pagination: 'Stale pagination commit',
@@ -20,19 +22,29 @@ const markers = {
 }
 const fixtures = {
   list: ['reatomLinkedList', 'reatomLinkedList((item) => item)', []],
+  compare: [
+    'compareListNodes',
+    'compareListNodes(globalThis.list,globalThis.a,globalThis.b)',
+    ['compare'],
+  ],
+  map: [
+    'reatomLinkedList,reatomListMap',
+    'reatomListMap(reatomLinkedList((item) => item),globalThis.mapper)',
+    ['map'],
+  ],
   view: [
-    'reatomLinkedList,reatomView,atom',
-    'reatomView(reatomLinkedList((item) => item), {offset:atom(0),limit:atom(20)})',
+    'reatomLinkedList,reatomListView,atom',
+    'reatomListView(reatomLinkedList((item) => item), {offset:atom(0),limit:atom(20)})',
     [],
   ],
   virtual: [
-    'reatomLinkedList,reatomVirtual',
-    'reatomVirtual(reatomLinkedList((item) => item), {itemSize:26})',
+    'reatomLinkedList,reatomListVirtual',
+    'reatomListVirtual(reatomLinkedList((item) => item), {itemSize:26})',
     [],
   ],
   loading: [
-    'reatomLinkedList,reatomView,atom,withListLoading',
-    'reatomView(reatomLinkedList((item) => item), {offset:atom(0),limit:atom(20)}).extend(withListLoading(globalThis.customLoading))',
+    'reatomLinkedList,reatomListView,atom,withListLoading',
+    'reatomListView(reatomLinkedList((item) => item), {offset:atom(0),limit:atom(20)}).extend(withListLoading(globalThis.customLoading))',
     ['loading'],
   ],
   indexOnly: ['reatomIndexPagination', 'reatomIndexPagination()', ['index']],
@@ -44,17 +56,17 @@ const fixtures = {
   index: [
     'reatomLinkedList,withPagination,reatomIndexPagination',
     'reatomLinkedList((item) => item).extend(withPagination(reatomIndexPagination(100),globalThis.query,(item)=>item.id))',
-    ['index', 'pagination'],
+    ['index', 'pagination', 'compare'],
   ],
   cursor: [
     'reatomLinkedList,withPagination,reatomCursorPagination',
     'reatomLinkedList((item) => item).extend(withPagination(reatomCursorPagination(100),globalThis.query,(item)=>item.id))',
-    ['cursor', 'pagination'],
+    ['cursor', 'pagination', 'compare'],
   ],
   custom: [
     'reatomLinkedList,withPagination',
     'reatomLinkedList((item) => item).extend(withPagination(globalThis.customPagination,globalThis.query,(item)=>item.id))',
-    ['pagination'],
+    ['pagination', 'compare'],
   ],
 }
 for (const [name, [imports, expression, included]] of Object.entries(

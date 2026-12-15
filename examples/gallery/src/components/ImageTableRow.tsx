@@ -1,4 +1,5 @@
 import type { LinkedListSource, LLNode } from '@reatom/core'
+import { reatomListMap } from '@reatom/core'
 
 import { focusableRowAttrs } from '../a11y'
 import { formatExifDisplayValue } from '../image-engine/exifDisplay'
@@ -120,7 +121,7 @@ export const ImageTableRow = ({
       <td css={tableCellCss}>
         {() => (image.meta.data()?.hasExifThumbnail ? 'yes' : 'no')}
       </td>
-      {exifColumns.reatomMap(({ value: columnName }) => (
+      {reatomListMap(exifColumns, ({ value: columnName }) => (
         <td css={tableCellCss}>
           <div css="max-height: var(--preview-height); overflow: auto;">
             {() => {

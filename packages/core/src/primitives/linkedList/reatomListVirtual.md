@@ -1,6 +1,6 @@
-# `reatomVirtual` design log
+# `reatomListVirtual` design log
 
-Started 2026-10-15 from a review of `reatomView` and the admin `reatomGantt` against [On Rendering Diffs](https://pierre.computer/writing/on-rendering-diffs). Implemented: cursor-based incremental `reatomVirtual` in core (with built-in identity and pixel scroll anchoring, `scrollToItem`, `captureAnchor`, and `restoreAnchor`), `reatomGantt` and the admin `GanttChart` migrated to it, and a linked-list cursor in `reatomView` preserved across both tail appends and head prepends.
+Started 2026-10-15 from a review of `reatomListView` and the admin `reatomGantt` against [On Rendering Diffs](https://pierre.computer/writing/on-rendering-diffs). Implemented: cursor-based incremental `reatomListVirtual` in core (with built-in identity and pixel scroll anchoring, `scrollToItem`, `captureAnchor`, and `restoreAnchor`), `reatomGantt` and the admin `GanttChart` migrated to it, and a linked-list cursor in `reatomListView` preserved across both tail appends and head prepends.
 
 ## Problem
 
@@ -13,7 +13,7 @@ None of that was Gantt-specific, and the next virtualized list (the chat example
 
 ## Constraints
 
-1. `reatomGantt` is built on `reatomView` (PR 1249 note): list, then view, then Gantt.
+1. `reatomGantt` is built on `reatomListView` (PR 1249 note): list, then view, then Gantt.
 2. The middle layer holds the main complexity of virtualized rendering and will be published for other Reatom users.
 
 ## Layers
@@ -21,8 +21,8 @@ None of that was Gantt-specific, and the next virtualized list (the chat example
 ```mermaid
 flowchart LR
   source["Row source: array atom or reatomLinkedList"]
-  view["reatomView: index window"]
-  virtual["reatomVirtual: scroll geometry drives the window"]
+  view["reatomListView: index window"]
+  virtual["reatomListVirtual: scroll geometry drives the window"]
   gantt["reatomGantt: rows, tree, time axis, selection"]
   chart["GanttChart: markup only"]
   source --> view
@@ -31,7 +31,7 @@ flowchart LR
   gantt --> chart
 ```
 
-`reatomVirtual` returns the view itself, extended. Everything that reads a view (`virtual()`, `virtual.items`) keeps working, and the scroll API is added on top.
+`reatomListVirtual` returns the view itself, extended. Everything that reads a view (`virtual()`, `virtual.items`) keeps working, and the scroll API is added on top.
 
 ## What the article contributed
 
@@ -40,9 +40,9 @@ flowchart LR
 | Native scroll, inverse sticky to avoid blanking          | `stickyInset`: the `top`/`bottom` of a sticky wrapper, `min(0, viewport - rendered)`. A browser test checks that the rendered block covers the viewport right after a 10 000 px jump, before the window updates.                                                                                                                                                                                                                                                    |
 | Cheap first-pass estimates                               | `itemSize` as a number or numeric atom (O(1) arithmetic, no array) or a per-item function (pure estimates cached per item identity)                                                                                                                                                                                                                                                                                                                                 |
 | Measured deltas                                          | `measure(item, size)`, keyed by item identity (`WeakMap` for objects/functions, `Map` for primitives) so the size survives filtering and reordering. Measuring an item at its estimate keeps the O(1) path. Pending measure deltas apply incrementally without rescanning the list.                                                                                                                                                                                 |
-| Cursor-based incremental windowing (zero `Float64Array`) | Instead of allocating a `Float64Array` prefix-sum table, `reatomVirtual` tracks a window cursor (`headNode`, `headIndex`, `beforeSize`, `windowSize`, `totalSize`). Incremental updates handle tail appends, head prepends, and `measure` deltas in place, and scroll movement walks from the nearest of `head`, `tail`, or the tracked cursor. `reatomView` likewise preserves its linked-list cursor across both tail appends and head prepends.                  |
+| Cursor-based incremental windowing (zero `Float64Array`) | Instead of allocating a `Float64Array` prefix-sum table, `reatomListVirtual` tracks a window cursor (`headNode`, `headIndex`, `beforeSize`, `windowSize`, `totalSize`). Incremental updates handle tail appends, head prepends, and `measure` deltas in place, and scroll movement walks from the nearest of `head`, `tail`, or the tracked cursor. `reatomListView` likewise preserves its linked-list cursor across both tail appends and head prepends.                  |
 | Model-owned scroll anchoring, `overflow-anchor: none`    | Built-in identity and pixel scroll anchoring tracks the first visible item (excluding overscan) and its fractional offset, adjusting `scrollOffset` across prepends, insertions/removals above the viewport, reorderings, and `measure` changes while scrolled past `0` (active `stickToEnd` takes priority). `captureAnchor()`, `restoreAnchor(anchor)`, and `scrollToItem(item, align?)` expose explicit navigation. `bindScroller` sets `overflow-anchor: none`. |
-| Element pooling to avoid churn                           | `reatomMap(render)` keeps a rendered node per item while it stays in the window; `@reatom/jsx` moves those nodes. A shell pool across different items is a follow-up.                                                                                                                                                                                                                                                                                               |
+| Element pooling to avoid churn                           | `reatomListMap(virtual, render)` keeps a rendered node per item while it stays in the window; `@reatom/jsx` moves those nodes. A shell pool across different items is a follow-up.                                                                                                                                                                                                                                                                                               |
 | Shared options instead of per-item copies                | Already the pattern: rows read `gantt.bar(row)` and `gantt.depth(row)` from shared atoms.                                                                                                                                                                                                                                                                                                                                                                           |
 
 Not applicable here: string detaching, worker highlighting, horizontal virtualization.
@@ -60,8 +60,8 @@ Not applicable here: string detaching, worker highlighting, horizontal virtualiz
 
 ## Verification
 
-- Core unit tests `reatomVirtual.test.ts`, type tests `reatomVirtual.test-d.ts`, and `reatomView.test.ts` (including tail-append and head-prepend cursor preservation).
-- Core browser tests `reatomVirtual.test.browser.ts` (Chromium via Playwright): viewport and scroll binding, programmatic scroll position, `stickToEnd` following appends and turning off on a user scroll, built-in anchoring, and the inverse sticky invariant.
+- Core unit tests `reatomListVirtual.test.ts`, type tests `reatomListVirtual.test-d.ts`, and `reatomListView.test.ts` (including tail-append and head-prepend cursor preservation).
+- Core browser tests `reatomListVirtual.test.browser.ts` (Chromium via Playwright): viewport and scroll binding, programmatic scroll position, `stickToEnd` following appends and turning off on a user scroll, built-in anchoring, and the inverse sticky invariant.
 - Admin unit tests and the XO Gantt and OTLP Storybook stories. "Scroll keeps rows mounted" now scrolls past the overscan before expecting the first row to unmount.
 
 ## Follow-ups
@@ -77,7 +77,7 @@ The old anchor disappeared from the derived array, so the fallback kept the old
 row index and displayed a different part of the folder. Rebuilding the array
 also cost a pass over every row on each change in column count.
 
-`reatomVirtual(images, { columns, itemSize: pitch, overscan: 4 })` accepts a
+`reatomListVirtual(images, { columns, itemSize: pitch, overscan: 4 })` accepts a
 positive integer or numeric atom for `columns`. The source, window offset and
 navigation indices refer to individual items. Pitch includes the row gap and
 overscan counts whole rows. The uniform path rounds the item count up to include

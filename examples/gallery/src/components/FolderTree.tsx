@@ -1,16 +1,16 @@
-import { reatomLinkedList } from '@reatom/core'
+import { reatomLinkedList, reatomListMap } from '@reatom/core'
 
 import { keyboardActivate } from '../a11y'
 import { IconButton } from '../design-system'
 import { registerGlassSurface } from '../glassSurfaces'
 import { formatImageCount } from '../imageFormat'
 import {
-  selectFolder,
   discoverFolderChildren,
   folderTree,
   folderTreeIsAllSelected,
   folderTreeSidebarVisible,
   reatomFolderTreeNodeUi,
+  selectFolder,
 } from '../model'
 import { pack } from '../themeVars'
 import type { FolderNode } from '../types'
@@ -234,7 +234,7 @@ const FolderTreeNode = ({
             }
           `}
         >
-          {children.reatomMap(({ node }) => (
+          {reatomListMap(children, ({ node }) => (
             <FolderTreeNode node={node} depth={depth + 1} />
           ))}
         </div>

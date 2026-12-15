@@ -14,6 +14,7 @@ import { peek } from '../../methods/peek'
 import type { Rec } from '../../utils'
 import {
   addLL,
+  checkOwner,
   containsLL,
   createLinks,
   emptyList,
@@ -27,7 +28,7 @@ import {
   toArray,
 } from './linkedList'
 
-export { changesSince, toArray } from './linkedList'
+export { changesSince, getListNext, getListPrev, toArray } from './linkedList'
 
 type State<T> = T extends Atom<infer Value> ? Value : T
 
@@ -59,9 +60,7 @@ export type LLChanges<Node extends LLNode> = Readonly<
   | { kind: 'clear' }
 >
 
-export interface LinkedList<
-  Node extends LLNode = LLNode,
-> extends LinkedListSymbols {
+export interface LinkedList<Node extends LLNode = LLNode> {
   head: null | Node
   tail: null | Node
   size: number
@@ -77,47 +76,11 @@ export interface LinkedList<
 export interface LinkedListSource<
   Node extends LLNode = LLNode,
   Value extends LinkedList = LinkedList<Node>,
->
-  extends Computed<Value>, LinkedListSymbols {
+> extends Computed<Value> {
   array: Computed<Node[]>
   __reatomLinkedList: true
   /** Current membership, including singleton lists. */
   has: (node: Node) => boolean
-  /** Compare present nodes in this sequence; throws for nonmembers. */
-  compare: (a: Node, b: Node) => -1 | 0 | 1
-  reatomMap: <T extends Rec>(
-    cb: (node: Node) => T,
-    options?: string | LinkedListMapOptions<Node, LLNode<T>>,
-  ) => LinkedListSource<LLNode<T>>
-}
-
-export interface LinkedListMapOptions<Node extends LLNode, T extends LLNode> {
-  name?: string
-  /**
-   * Reuse mapped models when an origin leaves and returns (default `true`). Set
-   * to `false` to evict models on `remove` and `clear` so returning origins get
-   * a fresh model.
-   */
-  cache?: boolean
-  /**
-   * A model entered the list: a new one, or the cached model of an origin that
-   * came back.
-   */
-  onCreate?: (node: T) => void
-  /**
-   * A model left the list. The map keeps it for its origin, and a returning
-   * origin gets it back: don't dispose it here. It is collected with the origin
-   * or with the map.
-   */
-  onRemove?: (node: T, origin: Node) => void
-  onSwap?: (payload: { a: T; b: T }) => void
-  onMove?: (node: T) => void
-  /**
-   * A replayed `clear`. The map keeps the models for their origins. A source
-   * this map did not follow is reconciled with `onRemove` and `onCreate`
-   * instead.
-   */
-  onClear?: (state: LinkedList<T>) => void
 }
 
 export type LinkedListLikeAtom<T extends LinkedList = LinkedList> = Atom<T> &
@@ -169,9 +132,9 @@ export interface LinkedListAtom<
  *   Each item becomes a node with hidden prev/next links, so you can `move` or
  *   `swap` existing items without rebuilding the whole collection. You can
  *   start from existing nodes, a node factory, or a config with `initState` /
- *   `initSnapshot`. Use `array()` when rendering with normal array helpers,
- *   and `key` when you need lookup by a stable id. Multiple mutations in the
- *   same tick chain automatically into one incremental commit for consumers.
+ *   `initSnapshot`. Use `array()` for compatibility with array APIs, and `key`
+ *   when you need lookup by a stable id. Multiple mutations in the same tick
+ *   chain automatically into one incremental commit for consumers.
  * @example
  *   // Build a reorderable upload queue
  *   const uploads = reatomLinkedList(
@@ -191,14 +154,7 @@ export interface LinkedListAtom<
  *   uploads.move(hero, null)
  *   uploads.map().get('cover.png')?.progress.set(100)
  *
- *   uploads.array().map((upload) => ({
- *     fileName: upload.fileName,
- *     progress: upload.progress(),
- *   }))
- *   // [
- *   //   { fileName: 'hero.png', progress: 0 },
- *   //   { fileName: 'cover.png', progress: 100 },
- *   // ]
+ *   getListNext(uploads, hero)?.fileName // 'cover.png'
  *
  * @example
  *   // Keep derived row state in sync with the source order
@@ -206,7 +162,8 @@ export interface LinkedListAtom<
  *     (title: string) => ({ title }),
  *     'backlog',
  *   )
- *   const rows = backlog.reatomMap(
+ *   const rows = reatomListMap(
+ *     backlog,
  *     (task) => ({
  *       title: task.title,
  *       expanded: atom(false),
@@ -217,14 +174,9 @@ export interface LinkedListAtom<
  *   const docsTask = backlog.create('Write docs')
  *   backlog.create('Ship release')
  *
- *   rows.array()[0].expanded.set(true)
+ *   rows().head!.expanded.set(true)
  *   backlog.remove(docsTask)
- *
- *   rows.array().map((row) => ({
- *     title: row.title,
- *     expanded: row.expanded(),
- *   }))
- *   // [{ title: 'Ship release', expanded: false }]
+ *   rows().head!.title // 'Ship release'
  */
 export function reatomLinkedList<
   Node extends Rec,
@@ -401,6 +353,24 @@ export function reatomLinkedList<
     return node
   }, `${name}.create`)
 
+  const insertNodes = (
+    prev: LinkedList<LLNode<Node>>,
+    nodes: LLNode<Node>[],
+    after: null | LLNode<Node>,
+  ) => {
+    // Validate the entire run before writing any shared links.
+    if (nodes.length > 1 && new Set(nodes).size !== nodes.length)
+      throw new ReatomError('The data is already in a linked list.')
+    for (const node of nodes) {
+      throwPresent(prev, node)
+      checkOwner(prev, node)
+    }
+    const state = nextState(prev)
+    recordLL(state, { kind: 'insert', nodes, after })
+    commit(prev, state)
+    return nodes.slice()
+  }
+
   const createMany = action(
     (paramsArray: Array<Params>): Array<LLNode<Node>> => {
       if (!paramsArray.length) return []
@@ -408,17 +378,7 @@ export function reatomLinkedList<
         (params) => userCreate(...params) as LLNode<Node>,
       )
       const prev = peek(linkedList)
-      const state = nextState(prev)
-      const after = state.tail
-      let cursor = after
-      for (const node of nodes) {
-        throwPresent(state, node)
-        addLL(state, node, cursor)
-        cursor = node
-      }
-      state.changes.push({ kind: 'insert', nodes, after })
-      commit(prev, state)
-      return nodes
+      return insertNodes(prev, nodes, prev.tail)
     },
     `${name}.createMany`,
   )
@@ -464,13 +424,16 @@ export function reatomLinkedList<
     commit(prev, state)
   }, `${name}.swap`)
 
-  const move = action((node: LLNode<Node>, after: null | LLNode<Node>): void => {
-    throwNotModel(node)
-    const prev = peek(linkedList)
-    if (!containsLL(prev, node) || (after && !containsLL(prev, after)))
-      throw new ReatomError('Move requires present nodes and anchor.')
-    if (node !== after) moveNodes(prev, [node], after)
-  }, `${name}.move`)
+  const move = action(
+    (node: LLNode<Node>, after: null | LLNode<Node>): void => {
+      throwNotModel(node)
+      const prev = peek(linkedList)
+      if (!containsLL(prev, node) || (after && !containsLL(prev, after)))
+        throw new ReatomError('Move requires present nodes and anchor.')
+      if (node !== after) moveNodes(prev, [node], after)
+    },
+    `${name}.move`,
+  )
 
   const clear = action((): void => {
     const prev = peek(linkedList)
@@ -486,22 +449,17 @@ export function reatomLinkedList<
     return null
   }
 
-  const methods = listMethods(
-    linkedList as Computed<LinkedList<LLNode<Node>>>,
-    links,
-  )
+  const methods = listMethods(linkedList as Computed<LinkedList<LLNode<Node>>>)
 
   const map = key
-    ? (computed(
-        () =>
-          new Map(
-            methods.array().map((node) => {
-              const keyValue = (node as LLNode<Node>)[key]
-              return [isAtom(keyValue) ? keyValue() : keyValue, node] as const
-            }),
-          ),
-        `${name}.map`,
-      ) as LinkedListAtom<Params, Node, Key>['map'])
+    ? (computed(() => {
+        const index = new Map<State<Node[Key]>, LLNode<Node>>()
+        for (let { head } = linkedList(); head; head = head[LL_NEXT]) {
+          const value = head[key]
+          index.set(isAtom(value) ? value() : value, head)
+        }
+        return index
+      }, `${name}.map`) as LinkedListAtom<Params, Node, Key>['map'])
     : (undefined as never)
 
   const insertMany = action(
@@ -510,19 +468,7 @@ export function reatomLinkedList<
       if (after && !containsLL(prev, after))
         throw new ReatomError('Insert anchor is not in this list.')
       if (!input.length) return []
-      const nodes = [...input] as LLNode<Node>[]
-      for (const node of nodes) throwPresent(prev, node)
-      const state = nextState(prev)
-      let cursor = after
-      for (const node of nodes) {
-        if (containsLL(state, node))
-          throw new ReatomError('The data is already in a linked list.')
-        addLL(state, node, cursor)
-        cursor = node
-      }
-      state.changes.push({ kind: 'insert', nodes, after })
-      commit(prev, state)
-      return nodes
+      return insertNodes(prev, [...input] as LLNode<Node>[], after)
     },
     `${name}.insertMany`,
   )

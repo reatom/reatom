@@ -2,10 +2,12 @@ import { describe, expect, subscribe, test } from 'test'
 
 import { atom, computed, context, notify } from '../../core'
 import { withConnectHook } from '../../extensions'
-import { wrap, reatomFilter } from '../../methods'
+import { wrap } from '../../methods'
 import { reatomIndexPagination, withPagination } from '../pagination/index'
+import { getListNext, reatomListFilter, reatomListMap } from './index'
+import { linksOf } from './linkedList'
 import { reatomLinkedList } from './reatomLinkedList'
-import { reatomVirtual } from './reatomVirtual'
+import { reatomListVirtual } from './reatomListVirtual'
 
 interface Row {
   id: number
@@ -20,7 +22,7 @@ const setup = (
   options: { viewportSize?: number; overscan?: number } = {},
 ) => {
   const rows = atom(createRows(count), 'rows')
-  const virtual = reatomVirtual(
+  const virtual = reatomListVirtual(
     rows,
     { itemSize: 10, viewportSize: 30, overscan: 0, ...options },
     'virtual',
@@ -123,7 +125,7 @@ describe('scroll offset', () => {
 
   test('stickToEnd accepts an external atom', () => {
     const following = atom(true)
-    const virtual = reatomVirtual(atom(createRows(10)), {
+    const virtual = reatomListVirtual(atom(createRows(10)), {
       itemSize: 10,
       viewportSize: 30,
       stickToEnd: following,
@@ -190,7 +192,7 @@ describe('scrollToItem', () => {
   test('aligns a linked list node, unsets stickToEnd, and ignores removed nodes', () => {
     const list = reatomLinkedList((id: number) => ({ id }), 'scrollToItemList')
     const nodes = list.createMany(Array.from({ length: 100 }, (_, id) => [id]))
-    const virtual = reatomVirtual(list, {
+    const virtual = reatomListVirtual(list, {
       itemSize: 10,
       viewportSize: 30,
       overscan: 0,
@@ -212,7 +214,7 @@ describe('uniform grids', () => {
   test('keeps a restored item in the middle of a row through reflow', () => {
     const columns = atom(5)
     const items = atom(createRows(403))
-    const grid = reatomVirtual(items, {
+    const grid = reatomListVirtual(items, {
       columns,
       itemSize: 100,
       viewportSize: 250,
@@ -232,7 +234,7 @@ describe('uniform grids', () => {
 
   test('keeps an anchor that temporarily moves into the first row', () => {
     const columns = atom(5)
-    const grid = reatomVirtual(atom(createRows(50)), {
+    const grid = reatomListVirtual(atom(createRows(50)), {
       columns,
       itemSize: 100,
       viewportSize: 200,
@@ -247,7 +249,7 @@ describe('uniform grids', () => {
   test('a fractional pitch keeps exact row boundaries on the correct side', () => {
     const columns = atom(5)
     const itemSize = atom(100)
-    const grid = reatomVirtual(atom(createRows(403)), {
+    const grid = reatomListVirtual(atom(createRows(403)), {
       columns,
       itemSize,
       viewportSize: 220,
@@ -270,7 +272,7 @@ describe('uniform grids', () => {
     const items = atom(createRows(403))
     const columns = atom(5)
     const height = atom(100)
-    const virtual = reatomVirtual(items, {
+    const virtual = reatomListVirtual(items, {
       columns,
       itemSize: height,
       viewportSize: 250,
@@ -301,7 +303,7 @@ describe('uniform grids', () => {
     const list = reatomLinkedList((id: number) => ({ id }))
     const nodes = list.createMany(Array.from({ length: 100 }, (_, id) => [id]))
     const columns = atom(4)
-    const virtual = reatomVirtual(list, {
+    const virtual = reatomListVirtual(list, {
       columns,
       itemSize: 20,
       viewportSize: 60,
@@ -319,13 +321,13 @@ describe('uniform grids', () => {
   test('rejects invalid grid dimensions and nonuniform measurements', () => {
     const items = atom(createRows(10))
     for (const columns of [0, -1, 1.5, Infinity])
-      expect(() => reatomVirtual(items, { columns, itemSize: 10 })).toThrow(
+      expect(() => reatomListVirtual(items, { columns, itemSize: 10 })).toThrow(
         /columns/,
       )
-    const grid = reatomVirtual(items, { columns: 2, itemSize: 10 })
+    const grid = reatomListVirtual(items, { columns: 2, itemSize: 10 })
     expect(() => grid.measure(items()[0]!, 12)).toThrow(/uniform/)
     expect(() =>
-      reatomVirtual(items, { columns: 2, itemSize: () => 10 })(),
+      reatomListVirtual(items, { columns: 2, itemSize: () => 10 })(),
     ).toThrow(/uniform/)
   })
 })
@@ -333,7 +335,7 @@ describe('uniform grids', () => {
 describe('sizes', () => {
   test('a uniform number atom updates extents, padding and index alignment', () => {
     const rowHeight = atom(26, 'reactiveSize.rowHeight')
-    const virtual = reatomVirtual(atom(createRows(10)), {
+    const virtual = reatomListVirtual(atom(createRows(10)), {
       itemSize: rowHeight,
       viewportSize: 52,
       overscan: 0,
@@ -362,7 +364,7 @@ describe('sizes', () => {
     const initial = createRows(10_000),
       rows = atom(observe(initial), 'arithmetic.rows'),
       rowHeight = atom(26, 'arithmetic.rowHeight')
-    const virtual = reatomVirtual(rows, {
+    const virtual = reatomListVirtual(rows, {
       itemSize: rowHeight,
       viewportSize: 100,
     })
@@ -389,7 +391,7 @@ describe('sizes', () => {
       return rowHeight()
     }
     expect(itemSize.length).toBe(0)
-    const virtual = reatomVirtual(rows, { itemSize })
+    const virtual = reatomListVirtual(rows, { itemSize })
     expect(virtual.totalSize()).toBe(78)
     expect(estimates).toBe(3)
     rowHeight.set(36)
@@ -402,7 +404,7 @@ describe('sizes', () => {
 
   test('reactive uniform sizes validate lazily and recover after invalid values', () => {
     const rowHeight = atom(0, 'invalid.rowHeight')
-    const virtual = reatomVirtual(
+    const virtual = reatomListVirtual(
       atom(createRows(1)),
       { itemSize: rowHeight },
       'reactive',
@@ -420,7 +422,7 @@ describe('sizes', () => {
   test('uniform size edits preserve measured overrides and update unmeasured defaults', () => {
     const rows = atom(createRows(3)),
       rowHeight = atom(26),
-      virtual = reatomVirtual(rows, { itemSize: rowHeight })
+      virtual = reatomListVirtual(rows, { itemSize: rowHeight })
     virtual.measure(rows()[0]!, 26) // Exact estimates are not explicit overrides.
     rowHeight.set(36)
     expect(virtual.totalSize()).toBe(108)
@@ -437,7 +439,7 @@ describe('sizes', () => {
   test('an itemSize function estimates every item', () => {
     const sizes = [10, 20, 30, 40, 50]
     const rows = atom(sizes.map((size, id): Row => ({ id, size })))
-    const virtual = reatomVirtual(rows, {
+    const virtual = reatomListVirtual(rows, {
       itemSize: (row) => row.size!,
       viewportSize: 25,
       overscan: 0,
@@ -487,7 +489,7 @@ describe('sizes', () => {
   test('measurements of rendered items apply incrementally without re-estimating', () => {
     const rows = atom(createRows(5))
     let estimates = 0
-    const virtual = reatomVirtual(rows, {
+    const virtual = reatomListVirtual(rows, {
       viewportSize: 50,
       itemSize: () => {
         estimates++
@@ -509,7 +511,7 @@ describe('sizes', () => {
     }
     const list = reatomLinkedList((id: number) => ({ id }), 'estimated')
     list.createMany([[0], [1], [2]])
-    const listVirtual = reatomVirtual(list, { itemSize, viewportSize: 30 })
+    const listVirtual = reatomListVirtual(list, { itemSize, viewportSize: 30 })
     expect(listVirtual.totalSize()).toBe(30)
     estimated.length = 0
     list.create(3)
@@ -536,7 +538,10 @@ describe('sizes', () => {
 
     const list = reatomLinkedList((id: number) => ({ id }), 'anchored')
     const nodes = list.createMany(createRows(100).map(({ id }) => [id]))
-    const listVirtual = reatomVirtual(list, { itemSize: 10, viewportSize: 30 })
+    const listVirtual = reatomListVirtual(list, {
+      itemSize: 10,
+      viewportSize: 30,
+    })
     listVirtual.scrollTo(500)
     expect(listVirtual.scrollOffset()).toBe(500)
     listVirtual.measure(nodes[2]!, 30)
@@ -550,7 +555,7 @@ describe('sizes', () => {
   test('a repeated item is patched where it is rendered', () => {
     const repeated: Row = { id: 0 }
     const rows = atom([repeated, ...createRows(20).slice(1), repeated])
-    const virtual = reatomVirtual(rows, {
+    const virtual = reatomListVirtual(rows, {
       itemSize: () => 10,
       viewportSize: 30,
       overscan: 0,
@@ -581,7 +586,7 @@ describe('sizes', () => {
       const source = kind === 'array' ? rows : list
       const items = (): Row[] => (kind === 'array' ? rows() : list.array())
       const options = { itemSize, viewportSize: 55, overscan: 1 }
-      const virtual = reatomVirtual(source as typeof rows, options)
+      const virtual = reatomListVirtual(source as typeof rows, options)
       const measured = new Map<Row, number>()
 
       for (let step = 0; step < 300; step++) {
@@ -620,7 +625,7 @@ describe('sizes', () => {
         // Not every step is read, so the changes of a few of them meet.
         if (random(3) === 0) continue
 
-        const rebuilt = reatomVirtual(source as typeof rows, options)
+        const rebuilt = reatomListVirtual(source as typeof rows, options)
         for (const [row, size] of measured) rebuilt.measure(row, size)
         rebuilt.scrollTo(virtual.scrollOffset())
         expect(virtual.totalSize()).toBeCloseTo(
@@ -642,14 +647,14 @@ describe('sizes', () => {
   })
 
   test('invalid sizes throw', () => {
-    expect(() => reatomVirtual(atom([]), { itemSize: 0 }, 'zero')).toThrow(
+    expect(() => reatomListVirtual(atom([]), { itemSize: 0 }, 'zero')).toThrow(
       'The "itemSize" of the virtual "zero" should be a positive number, received "0".',
     )
     const { virtual, rows } = setup(3)
     expect(() => virtual.measure(rows()[0]!, -1)).toThrow(
       'The measured size in the virtual "virtual"',
     )
-    const broken = reatomVirtual(
+    const broken = reatomListVirtual(
       atom([{ id: 0 }]),
       { itemSize: () => NaN },
       'broken',
@@ -664,7 +669,7 @@ describe('sources', () => {
   test('a linked list feed that follows its tail', () => {
     const list = reatomLinkedList((id: number) => ({ id }), 'feed')
     list.createMany([[0], [1], [2], [3]])
-    const virtual = reatomVirtual(list, {
+    const virtual = reatomListVirtual(list, {
       itemSize: 10,
       viewportSize: 20,
       overscan: 0,
@@ -678,7 +683,7 @@ describe('sources', () => {
 
   test('same-tick linked list mutations chain cleanly into virtual', () => {
     const list = reatomLinkedList((id: number) => ({ id }))
-    const virtual = reatomVirtual(
+    const virtual = reatomListVirtual(
       list,
       { itemSize: 10, viewportSize: 30 },
       'chained',
@@ -690,7 +695,7 @@ describe('sources', () => {
   })
 
   test('default name derives from the source', () => {
-    const virtual = reatomVirtual(
+    const virtual = reatomListVirtual(
       computed(() => [1], 'numbers'),
       {
         itemSize: 1,
@@ -700,11 +705,11 @@ describe('sources', () => {
   })
 })
 
-describe('reatomMap', () => {
+describe('reatomListMap', () => {
   test('keeps the rendered node of an item while it stays in the window', () => {
     const { virtual } = setup(100)
     let renders = 0
-    const rendered = virtual.reatomMap((row) => {
+    const rendered = reatomListMap(virtual, (row) => {
       renders++
       return { label: `#${row.id}` }
     })
@@ -735,14 +740,20 @@ describe('reatomMap', () => {
 
   test('renders a repeated item once per place', () => {
     const repeated = { id: 0 }
-    const virtual = reatomVirtual(atom([repeated, repeated, { id: 1 }]), {
+    const other = { id: 1 }
+    const items = atom([repeated, repeated, other])
+    const virtual = reatomListVirtual(items, {
       itemSize: 10,
       viewportSize: 30,
     })
-    const rendered = virtual.reatomMap((row) => ({ row }))
+    const rendered = reatomListMap(virtual, (row) => ({ row }))
     const [a, b, c] = rendered.array()
     expect([a!.row, b!.row, c!.row]).toEqual([repeated, repeated, { id: 1 }])
     expect(a).not.toBe(b)
+    items.set([repeated, other, repeated])
+    expect(rendered().head).toBe(a)
+    expect(rendered().tail).toBe(b)
+    expect(getListNext(rendered, a!)).toBe(c)
   })
 })
 
@@ -782,7 +793,7 @@ describe('bindScroller acknowledgements', () => {
       })
 
     const rows = atom(createRows(100), 'binding.rows')
-    const virtual = reatomVirtual(
+    const virtual = reatomListVirtual(
       rows,
       {
         itemSize,
@@ -1086,7 +1097,7 @@ describe('bindScroller acknowledgements', () => {
 
 describe('identity and pixel anchors', () => {
   test('capture returns null before mounting and at an empty visible tail range', () => {
-    const virtual = reatomVirtual(atom(['a', 'b', 'c']), {
+    const virtual = reatomListVirtual(atom(['a', 'b', 'c']), {
       itemSize: 10,
       overscan: 0,
     })
@@ -1122,16 +1133,16 @@ describe('identity and pixel anchors', () => {
       ),
     )
     const nodes = await wrap(list.pagination.seek(1000))
-    const virtual = reatomVirtual(list, {
+    const virtual = reatomListVirtual(list, {
       itemSize: 10,
       viewportSize: 30,
     })
     virtual.scrollTo(8005)
     const anchor = virtual.captureAnchor()!
     const first = nodes[0]!
-    const next = first[list.LL_NEXT]
+    const next = getListNext(list, first)
     let reads = 0
-    Object.defineProperty(first, list.LL_NEXT, {
+    Object.defineProperty(first, linksOf(list()).LL_NEXT, {
       configurable: true,
       get() {
         reads++
@@ -1144,7 +1155,7 @@ describe('identity and pixel anchors', () => {
       expect(virtual.captureAnchor()!.item).toBe(anchor.item)
       expect(reads).toBe(0)
     } finally {
-      Object.defineProperty(first, list.LL_NEXT, {
+      Object.defineProperty(first, linksOf(list()).LL_NEXT, {
         configurable: true,
         writable: true,
         value: next,
@@ -1158,7 +1169,7 @@ describe('identity and pixel anchors', () => {
   test('shrinking item sizes clamps the anchor to the last pixel of its item', () => {
     const rows = atom(createRows(100))
     const height = atom(36)
-    const virtual = reatomVirtual(rows, {
+    const virtual = reatomListVirtual(rows, {
       itemSize: height,
       viewportSize: 100,
     })
@@ -1209,7 +1220,7 @@ describe('identity and pixel anchors', () => {
 
   test('variable measured sizes survive prepend and anchor disappearance', () => {
     const rows = atom(createRows(20))
-    const virtual = reatomVirtual(rows, {
+    const virtual = reatomListVirtual(rows, {
       itemSize: () => 10,
       viewportSize: 30,
     })
@@ -1237,16 +1248,16 @@ describe('identity and pixel anchors', () => {
   test('uniform linked-list append never walks the hidden prefix', () => {
     const list = reatomLinkedList((id: number) => ({ id }))
     const nodes = list.createMany(Array.from({ length: 1000 }, (_, id) => [id]))
-    const virtual = reatomVirtual(list, {
+    const virtual = reatomListVirtual(list, {
       itemSize: 10,
       viewportSize: 30,
     })
     virtual.scrollTo(8005)
     const anchor = virtual.captureAnchor()!
     const first = nodes[0]!
-    const next = first[list.LL_NEXT]
+    const next = getListNext(list, first)
     let reads = 0
-    Object.defineProperty(first, list.LL_NEXT, {
+    Object.defineProperty(first, linksOf(list()).LL_NEXT, {
       configurable: true,
       get() {
         reads++
@@ -1257,7 +1268,7 @@ describe('identity and pixel anchors', () => {
     expect(virtual.scrollOffset()).toBe(8005)
     expect(virtual.captureAnchor()!.item).toBe(anchor.item)
     expect(reads).toBe(0)
-    Object.defineProperty(first, list.LL_NEXT, {
+    Object.defineProperty(first, linksOf(list()).LL_NEXT, {
       configurable: true,
       writable: true,
       value: next,
@@ -1270,10 +1281,11 @@ describe('identity and pixel anchors', () => {
   test('readonly mapped and filtered sources anchor through insertions', () => {
     const list = reatomLinkedList((id: number) => ({ id }))
     const nodes = list.createMany(Array.from({ length: 30 }, (_, id) => [id]))
-    const source = reatomFilter(list, (row) => row.id % 2 === 0).reatomMap(
+    const source = reatomListMap(
+      reatomListFilter(list, (row) => row.id % 2 === 0),
       (row) => ({ id: row.id }),
     )
-    const virtual = reatomVirtual(source, {
+    const virtual = reatomListVirtual(source, {
       itemSize: 10,
       viewportSize: 30,
     })
@@ -1294,7 +1306,7 @@ describe('identity and pixel anchors', () => {
         }
       }),
     )
-    const virtual = reatomVirtual(rows, {
+    const virtual = reatomListVirtual(rows, {
       itemSize: 10,
       viewportSize: 30,
     })
@@ -1317,16 +1329,16 @@ describe('identity and pixel anchors', () => {
   test('linked-list head prepend anchors without walking the hidden prefix', () => {
     const list = reatomLinkedList((id: number) => ({ id }))
     const nodes = list.createMany(Array.from({ length: 1000 }, (_, id) => [id]))
-    const virtual = reatomVirtual(list, {
+    const virtual = reatomListVirtual(list, {
       itemSize: 10,
       viewportSize: 30,
     })
     virtual.scrollTo(8005)
     const anchor = virtual.captureAnchor()!
     const first = nodes[0]!
-    const next = first[list.LL_NEXT]
+    const next = getListNext(list, first)
     let reads = 0
-    Object.defineProperty(first, list.LL_NEXT, {
+    Object.defineProperty(first, linksOf(list()).LL_NEXT, {
       configurable: true,
       get() {
         reads++
@@ -1343,7 +1355,7 @@ describe('identity and pixel anchors', () => {
       expect(virtual.captureAnchor()!.index).toBe(820)
       expect(reads).toBe(0)
     } finally {
-      Object.defineProperty(first, list.LL_NEXT, {
+      Object.defineProperty(first, linksOf(list()).LL_NEXT, {
         configurable: true,
         writable: true,
         value: next,
@@ -1354,7 +1366,7 @@ describe('identity and pixel anchors', () => {
   test('measuring a rendered linked-list item never scans unrendered items', () => {
     const list = reatomLinkedList((id: number) => ({ id }))
     const nodes = list.createMany(Array.from({ length: 1000 }, (_, id) => [id]))
-    const virtual = reatomVirtual(list, {
+    const virtual = reatomListVirtual(list, {
       itemSize: 10,
       viewportSize: 30,
       overscan: 1,
@@ -1364,17 +1376,17 @@ describe('identity and pixel anchors', () => {
     const renderedOverscan = virtual.items()[0]!
     const first = nodes[0]!
     const afterWindow = nodes[900]!
-    const firstNext = first[list.LL_NEXT]
-    const afterNext = afterWindow[list.LL_NEXT]
+    const firstNext = getListNext(list, first)
+    const afterNext = getListNext(list, afterWindow)
     let reads = 0
-    Object.defineProperty(first, list.LL_NEXT, {
+    Object.defineProperty(first, linksOf(list()).LL_NEXT, {
       configurable: true,
       get() {
         reads++
         return firstNext
       },
     })
-    Object.defineProperty(afterWindow, list.LL_NEXT, {
+    Object.defineProperty(afterWindow, linksOf(list()).LL_NEXT, {
       configurable: true,
       get() {
         reads++
@@ -1389,12 +1401,12 @@ describe('identity and pixel anchors', () => {
       expect(virtual.padding()).toEqual({ before: 4990, after: 4960 })
       expect(reads).toBe(0)
     } finally {
-      Object.defineProperty(first, list.LL_NEXT, {
+      Object.defineProperty(first, linksOf(list()).LL_NEXT, {
         configurable: true,
         writable: true,
         value: firstNext,
       })
-      Object.defineProperty(afterWindow, list.LL_NEXT, {
+      Object.defineProperty(afterWindow, linksOf(list()).LL_NEXT, {
         configurable: true,
         writable: true,
         value: afterNext,
@@ -1407,7 +1419,7 @@ describe('identity and pixel anchors', () => {
     const [firstUniform] = uniformList.createMany(
       Array.from({ length: 100 }, (_, id) => [id]),
     )
-    const uniformVirtual = reatomVirtual(uniformList, {
+    const uniformVirtual = reatomListVirtual(uniformList, {
       itemSize: 26,
       viewportSize: 260,
       overscan: 0,
@@ -1426,7 +1438,7 @@ describe('identity and pixel anchors', () => {
     const [firstVariable] = variableList.createMany(
       Array.from({ length: 50 }, (_, id) => [id]),
     )
-    const variableVirtual = reatomVirtual(variableList, {
+    const variableVirtual = reatomListVirtual(variableList, {
       itemSize: (row) => (row.id < 0 ? 30 : 20),
       viewportSize: 200,
       overscan: 0,

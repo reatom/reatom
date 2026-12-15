@@ -11,6 +11,7 @@ import {
   action,
   computed,
   deatomize,
+  getListNext,
   isAtom,
   isRec,
   named,
@@ -320,7 +321,9 @@ const computeFieldArraysList = <InitState extends FieldsAtomizeInitState>(
 
   if (isFieldArrayAtom(fields)) {
     fieldsList.push(fields)
-    fields.array().forEach((e) => fieldsList.push(...computeFieldArraysList(e)))
+    const list = fields()
+    for (let node = list.head; node; node = getListNext(list, node))
+      fieldsList.push(...computeFieldArraysList(node))
   } else if (isRec(fields)) {
     for (const element of Object.values(fields)) {
       fieldsList.push(...computeFieldArraysList(element as typeof fields))
@@ -335,7 +338,9 @@ const computeFieldsList = <InitState extends FieldsAtomizeInitState>(
   const fieldsList: Array<FieldAtom> = []
 
   if (isFieldArrayAtom(fields)) {
-    fields.array().forEach((e) => fieldsList.push(...computeFieldsList(e)))
+    const list = fields()
+    for (let node = list.head; node; node = getListNext(list, node))
+      fieldsList.push(...computeFieldsList(node))
   } else if (isRec(fields)) {
     for (const element of Object.values(fields)) {
       fieldsList.push(...computeFieldsList(element as typeof fields))

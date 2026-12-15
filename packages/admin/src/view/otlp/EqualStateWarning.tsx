@@ -1,4 +1,10 @@
-import { changesSince, computed, type Computed, type LLNode } from '@reatom/core'
+import {
+  changesSince,
+  type Computed,
+  computed,
+  getListNext,
+  type LLNode,
+} from '@reatom/core'
 
 import type { AdminRecord, OtlpAdmin } from '../../otlp'
 import { Icon, tokens, type } from '../design-system'
@@ -96,7 +102,7 @@ export const EqualStateWarning = ({
         }
       }
       const all: AdminRecord[] = []
-      for (let node = source.head; node; node = node[source.LL_NEXT]) {
+      for (let node = source.head; node; node = getListNext(source, node)) {
         if (isEqualStateCandidate(node)) all.push(node)
       }
       previous = new Map()

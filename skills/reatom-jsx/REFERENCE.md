@@ -739,16 +739,16 @@ Performance aside, the linked-list methods are simply nicer to live with. `creat
 
 #### Data + view list
 
-`.reatomMap()` keeps a parallel linked list of views, tied back to the source nodes through a `WeakMap`. Since that mapping is stable, `move`, `swap`, and `remove` on the source quietly reuse the matching view rows. The rule to remember: edit the _source_ list, never the mapped view. For example:
+`reatomListMap(source, render)` keeps a parallel linked list of views, tied back to the source nodes through a `WeakMap`. Since that mapping is stable, `move`, `swap`, and `remove` on the source quietly reuse the matching view rows. The rule to remember: edit the _source_ list, never the mapped view. For example:
 
 ```tsx
-import { atom, reatomLinkedList } from '@reatom/core'
+import { atom, reatomLinkedList, reatomListMap } from '@reatom/core'
 
 const todos = reatomLinkedList((title: string) => atom(title), 'todos')
 
 const TodoList = () => (
   <ul>
-    {todos.reatomMap((titleAtom) => (
+    {reatomListMap(todos, (titleAtom) => (
       <li>
         <input model:value={titleAtom} />
         <button on:click={() => todos.remove(titleAtom)}>Remove</button>
@@ -762,19 +762,24 @@ Examples: [drag-and-drop](https://github.com/reatom/reatom/tree/v1001/examples/r
 
 #### API and when to use
 
-Every structural method records a change: `create`, `createMany`, `insertMany(nodes, after)`, `remove`, `removeMany`, `move(node, after)`, `moveMany(nodes, after)`, `swap`, `clear`, and `batch` for folding many edits into a single DOM pass. Pass `after === null` for the head. `insertMany` accepts absent node objects; `createMany` accepts factory argument tuples. `moveMany` requires one contiguous run in source order. You can also walk the list by hand through `list.LL_PREV` / `list.LL_NEXT`. When you just need a plain snapshot, reach for `list.array()` or `deatomize(list.array)` — great for reading, but not for mounting large dynamic lists. And when lookup by id matters, `reatomLinkedList({ create, key: 'id' })` together with `list.map()` is comfortable for hundreds of items, though you'll want another approach once you reach the thousands.
+Edit the source with `create`, `createMany`, `insertMany`, `remove`, `removeMany`, `move`, `moveMany`, `swap`, or `clear`. Sequential edits within one tick share an incremental DOM pass. Pass `null` as the anchor to insert or move to the head. `insertMany` accepts absent node objects, `createMany` accepts factory argument tuples, and `moveMany` takes a contiguous run in source order.
 
-| Scenario                                   | Use                                                      |
-| ------------------------------------------ | -------------------------------------------------------- |
-| Tiny list, rare edits                      | Atom + `{() => items().map(...)}`                        |
-| Feeds, drag-and-drop, tables, field arrays | `reatomLinkedList` + optional `.reatomMap()`             |
-| Lookup by id                               | `reatomLinkedList({ create, key: 'id' })` + `list.map()` |
+Walk the list with `getListPrev(list, node)` and `getListNext(list, node)`. Use `list.array()` for consumers that require arrays of live nodes and `deatomize(list)` for a plain snapshot.
 
-Root, mapped, and filtered lists share readonly chaining methods. A `reatomMap`
+| Scenario                                  | Use                                                           |
+| ----------------------------------------- | ------------------------------------------------------------- |
+| Tiny list, rare edits                     | Atom + `{() => items().map(...)}`                              |
+| Feeds, drag-and-drop, tables, field arrays | `reatomLinkedList` + optional `reatomListMap(source, render)`    |
+| Lookup by id                              | `reatomLinkedList({ create, key: 'id' })` + `list.map()`         |
+| Thousands of rows in a scroll container   | `reatomListMap(reatomListVirtual(rows, options), render)`       |
+
+`reatomListMap(virtual, render)` renders only the rows near the viewport and keeps each row's element while it stays there. Put `ref={virtual.bindScroller}` on the scroll container, size two spacer `div`s with `virtual.padding()`, and wrap the rows in a `position: sticky` element whose `top` and `bottom` are `virtual.stickyInset()`, so a fast scroll sticks the rows to the viewport edge instead of showing a blank area.
+
+Root, mapped, and filtered lists work with the same helpers. A `reatomListMap`
 keeps one model per origin while the map lives, so a row hidden by a filter and shown again is
 the same live element, with its DOM state and handlers:
-`reatomFilter(list.reatomMap(toState), test).reatomMap(toView)`. A virtual window,
-`reatomVirtual(models, options).reatomMap(render)`, does not cache: it renders
+`reatomListMap(reatomListFilter(reatomListMap(list, toState), test), toView)`. A virtual window,
+`reatomListMap(reatomListVirtual(models, options), render)`, does not cache: it renders
 fresh DOM for rows that come back into the window.
 
 Moves, run moves, swaps, and missed-version reconciliation move complete live

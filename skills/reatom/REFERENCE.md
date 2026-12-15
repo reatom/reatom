@@ -308,8 +308,8 @@ Notes
 - **reatomBoolean** adds **setTrue**, **setFalse**, and **toggle** to keep updates semantic.
 - **reatomEnum** is perfect for literal list union inference in TypeScript.
 - **reatomTimer** is for countdowns like an OTP resend or a session expiry. It ticks only while counting, and flows can `await` it to learn how it ended instead of polling.
-- **reatomView** is a window over a `reatomLinkedList`, a `reatomMap` list, or an array atom: `reatomView(logs, { offset: firstRowAtom, limit: rowsAtom })`. Both lens fields are required atoms. `view()` is `{ items, offset, size }`, and `view.items` stays quiet while the window keeps the same nodes. It does not copy nodes, so row identity survives scrolling, and for linked lists it preserves its cursor across both tail appends and head prepends.
-- **reatomVirtual** is a cursor-based incremental `reatomView` driven by scroll geometry, for long scrolling lists: `reatomVirtual(rows, { itemSize: 24, overscan: 6 })`. It allocates no `Float64Array` prefix-sum table; instead it maintains a tracked window cursor and built-in identity and pixel scroll anchoring across appends, prepends, reorderings, and measurements. It exposes `scrollOffset`, `scrollTo`, `viewportSize`, `padding` (spacer sizes), `totalSize`, and `stickyInset` for a `position: sticky` wrapper that never scrolls into a blank area. `itemSize` is a number, numeric atom, or per-item estimate, and `measure(item, size)` corrects it while anchoring visible items. `stickToEnd` (an own atom or one you pass) follows new items until the user scrolls away. `scrollToIndex(index, align?)` and `scrollToItem(item, align?)` align like `scrollIntoView` (`'start' | 'center' | 'end' | 'nearest'`), while `captureAnchor()` and `restoreAnchor(anchor)` capture and restore visible item/pixel anchors. `reatomMap(render)` keeps a rendered node per item while it stays in the window, and `bindScroller` is a JSX `ref` that connects the scroll container.
+- **reatomListView** is a window over a `reatomLinkedList`, a `reatomListMap` list, or an array atom: `reatomListView(logs, { offset: firstRowAtom, limit: rowsAtom })`. Both lens fields are required atoms. `view()` is `{ items, offset, size }`, and `view.items` stays quiet while the window keeps the same nodes. It does not copy nodes, so row identity survives scrolling, and for linked lists it preserves its cursor across both tail appends and head prepends.
+- **reatomListVirtual** is a cursor-based incremental `reatomListView` driven by scroll geometry, for long scrolling lists: `reatomListVirtual(rows, { itemSize: 24, overscan: 6 })`. It allocates no `Float64Array` prefix-sum table; instead it maintains a tracked window cursor and built-in identity and pixel scroll anchoring across appends, prepends, reorderings, and measurements. It exposes `scrollOffset`, `scrollTo`, `viewportSize`, `padding` (spacer sizes), `totalSize`, and `stickyInset` for a `position: sticky` wrapper that never scrolls into a blank area. `itemSize` is a number, numeric atom, or per-item estimate, and `measure(item, size)` corrects it while anchoring visible items. `stickToEnd` (an own atom or one you pass) follows new items until the user scrolls away. `scrollToIndex(index, align?)` and `scrollToItem(item, align?)` align like `scrollIntoView` (`'start' | 'center' | 'end' | 'nearest'`), while `captureAnchor()` and `restoreAnchor(anchor)` capture and restore visible item/pixel anchors. `reatomListMap(virtual, render)` keeps a rendered node per item while it stays in the window, and `bindScroller` is a JSX `ref` that connects the scroll container.
 - **clock** is for "now"-dependent UI such as relative times or deadlines. One shared tick drives every reader and stops when nothing is shown. Use **reatomClock** for another interval, `hot` when logic must keep time with nothing subscribed, and `fresh` when a value one tick stale is visible, for example after reopening a panel.
 
 Good practice
@@ -329,10 +329,10 @@ Tricky parts
 
 `reatomLinkedList` stores object or function nodes with intrusive links. Root
 actions own structural edits; `LinkedListSource<Node>` is the readonly surface
-accepted by mapped/filtered lists, `reatomView`, and `reatomVirtual`.
+accepted by mapped/filtered lists, `reatomListView`, and `reatomListVirtual`.
 
 For reactive uniform row heights, pass a numeric atom/computed directly as
-`itemSize: rowHeight` to `reatomVirtual`. Numeric atoms retain uniform arithmetic;
+`itemSize: rowHeight` to `reatomListVirtual`. Numeric atoms retain uniform arithmetic;
 ordinary functions are per-item estimators. Measurements still correct estimates
 while keeping the visible items in place.
 
@@ -341,7 +341,14 @@ returns to the bottom. Lists with their own default paused atom stay paused;
 model navigation to the bottom does not resume them.
 
 ```ts
-import { atom, computed, reatomLinkedList } from '@reatom/core'
+import {
+  atom,
+  computed,
+  reatomLinkedList,
+  reatomListFilter,
+  reatomListMap,
+  reatomListReduce,
+} from '@reatom/core'
 
 const records = reatomLinkedList((id: number) => ({ id }), 'records')
 const first = records.create(1)
@@ -353,23 +360,25 @@ const predicate = computed(() => {
   const min = minimum()
   return (record: { id: number }) => record.id >= min
 }, 'records.predicate')
-const visible = reatomFilter(records, predicate, 'records.visible')
-const rows = visible.reatomMap(
+const visible = reatomListFilter(records, predicate, 'records.visible')
+const rows = reatomListMap(
+  visible,
   (record) => ({
     record,
     expanded: atom(false, `record#${record.id}.expanded`),
   }),
   'records.rows',
 )
-const oddRows = reatomFilter(rows, (row) => row.record.id % 2 === 1)
+const oddRows = reatomListFilter(rows, (row) => row.record.id % 2 === 1)
+const expandedCount = reatomListReduce(rows, (row) => Number(row.expanded()))
 ```
 
 `insertMany(nodes, after)` accepts actual absent nodes, whereas `createMany`
 accepts factory argument tuples and appends. `after === null` means the head.
 `moveMany` requires present nodes in contiguous source order and an anchor outside
 that run. Both validate before relinking; empty runs and moves already at their
-destination emit no structural change. Run validation and writes cost O(k) for k
-nodes.
+destination emit no structural change. Moving k nodes validates and records the run in O(k). Relinking the
+run takes O(1) writes at its boundaries.
 
 Every commit publishes `changes`, a log of five kinds: `insert { nodes, after }`
 (`create`/`createMany` record the tail they append to), `remove { nodes }`,
@@ -384,14 +393,19 @@ leaves unchanged keeps its previous state. `initiateFromState` throws for
 members of the current list: reorder them with `move`/`moveMany` instead of
 replacing the state.
 
-Each source owns its order: `source.has(node)` checks current membership in O(1),
-and `source.compare(a, b)` returns -1/0/1 for present nodes, throwing for a missing
-member. Cached comparison costs O(1); maintaining gap labels costs O(k) for a
-single positional run while space remains, with O(n) reconciliation/relabeling
-fallbacks. Labels are private ordering data, never persistent identifiers.
+Walk from `source().head` with `getListNext(source, node)` or from
+`source().tail` with `getListPrev(source, node)`. Both return `null` at the
+boundary and accept an already-read list state for loops. Use `source.array()`
+when an external API needs an array.
 
-`reatomFilter` and `reatomReduce` are standalone imports from `@reatom/core`;
-lists do not attach them as methods, so unused derivations can be tree-shaken.
+`source.has(node)` checks membership in O(1). `compareListNodes(source, a, b)`
+returns -1, 0, or 1 for present nodes and throws for a missing member. The first
+comparison of distinct nodes builds a shared order index. Cached comparisons
+cost O(1). Updating labels for a run costs O(k) while gaps remain, with an O(n)
+fallback for relabeling or missed commits.
+
+Import comparison, mapping, filtering, and reduction separately from
+`@reatom/core` so a plain list can omit unused features.
 
 Filters are no-shadow and incremental: they own separate intrusive links on the
 original nodes without maintaining a shadow copy of the source list. Plain
@@ -410,9 +424,9 @@ default (`cache: true`), so an origin that leaves the list, for example hidden
 by a filter or dropped by a `clear`, and comes back gets the same model, and a
 JSX model is the same element, which resubscribes when it is attached again. A
 different object with the same ID is a different origin. The recommended chain
-`reatomFilter(list.reatomMap(toState), test).reatomMap(toView)` keeps both the row
+`reatomListMap(reatomListFilter(reatomListMap(list, toState), test), toView)` keeps both the row
 state and the row element across filter edits. Pass `{ cache: false }` in
-`reatomMap(cb, { cache: false, ... })` to evict models on `remove`, `clear`, and
+`reatomListMap(source, cb, { cache: false })` to evict models on `remove`, `clear`, and
 reconciliation so returning origins create a fresh model and removed origins do
 not retain cached models (useful when origins stay alive elsewhere, such as an
 entity store or undo history). Nothing is written to the origin: cached models
@@ -426,19 +440,20 @@ transitions, including a cached model coming back, so don't dispose a model in
 and `onClear` runs when the map replays a `clear`. A map that skipped the commit
 with the clear reconciles with `onRemove`/`onCreate` instead. These hooks
 describe list membership, not DOM mount lifetimes.
-`reatomVirtual(...).reatomMap(render)` does not cache: a row that leaves the
-mounted window and comes back is rendered again.
+`reatomListMap(virtual, render)` keeps one rendered node per visible occurrence.
+A row that leaves the window and comes back is rendered again.
 
-`reatomReduce(source, { init, apply, rebuild }, name?)` returns a computed
-`{ state, version }`. `init()` allocates per context; initial evaluation calls
-`rebuild(init(), source)`. Consecutive commits fold `apply(previous, change,
-finalSource)` in commit order, `clear` included. Skipped commits and a replaced
-source call `rebuild(previous, source)`. An unchanged accumulator keeps the result.
-Callbacks run untracked and return semantic state without modifying a previously
-published accumulator, source links, row atoms, or subscriptions. A new wrapper
-does not make in-place mutation of a Map safe. `finalSource` already has the
-commit's final links, so old positions must come from payloads and reducer-owned
-state. Change fields and run arrays are readonly for consumers.
+`reatomListReduce(source, select, name?)` sums numeric contributions. For example,
+`reatomListReduce(basket, item => item.priceInCents() * item.quantity())`
+tracks each item's price and quantity independently. A quantity edit subtracts
+the saved cost and adds the new cost. Removing a row subtracts its saved cost
+and drops its dependencies. A reorder leaves the total alone.
+
+For a custom order-independent aggregate pass `{ initial, add, remove, name? }`
+as the third argument. Both functions receive the current accumulator and one
+contribution and return the next accumulator. Make `remove` the inverse of `add`
+and keep values immutable. Only `select` tracks reads. The computed visits the
+list on invalidation, reusing cached selectors and skipping unchanged values.
 
 Nodes belonging to one list factory cannot be shared across evaluation contexts.
 Use a factory/`initSnapshot` to allocate fresh nodes in each context; reusing an
@@ -457,12 +472,12 @@ Disabled actions do nothing. Creating the model performs no IO.
 #### Page numbers and local data
 
 ```ts
-import { atom, reatomIndexPagination, reatomView, withComputed } from '@reatom/core'
+import { atom, reatomIndexPagination, reatomListView, withComputed } from '@reatom/core'
 
 const rows = atom(Array.from({ length: 96 }, (_, id) => ({ id })), 'rows')
 const paging = reatomIndexPagination({ pageSize: 10, windowSize: 5 })
 paging.total.extend(withComputed(() => rows().length))
-const view = reatomView(rows, { offset: paging.offset, limit: paging.pageSize })
+const view = reatomListView(rows, { offset: paging.offset, limit: paging.pageSize })
 
 paging.index.set(6)
 paging.pages() // [4, 5, 6, 7, 8]
@@ -482,7 +497,7 @@ configured starting index. Use `paging.pages()` for numbered buttons and
 #### An async resource with a virtual viewport
 
 ```ts
-import { abortVar, computed, reatomIndexPagination, reatomVirtual, withAsyncData, wrap } from '@reatom/core'
+import { abortVar, computed, reatomIndexPagination, reatomListVirtual, withAsyncData, wrap } from '@reatom/core'
 
 type Row = { id: string }
 declare function readRows(offset: number, limit: number, signal: AbortSignal):
@@ -497,7 +512,7 @@ const resource = computed(async () => {
   withAsyncData({ initState: new Array<Row>() }),
   target => ({
     paging,
-    list: reatomVirtual(target.data, { itemSize: 32, paging }),
+    list: reatomListVirtual(target.data, { itemSize: 32, paging }),
   }),
 )
 ```
@@ -632,11 +647,11 @@ but calling it directly is not a page-insertion API.
 
 #### View demand and scroll anchors
 
-`reatomVirtual` is cursor-based and incremental: it maintains no `Float64Array`
+`reatomListVirtual` is cursor-based and incremental: it maintains no `Float64Array`
 prefix-sum table, uses O(1) arithmetic for unmeasured uniform sizes, updates
 incrementally on tail appends, head prepends, and `measure(item, size)` calls,
 and includes built-in identity and pixel scroll anchoring out of the box.
-`reatomView` similarly preserves its linked-list cursor across both tail appends
+`reatomListView` similarly preserves its linked-list cursor across both tail appends
 and head prepends (shifting its cursor offset by the prepended count) instead of
 rescanning from the list head.
 
@@ -644,11 +659,11 @@ rescanning from the list head.
 directional loading to a View, including a filtered/projected Virtual:
 
 ```ts
-import { reatomVirtual, withListLoading } from '@reatom/core'
+import { reatomListFilter, reatomListVirtual, withListLoading } from '@reatom/core'
 
 const logs = reatomLogList('production')
-const visible = reatomFilter(logs, (row) => row.message.includes('error'))
-const virtual = reatomVirtual(visible, { itemSize: 24, overscan: 6 }).extend(
+const visible = reatomListFilter(logs, (row) => row.message.includes('error'))
+const virtual = reatomListVirtual(visible, { itemSize: 24, overscan: 6 }).extend(
   withListLoading(logs.pagination, { prefetch: 10, maxPages: 3 }),
 )
 
@@ -669,7 +684,7 @@ and subsequent scrolling choose demand direction from the visible window.
 Built-in scroll anchoring preserves the first visible entity and its fractional
 pixel offset across prepends, insertions/removals above the viewport,
 reorderings, and size measurements whenever scrolled past `0` and not pinned by
-`stickToEnd` (active `stickToEnd` takes priority). `reatomVirtual` also exposes:
+`stickToEnd` (active `stickToEnd` takes priority). `reatomListVirtual` also exposes:
 
 - `scrollToItem(item, align?)` — scrolls to a specific item if present in the
   source (`align` defaults to `'start'`, supports `'start' | 'center' | 'end' | 'nearest'`).
@@ -1602,8 +1617,8 @@ Primitives
 
 - **reatomArray**, **reatomBoolean**, **reatomEnum**, **reatomNumber**, **reatomString**
 - **reatomMap**, **reatomSet**, **reatomRecord**, **reatomLinkedList**
-- **reatomView** for an `offset` / `limit` window over a linked list or an array atom
-- **reatomVirtual** for a virtualized list: a view driven by scroll position, item sizes, and the viewport
+- **reatomListView** for an `offset` / `limit` window over a linked list or an array atom
+- **reatomListVirtual** for a virtualized list: a view driven by scroll position, item sizes, and the viewport
 
 Persistence
 

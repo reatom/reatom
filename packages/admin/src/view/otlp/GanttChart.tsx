@@ -1,4 +1,4 @@
-import { atom, computed, wrap } from '@reatom/core'
+import { atom, computed, reatomListMap, wrap } from '@reatom/core'
 
 import type { Gantt, GanttTime } from '../../gantt'
 import { ADMIN_GANTT_ROW_HEIGHT as ROW_HEIGHT } from '../../gantt'
@@ -979,7 +979,8 @@ export const OtlpGanttChart = <Node, Key = Node>({
   const sideWidth = () => metricsWidth() + effectiveLabelWidth()
   const ticks = () =>
     Math.max(1, Math.min(8, Math.floor((paneWidth() - sideWidth()) / 76)))
-  const rowElements = gantt.virtual.reatomMap(
+  const rowElements = reatomListMap(
+    gantt.virtual,
     (row) =>
       adapter.renderRow(row, {
         rowIndex: () => rowIndexes().get(row) ?? 0,

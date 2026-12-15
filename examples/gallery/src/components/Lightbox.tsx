@@ -1,8 +1,7 @@
-import { onEvent, wrap } from '@reatom/core'
+import { onEvent, reatomListMap, wrap } from '@reatom/core'
 
 import { ChoiceButton, IconButton } from '../design-system'
 import { registerGlassSurface } from '../glassSurfaces'
-import { reatomList } from '../shared/reatomList'
 import { resolveImageOrientationStyle } from '../image-engine/orientation'
 import {
   bindLightboxDisplayTargetDebouncer,
@@ -48,6 +47,7 @@ import {
   visibleImages,
   visibleIndexMap,
 } from '../model'
+import { reatomList } from '../shared/reatomList'
 import { CopyImageButton } from './CopyImageButton'
 import {
   ChevronLeftIcon,
@@ -656,7 +656,7 @@ const LightboxContent = () => {
           }
         `}
       >
-        {thumbnails.reatomMap(({ value: imageNode }) => (
+        {reatomListMap(thumbnails, ({ value: imageNode }) => (
           <ChoiceButton
             {...lightboxActivation}
             selection="current"

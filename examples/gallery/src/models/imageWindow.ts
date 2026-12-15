@@ -1,4 +1,4 @@
-import { atom, effect, reatomVirtual, wrap } from '@reatom/core'
+import { atom, effect, reatomListVirtual, wrap } from '@reatom/core'
 
 import { visibleImages } from './collection'
 import { activeGalleryScope } from './galleryScope'
@@ -6,7 +6,7 @@ import { activeGalleryScope } from './galleryScope'
 export function reatomImageWindow(table = false) {
   const columns = atom(1, 'imageWindow.columns')
   const pitch = atom(table ? 60 : 100, 'imageWindow.pitch')
-  const rows = reatomVirtual(
+  const rows = reatomListVirtual(
     visibleImages,
     { itemSize: pitch, columns, overscan: 4 },
     'imageWindow.rows',
@@ -52,5 +52,5 @@ export function reatomImageWindow(table = false) {
     }
   }
 
-  return { reatomMap: rows.reatomMap, offset, padding: rows.padding, bind }
+  return { rows, offset, padding: rows.padding, bind }
 }

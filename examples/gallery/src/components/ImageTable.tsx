@@ -1,3 +1,5 @@
+import { reatomListMap } from '@reatom/core'
+
 import {
   tableMinWidth,
   tablePreviewWidth,
@@ -130,7 +132,7 @@ export const ImageTable = ({
                 width: ${exifThumbColumnWidth}px;
               `}
             />
-            {columns.reatomMap(() => (
+            {reatomListMap(columns, () => (
               <col
                 css={`
                   width: ${exifColumnWidth}px;
@@ -153,7 +155,7 @@ export const ImageTable = ({
               <th css={tableHeaderCellCss}>Modified</th>
               <th css={tableHeaderCellCss}>Format</th>
               <th css={tableHeaderCellCss}>EXIF thumb</th>
-              {columns.reatomMap(({ value: columnName }) => (
+              {reatomListMap(columns, ({ value: columnName }) => (
                 <th css={tableHeaderCellCss} title={columnName}>
                   {columnName}
                 </th>
@@ -166,7 +168,7 @@ export const ImageTable = ({
               aria-hidden="true"
               style:height={() => `${window.padding().before}px`}
             />
-            {window.reatomMap((image) => (
+            {reatomListMap(window.rows, (image) => (
               <ImageTableRow
                 renderThumbnail={renderThumbnail}
                 image={image}

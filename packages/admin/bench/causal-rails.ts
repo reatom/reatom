@@ -8,20 +8,22 @@ import { cpus } from 'node:os'
 
 import {
   atom,
+  compareListNodes,
   computed,
   notify,
-  reatomFilter,
   reatomLinkedList,
-  reatomVirtual,
+  reatomListFilter,
+  reatomListMap,
+  reatomListVirtual,
 } from '../../core/src/index.ts'
 import {
   appendCausalGraph,
   buildCausalGraph,
   causalAppendIndex,
+  type CausalEvent,
   crossingRails,
   layoutCausalLanes,
   projectCausalEdges,
-  type CausalEvent,
 } from '../src/causal/graph.ts'
 
 const iterations = Math.max(20, Number(process.env['BENCH_ITERATIONS'] ?? 20))
@@ -96,7 +98,7 @@ if (enabled('append')) {
           'bench.source',
         )
         source.createMany(Array.from({ length: count }, (_, id) => [id]))
-        const filtered = reatomFilter(
+        const filtered = reatomListFilter(
           source,
           (row) => {
             calls++
@@ -104,7 +106,7 @@ if (enabled('append')) {
           },
           'bench.filtered',
         )
-        const virtual = reatomVirtual(
+        const virtual = reatomListVirtual(
           filtered,
           {
             itemSize: 26,
@@ -116,10 +118,14 @@ if (enabled('append')) {
         )
         if (!follow) virtual.scrollTo(Math.floor(count / 4) * 26)
         let allocations = 0
-        const windowModels = virtual.reatomMap((row) => {
-          allocations++
-          return { id: row.id }
-        }, 'bench.window-models')
+        const windowModels = reatomListMap(
+          virtual,
+          (row) => {
+            allocations++
+            return { id: row.id }
+          },
+          'bench.window-models',
+        )
         const stop = windowModels.subscribe()
         let lastCalls = 0
         let lastAllocations = 0
@@ -187,12 +193,16 @@ if (enabled('filter')) {
         )
       }
     }, 'bench.predicate')
-    const filtered = reatomFilter(source, predicate, 'bench.edit-filter')
+    const filtered = reatomListFilter(source, predicate, 'bench.edit-filter')
     let allocated = 0
-    const mapped = filtered.reatomMap((row) => {
-      allocated++
-      return { id: row.id }
-    }, 'bench.models')
+    const mapped = reatomListMap(
+      filtered,
+      (row) => {
+        allocated++
+        return { id: row.id }
+      },
+      'bench.models',
+    )
     const stop = mapped.subscribe()
     let lastCalls = 0
     const initialAllocations = allocated
@@ -234,7 +244,7 @@ if (enabled('order')) {
       let result = 0
       for (let i = 0; i < 8; i++) {
         const [node] = source.insertMany([{ id: sequence++ }], anchor)
-        result += source.compare(anchor, node!)
+        result += compareListNodes(source, anchor, node!)
       }
       return result
     },
@@ -448,23 +458,27 @@ if (enabled('stress')) {
     Array.from({ length: count }, (_, id) => [id]),
   )
   const run = nodes.slice(100, 200)
-  source.compare(nodes[0]!, nodes.at(-1)!)
+  compareListNodes(source, nodes[0]!, nodes.at(-1)!)
   let head = true
   await measure(
     'stress:bulk-move-and-order-refresh',
     () => {
       source.moveMany(run, head ? null : source().tail)
       head = !head
-      return source.compare(run[0]!, nodes[0]!)
+      return compareListNodes(source, run[0]!, nodes[0]!)
     },
     { records: count, movedRows: 100 },
   )
 
   let allocations = 0
-  const lazy = source.reatomMap((row) => {
-    allocations++
-    return { id: row.id }
-  }, 'bench.lazy')
+  const lazy = reatomListMap(
+    source,
+    (row) => {
+      allocations++
+      return { id: row.id }
+    },
+    'bench.lazy',
+  )
   lazy()
   let sequence = count,
     lastAllocations = 0

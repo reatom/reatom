@@ -8,6 +8,7 @@ import {
 } from '../core'
 import { withCallHook } from '../extensions'
 import {
+  getListNext,
   type LinkedList,
   type LinkedListAtom,
   type LLNode,
@@ -378,9 +379,10 @@ export function reatomFieldArray<Param, Node extends FieldsAtomizeInitState>(
         let head = state.head
         while (head) {
           elements.push(head)
-          head = head[state.LL_NEXT]
+          head = getListNext(state, head)
         }
-        // TODO: reatomLinkedLost does not support the same elements in two or more difference linked lists so we need to limit size of the array there
+        // Initial and current states share live links. An append can extend
+        // the chain beyond the size stored in the initial state.
         return elements.slice(0, state.size)
       },
       getValue: (): FieldArrayLLNode<Node>[] => fieldArrayAtom.array(),

@@ -1,4 +1,10 @@
-import { action, effect, reatomLinkedList, withConnectHook } from '@reatom/core'
+import {
+  action,
+  effect,
+  getListPrev,
+  reatomLinkedList,
+  withConnectHook,
+} from '@reatom/core'
 
 /** Preserve rows that remain in a derived sequence, including reordered rows. */
 export const reatomList = <T>(read: () => readonly T[], name: string) => {
@@ -17,7 +23,7 @@ export const reatomList = <T>(read: () => readonly T[], name: string) => {
       if (!row) {
         row = rows.insertMany([{ value }], previous)[0]!
         byValue.set(value, row)
-      } else if (row[rows.LL_PREV] !== previous) {
+      } else if (getListPrev(rows, row) !== previous) {
         rows.move(row, previous)
       }
       previous = row

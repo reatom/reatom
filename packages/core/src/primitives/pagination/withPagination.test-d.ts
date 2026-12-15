@@ -1,11 +1,10 @@
 import { expectTypeOf, test } from 'test'
-import { reatomFilter } from '../../methods'
 
 import { computed } from '../../core'
+import type { LLNode } from '../linkedList'
+import { reatomLinkedList, reatomListFilter } from '../linkedList'
 import { reatomCursorPagination } from './reatomCursorPagination'
 import { reatomIndexPagination } from './reatomIndexPagination'
-import type { LLNode } from '../linkedList'
-import { reatomLinkedList } from '../linkedList'
 import { withPagination } from './withPagination'
 
 test('position and entity types survive the extension', () => {
@@ -23,7 +22,7 @@ test('position and entity types survive the extension', () => {
   if (false) {
     // @ts-expect-error Numeric pagination has numeric positions.
     list.pagination.seek('cursor')
-    reatomFilter(list, () => true).extend(
+    reatomListFilter(list, () => true).extend(
       // @ts-expect-error Derived lists do not own structural changes.
       withPagination(
         reatomIndexPagination(),

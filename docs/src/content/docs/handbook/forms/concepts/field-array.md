@@ -21,7 +21,7 @@ const emailsFieldArray = reatomFieldArray(['mail@example.com'], 'emails')
 In this case, `reatomFieldArray` will know that you passed an array with a default `string` value, and this will be enough to build a dynamic field list with a single default item:
 
 ```ts
-emailsFieldArray.array() // -> [FieldAtom<string>]
+emailsFieldArray().head // first email field, or null when empty
 ```
 
 But a default value is not always available. In that case, you can explicitly specify generics in `reatomFieldArray` or use typed arrays—it all depends on the use case:
@@ -42,7 +42,7 @@ const contactsFieldArray = reatomFieldArray(
   'contacts',
 )
 
-contactsFieldArray.array() // -> [{ name: FieldAtom<string>, phone: FieldAtom<string> }]
+contactsFieldArray().head?.phone() // '+14151234567'
 ```
 
 The object fields simply... [got atomized](/handbook/atomization/)! This means that object keys at any nesting level will be automatically wrapped in `reatomField`.
@@ -168,41 +168,34 @@ How this will work:
 
 ## Available Methods
 
-Since field array or array literal in the fields definition are a syntactic sugar over `reatomLinkedList`, it provides several methods to manipulate the array of fields:
-
-- `create(value)`: Adds a new field with the given value to the end of the array
-- `remove(field)`: Removes a specific field from the array
-- `clear()`: Removes all fields from the array
-- `array()`: Returns an array of all fields, which you should use to iterate over the fields
-- `swap(field1, field2)`: Swaps the positions of two fields in the array
-- `move(field, targetField)`: Moves a field to a position after the target field (use null to move to the beginning)
-- `find(predicate)`: Finds a field in the array that matches the predicate function
-
-When rendering field arrays in UI components, you should always use the `.array()` method to iterate over the fields.
+Field arrays expose the structural actions of `reatomLinkedList`. Keep the field returned by `create` so you can move or remove it directly.
 
 ```ts
-import { reatomForm } from '@reatom/core'
+import { getListNext, reatomFieldArray } from '@reatom/core'
 
-const emailsFieldArray = reatomFieldArray<string>([], 'emails')
+const emails = reatomFieldArray<string>([], 'emails')
+const home = emails.create('home@example.com')
+const work = emails.create('work@example.com')
 
-// Add a new email field
-emailsFieldArray.create('')
-
-// Access the array of email fields
-const emailFields = emailsFieldArray.array()
-
-// Iterate over the fields to render them
-// In React, this would look like:
-// {emailFields.map((emailField) => (
-//   <EmailFieldComponent key={emailField.name} field={emailField} />
-// ))}
-
-// Remove a specific email field
-emailsFieldArray.remove(emailFields[0])
-
-// Clear all email fields
-emailsFieldArray.clear()
+emails.move(work, null) // move to the head
+getListNext(emails, work) === home // true
+emails.swap(home, work)
+emails.remove(work)
+emails.clear()
 ```
+
+Use `find(predicate)` to look up a field or `getListPrev(emails, field)` to get its predecessor. In Reatom JSX, `reatomListMap` keeps each field's input mounted across moves.
+
+```tsx
+import { reatomFieldArray, reatomListMap } from '@reatom/core'
+
+const emails = reatomFieldArray(['home@example.com'], 'emails')
+const EmailInputs = () => (
+  <div>{reatomListMap(emails, (email) => <input model:value={email} />)}</div>
+)
+```
+
+Use `emails.array()` for consumers that expect arrays, such as a React component that renders fields with `.map()`.
 
 Since we use the "field as model" approach and each field is an object, we can achieve maximum type safety by working directly with objects. But the cherry on top is atomization, a principle used by array fields that allows maintaining a high-quality type-safe experience at any level of nesting in your forms.
 
@@ -220,14 +213,15 @@ const addressesFieldArray = reatomFieldArray([
 ])
 
 // Access nested fields
-const addresses = addressesFieldArray.array()
-const firstAddressTags = addresses[0]?.tags.array()
+const firstAddress = addressesFieldArray().head
+const firstTag = firstAddress?.tags().head
 ```
 
 And you can use `FieldArrayItem` type helper to infer type of the field array item:
 
 ```tsx
-import { reatomComponent, type FieldArrayItem } from '@reatom/core'
+import type { FieldArrayItem } from '@reatom/core'
+import { reatomComponent } from '@reatom/react'
 
 type AddressFieldType = FieldArrayItem<typeof form.fields.addresses>
 
@@ -248,4 +242,4 @@ const AddressTagField = reatomComponent(
 
 ## Known limitations
 
-Currently, the `dirty` state calculation does not work quite accurately because `reatomLinkedList` does not yet support multiple lists with overlapping elements (when one element can be in two or more linked lists simultaneously). Currently, the dirty check is limited to only checking the number of elements between `initState` and the current field array state. This can lead to situations where, for example, when moving/swapping elements, the field will be considered untouched.
+Field arrays compare the current fields with their initial state using a shallow comparison. The initial and current lists can share live links, so a move or swap alone may leave `dirty` unchanged. If order matters to your form, keep a separate snapshot of the initial field IDs and compare their order when validating.

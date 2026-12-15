@@ -8,6 +8,7 @@ import {
   changesSince,
   computed,
   type Fn,
+  getListNext,
   isAbort,
   isAction,
   isAtom,
@@ -507,7 +508,7 @@ let walkLinkedList = (
     const changes = changesSince(lastState?.version, state)
     if (!changes) {
       const desired: JSX.Element[] = []
-      for (let node = state.head; node; node = node[state.LL_NEXT] ?? null)
+      for (let node = state.head; node; node = getListNext(state, node))
         desired.push(node)
       const wanted = new Set(desired)
       for (const node of mounted) if (!wanted.has(node)) remove(node)
@@ -873,7 +874,7 @@ let setProp = (dom: DomApis, element: JSX.Element, key: string, value: any) => {
     let component = jsxHName.current
     let meta = ensureMeta(element)
     // Run in the root frame, not `top()`. Row render often runs inside
-    // `reatomMap`'s computed; capturing that frame would pin its pre-`_copy`
+    // `reatomListMap`'s computed; capturing that frame would pin its pre-`_copy`
     // state (createMany `nodes` / head→tail) for as long as the listener
     // lives, which is the 25_run-clear-memory leak. Calling `run` directly
     // saves the bound function `bind` would allocate per listener.

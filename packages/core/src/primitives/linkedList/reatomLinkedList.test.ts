@@ -4,30 +4,25 @@ import { atom, computed, isAtom, isConnected, notify } from '../../core'
 import { withChangeHook } from '../../extensions'
 import { deatomize, isCausedBy } from '../../methods'
 import { createMemStorage, reatomPersist } from '../../persist'
-import type {
-  LinkedListSymbols,
-  LL_NEXT,
-  LL_PREV,
-  LLNode,
-} from './reatomLinkedList'
+import { getListNext, getListPrev, reatomListMap } from './index'
+import { linksOf } from './linkedList'
+import type { LinkedList, LLNode } from './reatomLinkedList'
 import { changesSince, reatomLinkedList, toArray } from './reatomLinkedList'
 
 const validateIntegrity = <T extends LLNode>(
   head: T | null,
-  symbols: LinkedListSymbols,
+  state: LinkedList<T>,
 ) => {
-  const LL_PREV: LL_PREV = symbols.LL_PREV
-  const LL_NEXT: LL_NEXT = symbols.LL_NEXT
   let prev = null
   let current = head
   while (current) {
-    if (current[LL_PREV] !== prev) {
+    if (getListPrev(state, current) !== prev) {
       throw new Error(
         'Linked list integrity violation: incorrect LL_PREV pointer',
       )
     }
     prev = current
-    current = current[LL_NEXT] as T | null
+    current = getListNext(state, current)
   }
 }
 
@@ -58,7 +53,7 @@ test('should respect initState, create and remove elements properly', () => {
 
 test('should swap elements', () => {
   const list = reatomLinkedList((n: number) => ({ n }))
-  const { array } = list.reatomMap(({ n }) => ({ n }))
+  const { array } = reatomListMap(list, ({ n }) => ({ n }))
   const track = subscribe(computed(() => array().map(({ n }) => n)))
   const one = list.create(1)
   const two = list.create(2)
@@ -204,9 +199,8 @@ test('should remove a single node', () => {
 
   const node = list.create(1)
   notify()
-  expect(list.array()).toMatchObject([
-    { n: 1, [list.LL_PREV]: null, [list.LL_NEXT]: null },
-  ])
+  expect(getListPrev(list, node)).toBeNull()
+  expect(getListNext(list, node)).toBeNull()
   expect(list().size).toBe(1)
 
   list.remove(node)
@@ -274,27 +268,27 @@ test('should maintain linked list integrity after moves', () => {
   const four = list.create(4)
   notify()
 
-  validateIntegrity(list().head, list)
+  validateIntegrity(list().head, list())
   expect(list.array().map(({ n }) => n)).toEqual([1, 2, 3, 4])
 
   list.move(one, two)
   notify()
-  validateIntegrity(list().head, list)
+  validateIntegrity(list().head, list())
   expect(list.array().map(({ n }) => n)).toEqual([2, 1, 3, 4])
 
   list.move(four, null)
   notify()
-  validateIntegrity(list().head, list)
+  validateIntegrity(list().head, list())
   expect(list.array().map(({ n }) => n)).toEqual([4, 2, 1, 3])
 
   list.move(one, three)
   notify()
-  validateIntegrity(list().head, list)
+  validateIntegrity(list().head, list())
   expect(list.array().map(({ n }) => n)).toEqual([4, 2, 3, 1])
 
   list.move(four, one)
   notify()
-  validateIntegrity(list().head, list)
+  validateIntegrity(list().head, list())
   expect(list.array().map(({ n }) => n)).toEqual([2, 3, 1, 4])
 
   list.move(one, null)
@@ -302,7 +296,7 @@ test('should maintain linked list integrity after moves', () => {
   list.move(three, two)
   list.move(four, three)
   notify()
-  validateIntegrity(list().head, list)
+  validateIntegrity(list().head, list())
   expect(list.array().map(({ n }) => n)).toEqual([1, 2, 3, 4])
 })
 
@@ -315,37 +309,37 @@ test('should maintain linked list integrity after swaps', () => {
   const four = list.create(4)
   notify()
 
-  validateIntegrity(list().head, list)
+  validateIntegrity(list().head, list())
   expect(list.array().map(({ n }) => n)).toEqual([1, 2, 3, 4])
 
   list.swap(one, two)
   notify()
-  validateIntegrity(list().head, list)
+  validateIntegrity(list().head, list())
   expect(list.array().map(({ n }) => n)).toEqual([2, 1, 3, 4])
 
   list.swap(one, two)
   notify()
-  validateIntegrity(list().head, list)
+  validateIntegrity(list().head, list())
   expect(list.array().map(({ n }) => n)).toEqual([1, 2, 3, 4])
 
   list.swap(one, three)
   notify()
-  validateIntegrity(list().head, list)
+  validateIntegrity(list().head, list())
   expect(list.array().map(({ n }) => n)).toEqual([3, 2, 1, 4])
 
   list.swap(one, four)
   notify()
-  validateIntegrity(list().head, list)
+  validateIntegrity(list().head, list())
   expect(list.array().map(({ n }) => n)).toEqual([3, 2, 4, 1])
 
   list.swap(three, one)
   notify()
-  validateIntegrity(list().head, list)
+  validateIntegrity(list().head, list())
   expect(list.array().map(({ n }) => n)).toEqual([1, 2, 4, 3])
 
   list.swap(four, two)
   notify()
-  validateIntegrity(list().head, list)
+  validateIntegrity(list().head, list())
   expect(list.array().map(({ n }) => n)).toEqual([1, 4, 2, 3])
 })
 
@@ -398,9 +392,9 @@ test('should handle removeMany with already removed nodes', () => {
   expect(list().size).toBe(0)
 })
 
-test('should track createMany and removeMany with reatomMap', () => {
+test('should track createMany and removeMany with reatomListMap', () => {
   const list = reatomLinkedList((n: number) => ({ n }))
-  const mapped = list.reatomMap(({ n }) => ({ doubled: n * 2 }))
+  const mapped = reatomListMap(list, ({ n }) => ({ doubled: n * 2 }))
   const track = subscribe(
     computed(() => mapped.array().map(({ doubled }) => doubled)),
   )
@@ -438,7 +432,7 @@ test('should keep changes payload intact for a subscriber doing a re-entrant upd
   const list = reatomLinkedList((n: number) => ({ n }))
 
   // Mirror consumer: incrementally applies `state.changes` to an external
-  // structure — the same contract as jsx `walkLinkedList` and `reatomMap`.
+  // structure — the same contract as jsx `walkLinkedList` and `reatomListMap`.
   const mirror = new Set<number>()
   list.subscribe((state) => {
     // A "capped list" invariant: react to overflow with a re-entrant update
@@ -471,7 +465,11 @@ test('should allow using element from one list in another list via list-specific
   listA.create(2)
   notify()
 
-  expect(listA.LL_PREV).not.toBe(listB.LL_PREV)
+  listB.create(nodeInA.n)
+  listB.insertMany([nodeInA], null)
+  expect(getListNext(listA, nodeInA)?.n).toBe(2)
+  expect(getListNext(listB, nodeInA)?.n).toBe(1)
+  listB.clear()
 
   const nodeInB = listB.create(10)
   listB.create(20)
@@ -480,10 +478,10 @@ test('should allow using element from one list in another list via list-specific
 
   expect(listB.array().map(({ n }) => n)).toEqual([10, 20, 30])
 
-  const prevInB = nodeInB[listB.LL_PREV]
+  const prevInB = getListPrev(listB, nodeInB)
   expect(prevInB).toBeNull()
 
-  const nextInB = nodeInB[listB.LL_NEXT]
+  const nextInB = getListNext(listB, nodeInB)
   expect(nextInB?.n).toBe(20)
 
   expect(nodeInA).not.toBe(nodeInB)
@@ -573,9 +571,9 @@ describe('replacement and empty commits', () => {
 
     const next = list.initiateFromState([{ n: 10 }, { n: 11 }])
     const head = next.head!
-    const headNext = head[list.LL_NEXT]
+    const headNext = getListNext(list, head)
     let reads = 0
-    Object.defineProperty(head, list.LL_NEXT, {
+    Object.defineProperty(head, linksOf(list()).LL_NEXT, {
       configurable: true,
       get() {
         reads++
@@ -586,7 +584,7 @@ describe('replacement and empty commits', () => {
       list.set(next)
       expect(reads).toBe(0)
     } finally {
-      Object.defineProperty(head, list.LL_NEXT, {
+      Object.defineProperty(head, linksOf(list()).LL_NEXT, {
         configurable: true,
         writable: true,
         value: headNext,

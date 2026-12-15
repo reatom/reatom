@@ -1,16 +1,18 @@
 import { describe, expect, subscribe, test } from 'test'
 
 import { atom, computed, notify } from '../../core'
+import { getListNext, getListPrev, reatomListMap } from './index'
+import { linksOf } from './linkedList'
 import type { LLNode } from './reatomLinkedList'
 import { reatomLinkedList } from './reatomLinkedList'
-import { reatomView } from './reatomView'
+import { reatomListView } from './reatomListView'
 
 const setup = (values: Array<number>, offsetInit = 0, limitInit = 3) => {
   const list = reatomLinkedList((n: number) => ({ n }), 'list')
   list.createMany(values.map((n) => [n]))
   const offset = atom(offsetInit, 'offset')
   const limit = atom(limitInit, 'limit')
-  const view = reatomView(list, { offset, limit }, 'view')
+  const view = reatomListView(list, { offset, limit }, 'view')
   const numbers = () => view().items.map(({ n }) => n)
   return { list, offset, limit, view, numbers }
 }
@@ -39,7 +41,7 @@ describe('windowing', () => {
     list.createMany([[1], [2], [3], [4], [5], [6], [7]])
     const page = atom(0)
     const pageSize = 3
-    const view = reatomView(list, {
+    const view = reatomListView(list, {
       offset: computed(() => page() * pageSize),
       limit: computed(() => pageSize),
     })
@@ -179,7 +181,7 @@ describe('list changes', () => {
         ),
       )
     fill(0)
-    const view = reatomView(list, { offset: atom(10), limit: atom(3) })
+    const view = reatomListView(list, { offset: atom(10), limit: atom(3) })
     expect(view().items.map(({ n }) => n)).toEqual([10, 11, 12])
 
     // The versions restart, so the append looks like the next commit.
@@ -295,12 +297,12 @@ describe('per-tick chaining', () => {
 })
 
 describe('sources', () => {
-  test('a reatomMap derived list keeps derived node identity', () => {
+  test('a reatomListMap derived list keeps derived node identity', () => {
     const list = reatomLinkedList((n: number) => ({ n }))
     list.createMany([[1], [2], [3], [4]])
-    const rows = list.reatomMap(({ n }) => ({ label: `#${n}` }))
+    const rows = reatomListMap(list, ({ n }) => ({ label: `#${n}` }))
     const offset = atom(0)
-    const view = reatomView(rows, { offset, limit: atom(2) })
+    const view = reatomListView(rows, { offset, limit: atom(2) })
     const [, second] = view().items
     offset.set(1)
     expect(view().items[0]).toBe(second)
@@ -313,7 +315,7 @@ describe('sources', () => {
   test('an array atom source', () => {
     const rows = atom([{ id: 'a' }, { id: 'b' }, { id: 'c' }])
     const offset = atom(1)
-    const view = reatomView(rows, { offset, limit: atom(5) })
+    const view = reatomListView(rows, { offset, limit: atom(5) })
     expect(view().items.map(({ id }) => id)).toEqual(['b', 'c'])
     expect(view().size).toBe(3)
 
@@ -329,7 +331,7 @@ describe('sources', () => {
     const list = reatomLinkedList((n: number) => ({ n }))
     list.createMany([[1], [2], [3], [4], [5], [6]])
     const odd = computed(() => list.array().filter(({ n }) => n % 2 === 1))
-    const view = reatomView(odd, { offset: atom(1), limit: atom(2) })
+    const view = reatomListView(odd, { offset: atom(1), limit: atom(2) })
     const items: ReadonlyArray<LLNode<{ n: number }>> = view().items
     expect(items.map(({ n }) => n)).toEqual([3, 5])
     expect(items[0]).toBe(list.find(({ n }) => n === 3))
@@ -337,7 +339,7 @@ describe('sources', () => {
 
   test('default name derives from the source', () => {
     const list = reatomLinkedList((n: number) => ({ n }), 'records')
-    const view = reatomView(list, { offset: atom(0), limit: atom(1) })
+    const view = reatomListView(list, { offset: atom(0), limit: atom(1) })
     expect(view.name).toMatch(/^records\.view#\d+$/)
     expect(view.items.name).toBe(`${view.name}.items`)
   })
@@ -351,9 +353,9 @@ test('tail insert batches reuse a middle cursor, while prepend and middle insert
   )
   expect(numbers()).toEqual([800, 801, 802])
   const first = list().head!
-  const next = first[list.LL_NEXT]
+  const next = getListNext(list, first)
   let reads = 0
-  Object.defineProperty(first, list.LL_NEXT, {
+  Object.defineProperty(first, linksOf(list()).LL_NEXT, {
     configurable: true,
     get() {
       reads++
@@ -368,7 +370,7 @@ test('tail insert batches reuse a middle cursor, while prepend and middle insert
     expect(numbers()).toEqual([800, 801, 802])
     expect(reads).toBe(0)
   } finally {
-    Object.defineProperty(first, list.LL_NEXT, {
+    Object.defineProperty(first, linksOf(list()).LL_NEXT, {
       configurable: true,
       writable: true,
       value: next,
@@ -392,17 +394,17 @@ test('head prepends preserve the linked-list cursor without walking from head', 
   const nodes = list.array()
   const prefixSentinel = nodes[10]!
   const suffixSentinel = nodes[990]!
-  const prefixNext = prefixSentinel[list.LL_NEXT]
-  const suffixPrev = suffixSentinel[list.LL_PREV]
+  const prefixNext = getListNext(list, prefixSentinel)
+  const suffixPrev = getListPrev(list, suffixSentinel)
   let reads = 0
-  Object.defineProperty(prefixSentinel, list.LL_NEXT, {
+  Object.defineProperty(prefixSentinel, linksOf(list()).LL_NEXT, {
     configurable: true,
     get() {
       reads++
       return prefixNext
     },
   })
-  Object.defineProperty(suffixSentinel, list.LL_PREV, {
+  Object.defineProperty(suffixSentinel, linksOf(list()).LL_PREV, {
     configurable: true,
     get() {
       reads++
@@ -427,12 +429,12 @@ test('head prepends preserve the linked-list cursor without walking from head', 
     expect(numbers()).toEqual([397, 398, 399])
     expect(reads).toBeGreaterThan(0)
   } finally {
-    Object.defineProperty(prefixSentinel, list.LL_NEXT, {
+    Object.defineProperty(prefixSentinel, linksOf(list()).LL_NEXT, {
       configurable: true,
       writable: true,
       value: prefixNext,
     })
-    Object.defineProperty(suffixSentinel, list.LL_PREV, {
+    Object.defineProperty(suffixSentinel, linksOf(list()).LL_PREV, {
       configurable: true,
       writable: true,
       value: suffixPrev,

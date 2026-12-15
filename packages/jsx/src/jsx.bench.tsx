@@ -1,4 +1,12 @@
-import { atom, notify, reatomLinkedList, withInit } from '@reatom/core'
+import {
+  atom,
+  getListNext,
+  getListPrev,
+  notify,
+  reatomLinkedList,
+  reatomListMap,
+  withInit,
+} from '@reatom/core'
 import { afterAll, bench, describe } from 'vitest'
 
 // eslint-disable-next-line unused-imports/no-unused-imports
@@ -91,7 +99,8 @@ const flush = async () => {
 }
 
 const mountRowsApp = (rows: RowsList) => {
-  const rowElements = rows.reatomMap(
+  const rowElements = reatomListMap(
+    rows,
     (row) => (
       <tr class={() => (row.selected() ? 'danger' : undefined)}>
         <td>{row.id}</td>
@@ -144,9 +153,9 @@ const toggleEveryTenth = (rows: RowsList) => {
 }
 
 const swapSecondAndSecondLast = (rows: RowsList) => {
-  const { head, tail, LL_NEXT, LL_PREV } = rows()
-  const first = head?.[LL_NEXT]
-  const second = tail?.[LL_PREV]
+  const { head, tail } = rows()
+  const first = head && getListNext(rows, head)
+  const second = tail && getListPrev(rows, tail)
   if (first && second) {
     rows.swap(first, second)
   }
@@ -277,7 +286,7 @@ describe('reatom/jsx keyed list (browser)', () => {
       'select a row in 1_000',
       async () => {
         const state = rows()
-        const next = selected?.[state.LL_NEXT] ?? state.head
+        const next = (selected && getListNext(state, selected)) ?? state.head
         if (!next) return
         selected?.selected.set(false)
         next.selected.set(true)

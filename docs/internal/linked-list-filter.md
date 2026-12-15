@@ -3,10 +3,20 @@
 Status: decided, option B implemented on `t3/review-reatom-list-virtual-view` (e5f5439a and the
 follow-up that moved the model cache into the map). See [Decision](#decision).
 
-## The problem
+## Current API
 
-`reatomFilter(list.reatomMap(toState), test).reatomMap(toView)` is the recommended chain. Today a
-filter toggle is reported as `remove` / `insert`, so everything after the filter treats a hidden
+```ts
+const models = reatomListMap(list, toState)
+const visible = reatomListFilter(models, test)
+const rows = reatomListMap(visible, toView)
+```
+
+Both maps reuse their models by default. See the [linked-list reference](../../skills/reatom/REFERENCE.md#linked-list-derivations) for cache lifetime and predicate tracking. The design discussion below uses the API names from the original prototypes.
+
+## The original problem
+
+At the time of the prototypes, a
+filter toggle was reported as `remove` / `insert`, so everything after the filter treated a hidden
 row as gone:
 
 - `reatomMap` after the filter drops the model and creates a new one when the row comes back

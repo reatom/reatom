@@ -1,51 +1,52 @@
 import { expectTypeOf, test } from 'test'
 
 import { atom, computed } from '../../core'
+import { reatomListMap } from './index'
 import type { LLNode } from './reatomLinkedList'
 import { reatomLinkedList } from './reatomLinkedList'
-import type { ViewAtom } from './reatomView'
+import type { ViewAtom } from './reatomListView'
 import {
-  reatomVirtual,
+  reatomListVirtual,
   type VirtualAnchor,
   type VirtualAtom,
-} from './reatomVirtual'
+} from './reatomListVirtual'
 
 test('infers items from the source and is a view', () => {
   const list = reatomLinkedList((n: number) => ({ n }))
-  const virtual = reatomVirtual(list, { itemSize: 10 })
+  const virtual = reatomListVirtual(list, { itemSize: 10 })
   expectTypeOf(virtual).toEqualTypeOf<VirtualAtom<LLNode<{ n: number }>>>()
   expectTypeOf(virtual).toMatchTypeOf<ViewAtom<LLNode<{ n: number }>>>()
 
   const rows = computed(() => [{ id: 'a', height: 20 }])
-  reatomVirtual(rows, { itemSize: (row) => row.height })
+  reatomListVirtual(rows, { itemSize: (row) => row.height })
   const rowHeight = atom(26)
-  expectTypeOf(reatomVirtual(list, { itemSize: rowHeight })).toEqualTypeOf<
+  expectTypeOf(reatomListVirtual(list, { itemSize: rowHeight })).toEqualTypeOf<
     VirtualAtom<LLNode<{ n: number }>>
   >()
-  reatomVirtual(rows, { itemSize: computed(() => rowHeight() + 10) })
+  reatomListVirtual(rows, { itemSize: computed(() => rowHeight() + 10) })
 })
 
 test('rejects wrong options', () => {
   const rows = atom([{ id: 'a' }])
   // @ts-expect-error a forgotten size estimate
-  reatomVirtual(rows, {})
+  reatomListVirtual(rows, {})
   // @ts-expect-error the estimate reads the item type
-  reatomVirtual(rows, { itemSize: (row) => row.height })
+  reatomListVirtual(rows, { itemSize: (row) => row.height })
   // @ts-expect-error stickToEnd is an atom, a boolean read once never updates
-  reatomVirtual(rows, { itemSize: 10, stickToEnd: true })
+  reatomListVirtual(rows, { itemSize: 10, stickToEnd: true })
   // @ts-expect-error A reactive uniform size must contain a number.
-  reatomVirtual(rows, { itemSize: atom('26') })
+  reatomListVirtual(rows, { itemSize: atom('26') })
 })
 
-test('reatomMap renders window items', () => {
-  const virtual = reatomVirtual(atom([{ id: 'a' }]), { itemSize: 10 })
-  const rendered = virtual.reatomMap((row) => ({ label: row.id }))
+test('reatomListMap renders window items', () => {
+  const virtual = reatomListVirtual(atom([{ id: 'a' }]), { itemSize: 10 })
+  const rendered = reatomListMap(virtual, (row) => ({ label: row.id }))
   type RenderedNode = NonNullable<ReturnType<typeof rendered>['head']>
   expectTypeOf<RenderedNode['label']>().toEqualTypeOf<string>()
 })
 
 test('anchors and scrollToItem preserve item types', () => {
-  const virtual = reatomVirtual(atom([{ id: 'a' }]), {
+  const virtual = reatomListVirtual(atom([{ id: 'a' }]), {
     itemSize: 10,
     viewportSize: 10,
   })

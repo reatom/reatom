@@ -4,17 +4,17 @@ The gallery renders image rows, filmstrip entries, discovered EXIF filters and
 visible EXIF columns from computed arrays. The arrays contain unique values.
 Their order changes while existing items should keep their mounted elements.
 
-Virtualized image rows use `reatomVirtual.reatomMap()` directly. For the other
+Virtualized image rows use `reatomListMap(virtual, render)` directly. For the other
 three lists, `reatomList` translates array changes into linked-list inserts,
 removals and moves. Its source is read inside an effect, its structural writes run in a
 named action and its watcher stops when the list disconnects. Components use
-the regular `.reatomMap()` API.
+the regular `reatomListMap(list, render)` API.
 
 ## Alternatives considered
 
 - Reactive array JSX recreates surviving rows and loses their DOM identity.
-- `reatomView` accepts arrays but provides an array window without a linked-list
-  mapping API. Virtual scrolling adds geometry these consumers do not need.
+- `reatomListView` can map a bounded window. These consumers render the full
+  collection and have no offset or limit.
 - A new core collection API would expand the task into a library feature.
 - Reusing the existing gallery synchronizer keeps the adaptation local and
   leaves rendering and structural changes to Reatom primitives.

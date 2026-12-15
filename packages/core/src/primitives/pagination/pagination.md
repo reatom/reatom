@@ -7,12 +7,12 @@ Previous and Next actions with reactive disabled flags, and reset.
 - `reatomIndexPagination({ index, total, pageSize, windowSize })` stores a
   one-based index. It derives a zero-based offset, page count and a bounded
   window of button numbers. Local tables can derive the total from their rows
-  and feed offset and page size to `reatomView`.
+  and feed offset and page size to `reatomListView`.
 - `reatomCursorPagination({ cursor, pageSize, key })` stores the current token
   and the adjacent steps. Supplying only an after token preserves local back
   history. An explicit before token takes precedence. Changing page size starts
   a fresh history.
-- `reatomVirtual(data, { itemSize, paging })` can turn replacement pages on
+- `reatomListVirtual(data, { itemSize, paging })` can turn replacement pages on
   scroll. A page turn waits for a new source before aligning the viewport.
   Only explicit scrolling initiates navigation. Use buttons for short pages.
 
@@ -48,10 +48,10 @@ start leases share a connection independently of the first caller's lifetime.
 Each demand has a bounded page budget and an explicit continuation. Empty,
 filtered and duplicate-only pages cannot silently drain an unbounded source.
 
-`reatomVirtual` uses cursor-based incremental windowing (no `Float64Array`
+`reatomListVirtual` uses cursor-based incremental windowing (no `Float64Array`
 prefix-sum table) with built-in identity and pixel scroll anchoring, plus
 explicit `scrollToItem`, `captureAnchor`, and `restoreAnchor` methods. Both
-`reatomView` and `reatomVirtual` preserve their linked-list cursor across tail
+`reatomListView` and `reatomListVirtual` preserve their linked-list cursor across tail
 appends and head prepends (including paginated `insertMany` at either end), so
 extending a loaded range does not rescan the hidden linked-list prefix.
 

@@ -1,7 +1,14 @@
 /** Development-only complete causal model benchmark; see README.md. */
 import { cpus } from 'node:os'
 
-import { action, atom, computed, notify } from '@reatom/core'
+import {
+  action,
+  atom,
+  computed,
+  getListNext,
+  notify,
+  reatomListMap,
+} from '@reatom/core'
 
 import { CAUSAL_ROW_HEIGHT, reatomCausalTimeline } from '../src/causal/model.ts'
 import { reatomOtlpStore, type AdminRecord } from '../src/otlp/ingest.ts'
@@ -118,7 +125,7 @@ for (const count of sizes) {
       if (!follow)
         model.virtual.scrollTo(Math.floor(count / 2) * CAUSAL_ROW_HEIGHT)
       let allocations = 0
-      const window = model.virtual.reatomMap((row) => {
+      const window = reatomListMap(model.virtual, (row) => {
         allocations++
         return { key: row.key }
       })
@@ -135,7 +142,7 @@ for (const count of sizes) {
         for (
           let record = state.head;
           record && targets.length < chunk;
-          record = record[state.LL_NEXT]
+          record = getListNext(state, record)
         )
           targets.push(record)
         let revision = 0

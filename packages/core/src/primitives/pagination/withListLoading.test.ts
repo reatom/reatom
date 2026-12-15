@@ -1,13 +1,17 @@
 import { expect, test, vi } from 'test'
 
 import { atom, computed } from '../../core'
-import { wrap, reatomFilter } from '../../methods'
+import { wrap } from '../../methods'
 import { abortVar } from '../../methods/abortVar'
 import { noop, sleep } from '../../utils'
+import {
+  reatomLinkedList,
+  reatomListFilter,
+  reatomListView,
+} from '../linkedList'
 import type { PaginationPage } from './pagination'
 import { reatomCursorPagination } from './reatomCursorPagination'
 import { reatomIndexPagination } from './reatomIndexPagination'
-import { reatomLinkedList, reatomView } from '../linkedList'
 import { withListLoading } from './withListLoading'
 import { withPagination } from './withPagination'
 
@@ -27,7 +31,7 @@ test('unchanged empty/filtered windows have a bounded demand and explicit contin
     withPagination(reatomCursorPagination<number>(2), fetch, (item) => item.id),
   )
   await wrap(list.pagination.seek(128))
-  const view = reatomView(list, {
+  const view = reatomListView(list, {
     offset: atom(0, 'offset'),
     limit: atom(2, 'limit'),
   }).extend(withListLoading(list.pagination, { maxPages: 2 }))
@@ -57,7 +61,7 @@ test('prefetch waits for the network without aborting on pending notifications',
     withPagination(reatomIndexPagination(2), fetch, (item) => item.id),
   )
   await wrap(list.pagination.seek(128))
-  const view = reatomView(list, {
+  const view = reatomListView(list, {
     offset: atom(0, 'offset'),
     limit: atom(2, 'limit'),
   }).extend(withListLoading(list.pagination, { prefetch: 0, maxPages: 2 }))
@@ -84,7 +88,7 @@ test('start is reference-counted and final disconnect blocks delayed commit', as
     withPagination(reatomIndexPagination(1), fetch, (item) => item.id),
   )
   await wrap(list.pagination.seek(128))
-  const view = reatomView(list, {
+  const view = reatomListView(list, {
     offset: atom(0, 'offset'),
     limit: atom(1, 'limit'),
   }).extend(withListLoading(list.pagination))
@@ -110,8 +114,8 @@ test('explicit directional demand skips filtered pages and stops at the real end
     withPagination(reatomCursorPagination<number>(1), fetch, (item) => item.id),
   )
   await wrap(list.pagination.seek(128))
-  const filtered = reatomFilter(list, (item) => item.id === 131)
-  const view = reatomView(filtered, {
+  const filtered = reatomListFilter(list, (item) => item.id === 131)
+  const view = reatomListView(filtered, {
     offset: atom(0, 'offset'),
     limit: atom(2, 'limit'),
   }).extend(withListLoading(list.pagination, { maxPages: 4 }))
@@ -140,7 +144,7 @@ test('new navigation starts a fresh edge demand without sharing data-row types',
     'rows',
   )
   const offset = atom(0, 'offset')
-  const view = reatomView(rows, { offset, limit: atom(2, 'limit') }).extend(
+  const view = reatomListView(rows, { offset, limit: atom(2, 'limit') }).extend(
     withListLoading(list.pagination, { prefetch: 0, maxPages: 1 }),
   )
   const stop = view.loading.start()
@@ -166,7 +170,7 @@ test('a short terminal page can load its available before side without a scroll 
     withPagination(reatomCursorPagination<number>(1), fetch, (item) => item.id),
   )
   await wrap(list.pagination.seek(128))
-  const view = reatomView(list, {
+  const view = reatomListView(list, {
     offset: atom(0, 'offset'),
     limit: atom(20, 'limit'),
   }).extend(withListLoading(list.pagination))
@@ -195,7 +199,7 @@ test('aborting the owner releases start ownership and allows a fresh connection'
     withPagination(reatomIndexPagination(1), fetch, (item) => item.id),
   )
   await wrap(list.pagination.seek(128))
-  const view = reatomView(list, {
+  const view = reatomListView(list, {
     offset: atom(0, 'offset'),
     limit: atom(1, 'limit'),
   }).extend(withListLoading(list.pagination))
@@ -231,7 +235,7 @@ test('aborting the first start owner preserves the second connection and future 
   )
   await wrap(list.pagination.seek(3))
   const offset = atom(0, 'offset')
-  const view = reatomView(list, { offset, limit: atom(1, 'limit') }).extend(
+  const view = reatomListView(list, { offset, limit: atom(1, 'limit') }).extend(
     withListLoading(list.pagination, { prefetch: 0 }),
   )
   const open = () =>
@@ -265,8 +269,11 @@ test('Continue preserves an explicit backwards demand after automatic forwards p
     withPagination(reatomCursorPagination<number>(1), fetch, (item) => item.id),
   )
   await wrap(list.pagination.seek(10))
-  const filtered = reatomFilter(list, (item) => item.id === 10 || item.id === 7)
-  const view = reatomView(filtered, {
+  const filtered = reatomListFilter(
+    list,
+    (item) => item.id === 10 || item.id === 7,
+  )
+  const view = reatomListView(filtered, {
     offset: atom(0, 'offset'),
     limit: atom(2, 'limit'),
   }).extend(withListLoading(list.pagination, { prefetch: 0, maxPages: 1 }))

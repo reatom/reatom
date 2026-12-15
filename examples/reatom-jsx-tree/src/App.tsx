@@ -1,10 +1,11 @@
-import { atom } from '@reatom/core'
+import { atom, reatomListMap } from '@reatom/core'
 
 import { createTree, type Tree } from './model'
 
 const TreeList = ({ tree }: { tree: Tree }) => (
   <ul>
-    {tree.children.reatomMap(
+    {reatomListMap(
+      tree.children,
       (child) => (
         <li>
           <TreeNode tree={child} />

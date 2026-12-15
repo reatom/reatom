@@ -1,4 +1,12 @@
-import { action, atom, reatomLinkedList, wrap, type Atom } from '@reatom/core'
+import {
+  action,
+  type Atom,
+  atom,
+  getListNext,
+  reatomLinkedList,
+  reatomListMap,
+  wrap,
+} from '@reatom/core'
 
 import type { Tone } from '../styles/tokens'
 import { Icon, type IconName } from './Icon'
@@ -99,7 +107,13 @@ export const toast = {
   show,
   dismiss,
   clear,
-  keys: () => toastList.array().map((node) => node.key),
+  keys: () => {
+    const keys: string[] = []
+    const state = toastList()
+    for (let node = state.head; node; node = getListNext(state, node))
+      keys.push(node.key)
+    return keys
+  },
 }
 
 const ToastView = ({ node }: { node: ToastNode }) => (
@@ -229,6 +243,10 @@ export const Toaster = () => (
       }
     `}
   >
-    <ol>{toastList.reatomMap((node) => <ToastView node={node} />)}</ol>
+    <ol>
+      {reatomListMap(toastList, (node) => (
+        <ToastView node={node} />
+      ))}
+    </ol>
   </section>
 )

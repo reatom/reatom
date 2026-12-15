@@ -5,6 +5,7 @@ import {
   type Fn,
   isConnected,
   reatomLinkedList,
+  reatomListMap,
   sleep,
   withInit,
   wrap,
@@ -138,7 +139,8 @@ test('TEXT atom child disconnects on linked-list clear', () =>
       }),
       'list',
     )
-    const jsxList = list.reatomMap(
+    const jsxList = reatomListMap(
+      list,
       (row) => (
         <tr>
           <td>{row.label}</td>
@@ -180,7 +182,8 @@ test('ref mount hook runs once for linked-list rows', () =>
   context.start(async () => {
     const refSpy = vi.fn()
     const list = reatomLinkedList((id: number) => ({ id }), 'list')
-    const views = list.reatomMap(
+    const views = reatomListMap(
+      list,
       (node) => (
         <tr>
           <td ref={refSpy}>{node.id}</td>
@@ -210,7 +213,8 @@ test('linked-list clear unsubscribes rows and keeps their reconnect thunks', () 
       }),
       'list',
     )
-    const jsxList = list.reatomMap(
+    const jsxList = reatomListMap(
+      list,
       (row) => (
         <tr class={() => (row.selected() ? 'danger' : undefined)}>
           <td>

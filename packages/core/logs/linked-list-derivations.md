@@ -4,6 +4,27 @@ Implemented core and JSX portions of
 `packages/admin/logs/linked_list_derivations_90808ff5.plan.md` on 2026-10-23.
 Admin owns causal ordering, payload invalidation, and stable-row viewport anchoring.
 
+## API update
+
+The original audit and prototype measurements below use the names and behavior
+from October. The [current reference](../../../skills/reatom/REFERENCE.md#linked-list-derivations)
+covers cache lifetime, per-item reactivity, and structural replay.
+
+| Earlier usage | Current usage |
+| --- | --- |
+| `list.reatomMap(create)` | `reatomListMap(list, create)` |
+| `reatomFilter(list, predicate)` | `reatomListFilter(list, predicate)` |
+| `reatomView(list, lens)` | `reatomListView(list, lens)` |
+| `reatomVirtual(list, options).reatomMap(render)` | `reatomListMap(reatomListVirtual(list, options), render)` |
+| `list.compare(a, b)` | `compareListNodes(list, a, b)` |
+| `node[list.LL_NEXT]`, `node[list.LL_PREV]` | `getListNext(list, node)`, `getListPrev(list, node)` |
+
+`reatomListReduce(list, select)` sums independently tracked contributions.
+Provide `{ initial, add, remove }` for another order-independent aggregate.
+For an index that needs the structural changes previously passed to
+`reatomReduce`, use `changesSince(previous?.version, list())` inside a computed
+and rebuild from the current links when it returns `null`.
+
 ## Problem and audit
 
 The causal timeline needs one ordered sequence, reusable filtered row models,
@@ -36,7 +57,7 @@ Gantt, `deatomize`, JSX tree/dnd examples, chat Toaster, and inspector rows.
 5. “A new wrapper identity does not make mutable data immutable or context-safe.”
 6. Keep domain-specific causal layout and payload-update protocols in admin.
 
-## Current tool traced
+## Original implementation
 
 Call site: `ordered.reatomFilter(prepared).reatomMap(createModel)`, followed by
 `reatomVirtual(models, options).reatomMap(render)`.

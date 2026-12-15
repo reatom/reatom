@@ -1,4 +1,4 @@
-import { atom } from '@reatom/core'
+import { atom, reatomListMap } from '@reatom/core'
 
 import { Draggable } from './DragTarget'
 import type { ListElement } from './model'
@@ -66,7 +66,8 @@ export const App = () => (
         width: fit-content;
       `}
     >
-      {list.reatomMap(
+      {reatomListMap(
+        list,
         (input) => (
           <Item input={input} />
         ),

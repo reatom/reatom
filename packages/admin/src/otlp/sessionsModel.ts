@@ -1,11 +1,11 @@
 import {
   atom,
-  computed,
   type Computed,
+  computed,
   reatomIndexPagination,
-  reatomView,
-  withComputed,
+  reatomListView,
   withChangeHook,
+  withComputed,
   withMemo,
 } from '@reatom/core'
 import type { AdminRecord } from './ingest.ts'
@@ -116,7 +116,7 @@ export function reatomInvestigationSessions(
   const reatomTable = <T>(source: Computed<readonly T[]>) => {
     const paging = reatomIndexPagination({ name: `${source.name}.paging` })
     paging.total.extend(withComputed(() => source().length))
-    const view = reatomView(source, {
+    const view = reatomListView(source, {
       offset: paging.offset,
       limit: paging.pageSize,
     })
