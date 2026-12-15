@@ -13,6 +13,7 @@ import {
   queue,
   trackTitle,
 } from '../model'
+import { playerWindow } from '../windowControls'
 
 const columns = 100
 const rows = 45
@@ -58,9 +59,11 @@ function drawSpectrum(canvas: HTMLCanvasElement) {
   const peaks = new Float32Array(columns)
   const motion = matchMedia('(prefers-reduced-motion: reduce)')
   let frame = 0
+  let view: Window = window
 
   const rendering = effect(() => {
-    cancelAnimationFrame(frame)
+    view.cancelAnimationFrame(frame)
+    view = playerWindow()
     const meter = analyser()
     const playing = isPlaying()
     const bins = new Uint8Array(meter?.frequencyBinCount ?? 0)
@@ -68,7 +71,7 @@ function drawSpectrum(canvas: HTMLCanvasElement) {
     let previous = -Infinity
 
     function draw(time: number) {
-      if (playing && !motion.matches) frame = requestAnimationFrame(draw)
+      if (playing && !motion.matches) frame = view.requestAnimationFrame(draw)
       if (time - previous < 32) return
       previous = time
       ctx.clearRect(0, 0, canvas.width, canvas.height)
@@ -106,7 +109,7 @@ function drawSpectrum(canvas: HTMLCanvasElement) {
 
   return () => {
     rendering.unsubscribe()
-    cancelAnimationFrame(frame)
+    view.cancelAnimationFrame(frame)
   }
 }
 
@@ -127,7 +130,13 @@ function formatInfo() {
 }
 
 export const Visualizer = () => (
-  <section class="display" aria-label="Now playing">
+  <section
+    class="display"
+    aria-label="Now playing"
+    css:progress={() =>
+      duration() ? (100 * position()) / duration() + '%' : '0%'
+    }
+  >
     <canvas
       width={1150}
       height={510}

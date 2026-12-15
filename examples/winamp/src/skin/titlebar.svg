@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="40" viewBox="0 0 1280 40">
+  <defs>
+    <linearGradient id="ivory" x2="0" y2="1">
+      <stop stop-color="#fff3d3"/>
+      <stop offset=".52" stop-color="#f6dbb2"/>
+      <stop offset="1" stop-color="#c89160"/>
+    </linearGradient>
+    <linearGradient id="bolt" x2=".35" y2="1">
+      <stop stop-color="#fff8b2"/>
+      <stop offset=".52" stop-color="#ffad26"/>
+      <stop offset="1" stop-color="#ff620a"/>
+    </linearGradient>
+    <path id="windows" d="M1161 16V10H1175V23H1170 M1155 17H1169V30H1155Z M1193 12H1211V28H1193Z M1232 12L1248 28M1248 12L1232 28"/>
+  </defs>
+  <g stroke="#211711" stroke-linejoin="round" stroke-linecap="round">
+    <path fill="#fff5df" stroke-width="2.5" d="M42 4L58 20L42 36L26 20Z"/>
+    <path fill="url(#bolt)" stroke-width="2" d="M54 5L31 21L39 22L30 35L54 18L45 17Z"/>
+    <g transform="translate(69 9)" fill="url(#ivory)" stroke-width="4" paint-order="stroke" fill-rule="evenodd">
+      <path d="M0 0H6L9 14L12 0H18L21 14L24 0H30L24 22H18L15 9L12 22H6Z
+               M33 0H39V22H33Z
+               M43 22V0H49L58 13V0H64V22H58L49 9V22Z
+               M66 22L74 0H81L89 22H82L81 18H73L72 22Z M74.5 13H79.5L77 5Z
+               M91 22V0H99L104 13L109 0H117V22H111V9L106 22H102L97 9V22Z
+               M121 22V0H132Q141 0 141 8Q141 16 132 16H127V22Z M127 5V11H132Q135 11 135 8Q135 5 132 5Z"
+            transform="scale(.935 1)"/>
+    </g>
+    <g fill="none">
+      <use href="#windows" stroke-width="7"/>
+      <use href="#windows" stroke="url(#ivory)" stroke-width="3"/>
+    </g>
+  </g>
+</svg>

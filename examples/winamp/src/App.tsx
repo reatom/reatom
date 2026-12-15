@@ -1,45 +1,74 @@
-import { atom, onEvent } from '@reatom/core'
+import { effect, onEvent } from '@reatom/core'
 
 import { Equalizer } from './components/Equalizer'
 import { dismissMenu, menu, Playlist } from './components/Playlist'
 import { Transport } from './components/Transport'
 import { Visualizer } from './components/Visualizer'
+import { bindMetal, shadowIntensity } from './metal'
 import {
   bindAudioElement,
   isPlaying,
   openFiles,
-  openFolder,
   pause,
   play,
   skip,
-  stop,
   toggleMute,
 } from './model'
-import { closePicture, inPicture, toggleFullscreen } from './windowControls'
+import {
+  closePage,
+  closePicture,
+  inPicture,
+  playerWindow,
+  toggleFullscreen,
+  togglePicture,
+} from './windowControls'
 import './player.css'
 
-const minimized = atom(false, 'minimized')
-const closed = atom(false, 'closed')
-
 function bindPlayer(frame: HTMLElement) {
-  const resize = new ResizeObserver(([entry]) => {
-    frame.style.setProperty('--scale', String(entry.contentRect.width / 1280))
-  })
-  resize.observe(frame)
-
-  const keys = onEvent<KeyboardEvent>(document, 'keydown', (event) => {
-    if (!inPicture()) handleKeys(event)
-  })
+  let release: (() => void) | undefined
+  const bindings = effect(() => {
+    release?.()
+    const doc = playerWindow().document
+    const view = doc.defaultView!
+    const fit = () => {
+      frame.style.setProperty(
+        '--scale',
+        String(frame.getBoundingClientRect().width / 1280),
+      )
+    }
+    const resize = new view.ResizeObserver(fit)
+    resize.observe(frame)
+    fit()
+    const removeKeys = onEvent<KeyboardEvent>(doc, 'keydown', handleKeys)
+    const removeOutside = onEvent<PointerEvent>(doc, 'pointerdown', (event) => {
+      if (
+        event.target instanceof Element &&
+        !event.target.closest('.popup, .playlist-actions, .track')
+      ) {
+        dismissMenu()
+      }
+    })
+    release = () => {
+      removeOutside()
+      removeKeys()
+      resize.disconnect()
+    }
+  }, 'playerBindings')
   return () => {
-    keys()
-    resize.disconnect()
+    bindings.unsubscribe()
+    release?.()
     closePicture()
   }
 }
 
 function handleKeys(event: KeyboardEvent) {
-  if (event.repeat || event.defaultPrevented || closed()) return
-  if (event.key === 'Escape') {
+  if (event.repeat || event.defaultPrevented) return
+  if (event.key === 'Escape' && menu()) {
+    playerWindow()
+      .document.querySelector<HTMLButtonElement>(
+        '.playlist-actions [aria-expanded="true"]',
+      )
+      ?.focus({ preventScroll: true })
     dismissMenu()
     return
   }
@@ -51,10 +80,8 @@ function handleKeys(event: KeyboardEvent) {
     return
   if (event.ctrlKey || event.metaKey) {
     if (event.key.toLowerCase() !== 'o') return
-    minimized.set(false)
     menu.set('add')
   } else if (event.key === '/') {
-    minimized.set(false)
     menu.set('search')
   } else if (event.key.toLowerCase() === 'm') toggleMute()
   else if (event.key === 'ArrowLeft') skip(-1)
@@ -66,24 +93,41 @@ function handleKeys(event: KeyboardEvent) {
   event.preventDefault()
 }
 
+const ShadowControl = () => (
+  <div class="shadow-control">
+    <label for="shadow-intensity">Cursor shadows</label>
+    <input
+      type="range"
+      aria-label="Cursor shadow intensity"
+      min={0}
+      max={300}
+      model:valueAsNumber={shadowIntensity}
+    />
+    <input
+      type="number"
+      id="shadow-intensity"
+      min={0}
+      max={300}
+      value={shadowIntensity}
+      on:input={({ currentTarget }) => {
+        const value = currentTarget.valueAsNumber
+        if (Number.isFinite(value))
+          shadowIntensity.set(Math.max(0, Math.min(300, Math.round(value))))
+      }}
+      on:blur={({ currentTarget }) => {
+        currentTarget.valueAsNumber = shadowIntensity()
+      }}
+    />
+    %
+  </div>
+)
+
 export const App = () => (
   <>
     <audio hidden ref={bindAudioElement} />
     <main
       aria-label="Winamp music player"
       ref={bindPlayer}
-      class:minimized={minimized}
-      class:closed={closed}
-      on:keydown={(event) => {
-        if (inPicture()) handleKeys(event)
-      }}
-      on:pointerdown={(event) => {
-        if (
-          event.target instanceof Element &&
-          !event.target.closest('.popup, .playlist-actions, .track')
-        )
-          dismissMenu()
-      }}
       on:dragover={(event) => event.preventDefault()}
       on:drop={(event) => {
         event.preventDefault()
@@ -96,17 +140,19 @@ export const App = () => (
           <button
             title="Winamp menu"
             aria-label="Winamp menu"
-            on:click={() => {
-              if (minimized() || closed()) {
-                closed.set(false)
-                minimized.set(false)
-              } else menu.set('misc')
-            }}
+            on:click={() => menu.set('misc')}
           />
           <button
-            title="Minimize or restore"
-            aria-label="Minimize or restore"
-            on:click={() => minimized.set(!minimized())}
+            title={() =>
+              inPicture() ? 'Return to tab' : 'Open player in separate window'
+            }
+            aria-label={() =>
+              inPicture() ? 'Return to tab' : 'Open player in separate window'
+            }
+            on:click={(event) => {
+              const player = event.currentTarget.closest('main')
+              if (player) void togglePicture(player)
+            }}
           />
           <button
             title="Toggle fullscreen"
@@ -114,14 +160,9 @@ export const App = () => (
             on:click={() => void toggleFullscreen()}
           />
           <button
-            title="Close player"
-            aria-label="Close player"
-            on:click={() => {
-              openFolder.abort()
-              stop()
-              closePicture()
-              closed.set(true)
-            }}
+            title="Close window"
+            aria-label="Close window"
+            on:click={closePage}
           />
         </header>
         <div class="deck">
@@ -130,8 +171,10 @@ export const App = () => (
           <Equalizer />
           <Playlist />
         </div>
+        <canvas aria-hidden="true" class="metal" ref={bindMetal} />
       </div>
     </main>
+    <ShadowControl />
     {() =>
       inPicture() && (
         <button class="return" on:click={closePicture}>

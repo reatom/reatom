@@ -26,7 +26,19 @@ export const Transport = () => (
       aria-valuetext={() => formatClock(position())}
       on:input={(event) => seek(event.currentTarget.valueAsNumber)}
     />
-    <div class="keys">
+    <div
+      class="keys"
+      on:click={({ target }) => {
+        if (!(target instanceof HTMLButtonElement)) return
+        const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
+        if (!reduced && target.closest('[data-metal]')) return
+        // The static skin also needs feedback when :active lasts less than a frame.
+        target.animate([{ boxShadow: 'inset 0 8px 18px 8px #0e0a09c9' }, {}], {
+          duration: 210,
+          easing: reduced ? 'step-end' : 'ease-in',
+        })
+      }}
+    >
       <button
         title="Previous track"
         aria-label="Previous track"

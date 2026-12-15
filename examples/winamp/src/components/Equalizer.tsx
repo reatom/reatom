@@ -36,7 +36,9 @@ const Fader = ({
       aria-valuetext={() => `${value()} dB`}
       title={() => `${label} · ${value()} dB`}
     />
-    <span>{label}</span>
+    <span data-compact={label === 'PREAMP' ? 'PRE' : label.replace('Hz', '')}>
+      {label}
+    </span>
   </label>
 )
 
