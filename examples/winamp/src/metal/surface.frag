@@ -15,6 +15,15 @@ vec3 sampleSkin(vec2 p) {
   return textureLod(skin, p / vec2(textureSize(skin,0)), 0.).rgb;
 }
 
+// Restore the fine outlines on the keycaps before applying their finish.
+vec3 keyPaint(vec2 p) {
+  vec2 d = vec2(1.35,0.);
+  vec3 center = sampleSkin(p);
+  vec3 blur = .25 * (sampleSkin(p + d) + sampleSkin(p - d)
+                    + sampleSkin(p + d.yx) + sampleSkin(p - d.yx));
+  return center + .52 * (center - blur);
+}
+
 float label(vec2 local, float index, float row) {
   float layoutRow = height > 1560. ? row + 3. : row;
   vec2 texel = vec2(128. + 96. * index, 320. + layoutRow * 64.) + local;
@@ -113,11 +122,11 @@ void main() {
         float lip = 1. - smoothstep(0., 11., -cap);
         float face = 20. + crown - 6. * lip - travel * (13. + local.y * .04);
         z = mix(z, face, smoothstep(0., 2.5, -cap));
-        metal = sampleSkin(texel - vec2(0., 7. * travel * (1. - lip)));
+        metal = keyPaint(texel - vec2(0., 7. * travel * (1. - lip)));
 
         // Graphite paint follows the crown without cutting into its surface.
         float graphite = (1. - smoothstep(.05,.18,metal.b)) * (1. - lip);
-        metal = mix(metal, vec3(.185,.195,.22), graphite);
+        metal = mix(metal, vec3(.155,.165,.19), graphite);
         vec3 warm = metal * vec3(1.13,1.01,.81) + vec3(.07,.025,0.);
         metal = mix(metal,warm,latch * (1. - graphite));
         float rim = 1. - smoothstep(0.,20.,-cap);
@@ -150,16 +159,21 @@ void main() {
     float center = index == 0 ? 78. : 275. + 102. * float(index - 1);
     vec2 fader = p - vec2(center,1106. + halfTravel);
     if (p.y >= 1078. && p.y < 1311. && p.x > 30. && p.x < 1248.) {
-      vec3 panel = sampleSkin(vec2(p.x, 1079. - (p.y - 1080.) * .065));
-      panel = mix(panel, vec3(.98,.85,.67), .63 * falloff((p-vec2(188.,1340.))/vec2(295.,160.)));
-      panel = mix(panel, vec3(.94,.93,.97), .68 * falloff((p-vec2(1100.,1330.))/vec2(280.,155.)));
-      panel = mix(panel, vec3(.96,.98,1.), .21 * smoothstep(1220., 1306., p.y));
+      // The reflected bands lean across the plate. Keep the machined slots
+      // and scale markings vertical and independent of that reflection.
+      float sweep = (p.y - 1080.) * smoothstep(42.,300.,p.x) * (1. - smoothstep(950.,1236.,p.x));
+      vec3 panel = sampleSkin(vec2(p.x - .37 * sweep, 1079. - (p.y - 1080.) * .065));
+      panel = mix(panel, vec3(1.,.84,.58), .86 * falloff((p-vec2(155.,1340.))/vec2(288.,165.)));
+      panel = mix(panel, vec3(1.,.96,.97), .77 * falloff((p-vec2(1090.,1320.))/vec2(218.,122.)));
+      panel += vec3(.025,.085,.23) * falloff((p-vec2(404.,1190.))/vec2(114.,205.));
+      panel = mix(panel, vec3(.96,.98,1.), .1 * smoothstep(1220., 1306., p.y));
       metal = mix(metal, panel, smoothstep(30., 41., min(p.x, 1278. - p.x)));
       float slot = box(fader, vec2(7.,halfTravel + 22.), 7.);
       float tick = abs(mod(fader.y + 8.33, 16.66) - 8.33);
       if ((abs(fader.x) < 30. && abs(fader.x) > 15. && abs(fader.y) < 89.) ||
           (index > 0 && abs(fader.y) < 2.)) {
-        metal *= .16 + .84 * smoothstep(.65, 1.6, tick);
+        metal += .22 * falloff(vec2((tick - 1.7) / .7,0.));
+        metal *= .12 + .88 * smoothstep(.65, 1.6, tick);
       }
       metal = mix(metal, vec3(.012,.012,.02), 1. - smoothstep(-1.,1.,slot));
       z -= 7. * (1. - smoothstep(-1.,4.,slot));
@@ -215,18 +229,19 @@ void main() {
       float down = pressed.y == slider ? pressure : 0.;
       vec2 unit = handle / halfSize;
       // Machine the grip in relief. Its paint contains no baked reflections.
-      float face = 22.5 - 5. * down - 5.5 * unit.y * unit.y;
+      float crown = slider == 1. ? .8 : 5.5;
+      float face = 22.5 - 5. * down - crown * unit.y * unit.y;
       float groove = 0.;
       if (slider == 0.) {
         float ribs = 1. - smoothstep(145.,149.,abs(handle.x));
         face += .48 * ribs * cos(handle.x * 1.12);
         groove = exp(-pow(abs(abs(handle.x) - 149.) * .82,2.));
       } else if (slider == 1.) {
-        face += 1.1 * cos(handle.x * .58);
+        face += .9 * cos(handle.x * .58) - 2. * unit.x * unit.x;
         groove = 1. - smoothstep(.8,2.1,abs(handle.x));
       } else {
         face -= 1.25 * unit.x * unit.x;
-        face += .35 * cos(handle.y * .42);
+        face += .24 * cos(handle.y * .42);
         groove = 1. - smoothstep(1.,2.6,abs(handle.y));
       }
       z = mix(z, face - 1.8 * groove, smoothstep(0., 4., -cap));

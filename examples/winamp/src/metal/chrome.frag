@@ -54,25 +54,26 @@ float visibility(vec2 p, float z, vec3 lamp) {
   return 1. - smoothstep(-1.,1.,horizon);
 }
 
-// Broad studio reflections and two narrow strip lights roll over the bevels.
+// The broad panels reflect blue sky and a warm floor. Narrow light strips
+// catch the rolled edges as their normals turn away from the viewer.
 vec3 studio(vec3 ray) {
-  float u = ray.x + .21 * ray.y;
-  vec3 sky = mix(vec3(.18,.19,.23),vec3(.55,.74,.99),smoothstep(.02,.44,abs(u)));
-  sky += vec3(.34,.23,.1) * smoothstep(.1,.53,-u);
-  sky += silver * .68 * exp(-abs(u - .58) * 21.);
-  sky += vec3(1.,.88,.68) * .8 * exp(-abs(u + .34) * 32.);
-  sky += vec3(.6,.75,.95) * .55 * exp(-abs(ray.y + .49) * 28.);
+  float u = ray.x + .17 * ray.y;
+  vec3 sky = mix(vec3(.17,.15,.18),vec3(.43,.69,1.),smoothstep(.03,.19,abs(u)));
+  sky = mix(sky,vec3(1.,.85,.62),smoothstep(.26,.42,-u));
+  sky += silver * .83 * exp(-abs(u - .32) * 21.);
+  sky += vec3(1.,.93,.78) * .9 * exp(-abs(u + .21) * 28.);
+  sky += vec3(.83,.91,1.) * 1.4 * exp(-abs(abs(ray.y) - .68) * 32.);
   return sky;
 }
 
 // Polished brass mirrors the bright ceiling and narrow lights on the workbench.
 vec3 brassReflection(vec3 ray) {
-  float band = ray.y + .09 * ray.x;
-  float ceiling = smoothstep(-.05,.48,-band);
-  float strips = exp(-abs(band + .31) * 10.) + .65 * exp(-abs(band - .67) * 14.);
-  float edge = exp(-abs(abs(ray.x) - .7) * 18.);
-  return brass * (.27 + .58 * ceiling + .64 * edge)
-    + vec3(1.,.92,.76) * strips;
+  float band = ray.y + .045 * ray.x;
+  float ceiling = 1. - smoothstep(.06,.38,band);
+  float strip = 1. - smoothstep(.055,.15,abs(band + .08));
+  float edge = exp(-abs(abs(ray.x) - .58) * 18.);
+  return vec3(1.,.74,.44) * (.30 + .49 * ceiling)
+    + vec3(1.,.98,.93) * (.89 * strip + .81 * exp(-abs(band - .74) * 14.) + .95 * edge);
 }
 
 void main() {
@@ -110,18 +111,22 @@ void main() {
   vec2 dy = dx.yx;
   vec2 slope = vec2(depthAt(p - dx) - depthAt(p + dx),
                     depthAt(p - dy) - depthAt(p + dy)) / 2.5;
-  float brush = grain(floor(p * vec2(.09,1.4)));
-  vec3 n = normalize(vec3(slope + vec2(0.,.012 * brush),1.));
+  // Fine horizontal polishing marks perturb reflections in the metal only.
+  vec2 streak = p * vec2(.04,1.);
+  float brush = mix(grain(floor(streak)),grain(floor(streak) + vec2(1.,0.)),fract(streak.x));
+  brush *= ink * (1. - grip);
+  vec3 n = normalize(vec3(slope + vec2(0.,.009 * brush),1.));
   vec3 eye = normalize(vec3((vec2(640.,750.) - p) * .00068,1.));
   vec3 ray = reflect(-eye,n);
   vec3 reflected = studio(ray) * tint;
-  vec3 metal = mix(pigment.rgb, reflected, ink * (.25 + .16 * (1. - n.z)));
+  float bevel = 1. - n.z;
+  vec3 metal = mix(pigment.rgb, reflected, ink * (.10 + .30 * bevel));
   vec3 lamp = vec3(delta,105. - z);
   vec3 l = normalize(lamp);
   if (grip > 0.) {
     // The local light moves the reflected bands across the curved grip.
     vec3 incoming = normalize(mix(eye,l,.85 * power));
-    metal = mix(metal, brassReflection(reflect(-incoming,n)), grip * ink * .72);
+    metal = mix(metal, brassReflection(reflect(-incoming,n)), grip * ink * .85);
   }
 
   // Nearby higher surfaces cut off ambient light in seams and underneath caps.
@@ -130,8 +135,11 @@ void main() {
                         depthAt(p - offset.yx,2.4),depthAt(p + offset.yx,2.4));
   float cavity = dot(clamp((neighbors - z) / 10.,0.,1.),vec4(.22));
   float key = dot(n.xy,vec2(-.42,-.91));
-  vec3 surface = metal * (1.01 + .38 * min(key,0.)) + tint * ink * .38 * max(key,0.);
-  surface += .023 * brush + .016 * grain(floor(p));
+  // Lift the midtones without washing out ink, grooves or contact shadows.
+  float luma = dot(metal,vec3(.28,.6,.12));
+  metal += ink * (.17 * (metal - luma) + .36 * metal * (1. - metal));
+  vec3 surface = metal * (1.02 + .42 * min(key,0.)) + tint * ink * .52 * max(key,0.);
+  surface += .034 * brush + .013 * grain(floor(p));
   surface *= (1. - cavity) * (.59 + .41 * visibility(p,z,vec3(-.43,-.91,1.05)));
 
   if (power > .001) {

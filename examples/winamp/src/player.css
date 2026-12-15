@@ -209,9 +209,10 @@ header button:first-child {
   inset: 0;
   pointer-events: none;
   background:
-    radial-gradient(ellipse 32% 28% at 5% 7%, #ffe1b42b, transparent 50%),
-    radial-gradient(ellipse 8% 52% at 98% 56%, #f8f6cd35, transparent 60%),
-    linear-gradient(93deg, transparent 2%, #fff8cc18 3%, transparent 5%),
+    radial-gradient(ellipse 25% 24% at 5% 8%, #ffebc44d, transparent 55%),
+    radial-gradient(ellipse 10% 47% at 98% 61%, #f8f6cd4a, transparent 58%),
+    radial-gradient(ellipse 1.2% 36% at 98% 51%, #fff7db56, transparent 85%),
+    linear-gradient(93deg, transparent 2%, #fff8cc24 3%, transparent 5%),
     linear-gradient(0deg, #0007 0%, transparent 6%);
 }
 

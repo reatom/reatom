@@ -17,6 +17,9 @@ import { playerWindow } from '../windowControls'
 
 const columns = 100
 const rows = 45
+const pitchX = 11.15
+const pitchY = 11
+const grid = [16, 12, columns * pitchX, rows * pitchY] as const
 
 function glow(x: number, center: number, width: number) {
   return Math.exp(-(((x - center) / width) ** 2))
@@ -24,37 +27,37 @@ function glow(x: number, center: number, width: number) {
 
 function idleLevel(x: number, jitter: number) {
   const shape =
-    1.8 +
-    5 * glow(x, 21, 10) +
-    32 * glow(x, 36, 11) +
-    10 * glow(x, 52, 16) +
-    8 * glow(x, 73, 10)
-  return 1 + (0.52 + 0.48 * jitter) * shape
+    2 * glow(x, 0, 20) +
+    6 * glow(x, 24, 14) +
+    26 * glow(x, 36, 10) +
+    15 * glow(x, 47, 12) +
+    10 * glow(x, 69, 15)
+  return 1 + (0.6 + 0.4 * jitter) * shape
 }
 
 function dotColor(x: number, y: number, jitter: number, white: boolean) {
-  if (y < 3 && x > 32 && x < 82) return '#ff673b'
-  const warm = y < 2 || x + y * 0.22 < 44 + 3 * jitter
-  if (!warm) return white ? '#ebfff4' : '#70f5df'
-  if (white) return '#ffefbf'
-  return x < 33 ? '#ffb452' : '#ff793e'
-}
-
-function addGlow(ctx: CanvasRenderingContext2D) {
-  if (!('filter' in ctx)) return
-  ctx.save()
-  ctx.globalCompositeOperation = 'lighter'
-  ctx.filter = 'blur(4px) saturate(180%)'
-  ctx.globalAlpha = 0.9
-  ctx.drawImage(ctx.canvas, 0, 0)
-  ctx.filter = 'blur(12px) saturate(180%)'
-  ctx.globalAlpha = 0.4
-  ctx.drawImage(ctx.canvas, 0, 0)
-  ctx.restore()
+  const warm = x + y * 0.18 < 44 + 3 * jitter
+  if (!warm) return white ? '#e5fff8' : '#65e5d6'
+  if (white) return '#fff2ce'
+  return x < 31 ? '#ffac62' : '#ff8043'
 }
 
 function drawSpectrum(canvas: HTMLCanvasElement) {
   const ctx = canvas.getContext('2d')!
+  const baseline = ctx.createLinearGradient(0, 0, canvas.width, 0)
+  baseline.addColorStop(0, '#ff9646')
+  baseline.addColorStop(0.18, '#ffd48c')
+  baseline.addColorStop(0.4, '#ff4625')
+  baseline.addColorStop(0.72, '#ff3922')
+  baseline.addColorStop(0.84, '#ffc278')
+  baseline.addColorStop(0.96, '#c3fff4')
+
+  // One pixel of light per LED. Interpolating this small map produces a
+  // soft halo even on browsers without CanvasRenderingContext2D.filter.
+  const bloom = document.createElement('canvas')
+  bloom.width = columns
+  bloom.height = rows
+  const halo = bloom.getContext('2d')!
   const heights = new Float32Array(columns)
   const peaks = new Float32Array(columns)
   const motion = matchMedia('(prefers-reduced-motion: reduce)')
@@ -75,6 +78,7 @@ function drawSpectrum(canvas: HTMLCanvasElement) {
       if (time - previous < 32) return
       previous = time
       ctx.clearRect(0, 0, canvas.width, canvas.height)
+      halo.clearRect(0, 0, columns, rows)
       if (playing) meter?.getByteFrequencyData(bins)
 
       for (let x = 0; x < columns; x++) {
@@ -95,14 +99,20 @@ function drawSpectrum(canvas: HTMLCanvasElement) {
         heights[x] = level
         for (let y = 0; y < Math.min(rows, Math.ceil(peaks[x])); y++) {
           const noise = Math.sin(x * 33.67 + y * 17.1 + Math.cos(y * x)) ** 2
-          const white = noise > 0.82 || Math.abs(y - level * 0.62) < 1.5
-          ctx.fillStyle = dotColor(x, y, jitter, white)
-          const brightness = y < 3 || white ? 1 : 0.38 + 0.62 * noise
-          ctx.globalAlpha = y >= level ? 0.18 + 0.45 * noise : brightness
-          ctx.fillRect(18 + x * 11.15, 498 - y * 11, 6.6, 6.5)
+          const white = noise > 0.85 || Math.abs(y - level * 0.54) < 1.15
+          const base = y < 2 || (y === 2 && noise < 0.65)
+          ctx.fillStyle = base ? baseline : dotColor(x, y, jitter, white)
+          const brightness = base || white ? 1 : 0.32 + 0.68 * noise
+          ctx.globalAlpha = y >= level ? 0.1 + 0.62 * noise : brightness
+          ctx.fillRect(18 + x * pitchX, 498 - y * pitchY, 7.1, 6.5)
         }
       }
-      addGlow(ctx)
+      halo.drawImage(canvas, ...grid, 0, 0, columns, rows)
+      ctx.save()
+      ctx.globalCompositeOperation = 'lighter'
+      ctx.globalAlpha = 0.32
+      ctx.drawImage(bloom, ...grid)
+      ctx.restore()
     }
     draw(0)
   }, 'renderSpectrum')
