@@ -1,5 +1,5 @@
 import type { FieldAtom, Rec } from '@reatom/core'
-import { abortVar, memoKey, notify, wrap } from '@reatom/core'
+import { abortVar, memoKey, wrap } from '@reatom/core'
 import type { ChangeEvent } from 'react'
 
 export function bindField<T = any>(
@@ -27,16 +27,13 @@ export function bindField<T = any>(
         : event
 
       field.change(value)
-      notify()
     })
 
     const onBlur = wrap(() => {
       field.focus.out()
-      notify()
     })
     const onFocus = wrap(() => {
       field.focus.in()
-      notify()
     })
 
     const controller = abortVar.get()

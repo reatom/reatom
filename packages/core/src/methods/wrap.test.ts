@@ -1,9 +1,21 @@
 import { expect, expectTypeOf, test } from 'test'
 
-import { atom, computed, context } from '../core'
+import { action, atom, computed, context } from '../core'
 import { sleep } from '../utils'
 import { getStackTrace } from './'
-import { wrap } from './wrap'
+import { _wrapVar, wrap } from './wrap'
+
+test('wrap captures the decorator only from its own frame', () => {
+  let nested = action(() => wrap(() => 'nested'))
+  let [direct, indirect] = _wrapVar.run(
+    (callback) => () => 'decorated ' + callback(),
+    () => [wrap(() => 'direct'), nested()] as const,
+  )
+
+  expect(direct()).toBe('decorated direct')
+  expect(indirect()).toBe('nested')
+  expect(wrap(() => 'outside')()).toBe('outside')
+})
 
 test('async frame stack', async () => {
   const name = 'asyncStack'

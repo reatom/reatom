@@ -10,12 +10,12 @@ import {
   type Frame,
   isAction,
   isAtom,
-  notify,
   ReatomError,
 } from '@reatom/core'
 import React from 'react'
 import { useSyncExternalStore } from 'react'
 
+import { useNotify } from './notify'
 import { _getComponentDebugName, useFrame } from './reatomComponent'
 
 export const useAtom: {
@@ -54,6 +54,7 @@ export const useAtom: {
   const { name, subscribe = true } =
     typeof options === 'string' ? { name: options } : (options ?? {})
   const frame = useFrame()
+  const withNotify = useNotify(frame.root)
   const deps: any[] = [frame]
   if (isAtom(anAtom)) deps.push(anAtom)
 
@@ -73,12 +74,7 @@ export const useAtom: {
     }
 
     const update =
-      'set' in theAtom
-        ? bind((...a: any[]) => {
-            theAtom.set(...a)
-            notify()
-          }, frame)
-        : undefined
+      'set' in theAtom ? withNotify(bind(theAtom.set, frame)) : undefined
 
     return {
       anAtom,
@@ -116,6 +112,7 @@ export const useAction = <Params extends any[] = any[], Payload = any>(
   name?: string,
 ): ((...params: Params) => Payload) => {
   const frame = useFrame()
+  const withNotify = useNotify(frame.root)
   deps.push(frame)
   if (isAction(target)) deps.push(target)
   else if (isAtom(target)) {
@@ -133,7 +130,7 @@ export const useAction = <Params extends any[] = any[], Payload = any>(
       )
     }
 
-    return { target, cb: bind(theAction, frame) }
+    return { target, cb: withNotify(bind(theAction, frame)) }
   }, deps)
 
   if (!isAction(target)) {

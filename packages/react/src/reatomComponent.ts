@@ -1,5 +1,6 @@
 import {
   _read,
+  _wrapVar,
   abortVar,
   action,
   assert,
@@ -7,7 +8,6 @@ import {
   type Fn,
   type Frame,
   named,
-  notify,
   type ReatomAbortController,
   reatomAbstractRender,
   ReatomError,
@@ -17,6 +17,8 @@ import {
   wrap,
 } from '@reatom/core'
 import React, { useEffect } from 'react'
+
+import { useBridge, useNotify } from './notify'
 
 // https://github.com/webpack/webpack/issues/12960#issuecomment-1086272918
 let {
@@ -48,11 +50,21 @@ export let useFrame = (): Frame => {
   return frame
 }
 
+/**
+ * Mount once inside the Reatom provider to batch wrapped handlers until React
+ * commits the event, before it restores controlled input values.
+ */
+export function NotifyBridge() {
+  useBridge(useFrame().root)
+  return null
+}
+
 export const useWrap = <Params extends any[], Payload>(
   callback: (...params: Params) => Payload,
   name?: string,
 ): ((...params: Params) => Payload) => {
   let frame = useFrame()
+  let withNotify = useNotify(frame.root)
 
   let ref: {
     stableFn: (...args: Params) => Payload
@@ -60,18 +72,17 @@ export const useWrap = <Params extends any[], Payload>(
   } = React.useMemo(
     () => ({
       callback,
-      stableFn: wrap(
-        action((...params) => {
-          try {
-            return ref.callback(...params)
-          } finally {
-            notify()
-          }
-        }, _getComponentDebugName(name)),
-        frame,
+      stableFn: withNotify(
+        wrap(
+          action(
+            (...params: Params) => ref.callback(...params),
+            _getComponentDebugName(name),
+          ),
+          frame,
+        ),
       ),
     }),
-    [],
+    [frame],
   )
 
   ;(
@@ -88,6 +99,11 @@ export let isSuspense = (thing: unknown) =>
   thing instanceof Promise ||
   (thing instanceof Error && thing.message.startsWith('Suspense Exception'))
 
+/**
+ * Each inline `wrap(fn)` creates a new callback. React reattaches a changed
+ * callback ref on every commit. If the ref writes state that rerenders this
+ * component, use `useWrap(fn)` for a stable reference to avoid a render loop.
+ */
 export let reatomComponent = <Props extends Rec = {}>(
   Component: (props: Props) => React.ReactNode,
   options?:
@@ -113,6 +129,7 @@ export let reatomComponent = <Props extends Rec = {}>(
   function render(props: Props): React.ReactNode {
     let frame = useFrame()
 
+    let withNotify = useNotify(frame.root)
     let [, rerender] = React.useState({ result: null as React.ReactNode })
 
     let { render, mount } = React.useMemo(
@@ -120,6 +137,7 @@ export let reatomComponent = <Props extends Rec = {}>(
         reatomAbstractRender({
           frame,
           render(props: Props) {
+            _wrapVar.set(withNotify)
             try {
               return Component(props)
             } catch (error) {
@@ -127,6 +145,8 @@ export let reatomComponent = <Props extends Rec = {}>(
                 return error as never
               }
               throw error
+            } finally {
+              _wrapVar.set(null)
             }
           },
           rerender,
