@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, rmSync } from 'node:fs'
+import { cpSync, mkdirSync, rmSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -20,14 +20,22 @@ export function publishExamples(): AstroIntegration {
         const distDir = fileURLToPath(dir)
         const repoRoot = resolve(distDir, '../..')
         const viteBasePrefix = withTrailingSlash(siteBase)
-        const jsxDist = resolve(repoRoot, 'packages/jsx/dist/index.js')
 
-        if (!existsSync(jsxDist)) {
-          execFileSync('pnpm', ['--filter', '@reatom/jsx', 'run', 'build'], {
-            cwd: repoRoot,
-            stdio: 'inherit',
-          })
-        }
+        // Examples import workspace packages through their `dist`, so build
+        // every workspace dependency of the published examples (not the
+        // examples themselves) first, in topological order.
+        execFileSync(
+          'pnpm',
+          [
+            ...publishedExamples.flatMap((name) => [
+              '--filter',
+              `{./examples/${name}}^...`,
+            ]),
+            'run',
+            'build',
+          ],
+          { cwd: repoRoot, stdio: 'inherit' },
+        )
 
         for (const name of publishedExamples) {
           const exampleDir = resolve(repoRoot, 'examples', name)
