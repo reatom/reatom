@@ -2,7 +2,7 @@ import type { AtomLike, Frame } from '../core'
 import { _read, top } from '../core'
 
 /** @internal Shared by abortVar and withAbort across copies of core. */
-export const onAbortSubscriptionChange = Symbol.for(
+export const onAbortSubscriptionChange = /* @__PURE__ */ Symbol.for(
   'reatom.onAbortSubscriptionChange',
 )
 
