@@ -119,7 +119,7 @@ export interface Gantt<Node, Key = Node> {
   rowIndexAt: (time: number) => number
   /** Scrolls so the row at `rowIndexAt(time)` is first, or as close as it gets. */
   scrollToTime: Action<[time: number], void>
-  /** Scrolls the least distance that makes the row visible. */
+  /** Opens waterfall ancestors and scrolls the least distance to the row. */
   scrollToRow: Action<[node: Node], void>
 
   /**
@@ -136,6 +136,7 @@ export interface Gantt<Node, Key = Node> {
 }
 
 interface GanttTree<Node> {
+  parents: Map<Node, Node>
   roots: ReadonlyArray<Node>
   children: Map<Node, ReadonlyArray<Node>>
 }
@@ -265,8 +266,9 @@ export function reatomGantt<Node, Key = Node>(
   const tree = computed((): GanttTree<Node> => {
     const allNodes = nodes()
     const children = new Map<Node, ReadonlyArray<Node>>()
+    const parents = new Map<Node, Node>()
     if (!getId || !getParentId) {
-      return { roots: place(allNodes), children }
+      return { roots: place(allNodes), children, parents }
     }
 
     const nodesById = new Map<string, Node>()
@@ -285,6 +287,7 @@ export function reatomGantt<Node, Key = Node>(
         roots.push(node)
         continue
       }
+      parents.set(node, parent)
       const siblings = childLists.get(parent)
       if (siblings) siblings.push(node)
       else childLists.set(parent, [node])
@@ -293,7 +296,7 @@ export function reatomGantt<Node, Key = Node>(
       children.set(parent, place(siblings))
     }
 
-    return { roots: place(roots), children }
+    return { roots: place(roots), children, parents }
   }, `${name}.tree`)
 
   const layout = computed((): GanttLayout<Node> => {
@@ -442,8 +445,30 @@ export function reatomGantt<Node, Key = Node>(
     virtual.scrollToIndex(rowIndexAt(time), 'start')
   }, `${name}.scrollToTime`)
 
+  const rowIndexes = computed(() => {
+    const indexes = new Map<Node, number>()
+    rows().forEach((row, index) => indexes.set(row, index))
+    return indexes
+  }, `${name}.rowIndexes`)
+
   const scrollToRow = action((node: Node) => {
-    virtual.scrollToItem(node, 'nearest')
+    const { depth } = layout()
+    if (mode() === 'waterfall' && !depth.has(node)) {
+      const { parents } = tree()
+      if (!parents.has(node)) return
+      const seen = new Set([node])
+      const next = new Set(expanded())
+      let parent = parents.get(node)
+      while (parent !== undefined && !seen.has(parent)) {
+        seen.add(parent)
+        next.add(keyOf(parent))
+        if (depth.has(parent)) break
+        parent = parents.get(parent)
+      }
+      if (next.size !== expanded().size) expanded.set(next)
+    }
+    const index = rowIndexes().get(node)
+    if (index !== undefined) virtual.scrollToIndex(index, 'nearest')
   }, `${name}.scrollToRow`)
 
   const selectedNode = atom<null | Node>(null, `${name}._selectedNode`)
@@ -475,7 +500,8 @@ export function reatomGantt<Node, Key = Node>(
     const allRows = rows()
     if (allRows.length === 0) return
     const current = selected()
-    const currentIndex = current === null ? -1 : allRows.indexOf(current)
+    const currentIndex =
+      current === null ? -1 : (rowIndexes().get(current) ?? -1)
     const lastIndex = allRows.length - 1
     const nextIndex =
       currentIndex === -1
@@ -485,7 +511,7 @@ export function reatomGantt<Node, Key = Node>(
         : Math.max(0, Math.min(currentIndex + delta, lastIndex))
     const nextNode = allRows[nextIndex]!
     selectedNode.set(nextNode)
-    scrollToRow(nextNode)
+    virtual.scrollToIndex(nextIndex, 'nearest')
   }, `${name}.moveSelection`)
 
   return {

@@ -30,7 +30,7 @@ These are required. Product journeys named in the admin refactor plan are how ea
 4. Consistency and standards. Product UI is composed from this kit. Tables use grid semantics, view switches use tabs, and Escape behaves the same on every admin layer. Design-system component stories set Storybook `a11y.test` to `error`. The package preview default stays `todo` for product stories.
 5. Error prevention. Filter-language errors show before apply. Clear is undoable. Escape inside the admin does not activate the host's shortcuts.
 6. Recognition rather than recall. Chips show counts, the frame card shows causes, and shortcuts appear on the controls and in help.
-7. Flexibility and efficiency. Keyboard use, saved filters, and an errors chip are available.
+7. Flexibility and efficiency. Keyboard navigation, filter expressions and an Errors chip are available.
 8. Aesthetic and minimalist design. One primary surface. Advanced filters start collapsed. Counters are not duplicated.
 9. Help users recognize and recover from errors. An error row shows the message, the frame card leads with the error, and a denied remote source tells the person what to do.
 10. Help and documentation. Help lists shortcuts and the filter language. An empty live session lists the setup checks.
@@ -87,17 +87,50 @@ Open gaps: [journal](design-system/gaps.md). Closed entries move in full to `des
 
 The Gantt UI composes this kit and keeps its own record, time-axis, and selection behavior.
 
-- View switches for Timeline, State, Graph, and Analytics use Tabs. Timeline unit buttons are Causal, Waterfall, Log, and Paths. Causal is the default; Waterfall and Log retain their existing tree and flat-record behavior, and Paths retains its Analytics tree. InspectorTabs is only the four sections of one record: Overview, Cause Chain, History, and JSON.
-- Overview shows errors first, then current state for atoms/computeds, or payload and actual arguments for actions, in one column without headings. Computed middleware's previous-state input is internal and does not appear as Param. A successful local action returning its single argument shows that value once; only exact identity/value equality proves duplication, and replay keeps both captured fields. Missing fields mount no tree; captured undefined, errors and unfinished results stay distinct. Trees start expanded, including nested collections. Attributes, causes, effects, and resource are not on that view. Event logs (analytics page/session events and manual `otel.log`: a log without a `reatom.*` event name, `reatom.kind` / `reatom.name` / `reatom.frame.id`, or `reatom.cause.ids`) show the error if there is one, then grouped attributes under headings (Exception, Page, Metrics, Attribution, Identity, Other). Cause Chain keeps the cause graph and Open in Graph.
+- Tabs switch between Timeline, State, Graph, Analytics and Settings. Back and Forward navigate selection history. Pause and Resume control capture. Session groups import, export, undoable clear, remote sources and diagnostics in a drawer. The status bar reports capture state and filtered versus total records.
+- Timeline modes share the order Causal (default), Waterfall, Log and Paths. Below 435px of available timeline width a SelectField replaces the buttons. Opening the side pane can trigger this change even in a wide shell. InspectorTabs switches between Overview, Cause Chain, History and JSON.
+- Overview shows errors first, then current state for atoms/computeds, or payload and actual arguments for actions, in one column without headings. Computed middleware's previous-state input is internal and does not appear as Param. A successful local action returning its single argument shows that value once; only exact identity/value equality proves duplication, and replay keeps both captured fields. Missing fields mount no tree; captured undefined, errors and unfinished results stay distinct. Trees start expanded, including nested collections. Attributes, causes, effects, and resource are not on that view. Event logs (analytics page/session events and manual `otel.log`: a log without a `reatom.*` event name, `reatom.kind` / `reatom.name` / `reatom.frame.id`, or `reatom.cause.ids`) show the error if there is one, then grouped attributes under headings (Exception, Page, Metrics, Attribution, Identity, Other). Cause Chain lists recorded relationships and offers Open in Graph.
 - The wide frame card uses the debugger-workspace side pane, which is a SplitPane. Below 680px of shell width the same card is a Drawer. Its header has a Close record details button that preserves selection and returns focus to the selected row. Do not use a viewport media query for that switch.
 - Live mount classification updates only the kind decoration; unrelated captured records preserve the selected Inspector and browser text selection. Shell shortcuts respect Ctrl/Cmd chords, bare modifier keys and selections inside the Admin shadow tree.
-- Name search and value search use SearchField. On/off filters use Button `variant="ghost"` with `pressed`. Advanced filter options open a Drawer, closed by default, with persistent Apply and Reset controls. Reset uses Button without `pressed`.
+- Name search and value search use SearchField. Errors stays visible. Kinds discloses record types and visibility controls. On/off filters use Button `variant="ghost"` with `pressed`. Advanced filter options open a Drawer, closed by default, with persistent Apply and Reset controls. Reset uses Button without `pressed`.
 - Filter counters always reserve a 5ch tabular slot, including zero, so capture growth cannot resize chips or rewrap the toolbar. Counts through 9,999 display exactly; larger counts use compact notation, with the exact value in the Button's native title and accessible description.
 - A destructive clear uses Button `variant="danger"`, then Toast with an undo action. The toast does not restore records itself.
 - Structured hints, including drop reasons, use Popover. A single short phrase may use Button `title`. Shortcut chords outside SearchField use Kbd.
-- Inspector shows one value as an expandable tree. The cause chain uses RailGraph. A uniform row table uses DataGrid. The waterfall stays in the product Gantt.
+- Inspector shows one value as an expandable tree. Its value actions copy the path, copy the full value or log the path and inspected value directly. Structured copies traverse unmounted entries, mark cycles as `[Circular]` and reject snapshots above 250,000 visits or depth 200. A uniform row table uses DataGrid. The waterfall stays in the product Gantt.
 - `main` passed to DebuggerWorkspace stays in one parent so scroll position survives the card opening or the shell crossing 680px. `inspector` is called again when the card is shown and when the shell crosses 680px. Keep both states in atoms.
 - Escape inside a Drawer or Popover closes that layer. Escape in the wide shell closes the frame card unless focus is in a text field. The product returns focus to the selected row from `onInspectorClose` when the drawer did not already restore it.
+
+## Waterfall and Log
+
+Waterfall presents an expandable tree and Log a flat list. Both use a
+virtualized treegrid with a resizable name column. The divider accepts drag
+and Left/Right, with double-click or Home to reset. Dragging the ruler pans
+time. Double-clicking it fits the range. Ctrl/Cmd + wheel over the rows zooms
+around the pointer. The toolbar also offers zoom out, Fit and zoom in.
+A row double-click and the frame card's Zoom to event share one operation.
+It scrolls to the record and pads each end by 10% of its duration, with a
+minimum of 1ms for short and instantaneous events.
+
+Cause Chain uses the scoped recorded relationships from Causal. The compact
+list offers Causes and Effects, with name or ID search above five entries.
+For a single-parent chain of at least two hops, shortcuts show the furthest
+unambiguous ancestor and up to two nearer parents. Traversal stops at a fork
+or repeated event. Selecting a destination expands its ancestors and scrolls
+to it when visible. A filtered destination remains selected in the card.
+Reveal explicitly resets filters and enables the relevant visibility switches.
+
+Selecting a record turns off Follow. Causal, Waterfall and Log share one
+count of new non-placeholder events before display filtering. The count
+survives mode changes and excludes pending span completion. Following clears
+the count. Remote provider pages disable Follow.
+
+The `WaterfallFiftyThousand` browser story in `src/stories/otlp/causal.stories.ts`
+loads 5,000 parents with nine children each. At 1100×660, the expanded grid
+reports 50,000 rows and mounts fewer than 40 at the tail. The story checks
+zoom, Fit, cause navigation, collapse, expansion, filtering and reset.
+Separate model tests cover 50,000 nested levels and 25,000 logs followed
+by 25,000 completing spans. These fixtures place no timing or memory bound
+on arbitrary captures.
 
 ## Causal timeline
 
@@ -110,7 +143,7 @@ span/log frame is an alias only when source, trace, frame, Reatom kind and model
 name agree; separate log occurrences remain separate. A late canonical span
 absorbs its proven log alias into the pending span handle.
 
-The three sections are Graph, Logs and Time. All start visible. Each virtual row
+The three sections are Graph, Logs and Time. Graph and Logs start visible. Time starts off. Each virtual row
 is one CSS grid row across all three sections. One body scroller and one
 virtualizer own the vertical window. The rendered row block uses `position:
 sticky`, with both `top` and `bottom` bound to `virtual.stickyInset()`, between
@@ -152,7 +185,9 @@ and the persisted Display setting Graph continuations is enabled (the default),
 so a navigation action does not change the viewport height when its anchor appears.
 `CausalContinuations.tsx` reconciles stable linked-list controls at integer row
 boundaries instead of recreating the strip on every scroll offset. Surviving
-controls retain focus and horizontal scroll position. New destinations fade in
+controls retain focus and horizontal scroll position. The strip scrolls only
+horizontally. When the destinations overflow, arrow buttons page through them
+and disable at the ends. New destinations fade in
 using the overlay motion token; reduced motion skips the animation. Navigation
 resolves the current anchor and rank at click time.
 Hiding continuations removes the strip's height and releases its viewport/bus
@@ -195,7 +230,7 @@ Cause Chain includes exact scoped recorded cause/effect counts and a searchable
 virtualized relationship list, independent of track admission. Ordinary filters
 can hide a neighbor from the timeline without erasing it from these recorded
 counts; the list says when an endpoint is hidden. Source/scope exclusions and
-unresolved references stay separate. Small neighborhoods also use RailGraph when
+unresolved references stay separate. In Causal mode, small neighborhoods also use RailGraph when
 actual frame IDs are numeric and unique; never invent displayed frame IDs to fit
 that component. Trace emphasizes one projected relationship without changing the
 selected record; Go to event explicitly selects and reveals an already-visible

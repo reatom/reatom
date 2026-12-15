@@ -1,4 +1,4 @@
-import { atom, computed, effect, wrap } from '@reatom/core'
+import { atom, computed, wrap } from '@reatom/core'
 
 import type { Gantt, GanttTime } from '../../gantt'
 import { ADMIN_GANTT_ROW_HEIGHT as ROW_HEIGHT } from '../../gantt'
@@ -17,7 +17,6 @@ import {
   SelectField,
   Toolbar,
   ToolbarGroup,
-  ToolbarSeparator,
   ToolbarSpacer,
   focusVisible,
   kindTokens,
@@ -29,6 +28,8 @@ import {
   type,
   visuallyHidden,
 } from '../design-system'
+import { TimelineModes, FollowLive, TimeControls } from './TimelineControls'
+import { zoomToRecord } from './zoomToRecord'
 import { EqualStateWarning } from './EqualStateWarning'
 import { KindMark } from './KindMark'
 import {
@@ -37,11 +38,11 @@ import {
   recordStatusIcon,
 } from './recordKind'
 
-const LABEL_WIDTH = 300
 const INDENT = 12
 const CHEVRON = 16
 
-const COLUMNS = `var(--admin-gantt-label-width, ${LABEL_WIDTH}px) minmax(0, 1fr)`
+const COLUMNS =
+  'var(--admin-gantt-label-width) var(--admin-gantt-metrics) minmax(0, 1fr)'
 let ganttUiCounter = 0
 
 export function formatAxisOffset(offsetMs: number): string {
@@ -55,6 +56,14 @@ export function formatAxisOffset(offsetMs: number): string {
   if (abs < 3_600_000) return `${sign}${Math.round(abs / 60_000)}m`
   if (abs < 86_400_000) return `${sign}${Math.round(abs / 3_600_000)}h`
   return `${sign}${Math.round(abs / 86_400_000)}d`
+}
+
+// Keep adjacent ticks distinct even inside a short span far from capture start.
+function formatRulerOffset(windowMs: number, offset: number) {
+  if (windowMs < 10) return `${Number(offset.toFixed(2))}ms`
+  if (windowMs < 10_000) return `${Math.round(offset)}ms`
+  if (windowMs < 600_000) return `${Number((offset / 1000).toFixed(1))}s`
+  return formatAxisOffset(offset)
 }
 
 function recordDuration(record: AdminRecord): string {
@@ -86,25 +95,6 @@ export interface GanttRowAdapter<Node> {
   toolbar?: () => Element | null
 }
 
-const columnPixels = (width: string) => {
-  const parsed = Number.parseFloat(width)
-  return Number.isFinite(parsed) ? parsed : 0
-}
-
-const ganttGridTemplate = <Node,>(adapter: GanttRowAdapter<Node>) => {
-  const widths = (adapter.columns ?? []).map((column) => column.width).join(' ')
-  return widths === ''
-    ? `var(--admin-gantt-label-width, ${LABEL_WIDTH}px) minmax(0, 1fr)`
-    : `var(--admin-gantt-label-width, ${LABEL_WIDTH}px) ${widths} minmax(0, 1fr)`
-}
-
-const ganttSideWidth = <Node,>(adapter: GanttRowAdapter<Node>) =>
-  LABEL_WIDTH +
-  (adapter.columns ?? []).reduce(
-    (sum, column) => sum + columnPixels(column.width),
-    0,
-  )
-
 const sessionCount = new Intl.NumberFormat(undefined)
 
 export interface OtlpGanttChartProps<Node, Key = Node> {
@@ -120,10 +110,15 @@ export function recordRowAdapter(
   selection: GanttRecordSelection,
 ): GanttRowAdapter<AdminRecord> {
   return {
-    labelHeader: 'Span',
+    labelHeader: 'Event',
     ariaLabel: 'Timeline',
     axisLabel: (time, fraction) =>
-      formatAxisOffset((time.end - time.start) * fraction),
+      formatRulerOffset(
+        time.end - time.start,
+        time.start -
+          (admin.gantt.range()?.start ?? time.start) +
+          (time.end - time.start) * fraction,
+      ),
     summary: () => {
       const rowCount = admin.gantt.rows().length
       const time = admin.gantt.visibleTime()
@@ -252,7 +247,6 @@ export function pathRowAdapter(
       render: (node) => String(node.sessionsWithErrors),
     },
   ]
-  const grid = `var(--admin-gantt-label-width, ${LABEL_WIDTH}px) ${columns.map((column) => column.width).join(' ')} minmax(0, 1fr)`
   return {
     labelHeader: 'Step',
     ariaLabel: 'Paths',
@@ -273,7 +267,6 @@ export function pathRowAdapter(
         row={row}
         rowIndex={ctx.rowIndex}
         columns={columns}
-        grid={grid}
         onInspect={ctx.onInspect}
       />
     ),
@@ -310,8 +303,9 @@ const GanttRow = ({
   const label = recordLabel(row)
   const duration = recordDuration(row)
   const depth = computed(() => gantt.depth(row), `_Admin.gantt.row.depth`)
+  const geometry = computed(() => gantt.bar(row), '_Admin.gantt.row.bar')
   const hasChildren = computed(
-    () => gantt.children(row).length > 0,
+    () => gantt.mode() === 'waterfall' && gantt.children(row).length > 0,
     `_Admin.gantt.row.hasChildren`,
   )
   const expanded = computed(
@@ -360,7 +354,9 @@ const GanttRow = ({
       aria-rowindex={rowIndex}
       aria-selected={isSelected}
       data-highlighted={() => (isHighlighted() ? 'true' : 'false')}
-      title={label}
+      title={() =>
+        `${label} · +${formatAxisOffset(row.start - (gantt.range()?.start ?? row.start))}${duration ? ' · ' + duration : ''}`
+      }
       css={`
         box-sizing: border-box;
         display: grid;
@@ -387,6 +383,7 @@ const GanttRow = ({
           background: ${tokens.surface2};
         }
         &[aria-selected='true'] {
+          box-shadow: inset 3px 0 0 ${tokens.accent};
           background: color-mix(
             in oklch,
             ${tokens.accent} 24%,
@@ -397,6 +394,11 @@ const GanttRow = ({
           box-shadow: inset 3px 0 0 ${tokens.accent};
         }
       `}
+      on:dblclick={(event: MouseEvent) => {
+        if (event.target instanceof Element && event.target.closest('button'))
+          return
+        zoomToRecord(admin, row)
+      }}
       on:click={(event: MouseEvent) => {
         onSelect()
         onInspect?.()
@@ -408,20 +410,48 @@ const GanttRow = ({
       }}
     >
       <div
+        role="gridcell"
         data-gantt-label=""
-        style:padding-left={() => `${depth() * INDENT + 8}px`}
+        style:padding-left={() =>
+          `min(${depth() * INDENT + 8}px, max(8px, var(--admin-gantt-label-width) - 164px))`
+        }
         css={`
           display: flex;
+          box-sizing: border-box;
+          container: event-name / inline-size;
+          border-right: 1px solid ${tokens.border1};
           flex-direction: column;
           justify-content: center;
           align-items: stretch;
           gap: 0;
           min-width: 0;
           height: 100%;
+          position: relative;
           padding-right: var(--admin-space-8);
         `}
       >
-        <div css="display: flex; align-items: center; gap: var(--admin-space-4); min-width: 0; width: 100%;">
+        <div
+          css={`
+            display: flex;
+            align-items: center;
+            gap: var(--admin-space-4);
+            min-width: 0;
+            width: 100%;
+            position: relative;
+            &[data-nested='true']::before {
+              content: '';
+              position: absolute;
+              width: 8px;
+              height: 18px;
+              bottom: 50%;
+              left: -10px;
+              border-left: 1px solid ${tokens.border2};
+              border-bottom: 1px solid ${tokens.border2};
+              border-bottom-left-radius: ${radius[4]};
+            }
+          `}
+          data-nested={() => String(depth() > 0)}
+        >
           {() =>
             hasChildren() ? (
               <button
@@ -438,7 +468,12 @@ const GanttRow = ({
                   align-items: center;
                   justify-content: center;
                   width: ${CHEVRON}px;
-                  height: ${CHEVRON}px;
+                  height: 26px;
+                  border-radius: ${radius[4]};
+                  &:hover {
+                    background: ${tokens.surface3};
+                    color: ${tokens.accent};
+                  }
                   padding: 0;
                   border: 0;
                   background: transparent;
@@ -488,7 +523,7 @@ const GanttRow = ({
                 text-align: left;
               `}
             >
-              {label}
+              <bdi>{label}</bdi>
             </span>
           </span>
           {() => {
@@ -499,6 +534,9 @@ const GanttRow = ({
                 data-testid="gantt-span-count"
                 css={`
                   flex: 0 0 auto;
+                  @container event-name (width < 235px) {
+                    display: none;
+                  }
                   ${type.meta}
                   color: ${tokens.text2};
                   background: ${tokens.surface2};
@@ -528,7 +566,10 @@ const GanttRow = ({
               data-gantt-duration=""
               css={`
                 flex: 0 0 auto;
-                color: ${tokens.text3};
+                @container event-name (width < 160px) {
+                  display: none;
+                }
+                color: ${tokens.text2};
                 font-variant-numeric: tabular-nums;
               `}
             >
@@ -550,37 +591,62 @@ const GanttRow = ({
         ) : null}
       </div>
       <div
+        role="gridcell"
         data-gantt-track=""
         data-gantt-bars=""
         css={`
           position: relative;
-          height: 10px;
-          margin-inline: var(--admin-space-8);
-          background: ${tokens.surface3};
-          border-radius: var(--admin-radius-2);
+          height: 100%;
+          background: repeating-linear-gradient(
+            to right,
+            transparent 0 calc(var(--tick) - 1px),
+            ${tokens.border1} calc(var(--tick) - 1px) var(--tick)
+          );
           overflow: hidden;
         `}
       >
         <div
           data-testid="gantt-bar"
           data-record-kind={() => kindName()}
+          data-instant={
+            row.end === row.start ||
+            (row.end === undefined && row.kind === 'log')
+              ? 'true'
+              : 'false'
+          }
           data-status={statusName ?? ''}
           style:left={() => {
-            const geometry = gantt.bar(row)
-            return geometry === null ? '0%' : `${geometry.left * 100}%`
+            const bar = geometry()
+            if (!bar) return '0%'
+            if (bar.left >= 0 && bar.left <= 1 && bar.width === 0)
+              return `clamp(4px, ${bar.left * 100}%, 100% - 4px)`
+            return `${bar.left * 100}%`
+          }}
+          style:visibility={() => {
+            const bar = geometry()
+            return !bar || bar.left > 1 || bar.left + bar.width < 0
+              ? 'hidden'
+              : 'visible'
           }}
           style:width={() => {
-            const geometry = gantt.bar(row)
-            if (geometry === null || geometry.width <= 0) return '2px'
-            return `${geometry.width * 100}%`
+            const bar = geometry()
+            if (bar === null || bar.width <= 0) return '2px'
+            return `${bar.width * 100}%`
           }}
           css={`
             position: absolute;
-            top: 0;
-            bottom: 0;
-            min-width: 2px;
+            top: 50%;
+            height: 10px;
+            transform: translateY(-50%);
+            min-width: 3px;
             border-radius: var(--admin-radius-2);
             background: var(--bar-color);
+            &[data-instant='true'] {
+              height: 7px;
+              min-width: 7px;
+              border-radius: 50%;
+              transform: translate(-50%, -50%);
+            }
             --bar-color: ${kindTokens.other};
             &[data-record-kind='action'] {
               --bar-color: ${kindTokens.action};
@@ -641,14 +707,12 @@ const PathGanttRow = ({
   row,
   rowIndex,
   columns,
-  grid,
   onInspect,
 }: {
   gantt: Gantt<AnalyticsPathNode, string>
   row: AnalyticsPathNode
   rowIndex: () => number
   columns: Array<GanttColumn<AnalyticsPathNode>>
-  grid: string
   onInspect?: () => void
 }) => {
   const depth = computed(() => gantt.depth(row), `_Admin.gantt.path.depth`)
@@ -678,7 +742,7 @@ const PathGanttRow = ({
       css={`
         box-sizing: border-box;
         display: grid;
-        grid-template-columns: ${grid};
+        grid-template-columns: ${COLUMNS};
         align-items: center;
         height: ${ROW_HEIGHT}px;
         border-bottom: 1px solid ${tokens.border1};
@@ -709,7 +773,9 @@ const PathGanttRow = ({
     >
       <div
         data-gantt-label=""
-        style:padding-left={() => `${depth() * INDENT + 8}px`}
+        style:padding-left={() =>
+          `min(${depth() * INDENT + 8}px, max(8px, var(--admin-gantt-label-width) - 164px))`
+        }
         css={`
           display: flex;
           align-items: center;
@@ -782,6 +848,8 @@ const PathGanttRow = ({
         <div
           data-gantt-column={column.id}
           css={`
+            display: var(--admin-metric-display);
+            line-height: 14px;
             min-width: 0;
             padding-inline: var(--admin-space-4);
             color: ${tokens.text2};
@@ -828,7 +896,7 @@ const PathGanttRow = ({
 }
 
 const PathsToolbar = ({ admin }: { admin: OtlpAdmin }) => (
-  <ToolbarGroup>
+  <>
     <SelectField
       value={admin.analytics.alignChoice}
       label="Align at"
@@ -866,7 +934,7 @@ const PathsToolbar = ({ admin }: { admin: OtlpAdmin }) => (
     >
       Open typical session
     </Button>
-  </ToolbarGroup>
+  </>
 )
 
 export const OtlpGanttChart = <Node, Key = Node>({
@@ -876,18 +944,6 @@ export const OtlpGanttChart = <Node, Key = Node>({
   onInspect,
 }: OtlpGanttChartProps<Node, Key>) => {
   const uiId = ++ganttUiCounter
-  const seenCount = atom(0, `_Admin.gantt.seen.${uiId}`)
-  const unseen = atom(0, `_Admin.gantt.unseen.${uiId}`)
-  effect(() => {
-    const count = gantt.rows().length
-    if (admin.followLive()) {
-      seenCount.set(count)
-      unseen.set(0)
-      return
-    }
-    unseen.set(Math.max(0, count - seenCount()))
-  }, `_Admin.gantt.unseen.${uiId}`)
-
   const isEmpty = computed(
     () => gantt.rows().length === 0,
     `_Admin.gantt.isEmpty.${uiId}`,
@@ -896,19 +952,33 @@ export const OtlpGanttChart = <Node, Key = Node>({
     const { offset, items } = gantt.virtual()
     return new Map(items.map((row, index) => [row, offset + index + 1]))
   }, `_Admin.gantt.rowIndexes.${uiId}`)
-  const columns = ganttGridTemplate(adapter)
-  const labelWidth = atom(LABEL_WIDTH, `_Admin.gantt.labelWidth.${uiId}`)
+  const metrics = adapter.columns ?? []
+  const metricWidth = metrics.reduce(
+    (sum, column) => sum + parseFloat(column.width),
+    0,
+  )
+  const metricTracks = metrics.map((column) => column.width).join(' ')
+  const labelWidth = atom<number | null>(
+    null,
+    `_Admin.gantt.labelWidth.${uiId}`,
+  )
   const paneWidth = atom(700, `_Admin.gantt.paneWidth.${uiId}`)
+  // Step details retain all metrics when there is only room for names and time.
+  const showMetrics = () => paneWidth() >= metricWidth + 300
+  const metricsWidth = () => (showMetrics() ? metricWidth : 0)
+  const maxLabelWidth = () => Math.max(140, paneWidth() - 112 - metricsWidth())
   const effectiveLabelWidth = () =>
     Math.min(
-      labelWidth(),
-      Math.max(
-        140,
-        paneWidth() - 160 - (ganttSideWidth(adapter) - LABEL_WIDTH),
-      ),
+      labelWidth() ??
+        Math.min(440, Math.max(180, Math.round(paneWidth() * 0.56))),
+      maxLabelWidth(),
     )
-  const sideWidth = () =>
-    ganttSideWidth(adapter) + effectiveLabelWidth() - LABEL_WIDTH
+  let resizing: { x: number; width: number } | null = null
+  const resize = (width: number) =>
+    labelWidth.set(Math.max(140, Math.min(maxLabelWidth(), width)))
+  const sideWidth = () => metricsWidth() + effectiveLabelWidth()
+  const ticks = () =>
+    Math.max(1, Math.min(8, Math.floor((paneWidth() - sideWidth()) / 76)))
   const rowElements = gantt.virtual.reatomMap(
     (row) =>
       adapter.renderRow(row, {
@@ -948,7 +1018,9 @@ export const OtlpGanttChart = <Node, Key = Node>({
   return (
     <section
       data-testid="otlp-gantt"
-      style={() => `--admin-gantt-label-width: ${effectiveLabelWidth()}px`}
+      style={() =>
+        `--admin-gantt-label-width: ${effectiveLabelWidth()}px; --admin-gantt-metrics: ${showMetrics() ? metricTracks : ''}; --admin-metric-display: ${showMetrics() ? 'block' : 'none'}; --tick: ${100 / ticks()}%`
+      }
       ref={(element) => {
         const sync = wrap(() => paneWidth.set(element.clientWidth))
         sync()
@@ -963,6 +1035,7 @@ export const OtlpGanttChart = <Node, Key = Node>({
       aria-rowcount={() => gantt.rows().length}
       css={`
         display: grid;
+        container: gantt / inline-size;
         grid-template-rows: auto minmax(0, 1fr);
         height: 100%;
         min-height: 0;
@@ -973,182 +1046,43 @@ export const OtlpGanttChart = <Node, Key = Node>({
       `}
     >
       <h2 css={visuallyHidden}>Timeline</h2>
-      <div
-        css={`
-          ${scrollable}
-          overflow-y: hidden;
-          background: ${tokens.surface1};
-        `}
-      >
-        <div
-          css={`
-            width: 100%;
-            min-width: 0;
-          `}
-        >
-          <Toolbar>
-            <label css="display: flex; align-items: center; gap: var(--admin-space-4);">
-              Name width
-              <input
-                type="range"
-                aria-label="Timeline name width"
-                min="180"
-                max="540"
-                value={LABEL_WIDTH}
-                css="width: 64px;"
-                on:input={(event: Event) => {
-                  const input = event.currentTarget
-                  if (!(input instanceof HTMLInputElement)) return
-                  labelWidth.set(Number(input.value))
-                }}
-              />
-            </label>
-            <ToolbarGroup>
-              <Button
-                variant="secondary"
-                label="Fit time"
-                testId="gantt-fit"
-                disabled={() => gantt.range() === null}
-                onClick={() => gantt.fit()}
-              >
-                Fit
-              </Button>
-              <Button
-                variant="secondary"
-                label="Zoom in"
-                testId="gantt-zoom-in"
-                disabled={() => gantt.visibleTime() === null}
-                onClick={() => gantt.zoom(1.5)}
-              >
-                +
-              </Button>
-              <Button
-                variant="secondary"
-                label="Zoom out"
-                testId="gantt-zoom-out"
-                disabled={() => gantt.visibleTime() === null}
-                onClick={() => gantt.zoom(1 / 1.5)}
-              >
-                −
-              </Button>
-            </ToolbarGroup>
-            <ToolbarSeparator />
-            <ToolbarGroup>
-              <Button
-                variant="secondary"
-                label="Expand all"
-                testId="gantt-expand-all"
-                onClick={() => gantt.expandAll()}
-              >
-                Expand
-              </Button>
-              <Button
-                variant="secondary"
-                label="Collapse all"
-                testId="gantt-collapse-all"
-                onClick={() => gantt.collapseAll()}
-              >
-                Collapse
-              </Button>
-            </ToolbarGroup>
-            <ToolbarSeparator />
-            <ToolbarGroup>
-              <Button
-                variant="ghost"
-                label="Causal"
-                onClick={() => {
-                  admin.timelineUnit.set('records')
-                  admin.causalEnabled.setTrue()
-                }}
-              >
-                Causal
-              </Button>
-              <Button
-                variant="ghost"
-                label="Waterfall"
-                testId="gantt-mode-waterfall"
-                pressed={() =>
-                  admin.timelineUnit() === 'records' &&
-                  admin.gantt.mode() === 'waterfall'
-                }
-                onClick={() => {
-                  admin.timelineUnit.set('records')
-                  admin.causalEnabled.setFalse()
-                  admin.gantt.mode.set('waterfall')
-                }}
-              >
-                Waterfall
-              </Button>
-              <Button
-                variant="ghost"
-                label="Log"
-                testId="gantt-mode-log"
-                pressed={() =>
-                  admin.timelineUnit() === 'records' &&
-                  admin.gantt.mode() === 'log'
-                }
-                onClick={() => {
-                  admin.timelineUnit.set('records')
-                  admin.causalEnabled.setFalse()
-                  admin.gantt.mode.set('log')
-                }}
-              >
-                Log
-              </Button>
-              <Button
-                variant="ghost"
-                label="Paths"
-                testId="gantt-mode-paths"
-                pressed={() => admin.timelineUnit() === 'paths'}
-                onClick={() => admin.openPaths()}
-              >
-                Paths
-              </Button>
-            </ToolbarGroup>
-            {adapter.toolbar?.() ?? null}
-            <ToolbarSpacer />
-            {adapter.live ? (
-              <span>
-                {() =>
-                  unseen() > 0 ? (
-                    <Button
-                      variant="ghost"
-                      label="New records"
-                      onClick={() => admin.followLive.setTrue()}
-                    >
-                      {() => `${unseen()} new`}
-                    </Button>
-                  ) : null
-                }
-              </span>
-            ) : null}
-            {adapter.live ? (
-              <Button
-                variant="ghost"
-                label="Follow live"
-                disabled={admin.providerActive}
-                pressed={() => admin.followLive()}
-                onClick={() => {
-                  if (admin.followLive()) admin.followLive.setFalse()
-                  else admin.followLive.setTrue()
-                }}
-              >
-                {() => (admin.followLive() ? 'Following' : 'Follow live')}
-              </Button>
-            ) : null}
-            <span
-              data-testid="gantt-summary"
-              css={`
-                ${type.meta}
-                color: ${tokens.text3};
-                font-variant-numeric: tabular-nums;
-                white-space: nowrap;
-              `}
-            >
-              {() => adapter.summary()}
-            </span>
-          </Toolbar>
-        </div>
+      <div>
+        <Toolbar>
+          <TimelineModes admin={admin} width={paneWidth} />
+          <ToolbarSpacer />
+          <span
+            data-testid="gantt-summary"
+            title={adapter.summary}
+            css={`
+              ${type.meta}
+              color: ${tokens.text2};
+              font-variant-numeric: tabular-nums;
+              ${truncate}
+              min-width:0;
+              max-width: 32%;
+              @container gantt (width < 660px) {
+                display: none;
+              }
+            `}
+          >
+            {() => adapter.summary()}
+          </span>
+          <TimeControls
+            fit={() => gantt.fit()}
+            zoom={(factor) => gantt.zoom(factor)}
+            fitDisabled={() => !gantt.timeWindow() && !gantt.range()}
+            disabled={() => {
+              const time = gantt.visibleTime()
+              return !time || time.end <= time.start
+            }}
+          />
+          {adapter.live ? (
+            <div css="display:flex; margin-left:auto;">
+              <FollowLive admin={admin} />
+            </div>
+          ) : null}
+        </Toolbar>
+        {adapter.toolbar ? <Toolbar>{[adapter.toolbar()]}</Toolbar> : null}
       </div>
       <div
         css={`
@@ -1166,7 +1100,7 @@ export const OtlpGanttChart = <Node, Key = Node>({
         <div
           css={`
             display: grid;
-            grid-template-columns: ${columns};
+            grid-template-columns: ${COLUMNS};
             min-height: 22px;
             border-bottom: 1px solid ${tokens.border1};
             background: ${tokens.surface1};
@@ -1176,15 +1110,116 @@ export const OtlpGanttChart = <Node, Key = Node>({
         >
           <div
             css={`
-              padding-inline: var(--admin-space-8);
-              align-self: center;
+              position: relative;
+              display: flex;
+              align-items: center;
+              gap: 4px;
+              padding: 2px 8px;
+              min-width: 0;
+              border-right: 1px solid ${tokens.border2};
             `}
           >
-            {adapter.labelHeader}
+            <span
+              css={`
+                ${type.ui} ${truncate} flex:1;
+                color: ${tokens.text2};
+              `}
+            >
+              {adapter.labelHeader}
+            </span>
+            {() =>
+              gantt.mode() === 'waterfall' ? (
+                <ToolbarGroup>
+                  <Button
+                    variant="icon"
+                    label="Expand all"
+                    testId="gantt-expand-all"
+                    disabled={isEmpty}
+                    onClick={() => gantt.expandAll()}
+                  >
+                    <Icon name="chevron-down" />
+                  </Button>
+                  <Button
+                    variant="icon"
+                    label="Collapse all"
+                    testId="gantt-collapse-all"
+                    disabled={isEmpty}
+                    onClick={() => gantt.collapseAll()}
+                  >
+                    <Icon name="chevron-right" />
+                  </Button>
+                </ToolbarGroup>
+              ) : null
+            }
+            <div
+              role="separator"
+              aria-label="Timeline name width"
+              aria-orientation="vertical"
+              aria-valuenow={effectiveLabelWidth}
+              aria-valuemin={140}
+              aria-valuemax={maxLabelWidth}
+              tabindex={0}
+              title="Drag to resize names · Double-click to reset"
+              css={`
+                ${focusVisible}
+                position:absolute;
+                inset-block: 0;
+                right: -5px;
+                width: 10px;
+                z-index: 1;
+                cursor: col-resize;
+                touch-action: none;
+                &::after {
+                  content: '';
+                  position: absolute;
+                  inset: 6px 4px;
+                  background: ${tokens.text3};
+                }
+                &:hover::after,
+                &:focus-visible::after,
+                &:active::after {
+                  background: ${tokens.accent};
+                }
+              `}
+              on:pointerdown={(event: PointerEvent) => {
+                if (
+                  event.button !== 0 ||
+                  !(event.currentTarget instanceof HTMLElement)
+                )
+                  return
+                resizing = { x: event.clientX, width: effectiveLabelWidth() }
+                event.currentTarget.setPointerCapture(event.pointerId)
+              }}
+              on:pointermove={(event: PointerEvent) => {
+                if (resizing)
+                  resize(resizing.width + event.clientX - resizing.x)
+              }}
+              on:lostpointercapture={() => {
+                resizing = null
+              }}
+              on:dblclick={() => labelWidth.set(null)}
+              on:keydown={(event: KeyboardEvent) => {
+                if (
+                  event.altKey ||
+                  event.ctrlKey ||
+                  event.metaKey ||
+                  event.shiftKey
+                )
+                  return
+                if (event.key === 'Home') labelWidth.set(null)
+                else if (event.key === 'ArrowLeft')
+                  resize(effectiveLabelWidth() - 20)
+                else if (event.key === 'ArrowRight')
+                  resize(effectiveLabelWidth() + 20)
+                else return
+                event.preventDefault()
+              }}
+            />
           </div>
-          {(adapter.columns ?? []).map((column) => (
+          {metrics.map((column) => (
             <div
               css={`
+                display: var(--admin-metric-display);
                 padding-inline: var(--admin-space-4);
                 align-self: center;
                 min-width: 0;
@@ -1195,10 +1230,15 @@ export const OtlpGanttChart = <Node, Key = Node>({
           ))}
           <div
             data-testid="gantt-axis"
+            title="Drag to pan · Ctrl or ⌘ + wheel to zoom · Double-click to fit"
+            on:dblclick={() => gantt.fit()}
             css={`
               position: relative;
               min-width: 0;
-              cursor: ew-resize;
+              cursor: grab;
+              &:active {
+                cursor: grabbing;
+              }
               touch-action: none;
             `}
             on:pointerdown={(event: PointerEvent) => {
@@ -1243,7 +1283,7 @@ export const OtlpGanttChart = <Node, Key = Node>({
             {() => {
               const time = gantt.visibleTime()
               if (time === null) return null
-              const count = paneWidth() - sideWidth() < 240 ? 2 : 4
+              const count = ticks()
               return (
                 <div
                   css={`
@@ -1260,8 +1300,9 @@ export const OtlpGanttChart = <Node, Key = Node>({
                         style:left={`${fraction * 100}%`}
                         css={`
                           position: absolute;
-                          top: 4px;
-                          transform: translateX(${align});
+                          top: 50%;
+                          padding-inline: 5px;
+                          transform: translate(${align}, -50%);
                           white-space: nowrap;
                           font-variant-numeric: tabular-nums;
                         `}
@@ -1303,11 +1344,27 @@ export const OtlpGanttChart = <Node, Key = Node>({
                   top: 0;
                   bottom: 0;
                   width: 1px;
-                  background: ${tokens.text3};
+                  background: ${tokens.accent};
                   pointer-events: none;
                   z-index: 1;
                 `}
-              />
+              >
+                <span
+                  style:right={fraction > 0.5 ? '4px' : 'auto'}
+                  style:left={fraction > 0.5 ? 'auto' : '4px'}
+                  css={`
+                    ${type.meta} position:absolute;
+                    top: 4px;
+                    background: ${tokens.surface3};
+                    color: ${tokens.text1};
+                    padding: 2px 6px;
+                    white-space: nowrap;
+                    border-radius: ${radius[4]};
+                  `}
+                >
+                  {adapter.axisLabel(time, fraction)}
+                </span>
+              </div>
             )
           }}
           <div

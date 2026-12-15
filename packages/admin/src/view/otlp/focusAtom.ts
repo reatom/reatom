@@ -10,10 +10,10 @@ export interface FocusAtomTarget {
 }
 
 /**
- * Selects this atom's state write and opens it on the timeline Gantt.
- * `recordId` or `sourceId` picks that source. A name-only target uses the
- * latest state write. Quick filters that hide the record are cleared first, so
- * the Gantt row is actually in the list `ganttSelection` scrolls to.
+ * Reveals this atom's state write in the active record timeline. `recordId` or
+ * `sourceId` picks that source. A name-only target uses the latest state write.
+ * Quick filters that hide the record are cleared first, so the selected row is
+ * available to the virtual scroller.
  */
 export function focusAtomOnTimeline(
   admin: OtlpAdmin,
@@ -22,9 +22,21 @@ export function focusAtomOnTimeline(
   const request = typeof target === 'string' ? { atomName: target } : target
   const record = resolveFocusRecord(admin, request)
   if (!record) return false
-  clearQuickFiltersHiding(admin, record)
-  admin.ganttSelection.select(record)
+  admin.timelineUnit.set('records')
   admin.view.set('timeline')
+  if (admin.causalEnabled()) {
+    admin.selectRecord(record)
+    const row = admin.causal.selectedRow()
+    // A State write can be represented by its span in Causal.
+    if (!row || admin.causal.hiddenSelection())
+      clearQuickFiltersHiding(admin, row?.record() ?? record)
+    if (row) admin.causal.virtual.scrollToItem(row, 'start')
+  } else {
+    if (!admin.ganttRecordIds().has(record.id))
+      clearQuickFiltersHiding(admin, record)
+    admin.ganttSelection.select(record)
+    admin.gantt.virtual.scrollToItem(record, 'start')
+  }
   return true
 }
 
@@ -34,7 +46,7 @@ function resolveFocusRecord(
 ): AdminRecord | undefined {
   if (target.recordId !== undefined) {
     const exact =
-      admin.records().find((record) => record.id === target.recordId) ??
+      admin.store.byId(target.recordId) ??
       admin.inProgress().find((record) => record.id === target.recordId)
     if (exact) return exact
   }
@@ -54,7 +66,6 @@ function resolveFocusRecord(
 }
 
 function clearQuickFiltersHiding(admin: OtlpAdmin, record: AdminRecord) {
-  if (admin.ganttRecords().includes(record)) return
   const mode = admin.filterMode()
   const name = admin.filterName().trim()
   if (name !== '' && predicateHides(mode, recordMatches(record, { name }))) {
@@ -84,6 +95,17 @@ function clearQuickFiltersHiding(admin: OtlpAdmin, record: AdminRecord) {
     predicateHides(mode, recordMatches(record, { kind }))
   ) {
     admin.filterKind.set(undefined)
+  }
+  // After removing conflicting chips, check the expression with the same
+  // indexed filter used by the timeline. Causal rows can be snapshots.
+  if (
+    admin.filter().calculator &&
+    predicateHides(
+      mode,
+      admin.matchedRecords().some((entry) => entry.id === record.id),
+    )
+  ) {
+    admin.filterCalculator.set('')
   }
   if (!admin.showAbortAndSuspense() && isAbortOrSuspense(record)) {
     admin.showAbortAndSuspense.setTrue()

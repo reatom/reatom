@@ -205,7 +205,11 @@ export const StopGenerationShowsAnAbort: Story = {
     }),
   play: async ({ canvasElement }) => {
     await boot(canvasElement)
-    adminUi().getByRole('button', { name: 'Clear' }).click()
+    await userEvent.click(adminUi().getByRole('button', { name: 'Session' }))
+    await userEvent.click(adminUi().getByRole('button', { name: 'Clear' }))
+    await userEvent.click(
+      adminUi().getByRole('button', { name: 'Record filters' }),
+    )
     const hiddenBefore = hiddenAbortCount()
     await send('Keep going')
     await clickStop()
@@ -279,18 +283,17 @@ export const NetworkAnd402Errors: Story = {
       expect(text).toContain('Connection lost')
       expect(text).toContain("You're out of OpenRouter credits.")
     })
-    const width = adminUi().getByRole('slider', {
+    const width = adminUi().getByRole('separator', {
       name: 'Timeline name width',
-    }) as HTMLInputElement
+    })
     const firstLabel = getAdminRoot().querySelector('[data-gantt-label]')!
-    width.value = '180'
-    width.dispatchEvent(new Event('input', { bubbles: true }))
-    await waitFor(() =>
-      expect(firstLabel.getBoundingClientRect().width).toBe(180),
-    )
+    width.focus()
     const initialWidth = firstLabel.getBoundingClientRect().width
-    width.value = '420'
-    width.dispatchEvent(new Event('input', { bubbles: true }))
+    await userEvent.keyboard('{ArrowLeft}')
+    await waitFor(() =>
+      expect(firstLabel.getBoundingClientRect().width).toBe(initialWidth - 20),
+    )
+    await userEvent.keyboard('{ArrowRight}{ArrowRight}')
     await waitFor(() => {
       expect(firstLabel.getBoundingClientRect().width).toBeGreaterThan(
         initialWidth,
@@ -405,6 +408,9 @@ export const CompareTwoModels: Story = {
       ].map((row) => row.getAttribute('data-outcome'))
       expect(outcomes).toContain('ok')
     })
+    await userEvent.click(
+      adminUi().getByRole('button', { name: 'Record filters' }),
+    )
     adminUi().getByRole('button', { name: 'Mount logs' }).click()
     filterAdmin('Name', 'features.compare.column*')
     await waitFor(() => {
@@ -499,6 +505,26 @@ export const DebuggerFilterWorkspace: Story = {
     const expression = within(dialog).getByRole('textbox', {
       name: 'Filter expression',
     }) as HTMLInputElement
+    const checkCalculator = () => {
+      const field = expression.getBoundingClientRect()
+      const viewport = expression.closest('section')!.parentElement!
+      const bounds = viewport.getBoundingClientRect()
+      expect(field.left - bounds.left).toBeGreaterThanOrEqual(4)
+      expect(field.top - bounds.top).toBeGreaterThanOrEqual(4)
+      expect(viewport.scrollWidth).toBe(viewport.clientWidth)
+      for (const name of ['Delete last token', 'Clear expression']) {
+        const button = within(dialog)
+          .getByRole('button', { name })
+          .getBoundingClientRect()
+        expect(button.height).toBe(field.height)
+        expect(button.top).toBe(field.top)
+      }
+      for (const button of within(
+        within(dialog).getByRole('group', { name: 'Calculator keys' }),
+      ).getAllByRole('button'))
+        expect(button.getBoundingClientRect().height).toBe(field.height)
+    }
+    checkCalculator()
     const setExpression = (value: string) => {
       expression.value = value
       expression.dispatchEvent(new Event('input', { bubbles: true }))
@@ -530,6 +556,7 @@ export const DebuggerFilterWorkspace: Story = {
     host.style.width = '390px'
     host.style.height = '320px'
     await waitFor(() => {
+      checkCalculator()
       const bounds = dialog.getBoundingClientRect()
       for (const control of [apply, reset]) {
         const rect = control.getBoundingClientRect()
@@ -595,5 +622,29 @@ export const NarrowStackedFilterDrawers: Story = {
     })
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(ui.queryByRole('dialog')).toBeNull())
+  },
+}
+
+export const FollowStreamingEffects: Story = {
+  name: 'Follow the send action to a streamed update and back',
+  render: StreamingReplyInProgress.render,
+  play: async (context) => {
+    await StreamingReplyInProgress.play!(context)
+    const root = getAdminRoot()
+    await I.see(role('heading', 'chat.engine.send').within(root).wait())
+    await I.click(role('tab', 'Cause Chain').within(root))
+    // The stream sets startingNew twice. Inspect the first recorded change.
+    const updates = await waitFor(() =>
+      adminUi().getAllByRole('button', {
+        name: 'Go to chat.streams.startingNew',
+      }),
+    )
+    updates[0]!.click()
+    await I.see(role('heading', 'chat.streams.startingNew').within(root).wait())
+    await I.see(button('Go to chat.engine.send').within(root).wait())
+    await I.click(button('Back').within(root))
+    await I.see(role('heading', 'chat.engine.send').within(root).wait())
+    await I.click(role('tab', 'JSON').within(root))
+    await I.see(button('Actions for $.name').within(root).wait())
   },
 }

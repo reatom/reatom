@@ -6,14 +6,12 @@ import {
   isStateWrite,
   recordHasError,
   recordLabel,
-  toRailNode,
 } from '../../otlp'
 import type { AdminRecord } from '../../otlp'
 import {
   Button,
   Icon,
   InspectorTabs,
-  RailGraph,
   scrollable,
   tokens,
   type,
@@ -23,6 +21,7 @@ import { EventOverview } from './EventOverview'
 import { CausalRelationships } from './CausalRelationships'
 import { SnapshotInspector } from './SnapshotInspector'
 import { EqualStateWarning } from './EqualStateWarning'
+import { zoomToRecord } from './zoomToRecord'
 import { KindMark } from './KindMark'
 import { kindColorVar, recordKindIcon } from './recordKind'
 import {
@@ -104,6 +103,7 @@ export const OtlpFrameCard = ({ admin }: { admin: OtlpAdmin }) => {
       data-reatom-name="FrameCard"
       css={`
         ${scrollable}
+        container: frame-card / inline-size;
         box-sizing: border-box;
         display: grid;
         grid-template-columns: minmax(0, 1fr);
@@ -129,6 +129,10 @@ export const OtlpFrameCard = ({ admin }: { admin: OtlpAdmin }) => {
             `}
           >
             <header
+              ref={(element) => {
+                const card = element.closest('[data-reatom-name="FrameCard"]')
+                if (card) card.scrollTop = 0
+              }}
               css={`
                 display: grid;
                 grid-template-columns: minmax(0, 1fr) auto;
@@ -185,8 +189,24 @@ export const OtlpFrameCard = ({ admin }: { admin: OtlpAdmin }) => {
                 css={`
                   grid-column: 2;
                   grid-row: 1 / span 2;
+                  display: flex;
+                  gap: 4px;
                 `}
               >
+                {() =>
+                  admin.view() === 'timeline' &&
+                  !admin.causalEnabled() &&
+                  admin.ganttRecordIds().has(record.id) ? (
+                    <Button
+                      variant="icon"
+                      label="Zoom to event"
+                      title="Zoom to this event in the timeline"
+                      onClick={() => zoomToRecord(admin, record)}
+                    >
+                      <Icon name="timeline" />
+                    </Button>
+                  ) : null
+                }
                 <Button
                   variant="icon"
                   label="Close record details"
@@ -198,16 +218,54 @@ export const OtlpFrameCard = ({ admin }: { admin: OtlpAdmin }) => {
             </header>
             <InspectorTabs value={admin.inspectorTab} />
             {() => {
+              if (
+                admin.view() !== 'timeline' ||
+                admin.causalEnabled() ||
+                admin.ganttRecordIds().has(record.id)
+              )
+                return null
+              return (
+                <div
+                  role="status"
+                  css={`
+                    ${type.meta} color:${tokens.text2};
+                    display: flex;
+                    gap: 6px;
+                    align-items: center;
+                  `}
+                >
+                  Hidden by filters
+                  <Button
+                    label="Reveal selected record"
+                    title="Reset filters and reveal this event"
+                    onClick={() => {
+                      admin.resetFilter()
+                      if (admin.mountLogIds().has(record.id))
+                        admin.showMountLogs.setTrue()
+                      if (
+                        record.outcome === 'abort' ||
+                        record.outcome === 'suspense'
+                      )
+                        admin.showAbortAndSuspense.setTrue()
+                    }}
+                  >
+                    Reveal
+                  </Button>
+                </div>
+              )
+            }}
+            {() => {
               const tab = admin.inspectorTab()
-              if (tab === 'causes')
-                return <Causes admin={admin} record={record} />
+              if (tab === 'causes') return <Causes admin={admin} />
               if (tab === 'history')
                 return <History admin={admin} record={record} />
               if (tab === 'json')
                 return (
                   <Inspector value={admin.selectedRecord} defaultExpanded />
                 )
-              return <Overview admin={admin} record={record} sources={sources} />
+              return (
+                <Overview admin={admin} record={record} sources={sources} />
+              )
             }}
           </div>
         )
@@ -292,14 +350,7 @@ const Overview = ({
   )
 }
 
-const Causes = ({
-  admin,
-  record,
-}: {
-  admin: OtlpAdmin
-  record: AdminRecord
-}) => {
-  const nodes = admin.causalEnabled() ? [] : causeNodes(admin, record)
+const Causes = ({ admin }: { admin: OtlpAdmin }) => {
   return (
     <div
       css={`
@@ -308,18 +359,7 @@ const Causes = ({
         min-width: 0;
       `}
     >
-      {admin.causalEnabled() ? (
-        <CausalRelationships admin={admin} />
-      ) : nodes.length === 0 ? (
-        <p css={quiet}>No causes</p>
-      ) : (
-        <RailGraph
-          nodes={nodes}
-          selectedId={Number(record.frameId)}
-          onSelect={(nodeId) => admin.selectFrame(nodeId)}
-          onReroot={(nodeId) => admin.selectFrame(nodeId)}
-        />
-      )}
+      <CausalRelationships admin={admin} />
       <Button label="Open in Graph" onClick={() => admin.view.set('graph')}>
         Open in Graph
       </Button>
@@ -372,18 +412,6 @@ const History = ({
       ))}
     </div>
   )
-}
-
-function causeNodes(admin: OtlpAdmin, record: AdminRecord) {
-  const ids = new Set(record.causeIds)
-  const related = admin.records().filter((entry) => {
-    if (entry.id === record.id) return true
-    return entry.frameId !== undefined && ids.has(entry.frameId)
-  })
-  return related.flatMap((entry) => {
-    const node = toRailNode(entry)
-    return node ? [node] : []
-  })
 }
 
 const sectionTitle = `

@@ -26,10 +26,8 @@ import {
   Toolbar,
   ToolbarGroup,
   ToolbarSeparator,
-  ToolbarSpacer,
   focusVisible,
-  scrollable,
-  size,
+  Icon,
   tokens,
   truncate,
   type,
@@ -100,6 +98,15 @@ function statusWords(
   return waiting > 0 ? `Paused, ${waiting} waiting` : 'Paused'
 }
 
+function recordCountWords(admin: OtlpAdmin): string {
+  const timeline =
+    admin.view() === 'timeline' && admin.timelineUnit() === 'records'
+  const visible = timeline
+    ? admin.timelineRecordCount()
+    : admin.visibleRecords().length
+  return `${visible} of ${admin.store.recordList().size}`
+}
+
 function serviceLabel(admin: OtlpAdmin): string {
   const name = admin.store.recordList().head?.resource['service.name']
   if (typeof name === 'string' && name !== '') return name
@@ -157,179 +164,290 @@ export const OtlpApp = ({
     localSnapshot = null
   }
 
-  const togglePause = () => {
-    if (connection) {
-      if (connection.paused()) connection.resume()
-      else connection.pause()
-      return
+  const PauseControl = () => {
+    let pauseControl: HTMLElement | undefined
+    const togglePause = () => {
+      // The accessible name and icon change together when Pause becomes Resume.
+      if (pauseControl?.matches(':focus-within'))
+        queueMicrotask(() => pauseControl?.querySelector('button')?.focus())
+
+      if (connection) {
+        if (connection.paused()) connection.resume()
+        else connection.pause()
+        return
+      }
+      admin.paused.toggle()
     }
-    if (admin.paused()) admin.paused.setFalse()
-    else admin.paused.setTrue()
+
+    return (
+      <span
+        ref={(host) => {
+          pauseControl = host
+        }}
+        css="display:grid;min-width:84px;@container admin-shell (width < 310px){min-width:0;}"
+      >
+        {() =>
+          (connection ? connection.paused() : admin.paused()) ? (
+            <Button
+              variant="primary"
+              label="Resume"
+              title={() => `Resume · ${statusWords(admin, connection)}`}
+              onClick={togglePause}
+            >
+              <Icon name="play" />
+              <span css="@container admin-shell (width < 310px) {display:none;}">
+                Resume
+              </span>
+            </Button>
+          ) : (
+            <Button label="Pause" onClick={togglePause}>
+              <Icon name="pause" />
+              <span css="@container admin-shell (width < 310px) {display:none;}">
+                Pause
+              </span>
+            </Button>
+          )
+        }
+      </span>
+    )
   }
 
+  const sessionOpen = atom(false, `_Admin.shell.session.${shellId}`)
+  const closeSession = () => sessionOpen.set(false)
   const header = (
-    <header>
-      <Toolbar height={size.tabs}>
-        <ToolbarGroup>
-          <span
-            css={`
-              ${type.ui}
-              color: ${tokens.text1};
-              white-space: nowrap;
-              flex: none;
-            `}
-          >
-            Reatom Admin
-          </span>
-          <span
-            css={`
-              ${type.meta}
-              flex: none;
-              white-space: nowrap;
-            `}
-          >
-            <StatusDot
-              tone={() =>
-                statusWords(admin, connection) === 'Capturing'
-                  ? 'success'
-                  : 'warning'
-              }
-              label={() => statusWords(admin, connection)}
-            />
-          </span>
-          <span
-            css={`
-              ${type.meta}
-              ${truncate}
-              min-width: 0;
-              color: ${tokens.text2};
-            `}
-          >
-            {() => serviceLabel(admin)}
-          </span>
-          <span
-            data-testid="summary-metrics"
-            css={`
-              ${type.meta}
-              ${truncate}
-              min-width: 0;
-              color: ${tokens.text2};
-              font-variant-numeric: tabular-nums;
-            `}
-          >
-            {() => `${admin.store.recordList().size.toLocaleString()} records`}
-          </span>
-        </ToolbarGroup>
-        <ToolbarSpacer />
-        <div
-          css={`
-            flex: none;
-            display: flex;
-          `}
-        >
-          <Tabs value={admin.view} items={VIEWS} ariaLabel="Views" />
-        </div>
-      </Toolbar>
-      <div
+    <div
+      css={`
+        display: flex;
+        align-items: center;
+        gap: var(--admin-space-8);
+        min-width: 0;
+        flex-wrap: wrap;
+        background: ${tokens.surface1};
+        margin: calc(-1 * var(--admin-space-8));
+        padding: var(--admin-space-4) var(--admin-space-8);
+        @container admin-shell (width < 680px) {
+          row-gap: var(--admin-space-4);
+        }
+      `}
+    >
+      <h1
         css={`
-          ${scrollable}
-          overflow-y: hidden;
-          background: ${tokens.surface1};
+          ${type.title}
+          display:flex;
+          align-items: center;
+          gap: var(--admin-space-6);
+          margin: 0;
+          letter-spacing: -0.03em;
+          @container admin-shell (width < 420px) or (680px <= width < 832px) {
+            display: none;
+          }
         `}
       >
-        <div
+        <span
           css={`
-            width: max-content;
-            min-width: 100%;
+            color: ${tokens.accent};
           `}
         >
-          <Toolbar>
-            <ToolbarGroup>
+          <Icon name="atom" size={18} />
+        </span>
+        Reatom
+      </h1>
+      <div
+        css={`
+          min-width: 0;
+          @container admin-shell (width < 680px) {
+            order: 1;
+            flex: 1 0 100%;
+          }
+        `}
+      >
+        <Tabs value={admin.view} items={VIEWS} ariaLabel="Views" />
+      </div>
+      <div
+        css={`
+          display: flex;
+          align-items: center;
+          gap: var(--admin-space-8);
+          @container admin-shell (width < 340px) {
+            gap: var(--admin-space-4);
+          }
+          margin-inline-start: auto;
+          @container admin-shell (width < 420px) {
+            flex: 1;
+            justify-content: space-between;
+          }
+        `}
+      >
+        <ToolbarGroup>
+          <Button
+            variant="icon"
+            label="Back"
+            title="Back (Alt+Left)"
+            disabled={() => !admin.canSelectionBack()}
+            onClick={() => admin.selectionBack()}
+          >
+            <span css="transform:rotate(180deg);">
+              <Icon name="chevron-right" />
+            </span>
+          </Button>
+          <Button
+            variant="icon"
+            label="Forward"
+            title="Forward (Alt+Right)"
+            disabled={() => !admin.canSelectionForward()}
+            onClick={() => admin.selectionForward()}
+          >
+            <Icon name="chevron-right" />
+          </Button>
+        </ToolbarGroup>
+        <ToolbarGroup>
+          <PauseControl />
+          <Button
+            label="Session"
+            title="Session actions and diagnostics"
+            onClick={() => sessionOpen.set(true)}
+          >
+            <span css="@container admin-shell (width < 520px) or (680px <= width < 740px) { display:none; }">
+              Session
+            </span>
+            <Icon name="more" />
+          </Button>
+        </ToolbarGroup>
+        <ToolbarSeparator />
+        <ToolbarGroup>
+          <Button
+            variant="icon"
+            label="Help"
+            title="Help (?)"
+            onClick={() => helpOpen.set(true)}
+          >
+            ?
+          </Button>
+          <Button
+            variant="icon"
+            label="Minimize"
+            onClick={() => minimized.set(true)}
+          >
+            <Icon name="minimize" />
+          </Button>
+          <Button
+            variant="icon"
+            label="Close"
+            onClick={() => {
+              minimized.set(false)
+              closed.set(true)
+            }}
+          >
+            <Icon name="close" />
+          </Button>
+        </ToolbarGroup>
+      </div>
+      <Drawer open={sessionOpen} label="Session" onClose={closeSession}>
+        <div
+          css={`
+            ${type.body}
+            display:grid;
+            gap: var(--admin-space-12);
+            overflow-wrap: anywhere;
+          `}
+        >
+          <div
+            css={`
+              display: flex;
+              align-items: center;
+              gap: var(--admin-space-8);
+              flex-wrap: wrap;
+            `}
+          >
+            <ImportRecords admin={admin} />
+            <Button
+              label="Export"
+              onClick={() => downloadRecords(admin.records())}
+            >
+              <Icon name="export" />
+              Export
+            </Button>
+            <Button
+              variant="danger"
+              label="Clear"
+              onClick={() => {
+                closeSession()
+                clearWorkspace()
+              }}
+            >
+              Clear
+            </Button>
+          </div>
+          <div
+            css={`
+              display: flex;
+              align-items: center;
+              gap: var(--admin-space-8);
+              flex-wrap: wrap;
+            `}
+          >
+            {admin.remote ? (
               <Button
-                label="Back"
-                title="Back (Alt+Left)"
-                disabled={() => !admin.canSelectionBack()}
-                onClick={() => admin.selectionBack()}
-              >
-                Back
-              </Button>
-              <Button
-                label="Forward"
-                title="Forward (Alt+Right)"
-                disabled={() => !admin.canSelectionForward()}
-                onClick={() => admin.selectionForward()}
-              >
-                Forward
-              </Button>
-              <span>
-                {() =>
-                  (connection ? connection.paused() : admin.paused()) ? (
-                    <Button label="Resume" onClick={togglePause}>
-                      Resume
-                    </Button>
-                  ) : (
-                    <Button label="Pause" onClick={togglePause}>
-                      Pause
-                    </Button>
-                  )
-                }
-              </span>
-            </ToolbarGroup>
-            <ToolbarSeparator />
-            <ToolbarGroup>
-              <Button variant="danger" label="Clear" onClick={clearWorkspace}>
-                Clear
-              </Button>
-              <Button
-                label="Export"
-                onClick={() => downloadRecords(admin.records())}
-              >
-                Export
-              </Button>
-              <ImportRecords admin={admin} />
-              {admin.remote ? (
-                <Button
-                  label="Connect remote provider"
-                  onClick={admin.connectProvider}
-                >
-                  Remote provider
-                </Button>
-              ) : null}
-              <Button
-                label="Remote ClickHouse source"
-                testId="otlp-remote-toggle"
-                pressed={() => admin.remoteOpen()}
-                onClick={() => admin.remoteOpen.toggle()}
-              >
-                ClickHouse
-              </Button>
-            </ToolbarGroup>
-            <ToolbarSpacer />
-            <ToolbarGroup>
-              <Button
-                label="Help"
-                title="Help (?)"
-                onClick={() => helpOpen.set(true)}
-              >
-                Help
-              </Button>
-              <Button
-                label="Close"
+                label="Connect remote provider"
                 onClick={() => {
-                  minimized.set(false)
-                  closed.set(true)
+                  closeSession()
+                  admin.connectProvider()
                 }}
               >
-                Close
+                Remote provider
               </Button>
-              <Button label="Minimize" onClick={() => minimized.set(true)}>
-                Minimize
-              </Button>
-            </ToolbarGroup>
-          </Toolbar>
+            ) : null}
+            <Button
+              variant="ghost"
+              label="Remote ClickHouse source"
+              testId="otlp-remote-toggle"
+              pressed={() => admin.remoteOpen()}
+              onClick={() => {
+                if (admin.view() === 'settings') admin.view.set('timeline')
+                admin.remoteOpen.toggle()
+                closeSession()
+              }}
+            >
+              ClickHouse
+            </Button>
+          </div>
+
+          <div
+            css={`
+              border-top: 1px solid ${tokens.border1};
+              padding-top: var(--admin-space-12);
+            `}
+          >
+            <strong>{() => serviceLabel(admin)}</strong>
+          </div>
+          <span>
+            {() => {
+              const stats = connection?.stats()
+              if (!stats) return null
+              const delivery = connection?.deliveryStats()
+              return `captured ${stats.captured} · retained ${stats.retained} · dropped ${stats.dropped}${delivery ? ` · queued ${delivery.queued} · in flight ${delivery.inFlight} · exported ${delivery.exported} · delivery dropped ${delivery.dropped}` : ''}`
+            }}
+          </span>
+          <div>
+            <Popover triggerLabel="Drop reasons" label="Dropped by reason">
+              <span>
+                {() => {
+                  const capture = Object.entries(
+                    connection?.stats()?.droppedByReason ?? {},
+                  ).map(([reason, count]) => `capture ${reason}: ${count}`)
+                  const delivery = Object.entries(
+                    connection?.deliveryStats()?.droppedByReason ?? {},
+                  ).map(([reason, count]) => `delivery ${reason}: ${count}`)
+                  return (
+                    [...capture, ...delivery].join(', ') || 'No dropped records'
+                  )
+                }}
+              </span>
+            </Popover>
+          </div>
         </div>
-      </div>
-    </header>
+      </Drawer>
+    </div>
   )
 
   const filters = (
@@ -386,7 +504,7 @@ export const OtlpApp = ({
 
   const status = (
     <StatusBar>
-      <span>
+      <span css="display:contents;">
         {() => {
           const remote = admin.remote
           if (!remote || !admin.providerActive()) return null
@@ -394,8 +512,13 @@ export const OtlpApp = ({
           const failed = commands.find((command) => command.error())
           if (failed)
             return (
-              <span role="alert">
-                {String(failed.error())}
+              <span
+                role="alert"
+                css="display:flex;align-items:center;min-width:0;gap:var(--admin-space-4);"
+              >
+                <span title={String(failed.error())} css={truncate}>
+                  {String(failed.error())}
+                </span>
                 <Button
                   label="Retry remote records"
                   onClick={() => void failed.retry().catch(() => undefined)}
@@ -420,59 +543,56 @@ export const OtlpApp = ({
           ) : null
         }}
       </span>
-      <span role="status">{() => statusWords(admin, connection)}</span>
-      <span>
+
+      <span role="status" css="white-space:nowrap;">
+        <StatusDot
+          tone={() =>
+            admin.source() !== 'live'
+              ? 'info'
+              : statusWords(admin, connection) === 'Capturing'
+                ? 'success'
+                : 'warning'
+          }
+          label={() => statusWords(admin, connection)}
+        />
+      </span>
+      <span
+        data-testid="summary-metrics"
+        css={`
+          ${truncate} font-variant-numeric:tabular-nums;
+        `}
+      >
         {() => {
           const analyst =
             admin.view() === 'analytics' ||
             (admin.view() === 'timeline' && admin.timelineUnit() === 'paths')
-          if (analyst) return analystStatusWords(admin)
-          if (admin.view() === 'timeline' && admin.causalEnabled())
-            return `${admin.causal.visible().size} rows · ${admin.store.recordList().size} records`
-          const summary = admin.summary()
-          return `${summary.visibleFrames} of ${summary.totalFrames}`
+          return analyst ? analystStatusWords(admin) : recordCountWords(admin)
         }}
       </span>
-      <span>
-        {() => {
-          const hidden =
-            admin.hiddenAbortSuspenseCount() + admin.hiddenMountLogCount()
-          return hidden > 0 ? <span>{`${hidden} hidden`}</span> : null
-        }}
-      </span>
-      <span>
-        {() => {
-          const stats = connection?.stats()
-          if (!stats) return null
-          const delivery = connection?.deliveryStats()
-          return `captured ${stats.captured} · retained ${stats.retained} · dropped ${stats.dropped}${delivery ? ` · queued ${delivery.queued} · in flight ${delivery.inFlight} · exported ${delivery.exported} · delivery dropped ${delivery.dropped}` : ''}`
-        }}
-      </span>
-      <span>
+      <span css="display:contents;">
         {() =>
-          connection?.deliveryStats()?.transportQuarantined
-            ? 'Transport quarantined'
-            : null
+          connection?.deliveryStats()?.transportQuarantined ? (
+            <span css={truncate}>Transport quarantined</span>
+          ) : null
         }
       </span>
-      <span>
+      <span css="display:contents;">
         {() =>
           connection?.olderRecordsDropped() ? 'Older records dropped' : null
         }
       </span>
-      <Popover triggerLabel="Drop reasons" label="Dropped by reason">
-        <span>
-          {() => {
-            const capture = Object.entries(
-              connection?.stats()?.droppedByReason ?? {},
-            ).map(([reason, count]) => `capture ${reason}: ${count}`)
-            const delivery = Object.entries(
-              connection?.deliveryStats()?.droppedByReason ?? {},
-            ).map(([reason, count]) => `delivery ${reason}: ${count}`)
-            return [...capture, ...delivery].join(', ') || 'No dropped records'
-          }}
-        </span>
-      </Popover>
+      <span
+        title={() => serviceLabel(admin)}
+        css={`
+          ${truncate}
+          margin-inline-start:auto;
+          @container admin-shell (width < 420px) {
+            display: none;
+          }
+        `}
+      >
+        {() => serviceLabel(admin)}
+      </span>
     </StatusBar>
   )
 
@@ -506,6 +626,9 @@ export const OtlpApp = ({
         }
       `}
       ref={(shell) => {
+        // The filtered list releases its links on disconnect. Keep its membership
+        // while switching views, without subscribing to graph geometry or rows.
+        const releaseMembership = admin.causal.visible.subscribe()
         const frameCardSync = effect(() => {
           frameCardOpen.set(admin.view() !== 'settings' && admin.cardOpen())
         }, `_Admin.shell.frameCard.sync.${shellId}`)
@@ -547,6 +670,7 @@ export const OtlpApp = ({
         connection?.refreshStats()
         const unbindPalette = bindAdminPalette(shell)
         return () => {
+          releaseMembership()
           frameCardSync.unsubscribe()
           tickNow.unsubscribe()
           unbindPalette()
@@ -599,13 +723,47 @@ export const OtlpApp = ({
           </button>
         ) : minimized() ? (
           <Toolbar>
-            <ToolbarGroup>
-              <span role="status">{() => statusWords(admin, connection)}</span>
-            </ToolbarGroup>
-            <ToolbarSpacer />
-            <Button label="Show admin" onClick={() => minimized.set(false)}>
-              Show
-            </Button>
+            <div
+              css={`
+                display: grid;
+                grid-template-columns: minmax(86px, 1fr) auto auto;
+                align-items: center;
+                gap: var(--admin-space-8);
+                width: 100%;
+              `}
+            >
+              <div css="min-width:0;display:grid;justify-items:start;">
+                {() =>
+                  admin.source() === 'live' ? (
+                    <PauseControl />
+                  ) : (
+                    <span
+                      role="status"
+                      title={() => statusWords(admin, connection)}
+                      css={`
+                        max-width: 100%;
+                        ${type.ui}
+                        ${truncate}
+                      `}
+                    >
+                      {() => statusWords(admin, connection)}
+                    </span>
+                  )
+                }
+              </div>
+              <span
+                css={`
+                  ${type.meta}
+                  ${truncate}
+                  font-variant-numeric: tabular-nums;
+                `}
+              >
+                {() => recordCountWords(admin)}
+              </span>
+              <Button label="Show admin" onClick={() => minimized.set(false)}>
+                Show
+              </Button>
+            </div>
           </Toolbar>
         ) : null
       }
@@ -685,6 +843,12 @@ const HelpBody = () => (
       colors.
     </p>
     <p css="margin: 0;">
+      In Waterfall, double-click an event or choose Zoom to event in its
+      details. Drag the time ruler to pan and double-click it to fit. Drag the
+      divider to resize event names or focus it and use the arrow keys. Home
+      resets the width.
+    </p>
+    <p css="margin: 0;">
       Filter language: name, kind, errors, duration, spans, trace, attr, cause
       and the direction markers. Example: name:makeMove kind:action.
     </p>
@@ -700,7 +864,10 @@ const ImportRecords = ({ admin }: { admin: OtlpAdmin }) => {
   let input: HTMLInputElement | undefined
   return (
     <>
-      <Button label="Import" onClick={() => input?.click()} />
+      <Button label="Import" onClick={() => input?.click()}>
+        <Icon name="import" />
+        Import
+      </Button>
       <input
         aria-label="Import records file"
         type="file"

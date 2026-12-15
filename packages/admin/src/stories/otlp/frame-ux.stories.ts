@@ -135,7 +135,7 @@ export const ComputedCurrentState: Story = {
     const attributes = card.querySelector<HTMLElement>(
       '[data-inspector-key="attributes"]',
     )!
-    await I.click(role('button').within(attributes))
+    await I.click(button('Object {').within(attributes))
     await I.see(text('reatom.params').within(card).wait())
     await I.click(role('tab', 'Overview').within(card))
     await I.see(text('currentTotal').within(card).wait())

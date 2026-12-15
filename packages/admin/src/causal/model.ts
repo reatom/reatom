@@ -143,6 +143,8 @@ const sameTopology = (before: AdminRecord, next: AdminRecord): boolean => {
   return true
 }
 
+const MAX_INCREMENTAL_EDITS = 128
+
 /** Admin-owned ordering: raw capture order remains untouched. */
 export function reatomCausalTimeline(
   options: CausalTimelineOptions,
@@ -272,7 +274,7 @@ export function reatomCausalTimeline(
   const sections = {
     graph: reatomBoolean(true, `${name}.graphVisible`),
     logs: reatomBoolean(true, `${name}.logsVisible`),
-    time: reatomBoolean(true, `${name}.timeVisible`),
+    time: reatomBoolean(false, `${name}.timeVisible`),
   }
   /**
    * Records gain more vertical space when Time is hidden. Other modes stay
@@ -1186,7 +1188,7 @@ export function reatomCausalTimeline(
           graph.set(fast)
           state.appendCount++
           fastResult = true
-        } else {
+        } else if (tailEvents.length <= MAX_INCREMENTAL_EDITS) {
           const patched = insertCausalGraph(
             currentGraph,
             tailEvents,
@@ -1237,6 +1239,7 @@ export function reatomCausalTimeline(
         present = new Set(previous)
       ordered.removeMany(previous.filter((row) => !wantedSet.has(row)))
       let after: LLNode<TimelineRow> | null = null
+      let edits = 0
       for (let i = 0; i < wanted.length;) {
         const row = wanted[i]!
         const current: LLNode<TimelineRow> | null = after
@@ -1246,6 +1249,13 @@ export function reatomCausalTimeline(
           after = row
           i++
           continue
+        }
+        // Repeated actions retain growing call arrays until the batch settles.
+        // Reuse the same handles in one insertion for large permutations.
+        if (++edits > MAX_INCREMENTAL_EDITS) {
+          ordered.clear()
+          ordered.insertMany(wanted, null)
+          break
         }
         if (present.has(row)) {
           ordered.move(row, after)

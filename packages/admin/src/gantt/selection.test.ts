@@ -184,3 +184,47 @@ test('selection is revealed when its record becomes available after selection sy
     stop()
   })
 })
+
+test('switching from log to waterfall reveals a selected descendant again', () => {
+  const { admin, gantt, selection } = setup()
+  ADMIN_FRAME.run(() => {
+    gantt.virtual.viewportSize.set(1)
+    gantt.mode.set('log')
+    const stop = selection.connect()
+    const log = recordNamed(admin, 'child.log')
+    selection.select(log)
+    notify()
+    expect(gantt.expanded().size).toBe(0)
+    gantt.mode.set('waterfall')
+    notify()
+    expect(gantt.rows()[gantt.virtual.scrollOffset()]).toBe(log)
+    stop()
+  })
+})
+
+test('revealing a previously visible selection reopens and scrolls to the nested record', () => {
+  const { admin } = setup()
+  ADMIN_FRAME.run(() => {
+    admin.causalEnabled.setFalse()
+    const { gantt } = admin
+    gantt.virtual.viewportSize.set(1)
+    const log = recordNamed(admin, 'child.log')
+    admin.ganttSelection.select(log)
+    notify()
+    expect(admin.ganttRecordIds().has(log.id)).toBe(true)
+    expect(gantt.virtual.captureAnchor()?.item).toBe(log)
+
+    admin.filterName.set('parent')
+    notify()
+    expect(admin.selectedRecord()).toBe(log)
+    expect(admin.ganttRecordIds().has(log.id)).toBe(false)
+    expect(gantt.virtual.captureAnchor()?.item.name).toBe('parent')
+    gantt.collapseAll()
+
+    admin.resetFilter()
+    notify()
+    expect(admin.ganttRecordIds().has(log.id)).toBe(true)
+    expect(gantt.virtual.captureAnchor()?.item).toBe(log)
+    admin.disposeModel()
+  })
+})

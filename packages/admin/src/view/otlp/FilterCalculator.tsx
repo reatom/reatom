@@ -52,7 +52,7 @@ const displayChrome = `
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
-  min-height: calc(var(--admin-control-height) + var(--admin-space-8));
+  height: var(--admin-control-height);
   padding-inline: var(--admin-space-8);
   ${type.data}
   font-size: 13px;
@@ -66,12 +66,14 @@ const keyRowLabel = `
 
 const keyRow = `
   display: flex;
+  align-items: flex-start;
   flex-wrap: wrap;
   gap: var(--admin-space-4);
   min-width: 0;
   button {
     ${type.data}
     min-width: 2rem;
+    max-width: 100%;
   }
 `
 
@@ -190,25 +192,38 @@ export const FilterCalculator = ({ admin, draft }: FilterCalculatorProps) => {
         gap: var(--admin-space-12);
         min-width: min(100%, 26rem);
         max-width: 48rem;
-        grid-template-rows: minmax(0, 1fr) auto;
+        grid-template-rows: minmax(0, auto) auto;
         height: 100%;
+        align-content: start;
         max-height: 100%;
         min-height: 0;
         overflow: hidden;
-        overscroll-behavior: contain;
-        scrollbar-width: thin;
-        padding-right: var(--admin-space-4);
+        container-type: inline-size;
+        grid-template-columns: minmax(0, 1fr);
         color: ${tokens.text2};
       `}
     >
-      <div css="display: grid; gap: var(--admin-space-12); min-height: 0; overflow-y: auto; overscroll-behavior: contain;">
+      <div
+        css={`
+          display: grid;
+          grid-template-columns: minmax(0, 1fr);
+          align-content: start;
+          gap: var(--admin-space-12);
+          min-height: 0;
+          overflow-y: auto;
+          overscroll-behavior: contain;
+          padding: var(--admin-space-4);
+          scroll-padding: var(--admin-space-4);
+          scrollbar-width: thin;
+        `}
+      >
         <section
           aria-label="Calculator display"
           css={`
             display: grid;
             grid-template-columns: minmax(0, 1fr) auto auto;
-            gap: var(--admin-space-4);
-            align-items: start;
+            gap: var(--admin-space-8);
+            align-items: center;
           `}
         >
           <div
@@ -266,7 +281,7 @@ export const FilterCalculator = ({ admin, draft }: FilterCalculatorProps) => {
               aria-describedby={`filter-calculator-result-${calculatorId}`}
               spellcheck={false}
               autocomplete="off"
-              placeholder="Press keys below or type: name:makeMove AND kind:action"
+              placeholder="name:makeMove AND kind:action"
               model:value={draft}
               ref={(element: HTMLInputElement) => {
                 displayInput = element
@@ -330,6 +345,7 @@ export const FilterCalculator = ({ admin, draft }: FilterCalculatorProps) => {
               grid-column: 1 / -1;
               display: flex;
               flex-wrap: wrap;
+              overflow-wrap: anywhere;
               gap: var(--admin-space-8);
               margin: 0;
               ${type.ui}
@@ -390,6 +406,10 @@ export const FilterCalculator = ({ admin, draft }: FilterCalculatorProps) => {
             display: grid;
             grid-template-columns: 4.5rem minmax(0, 1fr);
             gap: var(--admin-space-6) var(--admin-space-8);
+            @container (max-width: 400px) {
+              grid-template-columns: minmax(0, 1fr);
+              row-gap: var(--admin-space-4);
+            }
           `}
         >
           <span css={keyRowLabel}>Logic</span>
@@ -594,7 +614,8 @@ export const FilterCalculator = ({ admin, draft }: FilterCalculatorProps) => {
         css={`
           flex: none;
           background: ${tokens.surface1};
-          padding-block: var(--admin-space-8);
+          padding: var(--admin-space-4);
+          border-top: 1px solid ${tokens.border1};
           display: flex;
           flex-wrap: wrap;
           align-items: center;
@@ -640,39 +661,40 @@ export const FilterCalculator = ({ admin, draft }: FilterCalculatorProps) => {
             </div>
           )
         }
-        <span css="flex: 1;" />
-        <Button
-          variant="ghost"
-          label="Save expression"
-          title="Save this expression for later"
-          disabled={() => !canSave()}
-          onClick={() => {
-            const source = draft().trim()
-            if (!canSave()) return
-            saved.set([...saved(), source])
-          }}
-        >
-          Save
-        </Button>
-        <Button
-          label="Reset expression"
-          onClick={() => {
-            draft.set('')
-            admin.filterCalculator.set('')
-            admin.filterMode.set('show')
-          }}
-        >
-          Reset
-        </Button>
-        <Button
-          variant="primary"
-          label="Apply expression"
-          title="Apply (Enter)"
-          disabled={() => !canApply()}
-          onClick={apply}
-        >
-          = Apply
-        </Button>
+        <div css="display: flex; flex-wrap: wrap; gap: var(--admin-space-8); margin-left: auto;">
+          <Button
+            variant="ghost"
+            label="Save expression"
+            title="Save this expression for later"
+            disabled={() => !canSave()}
+            onClick={() => {
+              const source = draft().trim()
+              if (!canSave()) return
+              saved.set([...saved(), source])
+            }}
+          >
+            Save
+          </Button>
+          <Button
+            label="Reset expression"
+            onClick={() => {
+              draft.set('')
+              admin.filterCalculator.set('')
+              admin.filterMode.set('show')
+            }}
+          >
+            Reset
+          </Button>
+          <Button
+            variant="primary"
+            label="Apply expression"
+            title="Apply (Enter)"
+            disabled={() => !canApply()}
+            onClick={apply}
+          >
+            Apply
+          </Button>
+        </div>
       </div>
     </div>
   )

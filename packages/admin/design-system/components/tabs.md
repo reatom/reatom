@@ -1,5 +1,5 @@
 ---
-sourcesHash: b72f35924da4eb5d24d1bd7df4ecab28a695550a26e0568db3d268ef4a59df0c
+sourcesHash: 822af3f5010bced91cf63f95ed8f555c225d54a0ac9728b5692b2e194dfd85d1
 id: tabs
 description: >-
   Switch one visible section among peer sections. Arrow keys move the
@@ -51,7 +51,7 @@ Clicking a tab selects it. Arrow Right and Arrow Down select the next tab and wr
 
 The selected tab uses the accent token as an underline. Transitions stop under reduced motion.
 
-Tabs wrap onto additional rows when needed so every section remains visible. Each tab keeps the minimum tab height and does not overlap its peers.
+Tabs use compact type and padding in shells under 400px and frame cards under 320px. They wrap onto additional rows when needed so every section remains visible. Each tab keeps the minimum tab height and does not overlap its peers.
 
 ## Accessibility
 

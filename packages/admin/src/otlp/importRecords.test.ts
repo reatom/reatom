@@ -156,3 +156,30 @@ test('canonical bigint and bytes export as precise JSON and import for replay wi
     otel.dispose()
   }
 })
+
+test('waterfall replay limits unmatched log parents to the end of the recording', async () => {
+  const admin = setup()
+  const logs = [10, 30].map((time) => ({
+    eventName: 'tick',
+    traceId: 'old-trace',
+    spanId: String(time),
+    timeUnixNano: ms(time),
+  }))
+  await ADMIN_FRAME.run(() =>
+    importRecordFile(admin, { text: async () => JSON.stringify(logs) }),
+  )
+  ADMIN_FRAME.run(() => {
+    admin.causalEnabled.setFalse()
+    notify()
+    expect(admin.inProgress()).toHaveLength(2)
+    const pending = admin.inProgress()[0]!
+    expect(admin.gantt.range()).toEqual({ start: 10, end: 30 })
+    expect(admin.ganttEnd(pending)).toBe(30)
+    expect(admin.gantt.bar(pending)).toEqual({ left: 0, width: 1 })
+    admin.ganttNow.set(1000)
+    expect(admin.ganttEnd(pending)).toBe(30)
+    admin.source.set('live')
+    expect(admin.ganttEnd(pending)).toBe(1000)
+    admin.disposeModel()
+  })
+})

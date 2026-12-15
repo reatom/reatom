@@ -27,6 +27,7 @@ test('focusAtomOnTimeline selects the latest write and opens the Gantt', () => {
     resource: { 'service.name': 'local' },
   })
   ADMIN_FRAME.run(() => {
+    admin.causalEnabled.setFalse()
     admin.view.set('state')
     admin.ingest([
       atomLog('board', 'b1', ['X'], 10),
@@ -86,6 +87,7 @@ test('focusAtomOnTimeline clears quick filters that hide the atom', () => {
     resource: { 'service.name': 'local' },
   })
   ADMIN_FRAME.run(() => {
+    admin.causalEnabled.setFalse()
     admin.ingest([
       atomLog('board', 'b1', ['X'], 10),
       atomLog('winner', 'w1', 'X', 12),
@@ -150,6 +152,7 @@ test('focusAtomOnTimeline shows a mount log the quick filter was hiding', () => 
     resource: { 'service.name': 'local' },
   })
   ADMIN_FRAME.run(() => {
+    admin.causalEnabled.setFalse()
     admin.ingest([
       {
         traceId: 'trace-1',
@@ -182,5 +185,113 @@ test('focusAtomOnTimeline shows a mount log the quick filter was hiding', () => 
     expect(admin.gantt.rows().some((record) => record.id === total?.id)).toBe(
       true,
     )
+  })
+})
+
+for (const mode of ['causal', 'waterfall', 'log'] as const) {
+  test(`State reveals the exact write in ${mode} after Paths and on repeat clicks`, () => {
+    const admin = reatomOtlpAdmin({ sourceId: 'local', resource: {} })
+    ADMIN_FRAME.run(() => {
+      admin.causalEnabled.set(mode === 'causal')
+      if (mode !== 'causal') admin.gantt.mode.set(mode)
+      admin.ingest(
+        Array.from({ length: 100 }, (_, i) =>
+          atomLog('board', String(i), i, i),
+        ),
+      )
+      notify()
+      const write = admin.records()[50]!
+      const virtual =
+        mode === 'causal' ? admin.causal.virtual : admin.gantt.virtual
+      admin.timelineUnit.set('paths')
+      for (let attempt = 0; attempt < 2; attempt++) {
+        admin.view.set('state')
+        if (attempt) virtual.viewportSize.set(600)
+        virtual.scrollTo(0)
+        if (mode === 'waterfall') admin.gantt.collapseAll()
+        notify()
+        expect(
+          focusAtomOnTimeline(admin, {
+            atomName: 'board',
+            recordId: write.id,
+            sourceId: write.sourceId,
+          }),
+        ).toBe(true)
+        notify()
+        expect(admin.timelineUnit()).toBe('records')
+        expect(admin.view()).toBe('timeline')
+        expect(admin.causalEnabled()).toBe(mode === 'causal')
+        expect(admin.selectedRecord()).toBe(write)
+        expect(admin.followLive()).toBe(false)
+        virtual.viewportSize.set(1)
+        notify()
+        if (mode === 'causal') {
+          expect(admin.causal.virtual.captureAnchor()?.item.record().id).toBe(
+            write.id,
+          )
+        } else {
+          expect(admin.gantt.mode()).toBe(mode)
+          expect(admin.gantt.virtual.captureAnchor()?.item).toBe(write)
+        }
+      }
+      admin.disposeModel()
+    })
+  })
+}
+
+test('Causal reveals the merged span while keeping the exact State write selected', () => {
+  const admin = reatomOtlpAdmin({ sourceId: 'local', resource: {} })
+  ADMIN_FRAME.run(() => {
+    const log = atomLog('board', '42', 'saved', 15)
+    admin.ingest([
+      ...Array.from({ length: 30 }, (_, i) =>
+        atomLog('other', String(i), i, i),
+      ),
+      {
+        name: 'board',
+        traceId: log.traceId,
+        spanId: log.spanId,
+        startTimeUnixNano: ms(14),
+        endTimeUnixNano: ms(16),
+        attributes: {
+          'reatom.frame.id': '42',
+          'reatom.name': 'board',
+          'reatom.kind': 'atom',
+        },
+      },
+      { ...log, attributes: { ...log.attributes, custom: 'abc' } },
+    ])
+    admin.filterKind.set('log')
+    admin.filterCalculator.set('kind=atom')
+    admin.view.set('state')
+    admin.causal.virtual.viewportSize.set(1)
+    notify()
+    const write = admin.records().at(-1)!
+    focusAtomOnTimeline(admin, { atomName: 'board', recordId: write.id })
+    notify()
+    expect(admin.selectedRecord()).toBe(write)
+    expect(admin.causal.selectedRow()?.record().kind).toBe('span')
+    expect(admin.causal.hiddenSelection()).toBe(false)
+    expect(admin.causal.virtual.captureAnchor()?.item.key).toBe(
+      admin.causal.selectedRow()?.key,
+    )
+    expect(admin.filterCalculator()).toBe('kind=atom')
+
+    admin.view.set('state')
+    admin.filterName.set('board')
+    admin.filterCalculator.set('attr.custom=abc')
+    notify()
+    expect(admin.causal.hiddenSelection()).toBe(true)
+    expect(admin.visibleRecords().map((entry) => entry.id)).toEqual([write.id])
+    focusAtomOnTimeline(admin, { atomName: 'board', recordId: write.id })
+    notify()
+    expect(admin.selectedRecord()).toBe(write)
+    expect(admin.causal.hiddenSelection()).toBe(false)
+    expect(admin.filterName()).toBe('board')
+    expect(admin.filterCalculator()).toBe('')
+    expect(admin.causal.virtual.captureAnchor()?.item.key).toBe(
+      admin.causal.selectedRow()?.key,
+    )
+    admin.disposeModel()
   })
 })

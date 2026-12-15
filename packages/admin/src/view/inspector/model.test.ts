@@ -2,6 +2,8 @@ import { expect, subscribe, test } from 'test'
 
 import {
   collapsedPreview,
+  copyValueText,
+  fieldPath,
   createInspectorFields,
   formatLeaf,
   readFieldPage,
@@ -108,6 +110,7 @@ test('map and set row ids follow the key, not the index', () => {
   ).toBe(setKeepId)
   expect(setFields.rows.map().get(setKeepId!)).toBe(setKeep)
   expect(setKeep?.label()).toBe('1')
+  expect(setKeep?.fieldKey()).toBe('1')
 })
 
 test('string and number map keys stay distinct', () => {
@@ -161,4 +164,55 @@ test('an unrelated field update keeps the other field node', () => {
   expect(winnerUpdates).toHaveBeenCalledTimes(1)
   expect(board!.value()).toEqual({ n: 2 })
   expect(winner!.value()).toBe('X')
+})
+
+test('paths preserve indexes, numeric property names and escaped keys', () => {
+  expect(fieldPath('$', '0', 'key')).toBe('$["0"]')
+  expect(fieldPath('$.chat', '0', 'index')).toBe('$.chat[0]')
+  expect(fieldPath('$', 'a."b', 'key')).toBe('$["a.\\"b"]')
+})
+
+test('copy includes hidden pages and distinguishes shared values from cycles', () => {
+  const values = Array.from({ length: 23 }, (_, i) => i)
+  const data: Record<string, unknown> = {
+    values,
+    alias: values,
+    long: 'x'.repeat(150),
+    id: 123n,
+    map: new Map([['k', new Set([1, 2])]]),
+    get denied() {
+      throw new Error('no access')
+    },
+  }
+  data.self = data
+  expect(JSON.parse(copyValueText(data))).toEqual({
+    values,
+    alias: values,
+    long: data.long,
+    id: '123',
+    map: [['k', [1, 2]]],
+    denied: '[forbidden]',
+    self: '[Circular]',
+  })
+  expect(copyValueText(undefined)).toBe('undefined')
+  expect(copyValueText(data.long)).toBe(data.long)
+})
+
+test('large sparse arrays skip missing indexes and refuse oversized copies', () => {
+  const values: string[] = []
+  values[3_000_000_000] = 'last'
+  expect(readFieldPage(values, {}, 20)?.entries.map((row) => row.key)).toEqual([
+    '3000000000',
+  ])
+  expect(collapsedPreview(values)).toContain('empty × 3000000000, "last"')
+  expect(() => copyValueText(values)).toThrow(RangeError)
+})
+
+test('every sparse array slot counts toward the shared copy limit', () => {
+  const sparse = Array(125000)
+  expect(() => copyValueText([sparse, sparse])).toThrow(RangeError)
+  expect(JSON.parse(copyValueText([Array(2), [undefined]]))).toEqual([
+    [null, null],
+    ['undefined'],
+  ])
 })

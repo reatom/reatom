@@ -503,3 +503,26 @@ describe('keys and order', () => {
     expect(gantt.rowIndexAt(200)).toBe(2)
   })
 })
+
+test('reveals a 50,000-level waterfall in one expansion and keeps the render window bounded', () => {
+  const count = 50_000
+  const nodes = Array.from({ length: count }, (_, index) =>
+    span(String(index), index, count, index ? String(index - 1) : undefined),
+  )
+  const { gantt } = setup(nodes, { rowsPerScreen: 16 })
+  const leaf = nodes[count - 1]!
+  expect(gantt.rows()).toHaveLength(1)
+  gantt.scrollToRow(leaf)
+  expect(gantt.depth(leaf)).toBe(count - 1)
+  expect(gantt.expanded().size).toBe(count - 1)
+  expect(gantt.virtual.items()).toEqual(nodes.slice(-16))
+  const expanded = gantt.expanded()
+  gantt.select(leaf)
+  gantt.moveSelection(-1)
+  expect(gantt.selected()).toBe(nodes[count - 2])
+  gantt.scrollToRow(nodes[0]!)
+  expect(gantt.virtual.items()).toEqual(nodes.slice(0, 16))
+  expect(gantt.expanded()).toBe(expanded)
+  gantt.collapseAll()
+  expect(gantt.rows()).toHaveLength(1)
+})

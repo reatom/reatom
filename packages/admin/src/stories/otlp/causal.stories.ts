@@ -64,6 +64,7 @@ export const DiamondAndSectionControls: Story = {
   play: async () => {
     const root = getAdminRoot(),
       ui = within(root)
+    await I.click(button('Time section').within(root).wait())
     await I.within(role('main').within(root), async () => {
       const row = await I.see(role('row', 'total').wait())
       await I.click(role('row', 'total'))
@@ -249,6 +250,7 @@ export const ResizeFillMinimum: Story = {
     }
     const root = getAdminRoot(),
       ui = within(root)
+    await I.click(button('Time section').within(root).wait())
     const row = await I.see(role('row', 'total').within(root).wait())
     const grid = ui.getByRole('grid', { name: 'Causal records' })
     const time = ui.getByRole('separator', { name: 'Resize Time column' })
@@ -408,6 +410,7 @@ export const NarrowAndLastRow: Story = {
   play: async () => {
     const root = getAdminRoot(),
       ui = within(root)
+    await I.click(button('Time section').within(root).wait())
     const grid = await waitFor(() =>
       ui.getByRole('grid', { name: 'Causal records' }),
     )
@@ -512,6 +515,7 @@ export const FastNativeScrolling: Story = {
   play: async () => {
     const root = getAdminRoot(),
       ui = within(root)
+    await I.click(button('Time section').within(root).wait())
     const grid: HTMLElement = await I.see(
       role('grid', 'Causal records').within(root).wait(),
     )
@@ -571,6 +575,7 @@ export const FollowReturnsAtBottom: Story = {
   play: async () => {
     const root = getAdminRoot(),
       ui = within(root)
+    await I.click(button('Time section').within(root).wait())
     const grid: HTMLElement = await I.see(
       role('grid', 'Causal records').within(root).wait(),
     )
@@ -636,24 +641,48 @@ export const PassingRails: Story = {
       expect(ui.getByText('6 relationships summarized')).toBeTruthy()
     })
     const grid = ui.getByRole('grid', { name: 'Causal records' })
-    await waitFor(() => expect(grid.scrollTop).toBe(50 * 26))
+    await waitFor(() => expect(grid.scrollTop).toBe(50 * 36))
     const strip = root.querySelector<HTMLElement>(
       '[aria-label="Graph continuations"]',
     )!
-    const controls = within(strip).getAllByRole('button')
+    expect(
+      ui
+        .getByRole('button', { name: 'Time section' })
+        .getAttribute('aria-pressed'),
+    ).toBe('false')
+    strip.style.width = '280px'
+    const track = strip.querySelector<HTMLElement>(
+      '[data-continuation-scroll]',
+    )!
+    const right = await within(strip).findByRole('button', {
+      name: 'Scroll continuations right',
+    })
+    const left = within(strip).getByRole('button', {
+      name: 'Scroll continuations left',
+    })
+    expect(track.scrollHeight).toBe(track.clientHeight)
+    expect(left).toBeDisabled()
+    await userEvent.click(right)
+    await waitFor(() => expect(left).toBeEnabled())
+    await userEvent.click(left)
+    await waitFor(() => expect(left).toBeDisabled())
+    const controls = within(track).getAllByRole('button')
     controls[0]!.focus()
-    strip.scrollLeft = 24
-    const horizontal = strip.scrollLeft
-    for (const offset of [50 * 26 + 1, 50 * 26 + 12, 51 * 26 + 5]) {
+    track.scrollTo({ left: 24, behavior: 'instant' })
+    const horizontal = track.scrollLeft
+    expect(horizontal).toBe(24)
+    for (const offset of [50 * 36 + 1, 50 * 36 + 12, 51 * 36 + 5]) {
       ADMIN_FRAME.run(() => admin.causal.virtual.scrollTo(offset))
       await waitFor(() => expect(grid.scrollTop).toBe(offset))
       expect(root.querySelector('[aria-label="Graph continuations"]')).toBe(
         strip,
       )
-      expect(within(strip).getAllByRole('button')).toEqual(controls)
+      expect(within(track).getAllByRole('button')).toEqual(controls)
       expect((root.getRootNode() as ShadowRoot).activeElement).toBe(controls[0])
-      expect(strip.scrollLeft).toBe(horizontal)
+      expect(track.scrollLeft).toBe(horizontal)
+      expect(track.scrollHeight).toBe(track.clientHeight)
     }
+    strip.style.removeProperty('width')
     await I.within(role('main').within(root), async () => {
       const splitter = ui.getByRole('separator', {
         name: 'Resize Graph column',
@@ -753,6 +782,7 @@ export const StableFilterCounters: Story = {
   play: async () => {
     const root = getAdminRoot(),
       ui = within(root)
+    await I.click(button('Record filters').within(root))
     const labels = [
       'Errors',
       'Actions',
@@ -1054,6 +1084,7 @@ export const IncomingAndOutgoingBuses: Story = {
   play: async () => {
     const root = getAdminRoot(),
       ui = within(root)
+    await I.click(button('Time section').within(root).wait())
     await I.click(role('row', 'selected computed').within(root).wait())
     const row: HTMLElement = ui.getByRole('row', { name: 'selected computed' })
     const trunks = Array.from(
@@ -1101,5 +1132,239 @@ export const IncomingAndOutgoingBuses: Story = {
         trace.previousElementSibling?.hasAttribute('data-causal-trace-halo'),
       ).toBe(true)
     expect(row.getAttribute('aria-selected')).toBe('true')
+  },
+}
+
+export const CompactShell: Story = {
+  name: 'Compact controls retain focus and count the full filtered capture',
+  render: () =>
+    renderOtlpChrome(
+      Array.from({ length: 240 }, (_, i) => span(`action ${i}`, String(i), i)),
+      { 'service.name': 'compact-shell' },
+      { width: 320, height: 400 },
+    ),
+  play: async () => {
+    const root = getAdminRoot()
+    const ui = within(root)
+    await userEvent.selectOptions(
+      await I.see(role('combobox', 'Timeline mode').within(root).wait()),
+      'Waterfall',
+    )
+    await waitFor(() =>
+      expect(ui.getByTestId('summary-metrics').textContent).toBe('240 of 240'),
+    )
+    const mode = await I.see(
+      role('combobox', 'Timeline mode').within(root).wait(),
+    )
+    await userEvent.selectOptions(mode, 'Log')
+    await I.dontSee(button('Expand all').within(root))
+    await userEvent.selectOptions(mode, 'Waterfall')
+    await I.see(button('Expand all').within(root).wait())
+    const pause = await I.see(button('Pause').within(root))
+    pause.focus()
+    await userEvent.keyboard('{Enter}')
+    const resume = await I.see(button('Resume').within(root).wait())
+    await waitFor(() => expect(resume.matches(':focus')).toBe(true))
+    for (const region of [
+      ui.getByRole('banner'),
+      ui.getByRole('region', { name: 'Filters' }),
+      ui.getByRole('contentinfo'),
+    ]) {
+      expect(region.scrollWidth).toBeLessThanOrEqual(region.clientWidth)
+    }
+    expect(ui.getByRole('main').clientHeight).toBeGreaterThan(180)
+    const session = await I.see(button('Session').within(root))
+    session.focus()
+    await userEvent.keyboard('{Enter}')
+    await I.see(role('dialog', 'Session').within(root).wait())
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(session.matches(':focus')).toBe(true))
+    await userEvent.keyboard('/')
+    expect(ui.getByRole('searchbox', { name: 'Name' }).matches(':focus')).toBe(
+      true,
+    )
+  },
+}
+
+export const WaterfallWalk: Story = {
+  name: 'Waterfall follows a filtered cause and returns through selection history',
+  render: () =>
+    renderOtlpChrome(
+      [
+        span('request', 'a', 1),
+        { ...span('send', 'b', 2, ['a']), parentSpanId: 'a' },
+        { ...span('stream result', 'c', 3, ['b']), parentSpanId: 'b' },
+      ],
+      { 'service.name': 'waterfall' },
+      { width: 900, height: 600 },
+    ),
+  play: async () => {
+    const root = getAdminRoot()
+    const ui = within(root)
+    await I.click(button('Waterfall').within(root))
+    await I.click(button('Expand all').within(root))
+    await I.click(role('row', 'stream result').within(root))
+    await I.click(role('tab', 'Cause Chain').within(root))
+    await I.see(button('Go up 2 to request').within(root).wait())
+    await I.fill(role('searchbox', 'Name').within(root), 'stream result')
+    await I.click(button('Go to send').within(root))
+    await I.see(role('heading', 'send').within(root).wait())
+    expect(
+      (ui.getByRole('searchbox', { name: 'Name' }) as HTMLInputElement).value,
+    ).toBe('stream result')
+    await I.click(button('Reveal selected record').within(root))
+    await I.seeAttribute(
+      role('row', 'send').within(root).wait(),
+      'aria-selected',
+      'true',
+    )
+    await I.click(button('Back').within(root))
+    await I.seeAttribute(
+      role('row', 'stream result').within(root).wait(),
+      'aria-selected',
+      'true',
+    )
+    await I.click(button('Go up 2 to request').within(root))
+    await I.seeAttribute(
+      role('row', 'request').within(root).wait(),
+      'aria-selected',
+      'true',
+    )
+    await I.click(button('Go to send').within(root))
+    await I.seeAttribute(
+      role('row', 'send').within(root).wait(),
+      'aria-selected',
+      'true',
+    )
+  },
+}
+
+export const WaterfallFiftyThousand: Story = {
+  name: 'Waterfall keeps a bounded window while inspecting 50,000 records',
+  parameters: { vitest: { testTimeout: 60_000 } },
+  render: () =>
+    renderOtlpChrome(
+      [],
+      { 'service.name': 'chat-replay' },
+      {
+        width: 1100,
+        height: 660,
+        onReady: ({ admin }) =>
+          ADMIN_FRAME.run(() => {
+            admin.causalEnabled.setFalse()
+            admin.ingest(
+              Array.from({ length: 50_000 }, (_, i) => {
+                const batch = i - (i % 10)
+                const frame = String(i)
+                if (batch === i) return span(`send ${i}`, frame, i)
+                return {
+                  ...span(`chunk ${i}`, frame, i, [String(batch)]),
+                  parentSpanId: String(batch),
+                }
+              }),
+            )
+          }),
+      },
+    ),
+  play: async () => {
+    const root = getAdminRoot()
+    const ui = within(root)
+    const grid = await I.see(role('treegrid', 'Timeline').within(root).wait())
+    await I.click(button('Expand all').within(root))
+    await waitFor(() => {
+      expect(grid.getAttribute('aria-rowcount')).toBe('50000')
+      expect(ui.getByRole('row', { name: 'chunk 49999' })).toBeTruthy()
+      expect(within(grid).getAllByRole('row').length).toBeLessThan(40)
+    })
+    await I.click(role('row', 'chunk 49999').within(root))
+    await I.click(button('Zoom to event').within(root))
+    const ruler = ui.getByTestId('gantt-axis')
+    await waitFor(() => expect(ruler.textContent).toContain('49998ms'))
+    await I.click(button('Fit time').within(root))
+    await waitFor(() => expect(ruler.textContent).toContain('0s'))
+    await I.click(role('tab', 'Cause Chain').within(root))
+    await I.click(button('Go to send 49990').within(root))
+    await I.seeAttribute(
+      role('row', 'send 49990').within(root).wait(),
+      'aria-selected',
+      'true',
+    )
+    await I.click(button('Collapse all').within(root))
+    await I.click(button('Expand all').within(root))
+    expect(ui.getByRole('button', { name: 'Follow live' }).textContent).toBe(
+      'Follow',
+    )
+    await I.fill(role('searchbox', 'Name').within(root), 'chunk 12345')
+    await waitFor(() => expect(grid.getAttribute('aria-rowcount')).toBe('1'))
+    await I.see(role('row', 'chunk 12345').within(root))
+    await I.click(button('Reset filters').within(root))
+    await waitFor(() =>
+      expect(grid.getAttribute('aria-rowcount')).toBe('50000'),
+    )
+  },
+}
+
+export const StateWriteNavigation: Story = {
+  name: 'State opens an offscreen write in the active record list',
+  render: () =>
+    renderOtlpChrome(
+      Array.from({ length: 240 }, (_, index) =>
+        index === 120
+          ? {
+              traceId: 'trace',
+              spanId: 'target',
+              eventName: 'reatom.atom.update',
+              timeUnixNano: ms(index * 10),
+              body: 'chat',
+              attributes: {
+                'event.name': 'reatom.atom.update',
+                'reatom.name': 'app.mainView',
+                'reatom.kind': 'atom',
+                'reatom.frame.id': 'target',
+              },
+            }
+          : span(`event ${index}`, String(index), index * 10),
+      ),
+      {},
+      { width: 1080, height: 560 },
+    ),
+  play: async () => {
+    const root = getAdminRoot()
+    const ui = within(root)
+    // Revisit the same write after scrolling away, including after switching modes.
+    for (const mode of ['Causal', 'Causal', 'Waterfall', 'Log']) {
+      const scroller = mode === 'Causal' ? 'causal-scroller' : 'gantt-scroller'
+      const toggle = ui.getByRole('button', { name: mode, exact: true })
+      if (toggle.getAttribute('aria-pressed') !== 'true')
+        await userEvent.click(toggle)
+      const list = await ui.findByTestId(scroller)
+      // A freshly mounted list restores the virtual offset on the next frame.
+      await waitFor(() => expect(list.scrollTop).toBeGreaterThan(0))
+      list.scrollTop = 0
+      await waitFor(() => {
+        expect(within(list).getByRole('row', { name: 'event 0' })).toBeVisible()
+        expect(
+          within(list).queryByRole('row', { name: 'app.mainView' }),
+        ).toBeNull()
+      })
+      await I.click(role('tab', 'State').within(root))
+      await I.click(
+        button('Show app.mainView on the timeline').within(root).wait(),
+      )
+      await waitFor(() => {
+        const current = ui.getByTestId(scroller)
+        const row = within(current).getByRole('row', { name: 'app.mainView' })
+        expect(row.getAttribute('aria-selected')).toBe('true')
+        const bounds = current.getBoundingClientRect()
+        const rect = row.getBoundingClientRect()
+        expect(rect.top).toBeGreaterThanOrEqual(bounds.top - 1)
+        expect(rect.bottom).toBeLessThanOrEqual(bounds.bottom + 1)
+        expect(
+          ui
+            .getByRole('button', { name: mode, exact: true })
+            .getAttribute('aria-pressed'),
+        ).toBe('true')
+      })
+    }
   },
 }

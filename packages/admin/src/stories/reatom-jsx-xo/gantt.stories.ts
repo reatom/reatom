@@ -642,6 +642,7 @@ export const ClearAndUndo: Story = {
     await boot(canvasElement)
     await I.click(button('Top left cell'))
     await clickRow('makeMove')
+    await userEvent.click(adminUi().getByRole('button', { name: 'Session' }))
     await userEvent.click(adminUi().getByRole('button', { name: 'Clear' }))
     await waitFor(() => {
       expect(adminUi().getByText('Records cleared')).toBeTruthy()

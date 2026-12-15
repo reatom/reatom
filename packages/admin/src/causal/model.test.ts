@@ -194,6 +194,8 @@ test('filters keep hidden selection, highlight keeps topology, section controls 
     notify()
     expect(admin.causal.visible().size).toBe(2)
     expect(admin.causal.lanes().intervals).toHaveLength(1)
+    expect(admin.causal.sections.time()).toBe(false)
+    admin.causal.toggleSection('time')
     admin.causal.toggleSection('graph')
     admin.causal.toggleSection('logs')
     admin.causal.toggleSection('time')
@@ -377,8 +379,10 @@ test('default timeline counters and append geometry do not read the compatibilit
         logs: 0,
         abort: 0,
         mount: 0,
+        abortedMounts: 0,
         kinds: { action: 1 },
       })
+      expect(admin.timelineRecordCount()).toBe(1)
       expect(admin.abortSuspenseCount()).toBe(0)
       expect(admin.mountLogCount()).toBe(0)
       expect(admin.causal.lanes().ranks.size).toBe(1)
@@ -389,6 +393,41 @@ test('default timeline counters and append geometry do not read the compatibilit
       list.array = array
       admin.disposeModel()
     }
+  })
+})
+
+test('timeline counts captured records once across pending parents and overlapping filters', () => {
+  const admin = reatomOtlpAdmin({ sourceId: 'local', resource: {} })
+  ADMIN_FRAME.run(() => {
+    admin.ingest([span('action', '1', 10), log(12)])
+    notify()
+    expect(admin.causal.visible().size).toBe(3)
+    expect(admin.timelineRecordCount()).toBe(2)
+    admin.ingest([
+      {
+        ...log(14),
+        eventName: 'reatom.computed.update',
+        attributes: {
+          'reatom.name': 'search.results',
+          'reatom.kind': 'computed',
+          'reatom.outcome': 'abort',
+        },
+      },
+    ])
+    notify()
+    expect(admin.mountLogCount()).toBe(1)
+    expect(admin.abortSuspenseCount()).toBe(1)
+    expect(admin.recordCounts().abortedMounts).toBe(1)
+    expect(admin.timelineRecordCount()).toBe(2)
+    admin.showMountLogs.setTrue()
+    expect(admin.timelineRecordCount()).toBe(2)
+    admin.showAbortAndSuspense.setTrue()
+    expect(admin.timelineRecordCount()).toBe(3)
+    admin.showMountLogs.setFalse()
+    expect(admin.timelineRecordCount()).toBe(2)
+    admin.filterName.set('action')
+    expect(admin.timelineRecordCount()).toBe(1)
+    admin.disposeModel()
   })
 })
 
@@ -426,6 +465,7 @@ test('capture counters refresh after late exceptions and clear/undo', () => {
       logs: 0,
       abort: 0,
       mount: 0,
+      abortedMounts: 0,
       kinds: {},
     })
     admin.restoreRecords(saved)
@@ -637,6 +677,7 @@ test('density changes preserve the first visible event, within-row pixels and se
       ),
     )
     notify()
+    admin.causal.toggleSection('time')
     admin.causal.virtual.viewportSize.set(260)
     const rows = admin.causal.ordered.array(),
       first = rows[50]!,
@@ -676,7 +717,6 @@ test('shrinking a row clamps an otherwise impossible within-row offset without s
     notify()
     admin.causal.virtual.viewportSize.set(260)
     admin.followLive.setFalse()
-    admin.causal.toggleSection('time')
     notify()
     admin.causal.virtual.scrollTo(50 * 36 + 31)
     notify()
@@ -704,6 +744,7 @@ test('Follow remains pinned through density changes while selection identity sta
       ),
     )
     notify()
+    admin.causal.toggleSection('time')
     admin.causal.virtual.viewportSize.set(260)
     const selected = admin.causal.ordered.array()[40]!
     admin.causal.select(selected)

@@ -13,6 +13,7 @@ export interface OtlpRemotePanelProps {
 
 const fieldCss = `
   display: grid;
+  min-width: 0;
   gap: var(--admin-space-4);
   ${type.meta}
   color: ${tokens.text2};
@@ -37,6 +38,9 @@ export const OtlpRemotePanel = ({ admin }: OtlpRemotePanelProps) => {
       css={`
         display: grid;
         grid-template-columns: repeat(4, minmax(8rem, 1fr)) auto;
+        @container admin-shell (width < 760px) {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
         gap: var(--admin-space-8);
         align-items: end;
         padding: var(--admin-space-8) var(--admin-space-12);

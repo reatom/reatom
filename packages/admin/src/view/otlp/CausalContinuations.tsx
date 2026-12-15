@@ -1,9 +1,16 @@
-import { atom, computed, effect, peek, reatomLinkedList } from '@reatom/core'
+import {
+  atom,
+  computed,
+  effect,
+  peek,
+  reatomLinkedList,
+  wrap,
+} from '@reatom/core'
 
 import { crossingBuses } from '../../causal/buses'
 import type { OtlpAdmin } from '../../otlp'
 import { recordLabel } from '../../otlp'
-import { Button, tokens, truncate, type } from '../design-system'
+import { Button, Icon, tokens, truncate, type } from '../design-system'
 import { adminSettings } from '../settings'
 
 let counter = 0
@@ -83,16 +90,10 @@ export function CausalContinuations({ admin }: { admin: OtlpAdmin }) {
             .trim()
           const duration =
             parseFloat(motion) * (motion.endsWith('ms') ? 1 : 1000)
-          const animation = element.animate(
-            [
-              { opacity: 0, transform: 'translateY(2px)' },
-              { opacity: 1, transform: 'translateY(0)' },
-            ],
-            {
-              duration: Number.isFinite(duration) ? duration : 160,
-              easing: 'ease-out',
-            },
-          )
+          const animation = element.animate([{ opacity: 0 }, { opacity: 1 }], {
+            duration: Number.isFinite(duration) ? duration : 160,
+            easing: 'ease-out',
+          })
           return () => animation.cancel()
         }}
       >
@@ -127,6 +128,37 @@ export function CausalContinuations({ admin }: { admin: OtlpAdmin }) {
       </span>
     )
   })
+  const overflow = atom(false, `${name}.overflow`)
+  const atStart = atom(true, `${name}.atStart`)
+  const atEnd = atom(true, `${name}.atEnd`)
+  let viewportElement: HTMLElement
+  const pageButton = (forward: boolean) => (
+    <span style:display={() => (overflow() ? 'flex' : 'none')}>
+      <Button
+        variant="icon"
+        label={
+          forward ? 'Scroll continuations right' : 'Scroll continuations left'
+        }
+        disabled={forward ? atEnd : atStart}
+        onClick={() =>
+          viewportElement.scrollBy({
+            left:
+              (forward ? 1 : -1) *
+              Math.max(1, viewportElement.clientWidth - 32),
+          })
+        }
+      >
+        <span
+          css={`
+            display: flex;
+            transform: rotate(${forward ? 0 : 180}deg);
+          `}
+        >
+          <Icon name="chevron-right" />
+        </span>
+      </Button>
+    </span>
+  )
   return (
     <div
       role="region"
@@ -134,14 +166,16 @@ export function CausalContinuations({ admin }: { admin: OtlpAdmin }) {
       style:display={() => (shown() ? 'flex' : 'none')}
       css={`
         ${type.meta} align-items: center;
-        gap: 8px;
-        padding: 3px 8px;
+        padding-inline: 4px;
         height: 36px;
+        min-width: 0;
         box-sizing: border-box;
         flex: none;
-        overflow-x: auto;
         white-space: nowrap;
         border-bottom: 1px solid ${tokens.border1};
+        & button:focus-visible {
+          outline-offset: -2px;
+        }
       `}
       ref={() => {
         const sync = effect(() => {
@@ -169,32 +203,78 @@ export function CausalContinuations({ admin }: { admin: OtlpAdmin }) {
         return () => sync.unsubscribe()
       }}
     >
-      <span css="display: contents;">{controls}</span>
-      <span
-        style:display={() =>
-          shown() && model.buses().omittedRelationCount ? '' : 'none'
-        }
-        title="These relationships remain available from their endpoint counts; their tracks are summarized to keep this graph legible."
-      >
-        {() =>
-          shown()
-            ? `${model.buses().omittedRelationCount} relationships summarized`
-            : ''
-        }
-      </span>
-      <span
-        style:display={() =>
-          shown() && !ports().length && !model.buses().omittedRelationCount
-            ? ''
-            : 'none'
-        }
-      >
-        {() => {
-          if (!shown()) return ''
-          const layout = model.buses()
-          return `${layout.routes.length} routes · ${layout.relationCount} visible relationships`
+      {pageButton(false)}
+      <div
+        data-continuation-scroll=""
+        css={`
+          flex: 1;
+          min-width: 0;
+          overflow-x: auto;
+          overflow-y: hidden;
+          scrollbar-width: none;
+          overscroll-behavior-x: contain;
+          scroll-padding-inline: 4px;
+          &::-webkit-scrollbar {
+            display: none;
+          }
+          @media (prefers-reduced-motion: no-preference) {
+            scroll-behavior: smooth;
+          }
+        `}
+        ref={(element) => {
+          viewportElement = element
+          const strip = element.parentElement!
+          const content = element.firstElementChild!
+          const measure = wrap(() => {
+            // Compare against the full strip so showing arrows cannot keep them visible.
+            overflow.set(content.scrollWidth > strip.clientWidth - 8)
+            atStart.set(element.scrollLeft <= 0)
+            atEnd.set(
+              element.scrollLeft + element.clientWidth >=
+                element.scrollWidth - 1,
+            )
+          })
+          const observer = new ResizeObserver(measure)
+          observer.observe(strip)
+          observer.observe(content)
+          observer.observe(element)
+          element.addEventListener('scroll', measure)
+          return () => {
+            observer.disconnect()
+            element.removeEventListener('scroll', measure)
+          }
         }}
-      </span>
+      >
+        <div css="display: flex; width: max-content; align-items: center; gap: 8px; padding-inline: 4px;">
+          <span css="display: contents;">{controls}</span>
+          <span
+            style:display={() =>
+              shown() && model.buses().omittedRelationCount ? '' : 'none'
+            }
+            title="These relationships remain available from their endpoint counts; their tracks are summarized to keep this graph legible."
+          >
+            {() =>
+              shown()
+                ? `${model.buses().omittedRelationCount} relationships summarized`
+                : ''
+            }
+          </span>
+          <span
+            style:display={() =>
+              shown() && !ports().length && !model.buses().omittedRelationCount
+                ? ''
+                : 'none'
+            }
+          >
+            {() => {
+              if (!shown()) return ''
+              const layout = model.buses()
+              return `${layout.routes.length} routes · ${layout.relationCount} visible relationships`
+            }}
+          </span>
+        </div>
+      </div>
+      {pageButton(true)}
     </div>
   )
 }

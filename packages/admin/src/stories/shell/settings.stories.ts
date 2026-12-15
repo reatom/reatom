@@ -88,7 +88,7 @@ export const DisplayAndLocalWork: Story = {
     const record = () => role('row', 'devtools.ping').within(shell())
     await I.see(record().wait())
     await I.click(record())
-    await I.seeAttribute(record(), 'aria-selected', 'true')
+    await I.seeAttribute(record().wait(), 'aria-selected', 'true')
     const grid = await I.see(role('grid', 'Causal records').within(shell()))
     const timelineHeight = grid.clientHeight
     await I.see(role('region', 'Graph continuations').within(shell()))
@@ -122,7 +122,7 @@ export const DisplayAndLocalWork: Story = {
     })
 
     await I.click(role('tab', 'Timeline').within(shell()))
-    await I.seeAttribute(record(), 'aria-selected', 'true')
+    await I.seeAttribute(record().wait(), 'aria-selected', 'true')
     await I.click(role('tab', 'Settings').within(shell()))
 
     await I.click(role('switch', 'Graph continuations').within(shell()))
@@ -133,7 +133,7 @@ export const DisplayAndLocalWork: Story = {
       'aria-pressed',
       'true',
     )
-    await I.seeAttribute(record(), 'aria-selected', 'true')
+    await I.seeAttribute(record().wait(), 'aria-selected', 'true')
     await waitFor(() => {
       expect(
         (
@@ -267,6 +267,7 @@ export const ImportButton: Story = {
     registerStoryCleanup(mounted.unmount)
     const root = getAdminRoot(),
       ui = within(root)
+    await I.click(role('button', 'Session').within(root))
     const control = await I.see(role('button', 'Import').within(root).wait())
     const input = ui.getByLabelText('Import records file') as HTMLInputElement
     let requests = 0

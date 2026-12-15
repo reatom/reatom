@@ -1,10 +1,12 @@
 import type { Meta, StoryObj } from '@storybook/html'
-import { expect } from 'storybook/test'
+import { expect as storybookExpect, within } from 'storybook/test'
 
 import { button, createActor, role } from '../../../.storybook/helpers'
 import { getAdminRoot } from '../../testing/admin-root'
 import { renderOtlpChrome } from './boot'
 
+// Use the workspace assertion types, as in the Causal stories.
+const expect = storybookExpect as unknown as (typeof import('vitest'))['expect']
 const I = createActor()
 
 const ms = (value: number) => String(BigInt(value) * 1_000_000n)
@@ -78,9 +80,26 @@ export const MountLogsToggle: Story = {
   name: 'Mount logs stay hidden until the chip shows them',
   play: async () => {
     const root = getAdminRoot()
+    const ui = within(root)
+    const footer = ui.getByRole('contentinfo')
+    expect(within(footer).getByTestId('summary-metrics').textContent).toBe(
+      '2 of 3',
+    )
+    expect(footer.textContent?.includes('hidden')).toBe(false)
+    await I.click(button('Minimize').within(root))
+    const show = await I.see(button('Show admin').within(root).wait())
+    const count = within(show.parentElement!).getByText('2 of 3')
+    expect(count.getBoundingClientRect().width).toBeGreaterThan(0)
+    expect(count.getBoundingClientRect().right).toBeLessThanOrEqual(
+      show.getBoundingClientRect().left,
+    )
+    await I.click(button('Show admin').within(root))
+    await I.click(button('Record filters').within(root))
     const toggle = button('Mount logs').within(root)
     const mountLogs = await I.see(toggle.wait())
-    expect(mountLogs).toHaveTextContent('Mount logs 1')
+    expect(mountLogs.textContent?.replace(/\s+/g, ' ')).toContain(
+      'Mount logs 1',
+    )
     await I.seeAttribute(toggle, 'aria-pressed', 'false')
     await I.see(role('row', 'search.query.set').within(root).wait())
     await I.see(role('row', 'search.query').within(root).wait())
@@ -89,7 +108,12 @@ export const MountLogsToggle: Story = {
     await I.click(toggle)
     await I.see(role('row', 'search.results').within(root).wait())
     await I.seeAttribute(toggle, 'aria-pressed', 'true')
-    expect(mountLogs).toHaveTextContent('Mount logs 1')
+    expect(within(footer).getByTestId('summary-metrics').textContent).toBe(
+      '3 of 3',
+    )
+    expect(mountLogs.textContent?.replace(/\s+/g, ' ')).toContain(
+      'Mount logs 1',
+    )
     await I.see(role('row', 'search.query.set').within(root))
   },
 }

@@ -1,6 +1,7 @@
 import { notify } from '@reatom/core'
 import { expect, test } from 'test'
 
+import { ADMIN_GANTT_ROW_HEIGHT } from '../gantt'
 import { reatomOtlpMcp } from '../mcp'
 import { ADMIN_FRAME } from '../root'
 import { reatomOtlpAdmin } from './chrome'
@@ -190,3 +191,74 @@ test('an earlier log replaces the in-progress record', () => {
     expect(admin.gantt.isExpanded(after)).toBe(true)
   })
 })
+
+test('waterfall follows 50,000 records, pauses on selection and adopts pending spans', () => {
+  const admin = setup()
+  ADMIN_FRAME.run(() => {
+    const { gantt, followLive } = admin
+    gantt.virtual.viewportSize.set(ADMIN_GANTT_ROW_HEIGHT * 10)
+    followLive.setTrue()
+    const size = 25_000
+    admin.ingest(
+      Array.from({ length: size }, (_, i) => log('tick', String(i), i)),
+    )
+    notify()
+    expect(gantt.rows()).toHaveLength(size * 2)
+    expect(gantt.virtual.items().length).toBeLessThan(30)
+    expect(gantt.virtual.items().at(-1)).toBe(gantt.rows().at(-1))
+    const pending = admin.inProgress()[100]!
+    admin.ganttSelection.select(pending)
+    expect(followLive()).toBe(false)
+    const { virtual } = admin.causal
+    virtual.viewportSize.set(260)
+    virtual.scrollTo(200 * admin.causal.rowHeight() + 5)
+    notify()
+    const anchor = virtual.captureAnchor()!
+    admin.ingest(
+      Array.from({ length: size }, (_, i) => span('reply', String(i))),
+    )
+    notify()
+    expect(virtual.captureAnchor()?.item).toBe(anchor.item)
+    expect(virtual.captureAnchor()?.offset).toBe(5)
+    expect(admin.records()).toHaveLength(size * 2)
+    expect(admin.inProgress()).toHaveLength(0)
+    expect(gantt.expanded().size).toBe(size)
+    expect(gantt.isExpanded(pending)).toBe(false)
+    expect(gantt.rows()).toHaveLength(size * 2)
+    expect(gantt.selected()?.name).toBe('reply')
+    expect(gantt.selected()?.spanId).toBe('100')
+    expect(gantt.virtual.items().includes(gantt.selected()!)).toBe(true)
+    admin.disposeModel()
+  })
+})
+
+for (const mode of ['waterfall', 'log'] as const) {
+  test(`${mode} keeps pending row identity for keyboard and history navigation`, () => {
+    const admin = setup()
+    ADMIN_FRAME.run(() => {
+      const { gantt, ganttSelection } = admin
+      gantt.mode.set(mode)
+      gantt.virtual.viewportSize.set(ADMIN_GANTT_ROW_HEIGHT)
+      admin.ingest([log('a', '1', 10), log('b', '2', 20), log('c', '3', 30)])
+      notify()
+
+      const pending = admin.inProgress()[1]!
+      ganttSelection.select(pending)
+      notify()
+      expect(gantt.selected() === pending).toBe(true)
+      const index = gantt.rows().indexOf(pending)
+      expect(index).toBeGreaterThan(0)
+      ganttSelection.move(1)
+      notify()
+      expect(gantt.selected()).toBe(gantt.rows()[index + 1])
+      if (mode === 'waterfall') expect(gantt.selected()?.name).toBe('b')
+
+      admin.selectionBack()
+      notify()
+      expect(admin.selectedRecord()).toBe(pending)
+      expect(gantt.selected()).toBe(pending)
+      expect(gantt.virtual.captureAnchor()?.item).toBe(pending)
+      admin.disposeModel()
+    })
+  })
+}

@@ -95,6 +95,14 @@ export const Tabs = <T extends string>({
             background: transparent;
             color: ${tokens.text2};
             padding-inline: var(--admin-space-12);
+            @container admin-shell (width < 400px) {
+              ${type.meta}
+              padding-inline: var(--admin-space-4);
+            }
+            @container frame-card (width < 320px) {
+              ${type.meta}
+              padding-inline: var(--admin-space-2);
+            }
             &[aria-selected='true'] {
               color: ${tokens.text1};
               box-shadow: inset 0 -2px 0 ${tokens.accent};

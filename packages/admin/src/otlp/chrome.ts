@@ -376,15 +376,19 @@ function reatomOtlpAdminModel(options: OtlpAdminOptions) {
   const inProgress = atom<AdminRecord[]>([], `${PREFIX}.inProgress`)
   const ganttNow = atom(Date.now(), `${PREFIX}.ganttNow`)
   let causalRecord = (_id: string): AdminRecord | null => null
+  const recordById = (id: string) => {
+    const stored = store.byId(id)
+    if (stored) return stored
+    // Gantt scroll and keyboard navigation rely on the actual row object.
+    if (!causalEnabled()) {
+      const pending = inProgress().find((record) => record.id === id)
+      if (pending) return pending
+    }
+    return causalRecord(id)
+  }
   const selectedRecord = computed((): AdminRecord | null => {
     const id = selectedRecordId()
-    if (id === null) return null
-    return (
-      store.byId(id) ??
-      causalRecord(id) ??
-      inProgress().find((record) => record.id === id) ??
-      null
-    )
+    return id === null ? null : recordById(id)
   }, `${PREFIX}.selectedRecord`)
 
   const railNodes = computed(() => {
@@ -542,13 +546,13 @@ function reatomOtlpAdminModel(options: OtlpAdminOptions) {
     false,
     `${PREFIX}.showAbortAndSuspense`,
   )
+  const isFullCapture = () =>
+    !hasActiveFilter(filter()) &&
+    !filter().traceId &&
+    !analytics.recordInScope() &&
+    !investigation.scopeIds()
   const abortSuspenseCount = computed(() => {
-    if (
-      !hasActiveFilter(filter()) &&
-      !analytics.recordInScope() &&
-      !investigation.scopeIds()
-    )
-      return recordCounts().abort
+    if (isFullCapture()) return recordCounts().abort
     let count = 0
     for (const record of visibleRecords()) {
       if (isAbortOrSuspense(record)) count += 1
@@ -564,12 +568,7 @@ function reatomOtlpAdminModel(options: OtlpAdminOptions) {
     return mountLogIds(store.records())
   }, `${PREFIX}.mountLogIds`)
   const mountLogCount = computed(() => {
-    if (
-      !hasActiveFilter(filter()) &&
-      !analytics.recordInScope() &&
-      !investigation.scopeIds()
-    )
-      return recordCounts().mount
+    if (isFullCapture()) return recordCounts().mount
     const ids = mountLogIdSet()
     let count = 0
     for (const record of visibleRecords()) {
@@ -591,12 +590,17 @@ function reatomOtlpAdminModel(options: OtlpAdminOptions) {
       return !hiddenMountLogIds?.has(record.id)
     })
   }, `${PREFIX}.quickFiltered`)
+  const landedSpans = computed(() => {
+    const spans = new Map<string, AdminRecord>()
+    for (const record of store.records()) {
+      if (record.kind === 'span') spans.set(adminRecordSpanKey(record), record)
+    }
+    return spans
+  }, `${PREFIX}.landedSpans`)
   const ganttRecords = computed(() => {
     const visible = quickFiltered()
-    const landed = new Set<string>()
-    for (const record of store.records()) {
-      if (record.kind === 'span') landed.add(adminRecordSpanKey(record))
-    }
+    if (!inProgress().length) return visible
+    const landed = landedSpans()
     const visibleSpans = new Set(
       visible.filter((record) => record.kind === 'log').map(adminRecordSpanKey),
     )
@@ -607,11 +611,29 @@ function reatomOtlpAdminModel(options: OtlpAdminOptions) {
     })
     return extras.length === 0 ? visible : [...visible, ...extras]
   }, `${PREFIX}.ganttRecords`)
+  const ganttRecordIds = computed(() => {
+    const ids = new Set<string>()
+    for (const record of ganttRecords()) ids.add(record.id)
+    return ids
+  }, `${PREFIX}.ganttRecordIds`)
+  const replayEnd = computed(() => {
+    let end = -Infinity
+    for (const record of quickFiltered()) {
+      end = Math.max(end, record.end ?? record.start)
+    }
+    return end
+  }, `${PREFIX}.replayEnd`)
+  const ganttEnd = (record: AdminRecord) => {
+    if (!isInProgressRecord(record)) return record.end
+    return source() === 'replay'
+      ? Math.max(record.start, replayEnd())
+      : ganttNow()
+  }
   const gantt = reatomGantt(
     ganttRecords,
     {
       ...adminRecordTiming,
-      end: (record) => (isInProgressRecord(record) ? ganttNow() : record.end),
+      end: ganttEnd,
       virtual: {
         itemSize: ADMIN_GANTT_ROW_HEIGHT,
         overscan: ADMIN_GANTT_OVERSCAN,
@@ -672,6 +694,7 @@ function reatomOtlpAdminModel(options: OtlpAdminOptions) {
     logs: number
     abort: number
     mount: number
+    abortedMounts: number
     kinds: Partial<Record<NonNullable<AdminRecord['reatomKind']>, number>>
   }
   const countCache = atom(
@@ -703,12 +726,16 @@ function reatomOtlpAdminModel(options: OtlpAdminOptions) {
     const tail = !!changes?.every((change) => change.kind === 'insert')
     const value: RecordCounts = tail
       ? { ...cache.value!, kinds: { ...cache.value!.kinds } }
-      : { errors: 0, logs: 0, abort: 0, mount: 0, kinds: {} }
+      : { errors: 0, logs: 0, abort: 0, mount: 0, abortedMounts: 0, kinds: {} }
     const take = (record: AdminRecord) => {
       if (record.error != null || record.outcome === 'error') value.errors++
       if (record.kind === 'log') value.logs++
-      if (isAbortOrSuspense(record)) value.abort++
-      if (isMountLog(record, hooks)) value.mount++
+      const aborted = isAbortOrSuspense(record)
+      if (aborted) value.abort++
+      if (isMountLog(record, hooks)) {
+        value.mount++
+        if (aborted) value.abortedMounts++
+      }
       if (record.reatomKind)
         value.kinds[record.reatomKind] =
           (value.kinds[record.reatomKind] ?? 0) + 1
@@ -729,6 +756,19 @@ function reatomOtlpAdminModel(options: OtlpAdminOptions) {
     })
     return value
   }, `${PREFIX}.recordCounts`)
+  // A synthetic pending parent is a timeline row, never a captured record.
+  // Reuse incremental counts on the default unfiltered path, counting a hidden
+  // mount that also aborted or suspended only once.
+  const timelineRecordCount = computed(() => {
+    if (!isFullCapture()) return quickFiltered().length
+    const counts = recordCounts()
+    const hideAbort = !showAbortAndSuspense()
+    let visible = store.recordList().size
+    if (hideAbort) visible -= counts.abort
+    if (!showMountLogs())
+      visible -= counts.mount - (hideAbort ? counts.abortedMounts : 0)
+    return visible
+  }, `${PREFIX}.timelineRecordCount`)
   const causalPredicate = computed(() => {
     const current = filter(),
       hideAbort = !showAbortAndSuspense(),
@@ -872,61 +912,36 @@ function reatomOtlpAdminModel(options: OtlpAdminOptions) {
     if (pageView) selectRecord(pageView)
     cardOpen.setTrue()
   }, `${PREFIX}.openTypicalSession`)
-  const knownInProgress = new Set<string>()
   const syncInProgress = () => {
-    const visible = quickFiltered()
-    if (visible.length === 0 && store.records().length === 0) {
-      knownInProgress.clear()
-    }
-    const landed = new Set<string>()
-    for (const record of store.records()) {
-      if (record.kind === 'span') landed.add(adminRecordSpanKey(record))
-    }
     const current = peek(inProgress)
-    const next = syncInProgressRecords(visible, current, landed)
-    if (next.length > 0) ganttNow.set(Date.now())
-    for (const record of next) {
-      if (knownInProgress.has(record.id)) {
-        const previous = current.find((item) => item.id === record.id)
-        if (previous && previous !== record && gantt.isExpanded(previous)) {
-          gantt.collapse(previous)
-          gantt.expand(record)
-        }
-        continue
-      }
-      knownInProgress.add(record.id)
-      gantt.expand(record)
-    }
-    for (const id of knownInProgress) {
-      if (!next.some((record) => record.id === id)) knownInProgress.delete(id)
-    }
+    const landed = landedSpans()
+    const next = syncInProgressRecords(quickFiltered(), current, landed)
+    if (next.length > 0 && source() !== 'replay') ganttNow.set(Date.now())
     if (
       current.length === next.length &&
       current.every((record, index) => record === next[index])
     ) {
       return
     }
+    const previous = new Map(current.map((record) => [record.id, record]))
+    const expanded = new Set(gantt.expanded())
+    for (const record of next) {
+      const old = previous.get(record.id)
+      if (!old) expanded.add(record)
+      else if (old !== record && expanded.delete(old)) expanded.add(record)
+      previous.delete(record.id)
+    }
+    for (const record of previous.values()) {
+      if (!expanded.delete(record)) continue
+      const span = landed.get(adminRecordSpanKey(record))
+      if (span) expanded.add(span)
+    }
+    gantt.expanded.set(expanded)
     inProgress.set(next)
   }
-  const adoptArrivedSpans = (
-    selected: AdminRecord | null,
-    expandedInProgress: readonly AdminRecord[],
-  ) => {
-    const spans = new Map<string, AdminRecord>()
-    for (const record of store.records()) {
-      if (record.kind === 'span') {
-        spans.set(adminRecordSpanKey(record), record)
-      }
-    }
-    for (const node of expandedInProgress) {
-      if (!isInProgressRecord(node)) continue
-      const span = spans.get(adminRecordSpanKey(node))
-      if (!span) continue
-      gantt.expand(span)
-      gantt.collapse(node)
-    }
+  const adoptSelectedSpan = (selected: AdminRecord | null) => {
     if (!selected || !isInProgressRecord(selected)) return
-    const span = spans.get(adminRecordSpanKey(selected))
+    const span = landedSpans().get(adminRecordSpanKey(selected))
     if (!span) return
     const ids = selectionHistory()
     if (ids.includes(selected.id)) {
@@ -943,12 +958,9 @@ function reatomOtlpAdminModel(options: OtlpAdminOptions) {
       return
     }
     const selected = selectedRecord()
-    const expandedInProgress = inProgress().filter((record) =>
-      gantt.isExpanded(record),
-    )
     accept()
     syncInProgress()
-    adoptArrivedSpans(selected, expandedInProgress)
+    adoptSelectedSpan(selected)
   }
   const ingest = action(
     (incoming: readonly unknown[]) => ingestBatch(() => store.ingest(incoming)),
@@ -968,11 +980,7 @@ function reatomOtlpAdminModel(options: OtlpAdminOptions) {
     selectionHistoryIndex.set(index)
     const id = selectionHistory()[index]
     if (id === undefined) return
-    const record =
-      store.byId(id) ??
-      causalRecord(id) ??
-      inProgress().find((item) => item.id === id) ??
-      null
+    const record = recordById(id)
     selectedRecordId.set(record?.id ?? null)
     selectedRootFrameId.set(record?.frameId ?? null)
     selectedTraceId.set(record?.traceId ?? null)
@@ -1058,10 +1066,13 @@ function reatomOtlpAdminModel(options: OtlpAdminOptions) {
     highlightedLogIds,
     spanCountByTrace,
     recordCounts,
+    timelineRecordCount,
     gantt,
     causal,
     causalEnabled,
     ganttRecords,
+    ganttRecordIds,
+    ganttEnd,
     ganttNow,
     ganttSelection,
     inProgress,

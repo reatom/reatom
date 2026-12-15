@@ -8,7 +8,7 @@ full investigation surface:
 
 - live in-page devtools
 - replayable exported sessions
-- saved rules and reusable filter tags
+- record filters and filter expressions
 - timeline analysis
 - causal graph exploration
 - state explorer and structured inspector panels
@@ -19,12 +19,12 @@ full investigation surface:
 flowchart TD
   A[Reatom runtime] --> B[Reporter]
   B --> C[Store]
-  C --> D[Activity workspace]
+  C --> D[Analytics]
   C --> E[Timeline workspace]
   C --> F[Cause graph workspace]
   C --> G[State explorer]
   C --> H[Replay export and import]
-  C --> I[Filter studio]
+  C --> I[Settings]
 ```
 
 ## Installation
@@ -65,56 +65,70 @@ const { admin, unmount } = createAdminApp(target, {
 })
 ```
 
-## Core workflows
+## Investigate a capture
 
-### 1. Live investigation
+Open **Timeline** to follow live events. **Pause** holds incoming records until
+you choose **Resume**. The status bar shows the source or capture status.
+In **Causal**, **Waterfall** and **Log**, both the status bar and the minimized
+strip show how many records match the filters out of the total captured
+(e.g. `12 of 40`). Neither count includes synthetic rows.
+Use **Pause** or **Resume** in the minimized strip to control live capture.
+Choose **Show** to reopen the panel.
 
-- open the **Activity** route
-- search by atom name, state, params, or payload
-- save reusable filter rules in the **Filter studio**
-- inspect a frame to review:
-  - structured state
-  - payload / params
-  - causal chain
-  - recent history for the same atom
+Open **Session** (the … button) to export a capture, import a replay,
+clear records, connect a remote source or check delivery and drop diagnostics.
+After clearing, use **Undo** in the toast to restore the capture.
 
-### 2. Replay analysis
-
-- export a session from the header controls
-- import it back as a replay
-- continue working with the same:
-  - activity feed
-  - state explorer
-  - timeline
-  - causal graph
-
-### 3. Filter curation
-
-- create reusable **tags** from multiple predicates
-- compose tags into nested **AND/OR** expressions
-- save the result as a rule in one of four modes:
-  - **show**
-  - **hide**
-  - **highlight**
-  - **exclude**
+Search by **Name** or **Value**, toggle **Errors**, or open **Kinds** to
+filter record types and show mount logs, aborted operations or suspense.
+**Advanced** opens the filter editor.
 
 ## Product surfaces
 
-### Activity workspace
+### Timeline
 
-- rich activity feed
-- quick built-in filters
-- structured inspector
-- recent history view
-- state explorer
+**Causal** opens first and shows recorded relationships alongside event names
+by default. Turn on **Time** to add the timing column. Use the arrows on an
+overflowing continuation strip to reach more offscreen events.
+Choose **Waterfall** for an expandable tree, **Log** for a
+flat list, or **Paths** for the median page sequence across consented sessions.
+Below 435px of timeline width, use the **Timeline mode** dropdown.
 
-### Timeline workspace
+Selecting a record stops **Follow** while capture continues. **N new** counts
+new timeline events across record modes, including events hidden by filters.
+Completing a pending span adds no second event. Choose **Follow** to jump to
+the latest record and resume following. Remote provider pages disable Follow.
 
-- bucket size controls
-- zoom and offset controls
-- focused bucket inspection
-- jumps back into selected frames
-- Paths unit: the median page sequence across consented sessions, aligned at a step
+#### Inspect a Waterfall event
+
+1. Expand a branch or use **Expand all**. Drag the name divider to resize it,
+   or focus it and use Left and Right. Double-click the divider or press Home
+   while it has focus to reset it.
+2. Double-click a row or choose **Zoom to event** in its details. Drag the
+   ruler to pan. Use **−** and **+** or Ctrl/Cmd + wheel over the rows to zoom.
+   Double-click the ruler or choose **Fit** to restore the full time range.
+3. In **Cause Chain**, choose **Causes** or **Effects**, then select a related
+   event. Waterfall opens its parent branches. If filters hide the event, its
+   details stay open and **Reveal** resets filters. Use **Back** and **Forward**
+   (Alt+Left and Alt+Right) to retrace selections.
+
+Record details open beside the timeline or in a bottom drawer when the admin
+is narrower than 680px. Open a value's … menu to **Copy value**, **Copy path**
+or **Log to console**. Copy includes collapsed and paginated entries. Structured
+copies stop at 250,000 visited values or a depth of 200 and report **Too large**
+if exceeded. Console logging passes the path and original inspected value
+directly to the browser.
+
+### State and JSON
+
+In **State**, click the timeline icon before an atom key to select and scroll
+to the write that supplied its value. This exits **Paths** and uses the active
+record mode (**Causal**, **Waterfall** or **Log**). Causal shows the matching
+span when it merges the write into that span. The jump can clear filters or
+a filter expression that hides the write.
+
+In **JSON**, closing braces and brackets line up with their parent keys.
+Expand a collection to read entries when a narrow preview shows only `…`.
 
 ### Analytics view
 
@@ -146,23 +160,8 @@ Measurements are logs with `eventName: 'measurement'`, a string
 
 ### Cause graph workspace
 
-- ancestor / descendant / full traversal
-- depth limiting
-- shortest path exploration
-- synchronized frame selection
-
-### Filter studio
-
-- reusable saved rules
-- nested expression editor
-- custom predicate builder
-- built-in quick tags for:
-  - error
-  - action
-  - reactive
-  - async
-  - reject
-  - fulfill
+Select a record with a frame ID and choose **Open in Graph** from **Cause
+Chain**. Switch between ancestors, descendants and the full graph.
 
 ## Public API
 
@@ -225,8 +224,8 @@ eagerly without an Admin subscriber. See the
 
 - `localValues` (default `true`) is written to `otel().localValues` through `otel.set(...)` while
   connected and restored on `dispose()`. Admin records then carry the live
-  params, payload, state and errors (`recordValues(record)`). The Activity
-  preview, Overview, History, the State tree and search use them. The record
+  params, payload, state and errors (`recordValues(record)`). Overview,
+  History, the State tree and search use them. The record
   JSON tab, the records download, JSON exports and MCP stay on the safe captured
   attributes.
 - `connection.localValues` is a writable atom (`boolean | 'all'`) for a
@@ -277,8 +276,14 @@ documented in [`.storybook/README.md`](.storybook/README.md).
   - user-visible debugging workflows
 - long-form gallery integration journeys (`Integration/Gallery`) that
   mix app curation (view modes, search, selection, favorites, lightbox) with
-  admin Activity / Timeline / Graph / Filter studio inspection across 25–50
+  timeline, graph and filter inspection across 25–50
   sequential steps per story
+
+The [Waterfall browser story](src/stories/otlp/causal.stories.ts) expands
+50,000 records, checks that fewer than 40 rows mount at the tested size, and
+exercises zoom, cause navigation and filtering. A [model test](src/gantt/reatomGantt.test.ts)
+separately opens a 50,000-level chain. These checks cover behavior and window
+size without establishing a throughput or frame-rate target.
 
 ## Development scripts
 

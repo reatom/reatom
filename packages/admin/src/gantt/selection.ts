@@ -2,8 +2,7 @@ import type { Action, Computed } from '@reatom/core'
 import { action, effect } from '@reatom/core'
 
 import type { AdminRecord } from '../otlp/ingest'
-import { adminRecordTiming } from './records'
-import type { Gantt } from './reatomGantt'
+import type { Gantt, GanttMode } from './reatomGantt'
 
 /**
  * Admin selection is a record id. Gantt selection is the record object.
@@ -24,52 +23,15 @@ export interface GanttRecordSelection {
   connect: () => () => void
 }
 
-function ancestorsOf(
-  record: AdminRecord,
-  records: ReadonlyArray<AdminRecord>,
-): AdminRecord[] {
-  const byId = new Map<string, AdminRecord>()
-  for (const item of records) {
-    const key = adminRecordTiming.id?.(item)
-    if (key !== undefined) byId.set(key, item)
-  }
-
-  const ancestors: AdminRecord[] = []
-  const seen = new Set<AdminRecord>()
-  let current: AdminRecord | undefined = record
-  while (current !== undefined && !seen.has(current)) {
-    seen.add(current)
-    const parentKey: string | undefined = adminRecordTiming.parentId?.(current)
-    const parent: AdminRecord | undefined =
-      parentKey === undefined ? undefined : byId.get(parentKey)
-    if (parent === undefined || parent === current) break
-    ancestors.push(parent)
-    current = parent
-  }
-  ancestors.reverse()
-  return ancestors
-}
-
 export function reatomGanttRecordSelection(
   gantt: Gantt<AdminRecord>,
   source: GanttRecordSelectionSource,
   name = '_Admin.otlp.gantt.selection',
 ): GanttRecordSelection {
-  const reveal = action((record: AdminRecord) => {
-    const records = source.visibleRecords()
-    if (!records.includes(record)) return
-    if (gantt.mode() === 'waterfall') {
-      for (const ancestor of ancestorsOf(record, records)) {
-        gantt.expand(ancestor)
-      }
-    }
-    gantt.scrollToRow(record)
-  }, `${name}.reveal`)
-
   const select = action((record: AdminRecord | null) => {
     source.selectRecord(record)
     gantt.select(record)
-    if (record !== null) reveal(record)
+    if (record !== null) gantt.scrollToRow(record)
   }, `${name}.select`)
 
   const move = action((delta: number) => {
@@ -83,16 +45,22 @@ export function reatomGanttRecordSelection(
   const connect = () => {
     stop?.()
     let revealed: AdminRecord | null = null
+    let lastMode: GanttMode | undefined
     const sync = effect(() => {
       const record = source.selectedRecord()
       const records = source.visibleRecords()
       if (gantt.selected() !== record) gantt.select(record)
-      if (record === null) {
+      const mode = gantt.mode()
+      if (lastMode !== mode) {
+        lastMode = mode
+        revealed = null
+      }
+      if (record === null || !records.includes(record)) {
         revealed = null
         return
       }
-      if (record === revealed || !records.includes(record)) return
-      reveal(record)
+      if (record === revealed) return
+      gantt.scrollToRow(record)
       revealed = record
     }, `${name}.sync`)
     stop = () => sync.unsubscribe()

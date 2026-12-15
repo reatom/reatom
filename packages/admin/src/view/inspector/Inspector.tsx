@@ -1,21 +1,18 @@
-import {
-  atom,
-  type Atom,
-  type AtomLike,
-  computed,
-  effect,
-  peek,
-} from '@reatom/core'
+import { atom, wrap, type AtomLike, computed, effect, peek } from '@reatom/core'
 
 import {
-  focusVisible,
+  interactive,
+  soft,
+  truncate,
   Icon,
   tokens,
   type,
-  visuallyHidden,
 } from '../design-system'
 import {
   collectionTagText,
+  copyValueText,
+  fieldPath,
+  isExpandableValue,
   createInspectorFields,
   formatLeaf,
   type InspectorFieldModel,
@@ -60,100 +57,185 @@ const toneColor: Record<InspectorTone, string> = {
   key: tokens.accent,
 }
 
-const inspectorCss = `
-  ${type.data}
-  display: block;
-  min-width: 0;
-  overflow-x: auto;
-  white-space: pre-wrap;
-  color: ${tokens.text1};
-`
-
-const caretButtonCss = `
-  ${focusVisible}
-  display: inline;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  white-space: inherit;
-  cursor: pointer;
-  vertical-align: baseline;
-`
-
-const fieldCss = `
-  display: block;
-  margin-left: 1em;
-  text-indent: -1em;
-`
-
-const keyCss = `
-  color: ${tokens.accent};
-`
-
-const atomLinkCss = `
-  ${focusVisible}
+const buttonCss = `
+  ${interactive}
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 16px;
-  height: 16px;
-  margin-inline: 0.25em;
-  padding: 0;
+  min-height: var(--row-height);
   border: 0;
-  border-radius: var(--admin-radius-2);
-  background: transparent;
-  color: ${tokens.accent};
-  vertical-align: middle;
-  cursor: pointer;
-`
-
-const moreCss = `
-  ${focusVisible}
-  display: block;
-  margin: 0 0 0 1em;
+  border-radius: var(--admin-radius-4);
   padding: 0;
-  border: 0;
-  background: transparent;
-  color: ${tokens.text2};
+  margin: 0;
   font: inherit;
-  cursor: pointer;
-  &[hidden] {
-    display: none !important;
+  color: ${tokens.text2};
+  background: transparent;
+  &:hover, &:focus-visible {
+    color: ${tokens.text1};
+    background: ${tokens.surface3};
+    outline-offset: -2px;
   }
 `
 
-const stringExpandCss = `
-  ${focusVisible}
-  margin-inline-start: 0.5em;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: ${tokens.text2};
-  font: inherit;
-  cursor: pointer;
+const inspectorCss = `
+  ${type.data}
+  --row-height: 24px;
+  @media (pointer: coarse) { --row-height: 32px; }
+  min-width: 0;
+  overflow-x: auto;
+  color: ${tokens.text1};
+  line-height: 18px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  container-type: inline-size;
+  /* Only siblings share the action track. A branch without links uses zero width. */
+  & > [data-inspector-value], & [data-branch]:not([hidden]) {
+    display: grid;
+    grid-template-columns: var(--row-height) max-content minmax(0, 1fr) var(--row-height);
+    min-width: calc(2 * var(--row-height) + 10ch);
+  }
+  & [data-branch] > [data-inspector-value], & [data-line] {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: subgrid;
+    min-width: 0;
+  }
+  & [data-line] {
+    position: relative;
+    align-items: start;
+    border-radius: var(--admin-radius-4);
+  }
+  & [data-line]:is(:hover, :focus-within) {
+    background: ${soft(tokens.accent, 9)};
+  }
+  & [data-line] > [data-label], & [data-links] {
+    grid-column: 2;
+    display: flex;
+  }
+  & [data-content] {
+    grid-column: 3;
+    display: flex;
+    align-items: start;
+    min-width: 0;
+  }
+  & [data-label], & [data-inspector-leaf] {
+    padding-block: calc((var(--row-height) - 18px) / 2);
+    min-width: 0;
+  }
+  & [data-label] {
+    box-sizing: border-box;
+    flex: none;
+    max-width: 33.333cqi;
+    color: ${tokens.accent};
+    padding-right: 1ch;
+    display: flex;
+    align-items: baseline;
+  }
+  & [data-label] > span:first-child { min-width: 0; ${truncate} }
+  & [data-content]:has(> [data-summary]) > [data-label] {
+    max-width: min(33.333cqi, max(4ch, 100% - 10ch));
+  }
+  & [data-summary] {
+    container: inspector-summary / inline-size;
+    flex: 1;
+    display: flex;
+    align-items: baseline;
+    min-width: 0;
+  }
+  & [data-summary] > button {
+    color: ${tokens.text1};
+    flex-shrink: 0;
+    max-width: calc(100% - 1ch);
+  }
+  & [data-summary]:has([data-inspector-preview]:not(:empty)) > button {
+    max-width: calc(100% - 4ch);
+  }
+  & [data-tag] { ${truncate} }
+  & [data-open] {
+    white-space: pre;
+    flex: none;
+  }
+  & [data-arrow] {
+    position: absolute;
+    inset: 0 auto auto 0;
+    display: grid;
+    place-items: center;
+    width: var(--row-height);
+    height: var(--row-height);
+    color: ${tokens.text2};
+    border-radius: var(--admin-radius-4);
+  }
+  & button:is(:hover, :focus-visible) [data-arrow] {
+    background: ${tokens.surface3};
+    color: ${tokens.accent};
+  }
+  & [data-inspector-preview]:not(:empty) {
+    ${truncate}
+    margin-inline: 1ch;
+    min-width: 1ch;
+  }
+  @container inspector-summary (width < 16ch) {
+    & [data-inspector-preview]:not(:empty)::before { content: '…'; }
+    & [data-inspector-preview] > span { display: none; }
+    & [data-summary]:has([data-inspector-preview]:not(:empty)) > button {
+      max-width: calc(100% - 2ch);
+    }
+    & [data-inspector-preview]:not(:empty) { margin-inline: 0; }
+  }
+  & [data-branch] {
+    container-type: inline-size;
+    grid-column: 3 / -1;
+    margin-left: calc(var(--row-height) / -2);
+    border-left: 1px solid ${tokens.border2};
+  }
+  & [data-end] {
+    color: ${tokens.text2};
+    grid-column: 3 / -1;
+    line-height: var(--row-height);
+  }
+  & [data-tools] {
+    grid-column: 4;
+    display: flex;
+    position: relative;
+    user-select: none;
+  }
+  & [data-tools] button, & [data-links] button {
+    width: var(--row-height);
+    vertical-align: middle;
+  }
+  & [data-strip] {
+    position: absolute;
+    inset: 0 100% auto auto;
+    display: flex;
+    border-radius: var(--admin-radius-4);
+    background: ${tokens.surface2};
+    box-shadow: 0 0 0 1px ${tokens.border2};
+  }
+  & [data-tools] > button[aria-pressed=true] {
+    background: ${tokens.surface3};
+    color: ${tokens.accent};
+  }
+  @media (hover: hover) {
+    & [data-line]:not(:hover, :focus-within) [data-tools] > button[aria-pressed=false] {
+      opacity: 0;
+    }
+  }
+  & [role=status]:not(:empty) {
+    ${type.ui}
+    position: absolute;
+    inset: 0 100% auto auto;
+    height: var(--row-height);
+    padding-inline: var(--admin-space-8);
+    white-space: nowrap;
+    display: grid;
+    place-items: center;
+    background: ${tokens.surface2};
+    color: ${tokens.success};
+    border-radius: var(--admin-radius-4);
+    pointer-events: none;
+  }
+  & [role=status][data-error=true] { color: ${tokens.error}; }
 `
-
-const Caret = ({ expanded }: { expanded: Atom<boolean> }) => (
-  <svg:svg
-    width="8"
-    height="8"
-    viewBox="0 0 8 8"
-    aria-hidden="true"
-    css={`
-      display: inline-block;
-      margin-right: 0.35em;
-      vertical-align: middle;
-    `}
-  >
-    <svg:path
-      d={() => (expanded() ? 'M4 7L0 1h8z' : 'M7 4L1 8V0z')}
-      fill="currentColor"
-    />
-  </svg:svg>
-)
 
 const LeafView = ({ value }: { value: AtomLike<unknown> }) => {
   const full = atom(false, nextName('string'))
@@ -175,7 +257,10 @@ const LeafView = ({ value }: { value: AtomLike<unknown> }) => {
         return (
           <button
             type="button"
-            css={stringExpandCss}
+            css={`
+              ${buttonCss} margin-left: var(--admin-space-4);
+              text-decoration: underline;
+            `}
             on:click={() => full.set(true)}
           >
             Show truncated
@@ -208,163 +293,296 @@ const PreviewLine = ({
   </span>
 )
 
-const FieldView = ({
-  row,
-  hooks,
-}: {
-  row: InspectorFieldModel
+interface Tree {
   hooks: InspectorHooks
-}) => (
-  <div
-    data-inspector-key={row.fieldKey}
-    data-inspector-id={row.id}
-    css={fieldCss}
-  >
-    <span css={keyCss}>{() => row.label()}</span>
-    {() =>
-      row.actions().map((action) => (
-        <button
-          type="button"
-          aria-label={action.label}
-          title={action.label}
-          data-testid="inspector-atom-link"
-          css={atomLinkCss}
-          on:click={(event: MouseEvent) => {
-            event.stopPropagation()
-            action.onClick()
-          }}
-        >
-          <Icon name="timeline" />
-          <span css={visuallyHidden}>{action.label}</span>
-        </button>
-      ))
-    }
-    <span>{': '}</span>
-    <ValueView value={row.value} hooks={hooks} />
-  </div>
-)
+  remaining: number
+}
 
-const CollectionView = ({
-  value,
-  hooks,
-  defaultExpanded,
-}: {
+interface NodeProps {
+  tree: Tree
   value: AtomLike<unknown>
-  hooks: InspectorHooks
-  defaultExpanded: boolean
-}) => {
-  const open = atom(
-    defaultExpanded || hooks.initiallyExpanded?.(peek(value)) === true,
-    nextName('open'),
-  )
-  const shown = atom(INSPECTOR_PAGE_SIZE, nextName('shown'))
-  const truncated = atom(false, nextName('truncated'))
-  const fields = createInspectorFields(nextName('fields'))
-  const fieldViews = fields.rows.reatomMap(
-    (row) => <FieldView row={row} hooks={hooks} />,
-    nextName('rows'),
-  )
-  const bracket = (kind: 'open' | 'close') => {
-    const summary = collectionTagText(value(), hooks)
-    if (!summary) return ''
-    if (kind === 'close') return summary.arrayish ? ']' : '}'
-    return `${summary.tag}${summary.arrayish ? ' [' : ' {'}`
-  }
+  path: () => string
+  parents: AtomLike<unknown>[]
+  name?: string
+  row?: InspectorFieldModel
+  defaultExpanded?: boolean
+}
 
+const Tools = ({ value, path, tree }: NodeProps) => {
+  const status = atom('', nextName('status'))
+  const open = atom(false, nextName('tools'))
+  let trigger: HTMLButtonElement
+  const close = () => {
+    trigger.focus({ preventScroll: true })
+    open.set(false)
+  }
+  let request = 0
+  let timeout: ReturnType<typeof setTimeout>
+  const run = async (action: 'value' | 'path' | 'log') => {
+    close()
+    const id = ++request
+    clearTimeout(timeout)
+    let message = ''
+    try {
+      if (action === 'log') {
+        console.log(path(), value())
+        message = 'Logged'
+      } else {
+        const text =
+          action === 'path' ? path() : copyValueText(value(), tree.hooks)
+        await wrap(navigator.clipboard.writeText(text))
+        message = action === 'path' ? 'Path copied' : 'Copied'
+      }
+    } catch (error) {
+      message = error instanceof RangeError ? 'Too large' : 'Copy failed'
+    }
+    if (request !== id) return
+    status.set(message)
+    timeout = setTimeout(
+      wrap(() => status.set('')),
+      1600,
+    )
+  }
   return (
     <div
-      data-inspector-collection=""
-      css={`
-        display: inline;
-      `}
-      ref={() => {
-        const stop = effect(() => {
-          const expanded = open()
-          const limit = shown()
-          if (!expanded) {
-            fields.clear()
-            if (peek(truncated)) truncated.set(false)
-            return
-          }
-          const page = readFieldPage(value(), hooks, limit)
-          if (!page) {
-            fields.clear()
-            if (peek(truncated)) truncated.set(false)
-            return
-          }
-          fields.sync(page.entries)
-          if (peek(truncated) !== page.truncated) truncated.set(page.truncated)
-        }, nextName('sync'))
-        return () => stop.unsubscribe()
+      data-tools=""
+      on:keydown={(event) => {
+        if (event.key !== 'Escape' || !open()) return
+        event.stopPropagation()
+        event.preventDefault()
+        close()
+      }}
+      on:focusout={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null))
+          open.set(false)
+      }}
+      ref={() => () => {
+        request++
+        clearTimeout(timeout)
       }}
     >
       <button
         type="button"
-        data-testid="inspector-expand"
-        css={caretButtonCss}
-        aria-expanded={open}
-        on:click={(event: MouseEvent) => {
-          event.stopPropagation()
-          open.set((current) => !current)
+        css={buttonCss}
+        ref={(element) => {
+          trigger = element
+        }}
+        aria-label={() => `Actions for ${path()}`}
+        title={() => `Copy or log · ${path()}`}
+        aria-pressed={open}
+        on:click={() => {
+          ++request
+          status.set('')
+          trigger.focus({ preventScroll: true })
+          open.set(!open())
         }}
       >
-        <Caret expanded={open} />
-        {() => bracket('open')}
+        <Icon name="more" />
       </button>
-      {() => (open() ? null : <PreviewLine value={value} hooks={hooks} />)}
-      <div prop:hidden={() => !open()}>
-        <div>{fieldViews}</div>
+      {() =>
+        open() ? (
+          <div data-strip="" role="group" aria-label="Value actions">
+            {(
+              [
+                ['value', 'Copy value', 'copy'],
+                ['path', 'Copy path', 'route'],
+                ['log', 'Log to console', 'log'],
+              ] as const
+            ).map(([action, label, icon]) => (
+              <button
+                type="button"
+                css={buttonCss}
+                aria-label={() => `${label} for ${path()}`}
+                title={() => `${label} · ${path()}`}
+                on:pointerdown={(event) =>
+                  event.currentTarget.focus({ preventScroll: true })
+                }
+                on:click={() => void run(action)}
+              >
+                <Icon name={icon} />
+              </button>
+            ))}
+          </div>
+        ) : null
+      }
+      <span
+        role="status"
+        data-error={() =>
+          String(status() === 'Too large' || status() === 'Copy failed')
+        }
+      >
+        {status}
+      </span>
+    </div>
+  )
+}
+
+const Line = (props: NodeProps & { children: Element }) => {
+  const { row, name } = props
+  return (
+    <div data-line="">
+      {row ? (
+        <div data-links="">
+          {() =>
+            row.actions().map((action) => (
+              <button
+                type="button"
+                aria-label={action.label}
+                title={action.label}
+                data-testid="inspector-atom-link"
+                css={buttonCss}
+                on:click={(event: MouseEvent) => {
+                  event.stopPropagation()
+                  action.onClick()
+                }}
+              >
+                <Icon name="timeline" />
+              </button>
+            ))
+          }
+        </div>
+      ) : name ? (
+        <span data-label="">
+          <span title={name}>{`${name} =`}</span>
+        </span>
+      ) : null}
+      <div data-content="">
+        {row ? (
+          <div data-label="">
+            <span title={row.label}>{row.label}</span>
+            <span>:</span>
+          </div>
+        ) : null}
+        {props.children}
+      </div>
+      <Tools {...props} />
+    </div>
+  )
+}
+
+const CollectionView = (props: NodeProps) => {
+  const { value, tree, parents, path, defaultExpanded } = props
+  const { hooks } = tree
+  // Bound eager work even for recursively shared references in broad trees.
+  const auto =
+    parents.length < 10 &&
+    tree.remaining > 0 &&
+    hooks.initiallyExpanded?.(peek(value)) === true
+  if (auto) tree.remaining--
+  const open = atom(defaultExpanded || auto, nextName('open'))
+  const shown = atom(INSPECTOR_PAGE_SIZE, nextName('shown'))
+  const truncated = atom(false, nextName('truncated'))
+  const fields = createInspectorFields(nextName('fields'))
+  const ancestors = [...parents, value]
+  const fieldViews = fields.rows.reatomMap(
+    (row) => (
+      <ValueView
+        row={row}
+        value={row.value}
+        tree={tree}
+        parents={ancestors}
+        path={computed(
+          () =>
+            row.id.startsWith('map:') && value() instanceof Map
+              ? `${path()}.get(${row.fieldKey()})`
+              : fieldPath(path(), row.fieldKey(), row.tone),
+          nextName('path'),
+        )}
+      />
+    ),
+    nextName('rows'),
+  )
+  const hasChildren = () => open() && fields.rows().size > 0
+  const tag = computed(() => collectionTagText(value(), hooks), nextName('tag'))
+  const close = () => (tag()?.arrayish ? ']' : '}')
+  return (
+    <>
+      <Line {...props}>
+        <div data-summary="" data-inspector-collection="">
+          <button
+            type="button"
+            data-testid="inspector-expand"
+            css={buttonCss}
+            aria-expanded={open}
+            on:click={(event: MouseEvent) => {
+              event.stopPropagation()
+              open.set((current) => !current)
+            }}
+          >
+            <span data-arrow="">
+              {() => <Icon name={open() ? 'chevron-down' : 'chevron-right'} />}
+            </span>
+            <span data-tag="">{() => tag()?.tag}</span>
+            <span data-open="">{() => (tag()?.arrayish ? ' [' : ' {')}</span>
+          </button>
+          {() => (open() ? null : <PreviewLine value={value} hooks={hooks} />)}
+          {() => (hasChildren() ? null : <span data-close="">{close}</span>)}
+        </div>
+      </Line>
+      <div
+        data-branch=""
+        prop:hidden={() => !hasChildren()}
+        ref={() => {
+          const stop = effect(() => {
+            const page = open() ? readFieldPage(value(), hooks, shown()) : null
+            if (page) fields.sync(page.entries)
+            else fields.clear()
+            truncated.set(!!page?.truncated)
+          }, nextName('sync'))
+          return () => stop.unsubscribe()
+        }}
+      >
+        {fieldViews}
         {() =>
           truncated() ? (
             <button
               type="button"
-              css={moreCss}
-              on:click={(event: MouseEvent) => {
-                event.stopPropagation()
-                shown.set((count) => count + INSPECTOR_PAGE_SIZE)
-              }}
+              css={`
+                ${buttonCss} grid-column: 3 / -1;
+                justify-self: start;
+              `}
+              on:click={() => shown.set((count) => count + INSPECTOR_PAGE_SIZE)}
             >
               … more
             </button>
           ) : null
         }
       </div>
-      <span>{() => bracket('close')}</span>
+      {() => (hasChildren() ? <div data-end="">{close}</div> : null)}
+    </>
+  )
+}
+
+const ValueView = (props: NodeProps) => {
+  const { row, value, parents, tree } = props
+  const shape = computed(() => {
+    const item = value()
+    if (!isExpandableValue(item, tree.hooks)) return 'leaf'
+    return parents.some((parent) => parent() === item) ? 'cycle' : 'collection'
+  }, nextName('shape'))
+  return (
+    <div
+      data-inspector-value=""
+      data-inspector-key={row?.fieldKey}
+      data-inspector-id={row?.id}
+    >
+      {() =>
+        shape() === 'collection' ? (
+          <CollectionView {...props} />
+        ) : (
+          <Line {...props}>
+            {shape() === 'cycle' ? (
+              <span data-inspector-leaf="">[Circular]</span>
+            ) : (
+              <LeafView value={value} />
+            )}
+          </Line>
+        )
+      }
     </div>
   )
 }
 
-const ValueView = ({
-  value,
-  hooks,
-  defaultExpanded = false,
-}: {
-  value: AtomLike<unknown>
-  hooks: InspectorHooks
-  defaultExpanded?: boolean
-}) => {
-  const shape = computed(
-    () => (collectionTagText(value(), hooks) ? 'collection' : 'leaf'),
-    nextName('shape'),
-  )
-
-  return (
-    <span data-inspector-value="">
-      {() => (shape() === 'leaf' ? <LeafView value={value} /> : null)}
-      {() =>
-        shape() === 'collection' ? (
-          <CollectionView
-            value={value}
-            hooks={hooks}
-            defaultExpanded={defaultExpanded}
-          />
-        ) : null
-      }
-    </span>
-  )
-}
-
-/** Expandable value tree in the Observable inspector style. */
 export const Inspector = ({
   value,
   hooks = {},
@@ -372,7 +590,13 @@ export const Inspector = ({
   name,
 }: InspectorProps) => (
   <div data-reatom-name="Inspector" css={inspectorCss}>
-    {name ? <span css={keyCss}>{`${name} = `}</span> : null}
-    <ValueView value={value} hooks={hooks} defaultExpanded={defaultExpanded} />
+    <ValueView
+      value={value}
+      tree={{ hooks, remaining: 32 }}
+      parents={[]}
+      path={() => '$'}
+      defaultExpanded={defaultExpanded}
+      name={name}
+    />
   </div>
 )

@@ -267,7 +267,7 @@ export function collectionTagText(
 
 export interface InspectorFieldModel extends Rec {
   id: string
-  fieldKey: string
+  fieldKey: Atom<string>
   label: Atom<string>
   value: Atom<unknown>
   actions: Atom<readonly InspectorAction[]>
@@ -283,7 +283,7 @@ export function createInspectorFields(name: string) {
         const id = entry.id ?? entry.key
         return {
           id,
-          fieldKey: entry.key,
+          fieldKey: atom(entry.key, `${name}.${slot(id)}.key`),
           label: atom(entry.label ?? entry.key, `${name}.${slot(id)}.label`),
           value: atom(entry.value, `${name}.${slot(id)}.value`),
           actions: atom<readonly InspectorAction[]>(
@@ -313,6 +313,8 @@ export function createInspectorFields(name: string) {
         byId.set(id, rows.create({ ...entry, id, label, actions }))
         continue
       }
+      if (peek(existing.fieldKey) !== entry.key)
+        existing.fieldKey.set(entry.key)
       if (peek(existing.label) !== label) existing.label.set(label)
       if (!Object.is(peek(existing.value), entry.value)) {
         existing.value.set(entry.value)
@@ -372,15 +374,14 @@ function collectionSummary(
   const object = value
   const custom = hooks.entries?.(object)
   if (custom) {
-    const entries = custom.map((entry) => normalizeEntry(entry, hooks, false))
     return {
       tag: 'Object',
       arrayish: false,
       fields: function* () {
-        yield* entries
+        for (const entry of custom) yield normalizeEntry(entry, hooks, false)
       },
       preview: function* () {
-        for (const entry of entries) {
+        for (const entry of custom) {
           yield {
             kind: 'field',
             label: entry.label ?? entry.key,
@@ -485,12 +486,28 @@ function* previewSet(set: Set<unknown>): Generator<PreviewItem> {
   }
 }
 
+// Dense arrays normally stop after one page. Skip long sparse tails without
+// visiting every missing slot, including arrays with a very large last index.
+function* arrayIndices(list: ArrayLike<unknown> & object): Generator<number> {
+  let holes = 0
+  for (let index = 0; index < list.length; index++) {
+    if (index in list) {
+      yield index
+      holes = 0
+    } else if (++holes === 128 && list.length - index > 10000) {
+      for (const key of ownKeys(list)) {
+        if (isIndexKey(key) && +key > index) yield +key
+      }
+      return
+    }
+  }
+}
+
 function* walkArray(
   list: ArrayLike<unknown> & object,
   hooks: InspectorHooks,
 ): Generator<InspectorEntry> {
-  for (let index = 0; index < list.length; index += 1) {
-    if (!(index in list)) continue
+  for (const index of arrayIndices(list)) {
     const label = String(index)
     yield normalizeEntry(
       {
@@ -511,19 +528,13 @@ function* previewArray(
   list: ArrayLike<unknown> & object,
   hooks: InspectorHooks,
 ): Generator<PreviewItem> {
-  let holes = 0
-  for (let index = 0; index < list.length; index += 1) {
-    if (!(index in list)) {
-      holes += 1
-      continue
-    }
-    if (holes > 0) {
-      yield { kind: 'empty', count: holes }
-      holes = 0
-    }
+  let next = 0
+  for (const index of arrayIndices(list)) {
+    if (index > next) yield { kind: 'empty', count: index - next }
     yield { kind: 'value', value: readProperty(list, index) }
+    next = index + 1
   }
-  if (holes > 0) yield { kind: 'empty', count: holes }
+  if (next < list.length) yield { kind: 'empty', count: list.length - next }
   for (const key of ownKeys(list)) {
     if (isIndexKey(key)) continue
     yield {
@@ -688,15 +699,13 @@ function isArrayish(value: object): value is ArrayLike<unknown> & object {
 }
 
 function isIndexKey(key: string): boolean {
-  return key === `${(key as unknown as number) | 0}`
+  return String(+key >>> 0) === key && +key < 0xffffffff
 }
 
-function ownKeys(object: object): string[] {
-  const keys: string[] = []
+function* ownKeys(object: object): Generator<string> {
   for (const key in object) {
-    if (Object.prototype.hasOwnProperty.call(object, key)) keys.push(key)
+    if (Object.prototype.hasOwnProperty.call(object, key)) yield key
   }
-  return keys
 }
 
 function readProperty(object: object, key: PropertyKey): unknown {
@@ -729,19 +738,21 @@ function safeSize(collection: Map<unknown, unknown> | Set<unknown>): number {
   }
 }
 
-function safeEntries(map: Map<unknown, unknown>): Array<[unknown, unknown]> {
+function* safeEntries(
+  map: Map<unknown, unknown>,
+): Generator<[unknown, unknown]> {
   try {
-    return [...map]
+    yield* map
   } catch {
-    return []
+    return
   }
 }
 
-function safeValues(set: Set<unknown>): unknown[] {
+function* safeValues(set: Set<unknown>): Generator<unknown> {
   try {
-    return [...set]
+    yield* set
   } catch {
-    return []
+    return
   }
 }
 
@@ -799,4 +810,69 @@ function sameActions(
 
 function slot(id: string): string {
   return id.replace(/[^\w.-]+/g, '_')
+}
+
+export function fieldPath(parent: string, key: string, tone: InspectorKeyTone) {
+  if (tone === 'index') return `${parent}[${key}]`
+  return /^[a-zA-Z_$][\w$]*$/.test(key)
+    ? `${parent}.${key}`
+    : `${parent}[${JSON.stringify(key)}]`
+}
+
+/** Copy full values on demand, including fields outside the mounted page. */
+export function copyValueText(
+  value: unknown,
+  hooks: InspectorHooks = {},
+): string {
+  if (typeof value === 'string') return value
+  if (!isExpandableValue(value, hooks)) return formatLeaf(value, 'full').text
+
+  const ancestors = new Set<object>()
+  let remaining = 250000
+  function snapshot(item: unknown): unknown {
+    if (--remaining < 0 || ancestors.size > 200)
+      throw new RangeError('Value too large')
+    if (item === null || typeof item === 'string' || typeof item === 'boolean')
+      return item
+    if (typeof item === 'number' && Number.isFinite(item)) return item
+    if (typeof item === 'bigint') return item.toString()
+    if (!isExpandableValue(item, hooks)) return formatLeaf(item, 'full').text
+    if (ancestors.has(item)) return '[Circular]'
+    ancestors.add(item)
+    const custom = hooks.entries?.(item)
+    let result: unknown
+    if (custom) {
+      if (custom.length > remaining) throw new RangeError('Value too large')
+      result = Object.fromEntries(
+        Array.from(custom, ({ key, value }) => [key, snapshot(value)]),
+      )
+    } else if (item instanceof Map) {
+      result = Array.from(item, ([key, value]) => [
+        snapshot(key),
+        snapshot(value),
+      ])
+    } else if (item instanceof Set) {
+      result = Array.from(item, snapshot)
+    } else if (isArrayish(item)) {
+      if (item.length > remaining) throw new RangeError('Value too large')
+      // Grow as we visit slots, so nested arrays cannot reserve the same
+      // remaining budget repeatedly. A hole still emits a JSON null.
+      const slots: unknown[] = []
+      const length = item.length
+      for (let index = 0; index < length; index++) {
+        slots.push(snapshot(index in item ? readProperty(item, index) : null))
+      }
+      result = slots
+    } else {
+      result = Object.fromEntries(
+        Array.from(walkObject(item, {}), ({ key, value }) => [
+          key,
+          snapshot(value),
+        ]),
+      )
+    }
+    ancestors.delete(item)
+    return result
+  }
+  return JSON.stringify(snapshot(value), null, 2)
 }

@@ -27,10 +27,9 @@ async function connectRemote(canvas: HTMLElement) {
     expect(canvas.querySelector('[data-admin-host]')).toBeInstanceOf(
       HTMLElement,
     )
-    expect(
-      adminUi().getByRole('button', { name: 'Remote ClickHouse source' }),
-    ).toBeTruthy()
+    expect(adminUi().getByRole('button', { name: 'Session' })).toBeTruthy()
   })
+  await userEvent.click(adminUi().getByRole('button', { name: 'Session' }))
   await userEvent.click(
     adminUi().getByRole('button', { name: 'Remote ClickHouse source' }),
   )
@@ -52,6 +51,7 @@ export const RemoteThenClear: Story = {
         /tree#12\.toggle|cart\.total|devtools\.ping/,
       )
     })
+    await userEvent.click(adminUi().getByRole('button', { name: 'Session' }))
     await userEvent.click(adminUi().getByRole('button', { name: 'Clear' }))
     await waitFor(() => {
       expect(getAdminRoot().textContent ?? '').not.toContain('tree.checked')

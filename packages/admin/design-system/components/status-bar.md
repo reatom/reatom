@@ -1,5 +1,5 @@
 ---
-sourcesHash: ecf188c2c382c1e8a28a56113a634df81604692061b1dab8610089801abef005
+sourcesHash: 7995e3a20fca7427bbe371a1c1970c80fe0a9651af46af35543d36284ffe29bf
 id: status-bar
 description: >-
   Pin one line of session status to the bottom of the shell. StatusDot adds

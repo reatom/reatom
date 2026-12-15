@@ -14,13 +14,14 @@ import {
   EmptyState,
   Toolbar,
   ToolbarGroup,
-  ToolbarSeparator,
+  ToolbarSpacer,
   focusVisible,
   scrollable,
   tokens,
   truncate,
   type,
 } from '../design-system'
+import { TimelineModes, FollowLive, TimeControls } from './TimelineControls'
 import { CausalContinuations } from './CausalContinuations'
 import { formatAxisOffset } from './GanttChart'
 import { EqualStateWarning } from './EqualStateWarning'
@@ -711,149 +712,101 @@ export function CausalTimeline({ admin }: { admin: OtlpAdmin }) {
       aria-label="Causal timeline"
       css="display: flex; flex-direction: column; height: 100%; min-height: 0; min-width: 0;"
     >
-      <div
-        css={`
-          ${scrollable} overflow-y: hidden;
-          flex: none;
-        `}
-      >
-        <div css="width: max-content; min-width: 100%;">
-          <Toolbar>
-            <ToolbarGroup>
-              <Button
-                label="Causal"
-                variant="ghost"
-                pressed={true}
-                onClick={() => {}}
-              >
-                Causal
-              </Button>
-              <Button
-                label="Waterfall"
-                onClick={() => {
-                  admin.causalEnabled.setFalse()
-                  admin.gantt.mode.set('waterfall')
-                }}
-              >
-                Waterfall
-              </Button>
-              <Button
-                label="Log"
-                onClick={() => {
-                  admin.causalEnabled.setFalse()
-                  admin.gantt.mode.set('log')
-                }}
-              >
-                Log
-              </Button>
-              <Button label="Paths" onClick={() => admin.openPaths()}>
-                Paths
-              </Button>
-            </ToolbarGroup>
-            <ToolbarSeparator />
-            <ToolbarGroup>
-              <>
-                {SECTIONS.map((key) => (
-                  <span
-                    ref={(element) => {
-                      const button = element.querySelector('button')
-                      if (button) toggleRefs.set(key, button)
+      <div css="flex:none;">
+        <Toolbar>
+          <TimelineModes admin={admin} width={viewportWidth} />
+          <ToolbarSpacer />
+          <ToolbarGroup>
+            <>
+              {SECTIONS.map((key) => (
+                <span
+                  ref={(element) => {
+                    const button = element.querySelector('button')
+                    if (button) toggleRefs.set(key, button)
+                  }}
+                >
+                  <Button
+                    label={`${LABELS[key]} section`}
+                    variant="ghost"
+                    pressed={model.sections[key]}
+                    disabled={() => only(key)}
+                    title={() =>
+                      only(key)
+                        ? 'Keep at least one section visible'
+                        : `Show or hide ${LABELS[key]}`
+                    }
+                    onClick={() => {
+                      if (drag?.section === key) cancelDrag()
+                      const focused = scroller?.getRootNode() as
+                        ShadowRoot | Document | undefined
+                      if (
+                        focused?.activeElement &&
+                        scroller?.contains(focused.activeElement)
+                      )
+                        toggleRefs.get(key)?.focus()
+                      model.toggleSection(key)
                     }}
                   >
-                    <Button
-                      label={`${LABELS[key]} section`}
-                      variant="ghost"
-                      pressed={model.sections[key]}
-                      disabled={() => only(key)}
-                      title={() =>
-                        only(key)
-                          ? 'Keep at least one section visible'
-                          : `Show or hide ${LABELS[key]}`
-                      }
-                      onClick={() => {
-                        if (drag?.section === key) cancelDrag()
-                        const focused = scroller?.getRootNode() as
-                          ShadowRoot | Document | undefined
-                        if (
-                          focused?.activeElement &&
-                          scroller?.contains(focused.activeElement)
-                        )
-                          toggleRefs.get(key)?.focus()
-                        model.toggleSection(key)
-                      }}
-                    >
-                      {LABELS[key]}
-                    </Button>
-                  </span>
-                ))}
-              </>
-              <Button
-                label="Expand graph column"
-                disabled={() =>
-                  !model.sections.graph() || model.widths.graph() >= 116
-                }
-                title="Restore room for four readable tracks"
-                onClick={() => resizeSection('graph', 116)}
-              >
-                Widen graph
-              </Button>
-            </ToolbarGroup>
-            <ToolbarSeparator />
-            <ToolbarGroup>
-              <Button
-                label="Fit time"
-                onClick={() => model.timeWindow.set(null)}
-              >
-                Fit
-              </Button>
-              <Button
-                label="Zoom in"
-                disabled={() => !model.visibleTime()}
-                onClick={() => model.zoom(1.5)}
-              >
-                +
-              </Button>
-              <Button
-                label="Zoom out"
-                disabled={() => !model.visibleTime()}
-                onClick={() => model.zoom(1 / 1.5)}
-              >
-                −
-              </Button>
-              <Button
-                label="Pan earlier"
-                disabled={() => !model.visibleTime()}
-                onClick={() => {
-                  const time = model.visibleTime()!
-                  model.pan(-(time.end - time.start) / 4)
-                }}
-              >
-                ←
-              </Button>
-              <Button
-                label="Pan later"
-                disabled={() => !model.visibleTime()}
-                onClick={() => {
-                  const time = model.visibleTime()!
-                  model.pan((time.end - time.start) / 4)
-                }}
-              >
-                →
-              </Button>
-              <Button
-                label="Follow live"
-                disabled={admin.providerActive}
-                variant="ghost"
-                pressed={admin.followLive}
-                onClick={() => admin.followLive.toggle()}
-              >
-                {() =>
-                  model.unseen() ? `${model.unseen()} new · Follow` : 'Follow'
-                }
-              </Button>
-            </ToolbarGroup>
-          </Toolbar>
-        </div>
+                    {LABELS[key]}
+                  </Button>
+                </span>
+              ))}
+            </>
+            <>
+              {() =>
+                model.sections.graph() && model.widths.graph() < 116 ? (
+                  <Button
+                    label="Expand graph column"
+                    title="Restore room for four readable tracks"
+                    onClick={() => resizeSection('graph', 116)}
+                  >
+                    Widen
+                  </Button>
+                ) : null
+              }
+            </>
+          </ToolbarGroup>
+          <>
+            {() =>
+              model.sections.time() ? (
+                <TimeControls
+                  fit={() => model.timeWindow.set(null)}
+                  zoom={(factor) => model.zoom(factor)}
+                  disabled={() => !model.visibleTime()}
+                />
+              ) : null
+            }
+          </>
+          <>
+            {() =>
+              model.sections.time() && model.timeWindow() ? (
+                <ToolbarGroup>
+                  <Button
+                    label="Pan earlier"
+                    disabled={() => !model.visibleTime()}
+                    onClick={() => {
+                      const time = model.visibleTime()!
+                      model.pan(-(time.end - time.start) / 4)
+                    }}
+                  >
+                    ←
+                  </Button>
+                  <Button
+                    label="Pan later"
+                    disabled={() => !model.visibleTime()}
+                    onClick={() => {
+                      const time = model.visibleTime()!
+                      model.pan((time.end - time.start) / 4)
+                    }}
+                  >
+                    →
+                  </Button>
+                </ToolbarGroup>
+              ) : null
+            }
+          </>
+          <FollowLive admin={admin} />
+        </Toolbar>
       </div>
       <CausalContinuations admin={admin} />
       {() =>

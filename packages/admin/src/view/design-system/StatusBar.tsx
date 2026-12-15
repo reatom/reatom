@@ -30,7 +30,12 @@ export const StatusDot = ({
   tone,
   label,
 }: {
-  tone: 'success' | 'warning' | 'error' | 'info' | (() => 'success' | 'warning' | 'error' | 'info')
+  tone:
+    | 'success'
+    | 'warning'
+    | 'error'
+    | 'info'
+    | (() => 'success' | 'warning' | 'error' | 'info')
   label: string | (() => string)
 }) => {
   const resolveTone = () => (typeof tone === 'function' ? tone() : tone)
@@ -44,11 +49,12 @@ export const StatusDot = ({
 
   return (
     <span
+      css:statusColor={color}
       css={`
         display: inline-flex;
         align-items: center;
         gap: var(--admin-space-6);
-        color: ${color};
+        color: var(--statusColor);
       `}
     >
       <span
@@ -57,7 +63,7 @@ export const StatusDot = ({
           width: 6px;
           height: 6px;
           border-radius: 999px;
-          background: ${color};
+          background: currentColor;
         `}
       />
       {label}

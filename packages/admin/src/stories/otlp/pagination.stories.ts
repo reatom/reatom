@@ -124,10 +124,10 @@ export const BrowseAroundPage128: Story = {
     ADMIN_FRAME.run(() => admin.selectRecord(selected))
     const identity = selected
     // Scroll geometry is the browser boundary; demand comes from the real view.
-    grid.scrollTop = 30 * 26
+    grid.scrollTop = 30 * 36
     await waitFor(() =>
       expect(ADMIN_FRAME.run(() => admin.causal.virtual.scrollOffset())).toBe(
-        30 * 26,
+        30 * 36,
       ),
     )
     grid.scrollTop = 0
@@ -147,7 +147,7 @@ export const BrowseAroundPage128: Story = {
         ),
       ).toBe(true),
     )
-    await waitFor(() => expect(grid.scrollTop).toBe(100 * 26))
+    await waitFor(() => expect(grid.scrollTop).toBe(100 * 36))
     expect(ADMIN_FRAME.run(() => admin.store.byId(identity.id))).toBe(identity)
     expect(ADMIN_FRAME.run(() => admin.selectedRecord())).toBe(identity)
     grid.scrollTop = grid.scrollHeight

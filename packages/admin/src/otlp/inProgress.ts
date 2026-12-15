@@ -32,13 +32,8 @@ export function inProgressRecord(log: AdminRecord, start: number): AdminRecord {
 export function syncInProgressRecords(
   visible: readonly AdminRecord[],
   previous: readonly AdminRecord[],
-  alsoLanded: ReadonlySet<string> = new Set(),
+  landed: ReadonlyMap<string, AdminRecord>,
 ): AdminRecord[] {
-  const landed = new Set(alsoLanded)
-  for (const record of visible) {
-    if (record.kind === 'span') landed.add(adminRecordSpanKey(record))
-  }
-
   const previousByKey = new Map<string, AdminRecord>()
   for (const record of previous) {
     previousByKey.set(adminRecordSpanKey(record), record)
