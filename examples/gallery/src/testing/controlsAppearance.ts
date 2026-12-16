@@ -1,4 +1,4 @@
-import { button, role, type StoryContext } from 'kahraman'
+import { button, role, type StoryContext, text } from 'kahraman'
 import { expect } from 'storybook/test'
 
 import {
@@ -10,11 +10,24 @@ import { createGalleryActor } from './actor'
 const settings = role('dialog', 'Settings')
 const gap = (name: string) => button(name).within(settings)
 const toggle = button('Toggle theme')
+const cacheLimit = role('slider', 'Thumbnail cache').within(settings)
 
 export function createAppearanceActor(context: StoryContext) {
   return createGalleryActor(context).extend((I) => ({
     async seeSettings() {
       await I.see(role('heading', 'Settings').within(settings.wait()))
+    },
+    async seeThumbnailCacheLimit(mb: number) {
+      const slider = await I.see(cacheLimit)
+      slider.scrollIntoView({ block: 'center' })
+      await expect(slider).toHaveValue(String(mb))
+      await I.see(text(`${mb} MB`).within(settings))
+    },
+    async increaseThumbnailCacheLimit() {
+      const { userEvent } = await import('vitest/browser')
+      const slider = await I.see(cacheLimit)
+      slider.focus()
+      await userEvent.keyboard('{ArrowRight}')
     },
     async seeGridGap(name: string) {
       await I.seeAttribute(gap(name), 'aria-pressed', 'true')

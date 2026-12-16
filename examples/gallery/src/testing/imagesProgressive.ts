@@ -67,6 +67,20 @@ export function createProgressiveActor(context: StoryContext) {
       await expect(height).toBeGreaterThan(region.clientHeight)
       region.scrollTop = height
     },
+    async scrollToMiddle(file: string) {
+      const region = await I.see(photos)
+      region.scrollTop = region.scrollHeight / 2
+      await I.see(button(`Open ${file}`).wait())
+    },
+    async seeMountedCard(file: string) {
+      await I.see(button(`Open ${file}`).wait())
+    },
+    async scrollBackToTop(file: string) {
+      const region = await I.see(photos)
+      await I.dontSee(button(`Open ${file}`))
+      region.scrollTop = 0
+      await I.see(button(`Open ${file}`).wait())
+    },
     async seeSameScrollHeight() {
       const region = await I.see(photos)
       await expect(region.scrollHeight).toBe(height)

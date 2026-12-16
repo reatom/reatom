@@ -1,4 +1,12 @@
-import { clearStack, computed, context, peek, wrap } from '@reatom/core'
+import {
+  clearStack,
+  computed,
+  context,
+  createMemStorage,
+  peek,
+  withLocalStorage,
+  wrap,
+} from '@reatom/core'
 import { expect, test, vi } from 'vitest'
 
 import { createMockDirHandle } from '../__fixtures__/fixtureLoader'
@@ -12,6 +20,7 @@ import { openFolder, resetOpenedFolder } from './folderOpen'
 import { sortField } from './filters'
 import { activeGalleryScope } from './galleryScope'
 import { reatomGalleryImage } from './image'
+import { thumbnailCacheMB } from './preferences'
 import { bindBackgroundPreviewLoader } from './previewLoad'
 import {
   acquireThumbnailSlot,
@@ -209,7 +218,7 @@ test('visible thumbnails load in grid order as soon as the models exist, without
   }
 })
 
-test('a large folder yields between previews and evicts distant media on scroll', async () => {
+test('a large folder releases distant media but reuses thumbnails on scroll back', async () => {
   clearStack()
   vi.useFakeTimers()
   vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) =>
@@ -224,18 +233,21 @@ test('a large folder yields between previews and evicts distant media on scroll'
   })
   const load = vi
     .spyOn(imageEngine, 'loadThumbnailWithMeta')
-    .mockResolvedValue({
-      url: 'blob:large-folder',
+    .mockImplementation(async (file) => ({
+      url: `blob:${(file as File).name}`,
       width: 192,
       height: 128,
       source: 'generated',
-    })
+    }))
   const revoke = vi
     .spyOn(imageEngine, 'revokeThumbnail')
     .mockImplementation(() => {})
   const create = vi.spyOn(media, 'reatomImage')
   try {
     await context.start(async () => {
+      withLocalStorage.storageAtom.set(
+        createMemStorage({ name: 'largeFolder' }),
+      )
       loadGalleryState({
         tree: {
           ...mockFolderTree,
@@ -263,6 +275,8 @@ test('a large folder yields between previews and evicts distant media on scroll'
         expect(load).toHaveBeenCalledTimes(74)
         expect(create).toHaveBeenCalledTimes(74)
         const oldQuery = first.thumbnail
+        const preview = first.thumbnailArtifact()
+        const read = vi.spyOn(first.source.fileHandle, 'getFile')
         range.set({ start: 1200, end: 1210 })
         await wrap(vi.advanceTimersByTimeAsync(5000))
         expect(load).toHaveBeenCalledTimes(74 + 10 + 64 * 2)
@@ -275,13 +289,28 @@ test('a large folder yields between previews and evicts distant media on scroll'
             (index) => currentImages()[index]!.source.name,
           ),
         )
-        expect(revoke).toHaveBeenCalled()
+        expect(revoke).not.toHaveBeenCalled()
         range.set({ start: 0, end: 10 })
         await wrap(vi.advanceTimersByTimeAsync(80))
         expect(currentImages()[0]).toBe(first)
         expect(first.selected()).toBe(true)
         expect(first.thumbnail).not.toBe(oldQuery)
-        expect(first.thumbnailLongEdge()).toBeGreaterThan(0)
+        expect(first.display.thumbnail()).toBe(preview)
+        // The grid reads orientation synchronously when the <img> reconnects.
+        expect(first.thumbnailMeta.data()?.format).toBe('jpeg')
+        expect(first.display.isRawPipeline()).toBe(false)
+        expect(first.display.sizeLabel()).toBe('1.0 KB')
+        first.previewLoadPriority.set('high')
+        await wrap(first.thumbnail())
+        await wrap(first.thumbnailMeta())
+        expect(read).not.toHaveBeenCalled()
+        expect(load).toHaveBeenCalledTimes(74 + 10 + 64 * 2)
+
+        // Lowering the limit evicts the distant range without another scroll.
+        thumbnailCacheMB.set(0)
+        await wrap(vi.advanceTimersByTimeAsync(0))
+        expect(revoke).toHaveBeenCalledTimes(10 + 64 * 2)
+        expect(first.display.thumbnail()).toBe(preview)
         stop()
         const calls = load.mock.calls.length
         await wrap(vi.advanceTimersByTimeAsync(1000))
@@ -290,6 +319,11 @@ test('a large folder yields between previews and evicts distant media on scroll'
         stop()
         resetGallerySession()
       }
+      await wrap(vi.advanceTimersByTimeAsync(0))
+      expect(revoke).toHaveBeenCalledTimes(74 + 10 + 64 * 2)
+      expect(new Set(revoke.mock.calls.map(([item]) => item.url)).size).toBe(
+        load.mock.calls.length,
+      )
     })
   } finally {
     vi.useRealTimers()

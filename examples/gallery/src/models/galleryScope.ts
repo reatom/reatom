@@ -13,6 +13,8 @@ import type { GalleryImageModel } from './contracts'
 import { imageFilterCount, sortField, sortOrder } from './filters'
 import { isGalleryImageModel, reatomGalleryImage } from './image'
 import { reatomImageAggregate } from './imageAggregate'
+import { thumbnailCacheMB } from './preferences'
+import { createThumbnailCache } from './thumbnailCache'
 import { maxParallelThumbnails } from './thumbnailConcurrency'
 
 export type GalleryFolderModel = {
@@ -89,6 +91,10 @@ export function reatomGalleryFolderScope(
 ) {
   const source = atom<FolderNode | null>(null, `galleryScope.${key}.source`)
   const models = new Map<string, GalleryImageModel>()
+  const previews = createThumbnailCache()
+  const stopCacheLimit = thumbnailCacheMB.subscribe((mb) =>
+    previews.setBudget(mb * 1024 ** 2),
+  )
   const resident = new Set<GalleryImageModel>()
   const trimCache = action((keep: Set<GalleryImageModel>) => {
     for (const image of resident) {
@@ -110,7 +116,7 @@ export function reatomGalleryFolderScope(
       if (!model) {
         model = isGalleryImageModel(file)
           ? file
-          : reatomGalleryImage(file, (image) => resident.add(image))
+          : reatomGalleryImage(file, (image) => resident.add(image), previews)
         models.set(file.id, model)
       }
       return model
@@ -201,6 +207,8 @@ export function reatomGalleryFolderScope(
     disposed = true
     deactivate()
     for (const image of models.values()) image.dispose()
+    stopCacheLimit()
+    previews.clear()
     resident.clear()
     models.clear()
     folders.clear()

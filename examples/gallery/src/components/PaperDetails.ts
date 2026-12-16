@@ -39,7 +39,7 @@ export const paperDetailsCss = `
     }
     main { background: var(--bg-primary); padding: 24px; }
     #gallery-folder-sidebar {
-      padding: 24px 16px;
+      padding: 16px 8px;
       background: var(--panel-bg);
       border-right: 1px solid var(--border);
       box-shadow: none;
@@ -48,7 +48,7 @@ export const paperDetailsCss = `
       content: 'Your folders';
       display: block;
       width: fit-content;
-      margin: 0 10px 12px;
+      margin: 0 8px 8px;
       padding: 0;
       border: 0;
       color: var(--text-muted);
@@ -58,10 +58,10 @@ export const paperDetailsCss = `
       text-transform: uppercase;
     }
     #gallery-folder-sidebar [role='treeitem'] {
-      min-height: 36px;
-      padding: 8px 10px;
+      min-height: 32px;
+      padding: 6px 8px;
       border-radius: var(--radius-sm);
-      gap: 8px;
+      gap: 4px;
       font-weight: 500;
     }
     #gallery-folder-sidebar [role='treeitem'][aria-selected='true'] {
@@ -70,12 +70,9 @@ export const paperDetailsCss = `
       box-shadow: inset 3px 0 var(--paper-blush);
       font-weight: 600;
     }
-    #gallery-folder-divider { margin: 6px 10px 8px; }
-    #gallery-folder-sidebar [role='treeitem'] > span:empty { display: none; }
-    #gallery-folder-sidebar [role='treeitem'] > span:nth-child(3) {
-      white-space: normal;
-      overflow-wrap: anywhere;
-      line-height: 1.5;
+    #gallery-folder-divider { margin: 4px 8px 6px; }
+    #gallery-folder-sidebar [role='treeitem'] > span:has(> svg) {
+      display: inline-flex;
     }
     #gallery-folder-sidebar [role='treeitem'] > span:last-child { font-variant-numeric: tabular-nums; }
     [data-gap] {

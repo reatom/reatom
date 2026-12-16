@@ -32,6 +32,39 @@ export const WithNestedFolders: StoryObj = {
   },
 }
 
+export const NestedFilmFolders: StoryObj = {
+  name: 'Nested film folders keep even indents and single-line names',
+  render: () => {
+    const roll = {
+      ...mockEmptyFolder,
+      name: '20250122 CyberPunk800T',
+      path: '2025/20250122 CyberPunk800T',
+      imageCount: 36,
+    }
+    const year = {
+      ...mockEmptyFolder,
+      name: '2025',
+      path: '2025',
+      children: [roll],
+      imageCount: 2524,
+    }
+    return renderTree({
+      ...mockEmptyFolder,
+      name: 'film',
+      children: [year],
+      imageCount: 6896,
+    })
+  },
+  play: async (context) => {
+    const I = createFolderActor(context)
+    await I.seeEvenFolderRows(
+      'film, 6896 images',
+      '2025, 2524 images',
+      '20250122 CyberPunk800T, 36 images',
+    )
+  },
+}
+
 export const SingleFolder: StoryObj = {
   name: 'An empty folder still appears in the tree',
   render: () => renderTree(mockEmptyFolder),

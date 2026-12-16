@@ -166,6 +166,8 @@ export {
   showImageNames,
   themeMode,
   themePack,
+  thumbnailCacheLimits,
+  thumbnailCacheMB,
   toggleResolvedThemeMode,
 } from './preferences'
 export {

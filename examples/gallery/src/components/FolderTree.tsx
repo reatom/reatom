@@ -140,6 +140,9 @@ const FolderTreeNode = ({
     depth === 0 ||
       (depth < 2 && (node.loaded !== false || node.children.length > 0)),
   )
+  // Each nested group already inherits its ancestors' indentation. Leave room
+  // for names and counts even when a directory is many levels deep.
+  const indent = depth > 0 && depth <= 5 ? 12 : 0
   const hasChildren = node.children.length > 0 || node.childrenLoaded === false
   const children = reatomLinkedList(
     node.children
@@ -158,7 +161,7 @@ const FolderTreeNode = ({
       role="group"
       aria-label={node.name}
       css={`
-        padding-left: ${depth * 12}px;
+        padding-left: ${indent}px;
       `}
     >
       <div
@@ -211,6 +214,7 @@ const FolderTreeNode = ({
           <FolderIcon />
         </span>
         <span
+          title={node.name}
           css={`
             overflow: hidden;
             text-overflow: ellipsis;

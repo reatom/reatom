@@ -1,5 +1,6 @@
 import {
   action,
+  atom,
   computed,
   reatomBoolean,
   reatomEnum,
@@ -123,3 +124,25 @@ export const glassBackgroundAnimation = reatomBoolean(
   false,
   'glassBackgroundAnimation',
 ).extend(withLocalStorage('gallery.glassBackgroundAnimation'))
+
+export const thumbnailCacheLimits = {
+  default: 200,
+  max: 1000,
+  step: 10,
+} as const
+
+export const thumbnailCacheMB = atom<number>(
+  thumbnailCacheLimits.default,
+  'thumbnailCacheMB',
+).extend(
+  withLocalStorage({
+    key: 'gallery.thumbnailCacheMB',
+    fromSnapshot: (value) =>
+      typeof value === 'number' &&
+      value >= 0 &&
+      value <= thumbnailCacheLimits.max &&
+      value % thumbnailCacheLimits.step === 0
+        ? value
+        : thumbnailCacheLimits.default,
+  }),
+)

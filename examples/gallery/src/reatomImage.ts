@@ -54,7 +54,16 @@ export type DisplayTargetSize = {
   zoom: number
 }
 
+export type CachedThumbnail = {
+  artifact: ThumbnailResult
+  longEdge: number
+  ignoreOrientation: boolean
+  meta: ImageMeta | null
+  fileInfo: ImageFileInfo
+}
+
 export type ReatomImageOptions = {
+  initialThumbnail?: CachedThumbnail
   thumbnailOptions?: ThumbnailOptions
   filename?: string
   initialFileInfo?: ImageFileInfo
@@ -247,16 +256,22 @@ export function reatomImage(
     return await wrap(source.getFile())
   }, `${name}.file`).extend(withAsyncData())
 
+  const cached = options?.initialThumbnail
+  let thumbnailFileInfo = cached?.fileInfo
   const fileInfo = computed(async () => {
     using producer = trackProducer('fileInfo')
+    if (cached) return cached.fileInfo
     const blob = await wrap(file())
     return getBlobFileInfo(blob, options?.filename ?? name)
   }, `${name}.fileInfo`).extend(
-    withAsyncData({ initState: options?.initialFileInfo ?? null }),
+    withAsyncData({
+      initState: cached?.fileInfo ?? options?.initialFileInfo ?? null,
+    }),
   )
 
   const thumbnailMeta = computed(async () => {
     using producer = trackProducer('thumbnailMeta')
+    if (cached) return cached.meta
     const blob = await wrap(file())
     return await wrap(
       parseImagePreviewMeta(blob, {
@@ -264,7 +279,7 @@ export function reatomImage(
         signal: abortVar.require().signal,
       }),
     )
-  }, `${name}.thumbnailMeta`).extend(withAsyncData())
+  }, `${name}.thumbnailMeta`).extend(withAsyncData({ initState: cached?.meta }))
 
   const meta = computed(async () => {
     using producer = trackProducer('meta')
@@ -277,13 +292,16 @@ export function reatomImage(
     )
   }, `${name}.meta`).extend(withAsyncData())
 
-  const thumbnailLongEdge = atom(0, `${name}.thumbnail.longEdge`)
+  const thumbnailLongEdge = atom(
+    cached?.longEdge ?? 0,
+    `${name}.thumbnail.longEdge`,
+  )
   const thumbnailArtifact = atom<ThumbnailResult | null>(
-    null,
+    cached?.artifact ?? null,
     `${name}.thumbnail.artifact`,
   )
   const thumbnailIgnoreOrientation = atom(
-    false,
+    cached?.ignoreOrientation ?? false,
     `${name}.thumbnail.ignoreOrientation`,
   )
   const sizedImageLongEdge = atom(0, `${name}.sizedImage.longEdge`)
@@ -313,6 +331,22 @@ export function reatomImage(
     abortVar.subscribe(() => revokeObjectUrl(url))
     return url
   }
+
+  // A virtual row can leave the working set without losing its preview. Transfer
+  // the URL before disposal, without retaining the file or embedded JPEG.
+  const takeThumbnail = action((): CachedThumbnail | undefined => {
+    const artifact = peek(thumbnailArtifact)
+    if (!artifact || !thumbnailFileInfo) return
+    const meta = cached ? cached.meta : peek(thumbnailMeta.data)
+    thumbnailArtifact.set(null)
+    return {
+      artifact,
+      longEdge: peek(thumbnailLongEdge),
+      ignoreOrientation: peek(thumbnailIgnoreOrientation),
+      meta: meta ? { ...meta, embeddedPreview: undefined } : null,
+      fileInfo: thumbnailFileInfo,
+    }
+  }, `${name}.takeThumbnail`)
 
   const clearThumbnail = () => {
     const artifact = peek(thumbnailArtifact)
@@ -413,6 +447,10 @@ export function reatomImage(
         // Source is immutable; option dependencies were captured before the
         // first await. Start file IO only after measurement and queue admission.
         Promise.all([file(), thumbnailMeta()]),
+      )
+      thumbnailFileInfo ??= getBlobFileInfo(
+        fileState,
+        options?.filename ?? name,
       )
       // Monotonic decode size: never regenerate a smaller thumbnail than we
       // already produced; upgrades only go larger.
@@ -838,6 +876,7 @@ export function reatomImage(
     sizedImageArtifact,
     thumbnailArtifact,
     thumbnailLongEdge,
+    takeThumbnail,
     activate,
     deactivate,
     dispose,

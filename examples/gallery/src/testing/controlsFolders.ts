@@ -13,6 +13,18 @@ export function createFolderActor(context: StoryContext) {
       const item = await I.see(folder(name).wait())
       await waitFor(() => expect(item).toBeVisible())
     },
+    async seeEvenFolderRows(root: string, branch: string, leaf: string) {
+      const label = async (name: string) => {
+        const row = await I.see(folder(name).wait())
+        return row.querySelector('[title]')!.getBoundingClientRect()
+      }
+      const parent = await label(root)
+      const child = await label(branch)
+      const last = await label(leaf)
+      await expect(last.height).toBeCloseTo(parent.height)
+      await expect(child.left).toBeGreaterThan(parent.left)
+      await expect(last.left - child.left).toBeCloseTo(child.left - parent.left)
+    },
     async seeEmptyFolder(name: string) {
       // The tree omits the count when there are no images.
       const item = await I.see(folder(`${name},`).wait())

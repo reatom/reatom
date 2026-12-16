@@ -33,6 +33,21 @@ export const OpenWithDefaults: StoryObj = {
   },
 }
 
+export const ThumbnailCacheLimit: StoryObj = {
+  name: 'Thumbnail cache starts at 200 MB and can be adjusted',
+  render: () => renderSettings('paper', 'light'),
+  play: async (context) => {
+    const I = createAppearanceActor(context)
+    await I.seeSettings()
+    await I.seeThumbnailCacheLimit(200)
+    // Native range inputs need a trusted key event to change their value.
+    if (import.meta.env.TEST) {
+      await I.increaseThumbnailCacheLimit()
+      await I.seeThumbnailCacheLimit(210)
+    }
+  },
+}
+
 const playCartoonControlStates: NonNullable<StoryObj['play']> = async (
   context,
 ) => {

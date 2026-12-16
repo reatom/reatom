@@ -4,6 +4,7 @@ import type { Meta, StoryObj } from '@storybook/html'
 import { createMockImage, mockEmptyFolder } from '../__fixtures__/mockData'
 import { Button } from '../design-system'
 import {
+  bindBackgroundPreviewLoader,
   currentImages,
   folderTree,
   includeSubfolders,
@@ -128,7 +129,7 @@ export const TableKeepsDecodedImages = progressiveStory('table')
 
 export const GridKeepsScrollHeight: Story = {
   render: () => {
-    const images = Array.from({ length: 96 }, (_, i) =>
+    const images = Array.from({ length: 320 }, (_, i) =>
       image(`photo-${100 + i}.png`),
     )
     loadGalleryState({
@@ -137,6 +138,7 @@ export const GridKeepsScrollHeight: Story = {
     return (
       <StoryWrapper pack="paper">
         <section
+          ref={() => bindBackgroundPreviewLoader()}
           aria-label="Photos"
           css="width: 860px; height: 340px; overflow: auto;"
         >
@@ -148,8 +150,16 @@ export const GridKeepsScrollHeight: Story = {
   play: async (context) => {
     const I = createProgressiveActor(context)
     await I.rememberThumbnails('photo-100.png')
+    await I.scrollToMiddle('photo-260.png')
     await I.scrollToBottom()
-    await I.rememberThumbnails('photo-195.png')
+    await I.rememberThumbnails('photo-419.png')
+    await I.seeSameScrollHeight()
+    await I.scrollBackToTop('photo-100.png')
+    await I.seeSameThumbnails('photo-100.png')
+    await I.scrollToMiddle('photo-260.png')
+    await I.scrollToBottom()
+    await I.seeMountedCard('photo-419.png')
+    await I.seeSameThumbnails('photo-419.png')
     await I.seeSameScrollHeight()
   },
 }

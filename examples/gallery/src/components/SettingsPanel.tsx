@@ -15,6 +15,8 @@ import {
   showLightboxScrubber,
   themeMode,
   themePack,
+  thumbnailCacheLimits,
+  thumbnailCacheMB,
   wrapFolderNavigation,
 } from '../model'
 import type { GridGap, ImageFit, ThemeMode, ThemePack } from '../types'
@@ -288,5 +290,33 @@ export const SettingsPanel = () => (
         />
       ))}
     </div>
+
+    <SectionTitle text="Thumbnail Cache" />
+    <div css="display: flex; align-items: center; gap: 12px;">
+      <input
+        type="range"
+        min="0"
+        max={thumbnailCacheLimits.max}
+        step={thumbnailCacheLimits.step}
+        aria-label="Thumbnail cache"
+        aria-valuetext={() => `${thumbnailCacheMB()} MB`}
+        model:valueAsNumber={thumbnailCacheMB}
+        css="flex: 1; min-width: 0; accent-color: var(--accent);"
+      />
+      <span
+        css={`
+          font-size: 13px;
+          font-variant-numeric: tabular-nums;
+          color: var(--text-secondary);
+          min-width: 60px;
+          text-align: right;
+        `}
+      >
+        {() => `${thumbnailCacheMB()} MB`}
+      </span>
+    </div>
+    <p css="font-size: 12px; color: var(--text-secondary); margin: 6px 0 0;">
+      Memory per folder for off-screen thumbnails. Set to 0 to disable caching.
+    </p>
   </Panel>
 )

@@ -16,7 +16,11 @@ import {
 import { parseImagePreviewMeta } from '../image-engine'
 import { isRawImageFormat } from '../image-engine/types'
 import { formatBytes, formatDate, formatDimensions } from '../imageFormat'
-import { type ReatomImage, reatomImage } from '../reatomImage'
+import {
+  type CachedThumbnail,
+  type ReatomImage,
+  reatomImage,
+} from '../reatomImage'
 import type { ImageFile } from '../types'
 import type { GalleryImageModel, GalleryImageProperties } from './contracts'
 import {
@@ -40,11 +44,13 @@ import {
 import { loupeImageId, loupeThumbnailTarget } from './loupe'
 import { developRawFullSize, ignoreExifOrientation } from './preferences'
 import { acquireThumbnailSlot } from './thumbnailConcurrency'
+import type { createThumbnailCache } from './thumbnailCache'
 import { activeThumbnailTarget } from './view'
 
 export function reatomGalleryImage(
   imageSource: ImageFile,
   onLoad?: (image: GalleryImageModel) => void,
+  cache?: ReturnType<typeof createThumbnailCache>,
 ): GalleryImageModel {
   const name = `image#${imageSource.relativePath}`
   const previewLoadPriority = atom<'off' | 'high' | 'background'>(
@@ -89,7 +95,12 @@ export function reatomGalleryImage(
   const exifKeys = atom<string[]>([], `${name}.exifKeys`)
   function media() {
     if (!pipeline) {
-      pipeline = createPipeline(imageSource, name, previewLoadPriority)
+      pipeline = createPipeline(
+        imageSource,
+        name,
+        previewLoadPriority,
+        cache?.take(imageSource.id),
+      )
       pipeline.meta.data.extend(
         withChangeHook((meta) => {
           if (meta?.exif) exifKeys.set(Object.keys(meta.exif))
@@ -181,6 +192,10 @@ export function reatomGalleryImage(
         isConnected(pipeline.sizedImage.data)
       )
         return false
+      if (cache) {
+        const entry = pipeline.takeThumbnail()
+        if (entry) cache.store(imageSource.id, entry)
+      }
       pipeline.dispose()
       pipeline = undefined
       previewLoadPriority.set('off')
@@ -262,6 +277,7 @@ function createPipeline(
   imageSource: ImageFile,
   name: string,
   previewLoadPriority: GalleryImageModel['previewLoadPriority'],
+  initialThumbnail?: CachedThumbnail,
 ) {
   const sizedImageActive = computed(() => {
     if (!lightboxOpen()) return false
@@ -316,6 +332,7 @@ function createPipeline(
   imageModel = reatomImage(imageSource.fileHandle, name, {
     filename: imageSource.name,
     initialFileInfo: imageSource.fileInfo,
+    initialThumbnail,
     readIgnoreExifOrientation: () => ignoreExifOrientation(),
     readDevelopRaw: () => developRawFullSize(),
     previewLoadPriority,
