@@ -35,7 +35,7 @@ export const otel = reatomOpentelemetry({
   withBrowserConsoleMonkeypatch({ levels: ['warn', 'error'] }),
   // +4 kB: CLS, FCP, INP, LCP and TTFB
   withWebVitals(),
-  // +2 kB: navigation and resource timings
+  // +2 kB: navigation timings (add resources: true for per-resource data)
   withBrowserPerformance(),
 )
 
@@ -94,6 +94,27 @@ and skip automatic core logs. Browser collectors still observe page-wide APIs.
 
 A duplicate live name throws within its scope. Dispose the old instance on
 hot reload or set `onDuplicate: 'replace'` to opt into replacement.
+
+Automatic tracing skips reactive names ending in `.elementRef` and action
+names ending in `.withConnectHook`. Use `.extend(otel.withOTel())` to inspect
+one explicitly. Ordinary `.value` atoms and actions started by hooks remain
+observable.
+
+For a router that reports completed transitions, use
+`withWebAnalytics({ navigation: 'manual' })` with your consent policy. Call
+`otel.analytics.pageView()` once per transition. The first view is automatic
+unless you pass `autoPageViews: false`.
+
+`withBrowserPerformance()` collects document navigation. Add
+`resourceInitiators: ['script', 'img']` for selected resource timings or
+`resources: true` for all resources. With `withWebVitals()`, group by
+`web_vital.name` and aggregate the numeric `web_vital.value` in your backend.
+
+To [buffer page views and errors before the app loads](https://www.reatom.dev/guides/opentelemetry/#early-page-views-and-errors),
+call `installEarlyWebAnalytics({ consent: true })` only after a grant.
+Call the returned discard function on withdrawal. Check consent again before
+passing `early: readEarlyWebAnalytics()` to `withWebAnalytics`. The buffer
+sends nothing and expires after 15 seconds. Replay is opt-in.
 
 ## Consent and lifecycle
 

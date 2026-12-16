@@ -31,7 +31,7 @@ export const installFixture = (createTelemetry, runNetwork) => {
         sessionMaxLifetime: 4 * 60 * 60 * 1000,
       }),
       withBrowserErrors(),
-      withBrowserPerformance({ format: 'events' }),
+      withBrowserPerformance({ format: 'events', resources: true }),
       withWebVitals(),
       withBrowserActions(),
       withBrowserCsp(),

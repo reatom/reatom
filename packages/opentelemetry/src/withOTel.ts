@@ -365,6 +365,10 @@ export const createWithOTel = ({
 
   const shouldAutoRecord = (target: AtomLike): boolean => {
     if (isSkip(target) && !isTracedPrivateKind(target)) return false
+    // Core creates a no-op action to dispatch lifecycle hooks. Trace the
+    // operations started by those hooks, without an extra span per field.
+    if (isAction(target) && target.name.endsWith('.withConnectHook'))
+      return false
     if (!admit) return true
     return observe(() => admit(target)) === true
   }
@@ -1221,7 +1225,13 @@ export const createWithOTel = ({
       ? (target) => {
           if (!inScope() || isObserving()) return target
           if (isInternalUnit(target)) return target
-          if (isAction(target) || !target.__reatom.reactive) {
+          // Form element refs change on mount/unmount and can retain DOM trees.
+          // Explicit withOTel still works for debugging a specific binding.
+          if (
+            isAction(target) ||
+            !target.__reatom.reactive ||
+            target.name.endsWith('.elementRef')
+          ) {
             return target
           }
           if (!shouldAutoRecord(target)) return target

@@ -178,6 +178,9 @@ test.each(['error', 'unhandledrejection'] as const)(
     expect(exceptions).toHaveLength(1)
     const record = exceptions[0]!
     expect(record.severityNumber).toBe(17)
+    expect(record.attributes['exception.source']).toBe(
+      type === 'error' ? 'window.error' : type,
+    )
     expect(record.attributes['exception.type']).toBe('TypeError')
     expect(record.attributes).not.toHaveProperty('exception.message')
     expect(record.attributes).not.toHaveProperty('exception.stacktrace')
@@ -263,6 +266,8 @@ test('T-050 / WA-5: captureErrorDetails after consent includes scrubbed message 
     captureErrorDetails: true,
   })
   const failure = new TypeError('leak user@shop.test')
+  failure.stack +=
+    '\n    at send (https://shop.test/cart.js?key=private#token:3:7)'
 
   shop.fire('error', failure)
   await flushLogs(analytics)
@@ -273,7 +278,10 @@ test('T-050 / WA-5: captureErrorDetails after consent includes scrubbed message 
   expect(record.severityNumber).toBe(17)
   expect(record.attributes['exception.type']).toBe('TypeError')
   expect(record.attributes['exception.message']).toBe('leak [email]')
-  expect(record.attributes).toHaveProperty('exception.stacktrace')
+  expect(record.attributes['exception.stacktrace']).toContain(
+    'https://shop.test/cart.js',
+  )
+  expect(record.attributes['exception.stacktrace']).not.toContain('private')
   expect(String(record.attributes['exception.stacktrace'])).not.toContain(
     'user@shop.test',
   )

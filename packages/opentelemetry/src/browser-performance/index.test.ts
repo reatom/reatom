@@ -89,9 +89,45 @@ const applyPerformance = (
   options?: Parameters<typeof withBrowserPerformance>[0],
 ) => otel.extend(withBrowserPerformance(options)).browserPerformance
 
+test('default capture observes only buffered document navigation', () => {
+  const { otel, observers, deliver, log } = setup()
+  applyPerformance(otel)
+  expect(observers).toHaveLength(1)
+  expect(observers[0]!.observe).toHaveBeenCalledExactlyOnceWith({
+    type: 'navigation',
+    buffered: true,
+  })
+  deliver({ ...entry, entryType: 'navigation' })
+  expect(log.mock.calls[0]![0].attributes['measurement.type']).toBe(
+    'browser-navigation',
+  )
+})
+
+test('an initiator allowlist enables only matching resources', () => {
+  const { otel, deliver, log } = setup()
+  applyPerformance(otel, { navigation: false, resourceInitiators: ['fetch'] })
+  deliver({ ...entry, initiatorType: 'script' })
+  expect(log).not.toHaveBeenCalled()
+  deliver(entry)
+  expect(log).toHaveBeenCalledTimes(1)
+})
+
+test('resources false overrides an initiator allowlist', () => {
+  const { otel, observers } = setup()
+  applyPerformance(otel, {
+    navigation: false,
+    resources: false,
+    resourceInitiators: ['fetch'],
+  })
+  expect(observers).toHaveLength(0)
+})
+
 test('buffered resource measurements sanitize URLs, units, consent and transport exclusion', () => {
   const { otel, log, observers, deliver, setEnabled } = setup()
-  const collector = applyPerformance(otel, { navigation: false })
+  const collector = applyPerformance(otel, {
+    navigation: false,
+    resources: true,
+  })
   expect(observers[0]!.observe).toHaveBeenCalledWith({
     type: 'resource',
     buffered: true,
@@ -119,7 +155,7 @@ test('buffered resource measurements sanitize URLs, units, consent and transport
 })
 test('duplicate preflight runs before observers, including when disabled', () => {
   const { otel, observers } = setup()
-  const control = applyPerformance(otel)
+  const control = applyPerformance(otel, { resources: true })
   expect(control()).toBe(true)
   expect(() => applyPerformance(otel)).toThrow()
   expect(observers).toHaveLength(2)
@@ -146,7 +182,10 @@ test('real parent toggles and HMR disconnect owned observers; disposed parent ca
     }
     const otel = reatomTestTelemetry(options)
     try {
-      const control = applyPerformance(otel, { navigation: false })
+      const control = applyPerformance(otel, {
+        navigation: false,
+        resources: true,
+      })
       deliver(entry)
       expect(otel.records()).toHaveLength(1)
       control.setFalse()
@@ -164,7 +203,7 @@ test('real parent toggles and HMR disconnect owned observers; disposed parent ca
       })
       try {
         expect(observers[2]!.disconnect).toHaveBeenCalledTimes(1)
-        applyPerformance(replacement)
+        applyPerformance(replacement, { resources: true })
         replacement.dispose()
         expect(() => applyPerformance(replacement)).toThrow()
         expect(() => context.start(() => control.setTrue())).toThrow()
@@ -202,6 +241,7 @@ test('custom URL exclusion sees full URL, cannot mutate emitted URL, and throwin
   })
   const collector = applyPerformance(otel, {
     navigation: false,
+    resources: true,
     ignoreUrl,
   })
   try {
@@ -246,7 +286,11 @@ test('real parent stops a delivered batch when ignoreUrl disables or toggles its
       return false
     })
     try {
-      control = applyPerformance(otel, { navigation: false, ignoreUrl })
+      control = applyPerformance(otel, {
+        navigation: false,
+        resources: true,
+        ignoreUrl,
+      })
       deliver(0)
       expect(ignoreUrl).toHaveBeenCalledTimes(1)
       expect(observers[0]!.disconnect).toHaveBeenCalledTimes(1)
@@ -280,7 +324,7 @@ test('real parent stops a delivered batch when ignoreUrl disables or toggles its
 
 test('buffered navigation keeps application snapshot across toggles while resources sample delivery', () => {
   const { otel, observers, log, setPage } = setup()
-  const control = applyPerformance(otel)
+  const control = applyPerformance(otel, { resources: true })
   control.setFalse()
   setPage('new-login-page')
   control.setTrue()

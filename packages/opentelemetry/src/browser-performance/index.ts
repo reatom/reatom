@@ -17,11 +17,11 @@ export interface BrowserPerformanceOptions {
   /** Observe document navigation timings (default true). */
   navigation?: boolean
   /**
-   * Observe resource timings (default true); distinct from network request
-   * spans.
+   * Observe resource timings (off by default). False overrides
+   * resourceInitiators.
    */
   resources?: boolean
-  /** Restrict resource initiators; undefined retains all resources. */
+  /** Enable resource timings only for the listed initiators. */
   resourceInitiators?: readonly string[]
   /**
    * Skip URLs, including opaque async custom transport destinations. Receives
@@ -72,10 +72,11 @@ const installBrowserPerformance = (
     observers.length = 0
   }, 'browser-performance')
   if (!active) return { dispose }
+  const resources =
+    options.resources ?? options.resourceInitiators !== undefined
   for (const type of ['navigation', 'resource'] as const) {
     if (
-      (type === 'navigation' ? options.navigation : options.resources) ===
-        false ||
+      (type === 'navigation' ? options.navigation === false : !resources) ||
       !PerformanceObserver.supportedEntryTypes?.includes(type)
     )
       continue

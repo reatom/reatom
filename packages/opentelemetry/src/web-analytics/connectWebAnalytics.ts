@@ -68,9 +68,15 @@ import {
   writeStorageJson,
 } from './identity.ts'
 
+import type {
+  EarlyWebAnalyticsReader,
+  EarlyWebAnalyticsRecord,
+} from './readEarlyWebAnalytics.ts'
+
 export type { Attribution }
 
-export type NavigationSource = 'urlAtom' | 'navigation-api' | 'popstate'
+export type NavigationSource =
+  'urlAtom' | 'navigation-api' | 'popstate' | 'manual'
 
 export type AnalyticsSession = {
   id?: string
@@ -116,6 +122,11 @@ export interface WebAnalyticsOptions {
    */
   consent?:
     boolean | BooleanReader | AnalyticsConsentCategories | AnalyticsConsentForm
+  /**
+   * Pass readEarlyWebAnalytics() to consume a preinstalled document buffer
+   * once.
+   */
+  early?: EarlyWebAnalyticsReader
   autoPageViews?: boolean
   errors?: boolean
   persistVisitor?: boolean
@@ -123,6 +134,10 @@ export interface WebAnalyticsOptions {
   persistSession?: boolean
   captureQuery?: boolean
   captureErrorDetails?: boolean
+  /**
+   * Use 'manual' to skip navigation listeners and call analytics.pageView()
+   * from your router. Set autoPageViews to false to skip the initial view too.
+   */
   navigation?: NavigationSource
   storageKey?: string
   sessionTimeout?: number
@@ -266,7 +281,10 @@ const PHONE_SCRUB =
   /(?<![\dA-Fa-f])(?:\+|00)?(?:\d[\s().\-]?){10,15}\d(?![\dA-Fa-f])/g
 
 const scrubAnalyticsText = (value: string) =>
-  value.replace(EMAIL_SCRUB, '[email]').replace(PHONE_SCRUB, '[phone]')
+  value
+    .replace(/(https?:\/\/[^\s?#)]+)[?#][^\s)]*/gi, '$1')
+    .replace(EMAIL_SCRUB, '[email]')
+    .replace(PHONE_SCRUB, '[phone]')
 
 const firstStackFrame = (stack: string | undefined): string => {
   if (!stack) return ''
@@ -283,8 +301,8 @@ const firstStackFrame = (stack: string | undefined): string => {
   return ''
 }
 
-const errorFromWindowEvent = (event: Event, type: string): unknown => {
-  if (type === 'unhandledrejection') {
+const errorFromWindowEvent = (event: Event): unknown => {
+  if (event.type === 'unhandledrejection') {
     return (event as PromiseRejectionEvent).reason
   }
   const errorEvent = event as ErrorEvent
@@ -302,29 +320,6 @@ type SignatureWindow = {
   sentAt: number[]
   sent: number
   dropped: number
-}
-
-const readPage = (): AnalyticsPage => {
-  if (!hasWindow()) return {}
-  const href = window.location.href
-  const url = new URL(href)
-  return {
-    path: url.pathname,
-    url: `${url.origin}${url.pathname}`,
-  }
-}
-
-const readPageViewAttributes = (
-  captureQuery: boolean,
-  params: readonly string[],
-): Record<string, OtlpAttrValue> => {
-  if (!hasWindow()) return {}
-  const url = new URL(window.location.href)
-  return {
-    'url.path': url.pathname,
-    'url.full': captureQuery ? url.href : `${url.origin}${url.pathname}`,
-    ...lastTouchPageAttributes(readCampaign(url, params)),
-  }
 }
 
 const installWebAnalytics = (
@@ -374,6 +369,8 @@ const installWebAnalytics = (
   const visitorKey = visitorStorageKey(storageKeyName)
   const sessionKey = sessionStorageKey(storageKeyName)
   let documentInbound = true
+  let early: EarlyWebAnalyticsRecord | undefined
+  const currentUrl = () => early?.url ?? new URL(window.location.href)
   let identityStorageListening = false
   const cleanup = () => {
     if (analyticsDisposed) return
@@ -420,13 +417,14 @@ const installWebAnalytics = (
         const attrs: Record<string, OtlpAttrValue> = {}
         const id = sessionStateAtom()?.id ?? memorySessionAtom().id
         if (id) attrs['session.id'] = id
-        const view = pageAtom().name
-        if (view !== undefined) attrs['view.name'] = view
+        // The router may already have changed location when we flush the
+        // previous page's engagement and suppressed exceptions.
+        const { name, url, path } = pageAtom()
+        if (name !== undefined) attrs['view.name'] = name
         if (typeof location !== 'undefined') {
-          attrs['url.full'] = location.origin + location.pathname
-          attrs['url.path'] = location.pathname
-          attrs['page.url'] = location.origin + location.pathname
-          attrs['page.path'] = location.pathname
+          attrs['url.full'] = attrs['page.url'] =
+            url ?? location.origin + location.pathname
+          attrs['url.path'] = attrs['page.path'] = path ?? location.pathname
         }
         return attrs
       }),
@@ -492,13 +490,18 @@ const installWebAnalytics = (
       }
     }
 
+    const writeLog = (name: string, attrs: Record<string, OtlpAttrValue>) => {
+      if (early && internals) internals.logAt(name, attrs, early.timeMs)
+      else otel.log(name, attrs)
+    }
+
     const logOnPageTrace = (
       eventName: string,
       attributes: Record<string, OtlpAttrValue>,
     ) => {
       const consented = consentedAnalyticsAttributes(attributes)
       if (!consented) return
-      const emit = () => otel.log(eventName, consented)
+      const emit = () => writeLog(eventName, consented)
       if (!internals?.currentTrace() && analyticsPageContext) {
         internals
           ? internals.runInTrace(analyticsPageContext as SpanContext, emit)
@@ -532,7 +535,7 @@ const installWebAnalytics = (
         sentAt.push(now)
         eventWindows.set(key, sentAt)
       }
-      otel.log(eventName, consented)
+      writeLog(eventName, consented)
     }
 
     const mintSession = (
@@ -557,12 +560,9 @@ const installWebAnalytics = (
     const syncIdentity = action(
       (input: { inbound: boolean; pageView?: boolean }) => {
         if (!consentSource.allowed()) return
-        const now = Date.now()
-        const href =
-          hasWindow() && typeof window.location?.href === 'string'
-            ? window.location.href
-            : ''
-        const url = href ? new URL(href) : undefined
+        const now = early?.timeMs ?? Date.now()
+        const url =
+          hasWindow() && window.location?.href ? currentUrl() : undefined
         const nextFingerprint = url
           ? campaignFingerprint(url, attributionParams)
           : ''
@@ -691,6 +691,7 @@ const installWebAnalytics = (
 
     const flushExceptionSummaries = () => {
       if (!consentSource.allowed()) return
+      if (errorWindows.size === 0) return
       syncIdentity({ inbound: false })
       const prefix = `${pageKey()}\0`
       for (const [key, bucket] of errorWindows) {
@@ -704,8 +705,13 @@ const installWebAnalytics = (
       }
     }
 
-    const captureWindowException = (error: unknown) => {
-      if (hasStandaloneBrowserErrors(otel)) return
+    const captureWindowException = (event?: Event) => {
+      if (
+        (!early && hasStandaloneBrowserErrors(otel)) ||
+        !consentSource.allowed()
+      )
+        return
+      const error = event && errorFromWindowEvent(event)
       if (
         typeof error === 'object' &&
         error !== null &&
@@ -713,7 +719,6 @@ const installWebAnalytics = (
       ) {
         return
       }
-      if (!consentSource.allowed()) return
       syncIdentity({ inbound: documentInbound })
       if (errorSampleRatio < 1 && Math.random() >= errorSampleRatio) return
 
@@ -724,12 +729,14 @@ const installWebAnalytics = (
         includeDetails && typeof errorObject?.message === 'string'
           ? scrubAnalyticsText(errorObject.message)
           : ''
-      const originalStack =
+      const stack =
         includeDetails && typeof errorObject?.stack === 'string'
-          ? errorObject.stack
+          ? scrubAnalyticsText(errorObject.stack)
           : undefined
-      const frame = includeDetails ? firstStackFrame(originalStack) : ''
-      const signature = `${type}\0${scrubbedMessage}\0${frame}`
+      const frame = firstStackFrame(stack)
+      const signature = early
+        ? early.name
+        : `${type}\0${scrubbedMessage}\0${frame}`
       const now = Date.now()
       const key = `${pageKey()}\0${signature}`
       const bucket = errorWindows.get(key) ?? {
@@ -753,15 +760,17 @@ const installWebAnalytics = (
       bucket.sent++
       errorWindows.set(key, bucket)
 
+      if (early) {
+        logOnPageTrace(early.name, early.attributes)
+        return
+      }
       const attributes: Record<string, OtlpAttrValue> = {
         'exception.type': type,
+        'exception.source':
+          event?.type === 'error' ? 'window.error' : 'unhandledrejection',
       }
-      if (includeDetails) {
-        if (scrubbedMessage) attributes['exception.message'] = scrubbedMessage
-        if (originalStack) {
-          attributes['exception.stacktrace'] = scrubAnalyticsText(originalStack)
-        }
-      }
+      if (scrubbedMessage) attributes['exception.message'] = scrubbedMessage
+      if (stack) attributes['exception.stacktrace'] = stack
       logOnPageTrace(EXCEPTION_EVENT, attributes)
     }
 
@@ -779,12 +788,12 @@ const installWebAnalytics = (
       }
       analyticsPageContext = internals?.currentTrace() ?? otel.pageTrace()
       const isFirstConsentedView = consentedPageViews === 0
+      const url = currentUrl()
       logAnalytics('app.page_view', {
         ...lastTouchPageAttributes(visitorStateAtom()?.lastTouch),
-        ...readPageViewAttributes(
-          options.captureQuery === true,
-          attributionParams,
-        ),
+        'url.path': page.path!,
+        'url.full': options.captureQuery && !early ? url.href : page.url!,
+        ...lastTouchPageAttributes(readCampaign(url, attributionParams)),
         ...attributes,
       })
       consentedPageViews++
@@ -794,13 +803,19 @@ const installWebAnalytics = (
     }
 
     const pageView = action((attributes?: Record<string, OtlpAttrValue>) => {
-      if (analyticsDisposed) return
-      const currentPath = readPage().path ?? ''
+      if (analyticsDisposed || !hasWindow()) return
+      const { pathname: currentPath, origin } = currentUrl()
+      const page = {
+        path: currentPath,
+        url: origin + currentPath,
+        name: pageAtom().name,
+      }
       if (
-        openedPageViews === 0 &&
-        hasRecordedPageView(instanceName, currentPath)
+        (early && (early.name === 'skip' || options.autoPageViews === false)) ||
+        (openedPageViews === 0 &&
+          hasRecordedPageView(instanceName, currentPath))
       ) {
-        pageAtom.set({ ...readPage(), name: pageAtom().name })
+        pageAtom.set(page)
         openedPageViews++
         consentedPageViews++
         analyticsPageContext = internals?.currentTrace() ?? otel.pageTrace()
@@ -808,7 +823,7 @@ const installWebAnalytics = (
       }
       if (openedPageViews > 0) {
         const previousPage = pageKey()
-        flushPageEngagement('navigation')
+        if (!early) flushPageEngagement('navigation')
         flushExceptionSummaries()
         if (previousPage !== currentPath) {
           const prefix = `${previousPage}\0`
@@ -817,7 +832,7 @@ const installWebAnalytics = (
         }
       }
       openedPageViews++
-      pageAtom.set({ ...readPage(), name: pageAtom().name })
+      pageAtom.set(page)
       emitConsentedPageView(attributes)
     }, `${prefix}.pageView`)
 
@@ -1021,8 +1036,23 @@ const installWebAnalytics = (
         )
       }
 
+      options.early?.(consentSource.allowed, (record) => {
+        if (!consentSource.allowed()) return
+        early = record
+        try {
+          if (record.name === 'view' || record.name === 'skip')
+            pageView(record.attributes)
+          else if (options.errors !== false) captureWindowException()
+        } finally {
+          early = undefined
+        }
+      })
       if (navigation === 'urlAtom') {
-        stops.push(urlAtom.subscribe(() => pageView()))
+        stops.push(
+          urlAtom.subscribe(() => {
+            if (consentListenersReady || !openedPageViews) pageView()
+          }),
+        )
       } else if (navigation === 'navigation-api') {
         const navigationTarget = readNavigationTarget()
         if (navigationTarget) {
@@ -1040,7 +1070,7 @@ const installWebAnalytics = (
             )
           })
         }
-      } else {
+      } else if (navigation === 'popstate') {
         const onPopState = wrap(() => {
           pageView()
         })
@@ -1051,16 +1081,10 @@ const installWebAnalytics = (
       }
 
       if (options.errors !== false) {
-        const onWindowError = wrap((event: Event) => {
-          captureWindowException(errorFromWindowEvent(event, 'error'))
-        })
-        const onUnhandledRejection = wrap((event: Event) => {
-          captureWindowException(
-            errorFromWindowEvent(event, 'unhandledrejection'),
-          )
-        })
-        stops.push(onEvent(window, 'error', onWindowError))
-        stops.push(onEvent(window, 'unhandledrejection', onUnhandledRejection))
+        stops.push(onEvent(window, 'error', captureWindowException))
+        stops.push(
+          onEvent(window, 'unhandledrejection', captureWindowException),
+        )
       }
 
       stops.push(

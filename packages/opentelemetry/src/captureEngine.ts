@@ -1331,6 +1331,7 @@ export const createCaptureEngine = (
     body?: OtlpAttrValue,
     source: 'tracer' | 'public' = 'public',
     local?: LocalValues,
+    timeMs = Date.now(),
   ) => {
     if (disposed || isUntracedRoot()) return
     captureStarted = true
@@ -1359,7 +1360,7 @@ export const createCaptureEngine = (
         eventName,
         traceId: spanContext.traceId as CapturedLog['traceId'],
         spanId: spanContext.spanId as CapturedLog['spanId'],
-        timeMs: Date.now(),
+        timeMs,
         body,
         attributes: {
           ...captureMetadata(),
@@ -1825,6 +1826,17 @@ export const createCaptureEngine = (
     attachCleanup,
   })
   internalsByInstance.set(instance, {
+    logAt: (name, attributes, timeMs) =>
+      observe(() =>
+        commitNamedLog(
+          name,
+          attributes,
+          undefined,
+          'public',
+          undefined,
+          timeMs,
+        ),
+      ),
     registerLocalTrace: sampler.remote,
     recordedExceptions: tracing?.recordedExceptions ?? new WeakSet(),
     rateLimitDrops,

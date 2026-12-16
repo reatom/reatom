@@ -1,4 +1,4 @@
-import { context, noop, reatomRoute, urlAtom, wrap } from '@reatom/core'
+import { atom, context, noop, reatomRoute, urlAtom, wrap } from '@reatom/core'
 import { afterEach, expect, test, vi } from 'vitest'
 
 import { reatomTestTelemetry } from '../test-helpers.ts'
@@ -386,6 +386,55 @@ test.each([false, undefined] as const)(
     expectOtelFetchUrlsOnly(fetchUrls(fetchMock))
   },
 )
+
+test('manual navigation opens one initial view and leaves routing to the host', () => {
+  const shop = installShopWindow()
+  const subscribe = vi.spyOn(urlAtom, 'subscribe')
+  try {
+    const { analytics } = context.start(() =>
+      connectSite({ consent: true, navigation: 'manual' }),
+    )
+    expect(subscribe).not.toHaveBeenCalled()
+    expect(shop.navigation!.addEventListener).not.toHaveBeenCalled()
+    expect(window.addEventListener).not.toHaveBeenCalledWith(
+      'popstate',
+      expect.any(Function),
+    )
+
+    const paths = () =>
+      collectPageViews(readRecords(analytics.otel)).map(
+        (view) => view.attributes['url.path'],
+      )
+    expect(paths()).toEqual(['/home'])
+    shop.clickSpaLink('/product/1')
+    shop.fireNavigationChange()
+    expect(paths()).toEqual(['/home'])
+    analytics.pageView()
+    expect(paths()).toEqual(['/home', '/product/1'])
+  } finally {
+    subscribe.mockRestore()
+  }
+})
+
+test('manual navigation with autoPageViews disabled waits for an explicit view after consent', () => {
+  installShopWindow()
+  context.start(() => {
+    const consent = atom(false, 'manualConsent')
+    const { analytics } = connectSite({
+      navigation: 'manual',
+      autoPageViews: false,
+      consent,
+    })
+    const views = () => collectPageViews(readRecords(analytics.otel))
+    consent.set(true)
+    expect(views()).toHaveLength(0)
+    analytics.pageView()
+    expect(views()).toHaveLength(1)
+    consent.set(false)
+    analytics.pageView()
+    expect(views()).toHaveLength(1)
+  })
+})
 
 test('WA-2: navigation-api foreign pushState emits a second app.page_view', () => {
   const shop = installShopWindow()

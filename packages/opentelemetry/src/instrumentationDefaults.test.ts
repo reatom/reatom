@@ -1,4 +1,4 @@
-import { action, atom, computed, context } from '@reatom/core'
+import { action, atom, computed, context, withConnectHook } from '@reatom/core'
 import { afterEach, expect, test, vi } from 'vitest'
 
 import { reatomTestTelemetry, withWarnSpy } from './test-helpers.ts'
@@ -93,6 +93,44 @@ test('analytics and otel names are excluded from automatic observation', async (
   expect(updateNames(records)).toContain('shop.note')
   expect(updateNames(records)).not.toContain('analytics.shop.visitor')
   expect(updateNames(records)).not.toContain('otel.shop.queue')
+})
+
+test('automatic updates omit form DOM refs but explicit tracing and business values remain available', async () => {
+  const otel = start()
+  context.start(() => {
+    const ref = atom<unknown>(undefined, 'shipping.email.elementRef')
+    const debug = atom<unknown>(undefined, 'billing.email.elementRef').extend(
+      otel.withOTel(),
+    )
+    const quantity = atom(0, 'cart.quantity.value')
+    ref.set({})
+    ref.set(undefined)
+    debug.set({})
+    quantity.set(1)
+    action(() => {}, 'focus.elementRef')()
+  })
+  await settleHooks()
+  expect(updateNames(otel.records())).toEqual([
+    'billing.email.elementRef',
+    'cart.quantity.value',
+  ])
+  expect(spanNames(otel.records())).toContain('focus.elementRef')
+})
+
+test('connect hooks run and trace their work without the automatic dispatch span', async () => {
+  const otel = start()
+  context.start(() => {
+    const load = action(() => {}, 'catalog.load')
+    const list = atom(0, 'catalog.list').extend(withConnectHook(() => load()))
+    const stop = list.subscribe()
+    action(() => {}, 'debug.withConnectHook').extend(otel.withOTel())()
+    stop()
+  })
+  await settleHooks()
+  const names = spanNames(otel.records())
+  expect(names).not.toContain('catalog.list.withConnectHook')
+  expect(names).toContain('catalog.load')
+  expect(names).toContain('debug.withConnectHook')
 })
 
 test('skipGlobalExtension skips automatic action spans and update logs', async () => {

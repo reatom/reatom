@@ -84,6 +84,7 @@ const installWebVitals = (
         'web_vital.id': metric.id,
         'web_vital.rating': metric.rating,
         'web_vital.navigation_type': metric.navigationType,
+        'web_vital.value': metric.value,
         'web_vital.delta': metric.delta,
       },
     })

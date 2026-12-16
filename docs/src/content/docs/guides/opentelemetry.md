@@ -243,6 +243,8 @@ Apply `withOTLP({ endpoint: 'https://collector.example/otel' })` to add delivery
 
 The default `instrumentation: 'application'` traces future actions and reactive updates across Reatom roots. For a request or widget with its own Reatom context, create the tracer and its models there with `instrumentation: 'root'`. The tracer observes automatic model creation, execution and core logs in that root only. Separate roots can reuse a name. Dispose each tracer when its owner exits. Browser collectors and browser storage still belong to the page.
 
+Automatic tracing skips reactive names ending in `.elementRef` and action names ending in `.withConnectHook`. To inspect one, apply `.extend(otel.withOTel())` directly. Actions called by hooks remain eligible.
+
 Use `instrumentation: 'manual'` for explicit spans and selected targets with `otel.withOTel()`. This also disables implicit core log collection.
 
 `filter(target)` selects which automatic targets are recorded. `skipGlobalExtension: true` turns off both automatic action spans and automatic atom/computed update logs. This legacy option still captures core logs. Explicit `withOTel()` still records either way.
@@ -483,7 +485,7 @@ Records it emits today:
 | `app.page_view`        | log  | page or route trace            | `url.path`, `url.full`, last-touch `app.utm.*` / `app.click_id.*`, `session.id`, `app.visitor.id`, `app.analytics.consent` |
 | `session.start`        | log  | session rotation               | `session.previous_id`, `app.attribution.first.*`, `app.attribution.last.*`                                                 |
 | `app.page.engagement`  | log  | hide or navigation             | `app.engagement.visible_ms`, `app.engagement.active_ms`                                                                    |
-| `exception`            | log  | window error after consent     | type by default; message and stack only with `captureErrorDetails`                                                         |
+| `exception`            | log  | window error after consent     | type and source by default, message and stack only with `captureErrorDetails`                                                         |
 | `exception.suppressed` | log  | hide / navigation / `pagehide` | `app.exception.count` for overflow                                                                                         |
 
 All are canonical captured logs and become OTLP log records when exported with `session.id`, `app.visitor.id` (after consent) and `app.analytics.consent`.
@@ -498,7 +500,7 @@ Navigation source, chosen when the feature starts: `'urlAtom'` when Reatom route
 
 Analytics never reconfigures the app's router. Reading `urlAtom` turns on its link interception, so the default never picks `'urlAtom'` without Reatom routes, and an explicit `'urlAtom'` without routes warns in dev with the two settings to change. A React Router app navigates exactly as without analytics ([E4](#e4-a-react-router-app-and-foreign-pushstate)).
 
-`autoPageViews: false` skips the initial automatic view; it does not remove navigation listeners. `pageView()` exists for the `'popstate'` fallback, where nothing else can see a foreign router's `pushState`. It reports navigation; it is not a tracking API.
+Use `navigation: 'manual'` when a router reports every transition, including back and forward. This disables navigation subscriptions. Call `otel.analytics.pageView()` once after each transition. The initial view is automatic unless you pass `autoPageViews: false`. In `'popstate'` mode, call `pageView()` only for transitions the browser does not report.
 
 ```mermaid
 flowchart TD
@@ -518,6 +520,45 @@ flowchart TD
 ```
 
 _Figure 8. How the navigation source is chosen._
+
+### Early page views and errors
+
+If the app loads after the first page swap, start buffering **only if analytics consent is already granted**. In an early browser module, keep the cleanup function for your consent handler.
+
+```ts
+import { installEarlyWebAnalytics } from '@reatom/opentelemetry'
+
+const discard = installEarlyWebAnalytics({
+  consent: true,
+  navigationEvent: 'astro:after-swap',
+})
+```
+
+If consent is withdrawn before handoff, call `discard()` immediately. For an inline script in the document head, `earlyWebAnalyticsScript(options)` from the same package returns the script source. Use the same options and consent check.
+
+Check consent again when the app loads. With a current grant, attach analytics once and let the router report subsequent swaps.
+
+```ts
+import {
+  readEarlyWebAnalytics,
+  withWebAnalytics,
+} from '@reatom/opentelemetry'
+
+const { analytics } = otel.extend(
+  withWebAnalytics({
+    consent: true,
+    navigation: 'manual',
+    early: readEarlyWebAnalytics({
+      filter: (kind, path) => kind !== 'resource' && path.startsWith('/docs/'),
+    }),
+  }),
+)
+
+const onSwap = () => analytics.pageView()
+document.addEventListener('astro:after-swap', onSwap)
+```
+
+The filter applies only to replay. Remove the listener on teardown. If consent can change after handoff, use a reactive consent source in place of the fixed grant. See [early capture limits and privacy](/guides/opentelemetry/api/#early-capture).
 
 ### Business events are actions
 
@@ -680,7 +721,7 @@ The tracer catches errors where they happen, inside actions and atoms, earlier t
 
 The tracer captures values by default, so its `exception` carries message and stack trace. The same Error crossing two spans gives two `exception` records, one per span.
 
-Analytics listens to `window` `error` and `unhandledrejection` — a subscription, not a patch — for errors the tracer cannot see. By default it sends the exception **type** only. `captureErrorDetails: true` adds the message and stack with emails and phones scrubbed, and only after consent.
+Analytics listens to `window` `error` and `unhandledrejection` — a subscription, not a patch — for errors the tracer cannot see. By default it sends the exception **type and source**. `captureErrorDetails: true` adds the message and stack with emails and phones scrubbed, and only after consent.
 
 `captureErrorDetails` governs analytics' window handlers only; it does not change what the tracer captures.
 
@@ -694,7 +735,7 @@ flowchart TD
   skip["Analytics skips it"]
   consent{"Analytics consent granted?"}
   limit{"Under 10 per signature per minute?"}
-  waRec["Analytics exception: type only, details only with captureErrorDetails"]
+  waRec["Analytics exception: type and source, details only with captureErrorDetails"]
   suppressed["Counted, later one exception.suppressed"]
   nothing["Nothing sent by analytics"]
   thrown --> traced
@@ -1253,7 +1294,7 @@ See [Figure 11](#two-sources) for how the two error sources cooperate.
 
 #### What appears
 
-The coupon error: span `checkout.applyCoupon` with status ERROR and one tracer `exception` (type, message `Bad coupon <the typed value>`, stack, cause ids). It then reaches `window.onerror`, and analytics skips it because the tracer already recorded that Error object. The chat widget's error: one analytics `exception` with `exception.type = TypeError` only, on the current page trace. With `captureErrorDetails: true` it would also carry the message and stack, with emails and phones scrubbed, and still only after consent. A loop throwing the same error 100 times gives 10 records and one `exception.suppressed` with `app.exception.count`.
+The coupon error: span `checkout.applyCoupon` with status ERROR and one tracer `exception` (type, message `Bad coupon <the typed value>`, stack, cause ids). It then reaches `window.onerror`, and analytics skips it because the tracer already recorded that Error object. The chat widget's error: one analytics `exception` with `exception.type = TypeError` and `exception.source = window.error`, on the current page trace. With `captureErrorDetails: true` it would also carry the message and stack, with emails and phones scrubbed, and still only after consent. A loop throwing the same error 100 times gives 10 records and one `exception.suppressed` with `app.exception.count`.
 
 #### Common mistake
 
@@ -1777,7 +1818,7 @@ Keys to filter by:
 | `traceId`                             | both            | one scenario                                       | join spans and logs of a page          |
 | `session.id`, `page.url`, `page.path` | general records | captured after analytics grant                     | diagnostic/session joins               |
 | `app.visitor.id`                      | analytics logs  | after consent                                      | visitor joins                          |
-| `exception.type`                      | log             | errors                                             | type only from analytics by default    |
+| `exception.type`, `exception.source`  | log             | errors                                             | analytics defaults                    |
 | `reatom.outcome`                      | span            | `error`, `abort`, `pending`                        | not every failure is an error          |
 
 Spans per trace can help distinguish a multi-step operation from an isolated loader. Use cause ids when following the state changes behind it.
@@ -1835,7 +1876,7 @@ Analytics requires the form's submitted grant. This schema offers only analytics
 | `withBrowserNetworkMonkeypatch(options?)` | `.browserNetwork`: fetch/XHR CLIENT spans, sanitized URL, method/status/duration. Propagation defaults off; exact origins or full-URL predicate. `ignoreUrl` excludes capture and propagation. |
 | `withBrowserConsoleMonkeypatch(options?)` | `.browserConsole`: `reatom.console` logs with bounded/redacted arguments and Error details. Levels default warn/error; debug/info/log are opt-in.                                              |
 | `withWebVitals()`                         | `.webVitals`: official `web-vitals` 6.2.3 CLS/FCP/INP/LCP/TTFB document metrics. Availability depends on browser and application timing.                                                       |
-| `withBrowserPerformance(options?)`        | `.browserPerformance`: native buffered navigation/resource measurements; both enabled by default. `ignoreUrl` excludes entries. Cross-origin fields may be restricted or zero.                 |
+| `withBrowserPerformance(options?)`        | `.browserPerformance`: buffered navigation by default. Pass `resources: true` or `resourceInitiators` for resource timings. `ignoreUrl` excludes entries. Cross-origin fields may be restricted or zero.                 |
 
 Feature switches are requested-enable boolean atoms (`.setTrue`, `.setFalse`, `.toggle`, `.reset`), independent of permission and signals. Toggling applies synchronously. Duplicate installation, even when disabled, throws before effects. Parent disposal is terminal and tears down features; construct a new SDK after HMR. A failing extension rolls back its own setup, while earlier successfully applied extensions remain. Missing browser APIs make capture a no-op.
 
@@ -1845,9 +1886,9 @@ Built-in OTLP/Faro destinations are excluded. Custom transport requests after an
 
 ### Understand measurement records
 
-Vitals emit `measurement` logs with `measurement.type = web-vitals`, lowercase values such as `{ lcp: 1200, delta: 1200 }`, unit `ms` (`1` for CLS), and `web_vital.name`, `id`, `rating`, `navigation_type`, `delta`. One collector registers five upstream callbacks per document, with weak subscribers and five cached primitive measurements. Disposal stops reports for the instance; upstream observers may live until document end.
+Vitals emit `measurement` logs with `measurement.type = web-vitals`, lowercase values such as `{ lcp: 1200, delta: 1200 }`, unit `ms` (`1` for CLS), and attributes under `web_vital.*`. Group by `web_vital.name` and aggregate the numeric `web_vital.value` for each metric. The remaining fields are `id`, `rating`, `navigation_type` and `delta`. One collector registers five upstream callbacks per document, with weak subscribers and five cached primitive measurements. Disposal stops reports for the instance; upstream observers may live until document end.
 
-By default, performance emits `browser-navigation` / `browser-resource` measurement types; `format: 'events'` selects native navigation/resource events instead. Values include duration, DNS/connect/request/response times, transfer/encoded/decoded sizes, plus completed navigation milestones. Missing/unfinished milestones are omitted; each callback processes at most 100 entries. Disposal disconnects the native observers. See the [schema reference](/guides/opentelemetry/api/#navigation-and-resources) for exact names and units.
+Performance emits `browser-navigation` measurements and optionally `browser-resource` measurements. `format: 'events'` selects native navigation/resource events instead. Values include duration, DNS/connect/request/response times, transfer/encoded/decoded sizes, plus completed navigation milestones. Missing/unfinished milestones are omitted; each callback processes at most 100 entries. Disposal disconnects the native observers. See the [schema reference](/guides/opentelemetry/api/#navigation-and-resources) for exact names and units.
 
 ### Send to your backend
 
@@ -1855,7 +1896,7 @@ Native OTLP appends `/v1/traces` and `/v1/logs`. Custom `Transport` destinations
 
 Use `withFaro({ endpoint: receiverUrl })` to send to an existing self-hosted Faro receiver. It composes the shared delivery worker; delivery options/stats remain `.otlp`. Lower-level `faroTransport({ endpoint, headers?, fetch?, attempts?, onSessionInvalid? })` still works through `withOTLP({ endpoint: null, transports: [...] })`. The exact collection URL gets no suffix. Collectors are independent extensions; choose `reatomOpentelemetry` for automatic Reatom activity or `reatomBrowserTelemetry` for explicit spans and browser-only collection.
 
-The bridge maps native events, logs, measurements, structured exception stack frames, traces and captured app/user/view/page/session/browser metadata. `withBrowserPerformance({ format: 'events' })` supplies native navigation/resource performance events and navigation joins; default format remains measurements. Web Vitals keep their lowercase measurement values and context aliases. No source-map symbolication service is included. See the [backend recipes](/guides/opentelemetry/backends/).
+The bridge maps native events, logs, measurements, structured exception stack frames, traces and captured app/user/view/page/session/browser metadata. `withBrowserPerformance({ format: 'events', resources: true })` supplies native navigation/resource performance events and navigation joins; default format remains measurements. Web Vitals keep their lowercase measurement values and context aliases. No source-map symbolication service is included. See the [backend recipes](/guides/opentelemetry/backends/).
 
 The Faro integration targets Alloy, Loki and Tempo. All 2xx responses succeed. An accepted invalid-session response triggers stale-safe analytics rotation through `withFaro`; accepted records are neither dropped nor resent. Faro defaults to three total attempts for network/transient HTTP failures, preserving body and UUID idempotency key. Alloy does not deduplicate that key, so duplicates remain possible. Grafana Cloud's frontend UI is outside this integration's backend contract.
 
@@ -1920,7 +1961,7 @@ The [API reference](/guides/opentelemetry/api/) lists the complete public surfac
 
 **`localValues`** — Instance option that keeps live references to params, payload, state and errors next to local records; `localValuesOf(record)` reads them. Never exported.
 
-**`navigation` source** — How analytics sees URL changes: `urlAtom`, `navigation-api` or `popstate` with manual `pageView()`.
+**`navigation` source** — How analytics sees URL changes: `urlAtom`, `navigation-api`, `popstate` or `manual` with explicit `pageView()` calls.
 
 **ParentBased sampling** — Children follow the sampled flag of their parent; only roots use the ratio.
 

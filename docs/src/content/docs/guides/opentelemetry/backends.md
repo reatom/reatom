@@ -48,7 +48,7 @@ const otel = reatomBrowserTelemetry({
   }),
   withBrowserErrors(),
   withBrowserConsoleMonkeypatch({ levels: ['warn', 'error'] }),
-  withBrowserPerformance({ format: 'events' }),
+  withBrowserPerformance({ format: 'events', resources: true }),
   withWebVitals(),
   withBrowserNetworkMonkeypatch({
     propagateTraceparent: ['https://api.shop.example'],
@@ -197,5 +197,5 @@ admission defaults to 1000, separately from local retention and delivery queues.
 The Faro integration targets the self-hosted Alloy receiver, Loki and Tempo.
 It does not provide the Grafana Cloud frontend UI, replay or source-map
 symbolication. Custom measurement dashboards may need panel changes; choose
-`withBrowserPerformance({ format: 'events' })` for native performance events.
+`withBrowserPerformance({ format: 'events', resources: true })` for native performance events.
 See [supported capabilities](/guides/opentelemetry/api/#current-boundaries).

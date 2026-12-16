@@ -321,12 +321,21 @@ test('WA-6: later pageView flushes engagement for the previous page', async () =
 
   const analytics = connectShop({ navigation: 'popstate' })
   clock.advance(400)
+  history.pushState({}, '', '/next?private=1#fragment')
   context.start(() => analytics.pageView())
   await analytics.otel.flush()
 
   const engagement = engagementOf(analytics)
   expect(engagement).toHaveLength(1)
   expectEngagementMs(engagement[0]!, { visibleMs: 400, activeMs: 400 })
+  expect(attributesOf(engagement[0]!)).toMatchObject({
+    'page.path': '/home',
+    'url.full': 'https://shop.test/home',
+  })
+  expect(attributesOf(pageViewsOf(analytics)[1]!)).toMatchObject({
+    'page.path': '/next',
+    'url.full': 'https://shop.test/next',
+  })
 })
 
 test('WA-6 / F-08: dispose then reconnect flushes engagement per page instead of merging', async () => {

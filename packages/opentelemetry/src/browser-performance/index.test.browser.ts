@@ -27,7 +27,7 @@ test('Chromium native observer delivers buffered navigation and actual resource 
     log,
     isTransportUrl: () => false,
   } as unknown as BrowserCapture)
-  const collector = applyPerformance(otel)
+  const collector = applyPerformance(otel, { resources: true })
   const path = `/@vite/client?timing-smoke=${Date.now()}`
   try {
     await fetch(path)
@@ -100,6 +100,7 @@ test('Chromium excludes async custom transport resources without the network con
   })
   const collector = applyPerformance(otel, {
     navigation: false,
+    resources: true,
     ignoreUrl,
   })
   const measurements = () =>
@@ -140,7 +141,7 @@ test('native event format shares navigation join IDs with resource entries and e
   const otel = reatomTestTelemetry({
     name: 'performance-events',
     endpoint: null,
-  }).extend(withBrowserPerformance({ format: 'events' }))
+  }).extend(withBrowserPerformance({ format: 'events', resources: true }))
   try {
     await fetch(`/@vite/client?native-event=${Date.now()}`)
     const events = () =>

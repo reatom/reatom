@@ -52,11 +52,14 @@ try {
   // Resolve declarations through both export conditions, without source aliases.
   const types = `
     import { atom } from '@reatom/core'
-    import { reatomOpentelemetry, runWithSpanContext, withConsent } from '@reatom/opentelemetry'
+    import { reatomOpentelemetry, runWithSpanContext, withConsent, withWebAnalytics, readEarlyWebAnalytics, installEarlyWebAnalytics } from '@reatom/opentelemetry'
     const policy = atom({ diagnostics: true }, 'policy')
     const tracer = reatomOpentelemetry({
       name: 'consumer', serviceName: 'test', instrumentation: 'root',
     }).extend(withConsent(policy))
+    const discard: () => void = installEarlyWebAnalytics({consent: true, navigationEvent: 'swap'})
+    tracer.extend(withWebAnalytics({early: readEarlyWebAnalytics({filter: (kind, path) => kind !== 'resource' && path !== '/private'})}))
+    discard()
     const result: number = runWithSpanContext(tracer, undefined, () => 1)
     tracer.consentSource.set({ diagnostics: false })
     // @ts-expect-error A missing permission must not become an implicit grant.
@@ -85,10 +88,15 @@ try {
     assert.ok((await readFile(join(installed, entry.types))).length)
     const load =
       condition === 'import'
-        ? "import { reatomTelemetry, reatomRecordSink } from '@reatom/opentelemetry'"
-        : "const { reatomTelemetry, reatomRecordSink } = require('@reatom/opentelemetry')"
+        ? "import { reatomTelemetry, reatomRecordSink, earlyWebAnalyticsScript } from '@reatom/opentelemetry'"
+        : "const { reatomTelemetry, reatomRecordSink, earlyWebAnalyticsScript } = require('@reatom/opentelemetry')"
     const smoke = `
       ${load}
+      const head = earlyWebAnalyticsScript({ consent: true })
+      const win = new EventTarget()
+      Function('window', 'location', head)(win, {pathname: '/start'})
+      const rows = win[Symbol.for('reatom.early.v1')]()
+      if (rows.length !== 1 || rows[0][2] !== '/start') throw new Error('Packed early capture failed')
       const records = reatomRecordSink()
       const telemetry = reatomTelemetry({ name: 'smoke', resource: {}, sink: records.sink })
       telemetry.log('packed')

@@ -28,7 +28,7 @@ export const otel = reatomOpentelemetry({
   withBrowserConsoleMonkeypatch({ levels: ['warn', 'error'] }),
   // +4 kB: CLS, FCP, INP, LCP and TTFB
   withWebVitals(),
-  // +2 kB: navigation and resource timings
+  // +2 kB: navigation timings (add resources: true for per-resource data)
   withBrowserPerformance(),
 )
 

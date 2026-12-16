@@ -91,6 +91,7 @@ test('registers all five official callbacks and emits Faro-compatible finite mea
         'measurement.type': 'web-vitals',
         'measurement.values': { lcp: 123, delta: 23 },
         'measurement.unit': 'ms',
+        'web_vital.value': 123,
         'web_vital.delta': 23,
         'web_vital.id': 'v6-id',
       }),
@@ -120,6 +121,7 @@ test('replacement silences old callbacks and CLS is unitless', () => {
   callbacks[0]!({ ...metric, name: 'CLS', value: 0.1 })
   expect(log).toHaveBeenCalledTimes(1)
   expect(log.mock.calls[0]![0].attributes['measurement.unit']).toBe('1')
+  expect(log.mock.calls[0]![0].attributes['web_vital.value']).toBe(0.1)
   second.setFalse()
 })
 

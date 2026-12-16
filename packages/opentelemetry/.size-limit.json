@@ -28,6 +28,18 @@
     "limit": "1.1 KB"
   },
   {
+    "name": "early web analytics (head)",
+    "path": "dist/index.js",
+    "import": "{ installEarlyWebAnalytics }",
+    "limit": "550 B"
+  },
+  {
+    "name": "early web analytics (reader)",
+    "path": "dist/index.js",
+    "import": "{ readEarlyWebAnalytics }",
+    "limit": "900 B"
+  },
+  {
     "name": "web-analytics (optional extension)",
     "path": "dist/index.js",
     "import": "{ withWebAnalytics }",

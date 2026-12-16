@@ -1,5 +1,11 @@
 import type { BrowserTelemetry, TraceContext } from './captureEngine.ts'
+import type { OtlpAttrValue } from './toOtlpValue.ts'
 export type InstanceInternals = {
+  logAt(
+    name: string,
+    attributes: Record<string, OtlpAttrValue>,
+    timeMs: number,
+  ): void
   registerLocalTrace(traceId: string, sampled: boolean): void
   recordedExceptions: WeakSet<object>
   rateLimitDrops: { count: number }

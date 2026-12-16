@@ -29,6 +29,10 @@ Install before application model definitions; earlier targets need explicit
 `wrap(callback)` rules apply. This is not a general OpenTelemetry provider or
 zone patch for other SDKs. Browser collectors start only when their extensions are applied.
 
+Automatic instrumentation skips reactive names ending in `.elementRef` and
+action names ending in `.withConnectHook`. Use `.extend(otel.withOTel())`
+to trace a specific binding or action.
+
 The factory owns one local capture runtime across Reatom roots. An optional exporter owns its shared delivery queues. Readonly
 `records` preserves isolated-root views and a default/Admin aggregate view; do
 not treat a context boundary as an independent queue or delivery lifecycle.
@@ -282,14 +286,15 @@ with a development warning. See [extension lifecycle](#extension-lifecycle).
 | Option                | Default and behavior                                                                                                                                                                                                                                                                                         |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `consent`             | By default, effective `otel().consent.analytics === true` (typically from first-applied `withGDPR`). An explicit boolean, atom/reader, `{ analytics: reader }`, or submitted form selects a separate analytics source. Arbitrary readers are reevaluated on activity and may not trigger grants immediately. |
-| `autoPageViews`       | `true`. `false` skips the initial automatic view; navigation listeners remain active.                                                                                                                                                                                                                        |
+| `early`               | Omitted by default. Pass [`readEarlyWebAnalytics()`](#early-capture) to consume a document buffer once. |
+| `autoPageViews`       | `true`. `false` skips initial and buffered page views. Navigation listeners remain active.                                                                                                                                                                                                                        |
 | `errors`              | `true`; listen to window `error` and `unhandledrejection`, deduplicating Error objects already captured by the tracer.                                                                                                                                                                                       |
-| `captureErrorDetails` | `false`; type only. `true` adds scrubbed message/stack to analytics errors. Does not alter tracer error capture.                                                                                                                                                                                             |
+| `captureErrorDetails` | `false`; type and source only. `true` adds scrubbed message/stack to analytics errors. Does not alter tracer error capture.                                                                                                                                                                                             |
 | `captureQuery`        | `false`; analytics page URLs omit query/hash. `true` includes the full URL in analytics page-view data. General diagnostic page metadata stays query-free.                                                                                                                                                   |
 | `persistSession`      | `true`; `false` keeps session identity and its sampling decision only in RAM, independently of visitor persistence.                                                                                                                                                                                          |
 | `sessionMaxLifetime`  | `14400000` ms (four hours); absolute session lifetime, independent of the idle timeout.                                                                                                                                                                                                                      |
 | `persistVisitor`      | `true`; `false` keeps the visitor only in RAM. Session persistence is controlled separately.                                                                                                                                                                                                                 |
-| `navigation`          | Chosen once: `'urlAtom'` if routes exist, else `'navigation-api'` if available, else `'popstate'`. Fallback foreign `pushState`/`replaceState` requires `pageView()`. Explicit `'urlAtom'` without routes needs router integration; see guide E4.                                                            |
+| `navigation`          | Chosen once: `'urlAtom'` if routes exist, else `'navigation-api'` if available, else `'popstate'`. Fallback foreign `pushState`/`replaceState` requires `pageView()`. Use `'manual'` to disable navigation subscriptions.                                                            |
 | `storageKey`          | Instance name; visitor/session keys are `<key>.visitor` and `<key>.session`.                                                                                                                                                                                                                                 |
 | `sessionTimeout`      | `1800000` ms idle; checked when session state synchronizes, not by a precise expiry timer.                                                                                                                                                                                                                   |
 | `perTab`              | `false`: shared localStorage session and storage-event synchronization. `true`: sessionStorage session per tab.                                                                                                                                                                                              |
@@ -332,6 +337,20 @@ identity is stripped if permission is revoked. A metadata/consent read failure
 fails closed without adding identity. Page metadata remains query-free even with
 analytics `captureQuery: true`. Older-page engagement can still use the current
 page trace; use session, page/time attributes to interpret it, not trace id alone.
+
+### Early capture
+
+All three helpers are named exports from `@reatom/opentelemetry`. See the [router example](/guides/opentelemetry/#early-page-views-and-errors).
+
+- `installEarlyWebAnalytics({ consent: true, navigationEvent?, errors? })` buffers the initial view and returns a discard function. Call it on consent withdrawal to stop capture and clear the buffer. Any document event name can signal a completed navigation. Set `errors: false` for views only.
+- `earlyWebAnalyticsScript(options)` generates inline script source for the document head. Both installation methods require prior consent.
+- `withWebAnalytics({ consent: true, early: readEarlyWebAnalytics() })` opts into replay after a fresh consent check. Omit `early` to skip replay. The first consumer owns the buffer. Pass `readEarlyWebAnalytics({ filter: (kind, path) => boolean })` to select records by pathname and kind (`view`, `error`, `rejection` or `resource`).
+
+The in-memory buffer holds 32 records, reserves space for the newest view and expires after 15 seconds. It makes no network requests. Replay preserves event times and attributes errors to the page where they occurred, even across swaps.
+
+Early capture keeps only the pathname for location. It excludes query strings, fragments, titles, DOM nodes, stacks, messages and rejection reasons, even when live capture includes details. Replay marks records with `app.early: true`. Campaign attribution can still use the current URL and the original document's navigation timing entry. Pathnames can contain sensitive identifiers. Avoid installing on private pages.
+
+A rejected view also excludes its buffered failures. Throwing filters discard the affected entry. Live tracking continues after handoff. Set `errors: false` on both helpers to exclude early failures at capture and replay. Replayed exceptions carry `exception.source` and generic type `Error`, plus line and column when available. Consecutive resource failures with the same tag (`IMG`, `LINK` or `SCRIPT`) produce one `browser.resource_error` log with `resource.tag` and, for repeats, `error.count`.
 
 ## Extension lifecycle
 
@@ -399,7 +418,7 @@ CLS, FCP, INP, LCP and TTFB as `measurement` logs of type `web-vitals`:
 
 - `measurement.values`: lowercase name plus `delta`, e.g. `{ lcp: 1200, delta: 1200 }`.
 - `measurement.unit`: `1` for CLS, `ms` otherwise.
-- `web_vital.name` (uppercase), `.id`, `.rating`, `.navigation_type`, `.delta`.
+- `web_vital.name` (uppercase), numeric `.value`, `.id`, `.rating`, `.navigation_type`, `.delta`.
 
 These are document metrics, not a new measurement for each SPA route. Browser
 support, upstream reporting and late attachment constrain availability. A shared
@@ -411,9 +430,11 @@ those joins. Later login/grants do not backfill identity into that snapshot.
 
 ### Navigation and resources
 
-`withBrowserPerformance({ navigation?, resources?, ignoreUrl?, format? })` from
+`withBrowserPerformance({ navigation?, resources?, resourceInitiators?, ignoreUrl?, format? })` from
 `@reatom/opentelemetry` observes native PerformanceObserver
-entries, both categories enabled by default. Default `format: 'measurements'` emits measurement types
+entries. Only navigation is on by default. Set `resources: true` for all resources
+or specify `resourceInitiators` to observe selected types. Explicit `resources: false`
+overrides the list. Default `format: 'measurements'` emits measurement types
 `browser-navigation` and `browser-resource`, with `measurement.values`:
 
 | Values                                                           | Units                                                |
