@@ -45,15 +45,16 @@ const applyDisplacement = (
     height,
     borderRadius: Math.min(corner, width / 2, height / 2),
     depth: viewerControl ? 12 : 24,
-    scale: viewerControl ? 12 : 36,
+    // Sample inward at the bevel so the lens never pulls in an empty edge.
+    scale: viewerControl ? -48 : -80,
     curvature: 45,
     chroma: 0,
   })
   const image = filter.querySelector('feImage')
   if (image) image.setAttribute('href', map.href)
-  for (const displacement of filter.querySelectorAll('feDisplacementMap')) {
-    displacement.setAttribute('scale', String(map.scale))
-  }
+  filter
+    .querySelector('feDisplacementMap')
+    ?.setAttribute('scale', String(map.scale))
 }
 
 export const bindGlassSurfaces = (root: HTMLElement) => {

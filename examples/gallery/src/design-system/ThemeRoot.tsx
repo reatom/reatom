@@ -74,10 +74,11 @@ const themeBoundaryCss = `
   &[data-theme-pack='glass'] {
     --overlay-control-size: 30px;
     --overlay-control-radius: 50%;
-    --overlay-control-backdrop: blur(8px) saturate(1.2);
+    --overlay-slot-filter: blur(8px) saturate(1.2);
+    --overlay-control-backdrop: var(--overlay-slot-filter);
   }
-  &[data-theme-pack='glass'][data-glass-refraction='true'] {
-    --overlay-slot-filter: url(#glass-circleSmall) blur(1px) saturate(1.15);
+  &[data-theme-pack='glass']:where([data-glass-refraction='true']) {
+    --overlay-slot-filter: blur(3px) saturate(1.15) url(#glass-circleSmall);
   }
   &[data-theme-pack='bauhaus'] {
     --overlay-control-size: 28px;
@@ -97,7 +98,6 @@ const themeBoundaryCss = `
   @media (prefers-contrast: more), (forced-colors: active) {
     &[data-theme-pack='glass'] {
       --overlay-slot-filter: none;
-      --overlay-control-backdrop: none;
       [data-ui-slot='overlay'] {
         background: Canvas;
         color: CanvasText;
@@ -108,7 +108,6 @@ const themeBoundaryCss = `
   @media (prefers-reduced-transparency: reduce) {
     &[data-theme-pack='glass'] {
       --overlay-slot-filter: none;
-      --overlay-control-backdrop: none;
       [data-ui-slot='overlay'] {
         background: #2f2f2f;
       }

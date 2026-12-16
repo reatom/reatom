@@ -173,7 +173,7 @@ Measured Control Center rims are **bright on the horizontal edges, dark on the f
 | Rounded-rect **SDF** (this gallery)                      | Thick lens, bend at the rim | Production chrome               |
 | **Snell / IOR ray trace** through a convex squircle slab | Closest to iOS 26           | Hero + per-element lens         |
 
-**Gallery SDF (already shipped).** `roundedRectSignedDistance` → gradient → rim bell `sin²(π · edge/rimWidth)` raised to `40 / curvature`. Interior is left at 128. Quadrants are mirrored so the vector field points **inward** (convex magnification). See `src/glass.ts`.
+**Gallery SDF.** In `src/glass.ts`, the distance to the rounded rectangle sets the bevel angle. Snell’s law with a refractive index of 1.5 gives the bend along the local normal. It peaks at the outer edge and falls to a neutral interior (128). The live filters use a negative scale to sample inward. Blur runs before displacement to preserve the rim.
 
 **2026 physics upgrade** (what the best ports do now — [@sohumsuthar/liquid-glass](https://www.npmjs.com/package/@sohumsuthar/liquid-glass)):
 
@@ -203,7 +203,7 @@ Older `d = ½·sin 2θ` maps **die at the rim** — exactly where real glass ben
 
 Apple never specifies this. Real BK7 fringe at UI scale is ~1% — invisible. UI chroma is **exaggerated split-channel displacement** (this gallery: `chroma * scale * 0.35` on R/B). `GlassFilters.tsx` runs three `feDisplacementMap` passes, isolates channels with `feColorMatrix`, then `feComposite` arithmetic add.
 
-Cost: the graph is ~3× a single pass. Ports that measured Chrome compositor stalls keep chroma **off on the fleet** (every toolbar button) and **on for 1–3 hero surfaces**. This gallery already sets `chroma: 0` on live `bindGlassSurfaces` maps and keeps chroma on the small circle/pill presets.
+Cost: the graph is ~3× a single pass. Ports that measured Chrome compositor stalls keep chroma **off on the fleet** (every toolbar button) and **on for 1–3 hero surfaces**. This gallery already sets `chroma: 0` on live `bindGlassSurfaces` maps and uses a single displacement pass for those surfaces. Only the small photo overlay uses the three-channel filter.
 
 ### 2.5 Shape: squircles and concentric corners
 
@@ -561,25 +561,24 @@ Tweening `--glass-refract` only helps if the SVG `scale` attribute is bound to i
 
 ## 5. How this gallery maps to the research
 
-| Recommendation                            | Where it already lives                                 | Gap                                                                                                                                                      |
-| ----------------------------------------- | ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| SDF rim lens, 128-neutral interior        | `src/glass.ts` (`lensDisplacementAt`)                  | Still a bell-weighted SDF, not Snell/IOR. Rim is strong; physics ports would move the peak even closer to the edge.                                      |
-| Per-surface live maps                     | `src/glassSurfaces.ts`                                 | Good. Keep chroma at 0 on large surfaces.                                                                                                                |
-| Split-channel chroma                      | `src/components/GlassFilters.tsx`                      | Correct graph; use only on small presets.                                                                                                                |
-| Crystal rim + inset Fresnel               | `src/components/CrystalMaterial.ts`                    | Static; no travelling highlight on press.                                                                                                                |
-| Regular-ish toolbar / thicker dialog      | `GlassDetails.ts` (`blur(1.5px)` vs `blur(6px)`)       | No explicit Regular vs Clear token pair.                                                                                                                 |
-| Selected = crystal chip, not nested glass | `button[aria-pressed='true']`                          | Good.                                                                                                                                                    |
-| Hover wash                                | `--hover-bg`                                           | Not gated on `(hover: hover)` yet — iOS sticky hover risk.                                                                                               |
-| Focus ring                                | `button:focus-visible` outline + offset                | Solid. Could add the spacer-shadow recipe on photo backdrops.                                                                                            |
-| Reduced transparency / contrast / motion  | bottom of `GlassDetails.ts`                            | Good. Pair with a user-visible “refraction off” control (already `data-glass-refraction`).                                                               |
-| Press illumination from contact point     | —                                                      | Missing. `:active` scale exists on some generic toolbar buttons, not the glass pack. `glow`, `edgeHighlight`, `specularAngle` on `GlassLens` are unused. |
-| Scroll edge dissolve                      | —                                                      | Missing under the floating toolbar as images scroll.                                                                                                     |
-| Adaptive luminance flip                   | theme `data-theme-mode` only                           | Correct for large surfaces.                                                                                                                              |
-| Hover media query                         | —                                                      | `--hover-bg` is not behind `(hover: hover) and (pointer: fine)`.                                                                                         |
-| Per-control lenses                        | `glass-lens` class, `toggle` preset                    | Class has **zero CSS**. Settings toggles do not use `#glass-toggle`.                                                                                     |
-| Dead tokens                               | `--liquid-rim`, `--glass-specular`, `--glass-chroma-*` | Set in `theme.tsx` / `GlassDetails.ts`, never read.                                                                                                      |
-| Refraction gate                           | Chrome UA sniff in `AppShell`                          | `@supports` is not enough (Safari parses and no-ops); UA sniff matches today’s engines. Pair with a user toggle.                                         |
-| Lightbox optics                           | `ThemeViewerDetails.ts` `::before`                     | Correct: text sits above the filtered layer.                                                                                                             |
+| Recommendation                            | Where it already lives                          | Gap                                                                                                                                                      |
+| ----------------------------------------- | ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| SDF rim lens, 128-neutral interior        | `src/glass.ts` (`lensDisplacementAt`)           | Snell refraction with a fixed index of 1.5. The bevel profile remains an approximation.                                                                  |
+| Per-surface live maps                     | `src/glassSurfaces.ts`                          | Good. Keep chroma at 0 on large surfaces.                                                                                                                |
+| Split-channel chroma                      | `src/components/GlassFilters.tsx`               | Correct graph; use only on small presets.                                                                                                                |
+| Crystal rim + inset Fresnel               | `src/components/CrystalMaterial.ts`             | Static; no travelling highlight on press.                                                                                                                |
+| Regular-ish toolbar / thicker dialog      | `GlassDetails.ts` (`blur(5px)` vs `blur(16px)`) | No explicit Regular vs Clear token pair.                                                                                                                 |
+| Selected = crystal chip, not nested glass | `button[aria-pressed='true']`                   | Good.                                                                                                                                                    |
+| Hover wash                                | `--hover-bg`                                    | Not gated on `(hover: hover)` yet — iOS sticky hover risk.                                                                                               |
+| Focus ring                                | `button:focus-visible` outline + offset         | Solid. Could add the spacer-shadow recipe on photo backdrops.                                                                                            |
+| Reduced transparency / contrast / motion  | bottom of `GlassDetails.ts`                     | Good. Pair with a user-visible “refraction off” control (already `data-glass-refraction`).                                                               |
+| Press illumination from contact point     | —                                               | Missing. `:active` scale exists on some generic toolbar buttons, not the glass pack. `glow`, `edgeHighlight`, `specularAngle` on `GlassLens` are unused. |
+| Scroll edge dissolve                      | —                                               | Missing under the floating toolbar as images scroll.                                                                                                     |
+| Adaptive luminance flip                   | theme `data-theme-mode` only                    | Correct for large surfaces.                                                                                                                              |
+| Hover media query                         | —                                               | `--hover-bg` is not behind `(hover: hover) and (pointer: fine)`.                                                                                         |
+| Per-control lenses                        | `glass-lens` class, `toggle` preset             | Class has **zero CSS**. Settings toggles do not use `#glass-toggle`.                                                                                     |
+| Refraction gate                           | Chrome UA sniff in `ThemeRoot`                  | `@supports` is not enough (Safari parses and no-ops); UA sniff matches today’s engines. Pair with a user toggle.                                         |
+| Lightbox optics                           | `ThemeViewerDetails.ts` backdrop filter         | Correct: text sits above the filtered layer.                                                                                                             |
 
 ---
 

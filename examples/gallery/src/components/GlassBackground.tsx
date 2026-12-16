@@ -5,18 +5,41 @@ precision mediump float;
 uniform vec2 resolution;
 uniform float dark;
 uniform float time;
+// A curved sheet catches a narrow highlight, then falls off into its tint.
+vec3 sheet(vec3 underneath, vec3 tint, float distance, float width) {
+  float edge = smoothstep(-.004, .004, distance);
+  float reflection = exp(-abs(distance) / width);
+  vec3 body = mix(tint, underneath, .24);
+  vec3 color = mix(underneath, body, edge);
+  color += reflection * mix(.085, .22, dark) * mix(.3, 1., edge);
+  return color + .095 * exp(-abs(distance) * 260.);
+}
+
 void main() {
-  vec2 p = (gl_FragCoord.xy / resolution - .5) * vec2(resolution.x / resolution.y, 1.);
-  float t = .65 + time * .035;
-  float bend = sin(p.y * 4.2 + t) * .20 + sin(p.y * 7. + p.x * 2. - t) * .07;
-  float wave = p.x + bend + .12 * sin(p.y * 2. - t);
-  // Broad pearl folds provide a scene for refraction without bright zebra bands.
-  float folds = sin(wave * 5. + p.y * 1.4);
-  float light = .83 + .035 * folds;
-  float rim = pow(max(0., sin(wave * 5. + p.y * 1.4 + .7)), 5.);
-  vec3 pearl = vec3(light * .97, light * .985, light) + rim * .045;
-  pearl = mix(pearl, pearl * .26 + vec3(.018, .025, .04), dark);
-  gl_FragColor = vec4(pearl, 1.);
+  vec2 uv = gl_FragCoord.xy / resolution;
+  float t = time * .09;
+  float x = uv.x + .045 * sin(t);
+  float y = uv.y + .035 * sin(t * .7);
+  float slope = y - .52 * x;
+  float wave = slope + .16 * sin(5.2 * x + 1.3 * y + .4 * sin(t));
+  float across = smoothstep(.05, .95, x + .21 * y);
+  vec3 ice = mix(vec3(.45,.74,1.), vec3(.035,.29,.45), dark);
+  vec3 iris = mix(vec3(.68,.61,.98), vec3(.22,.15,.49), dark);
+  vec3 sky = mix(vec3(.85,.91,1.), vec3(.025,.065,.16), dark);
+  vec3 dusk = mix(vec3(1.,.79,.78), vec3(.52,.19,.42), dark);
+  vec3 sea = mix(vec3(.49,.89,.92), vec3(.015,.38,.43), dark);
+
+  vec3 color = mix(ice, iris, across);
+  color = mix(color, sky, smoothstep(.15,.95,y));
+  color = mix(color, iris, .48 * smoothstep(.55,1.,y) * across);
+  color = sheet(color, mix(ice,dusk,across), .55 - wave - .36*x*x, .09);
+  color = sheet(color, mix(sea,iris,smoothstep(.22,.96,x)), .39 - wave, .12);
+  color = sheet(color, mix(ice,sky,across), .21 - slope + .18*sin(5.*x + y), .05);
+  color = sheet(color, mix(iris,ice,across), .05 - wave + .22*cos(4.*x), .14);
+  color = sheet(color, mix(sky,sea,across), -.22 - slope + .12*sin(6.*x), .06);
+  // Keep the crest highlights from washing out in light mode.
+  color = mix(color, 1. - .1 * exp((.9 - color) * 10.), step(.9, color));
+  gl_FragColor = vec4(color, 1.);
 }`
 
 function mountBackground(canvas: HTMLCanvasElement) {

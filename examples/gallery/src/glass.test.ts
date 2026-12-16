@@ -48,6 +48,11 @@ test('keeps the lens center neutral and confines displacement to the rim', () =>
   expect(greenAt(20, 12)).toBe(128)
   expect(redAt(12, 12)).toBe(128)
   expect(greenAt(12, 12)).toBe(128)
+  // The grazing edge bends the most. Opposite edges sample symmetrically.
+  expect(redAt(0, 12)).toBeLessThan(redAt(2, 12))
+  expect(redAt(0, 12) + redAt(39, 12)).toBe(256)
+  expect(greenAt(20, 0)).toBeLessThan(greenAt(20, 2))
+  expect(greenAt(20, 0) + greenAt(20, 23)).toBe(256)
   expect(redAt(2, 12)).toBeLessThan(128)
   expect(greenAt(20, 2)).toBeLessThan(128)
 })

@@ -58,6 +58,13 @@ const lensDisplacementAt = (
 
   if (signedDistance > 0) return null
 
+  const edgeDistance = -signedDistance
+  const rimWidth = Math.min(
+    14,
+    Math.max(4, Math.min(lens.width, lens.height) * 0.18),
+  )
+  if (edgeDistance >= rimWidth) return null
+
   const sampleStep = 0.5
   const gradientX =
     roundedRectSignedDistance(
@@ -94,17 +101,12 @@ const lensDisplacementAt = (
   const normalX = gradientX / gradientLength
   const normalY = gradientY / gradientLength
 
-  const edgeDistance = -signedDistance
-  const rimWidth = Math.min(
-    14,
-    Math.max(4, Math.min(lens.width, lens.height) * 0.18),
-  )
-  if (edgeDistance >= rimWidth) return null
-
-  const rimPosition = edgeDistance / rimWidth
-  const bell = Math.sin(Math.PI * rimPosition) ** 2
-  const curvaturePower = 40 / lens.curvature
-  const edgeWeight = Math.pow(bell, curvaturePower)
+  // A rounded bevel tilts from grazing incidence at the rim to flat glass
+  // inside. Refract its normal through glass with a refractive index of 1.5.
+  const sinIncident = (1 - edgeDistance / rimWidth) ** (40 / lens.curvature)
+  const incident = Math.asin(sinIncident)
+  const refracted = Math.asin(sinIncident / 1.5)
+  const edgeWeight = Math.tan(incident - refracted)
 
   const bendStrength = lens.depth * edgeWeight * 0.03
   return {

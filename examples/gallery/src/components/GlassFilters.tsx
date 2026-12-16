@@ -1,15 +1,7 @@
-import {
-  getGlassFilterId,
-  getPresetDisplacementMap,
-  GLASS_LENS_PRESETS,
-  type GlassLensPreset,
-} from '../glass'
+import { getGlassFilterId, getPresetDisplacementMap } from '../glass'
 
-const GLASS_FILTER_PRESETS = Object.keys(
-  GLASS_LENS_PRESETS,
-) as GlassLensPreset[]
-
-const GlassFilter = ({ preset }: { preset: GlassLensPreset }) => {
+const OverlayFilter = () => {
+  const preset = 'circleSmall'
   const displacementMap = getPresetDisplacementMap(preset)
   const filterId = getGlassFilterId(preset)
   const chromaSpread = displacementMap.scale * displacementMap.chroma * 0.35
@@ -107,9 +99,25 @@ export const GlassFilters = () => (
     `}
   >
     <svg:defs>
-      {GLASS_FILTER_PRESETS.map((preset) => (
-        <GlassFilter preset={preset} />
-      ))}
+      <OverlayFilter />
+      {/* Large surfaces have no chroma. Their live maps need just one pass. */}
+      <svg:filter
+        id="glass-pill"
+        x={0}
+        y={0}
+        width={1}
+        height={1}
+        filterUnits="objectBoundingBox"
+        attr:color-interpolation-filters="sRGB"
+      >
+        <svg:feImage result="displacementMap" preserveAspectRatio="none" />
+        <svg:feDisplacementMap
+          in="SourceGraphic"
+          in2="displacementMap"
+          xChannelSelector="R"
+          yChannelSelector="G"
+        />
+      </svg:filter>
     </svg:defs>
   </svg:svg>
 )

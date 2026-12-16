@@ -1,163 +1,112 @@
 import type { ControlThemeOverrides } from '../themeTypes'
 
-const glassFocus = {
-  color: '#0867d5',
+const focus = {
+  color: 'var(--focus-ring)',
   width: '2px',
   offset: '2px',
   style: 'solid' as const,
 }
 
-const chipSelected = {
+const pill = { radius: '999px' }
+const smallType = { fontSize: '11px', fontWeight: '500' }
+const chip = {
   foreground: 'var(--text-primary)',
-  background: 'var(--liquid-control, rgba(255, 255, 255, 0.32))',
-  border: 'var(--liquid-edge, #58617430)',
-  shadow: 'inset 0 1px 1px #ffffff90, 0 2px 4px #18233312',
+  background: 'var(--liquid-control)',
+  border: 'transparent',
+  shadow: 'var(--liquid-chip-shadow)',
 }
 
-const chipSelectedHover = {
-  foreground: 'var(--text-primary)',
-  background: 'color-mix(in srgb, var(--liquid-control, #fff) 70%, #ffffff)',
-  border: 'var(--liquid-edge, #58617430)',
-  shadow: 'inset 0 1px 1px #ffffff90, 0 2px 6px #18233318',
-}
-
-const viewerChrome = {
-  rest: {
-    foreground: 'currentColor',
-    background: 'transparent',
-    border: 'transparent',
-    shadow: 'none',
-  },
-  hover: {
-    foreground: 'currentColor',
-    background: '#ffffff30',
-    border: 'transparent',
-    shadow: 'none',
-  },
-  press: {
-    foreground: 'currentColor',
-    background: '#ffffff40',
-    border: 'transparent',
-    shadow: 'none',
-  },
-  selected: {
-    foreground: '#242424',
-    background: '#dddddd',
-    border: 'transparent',
-    shadow: 'none',
-  },
-  selectedHover: {
-    foreground: '#242424',
-    background: '#eeeeee',
-    border: 'transparent',
-    shadow: 'none',
-  },
-  selectedPress: {
-    foreground: '#242424',
-    background: '#cccccc',
-    border: 'transparent',
-    shadow: 'none',
-  },
-  focus: glassFocus,
-}
-
-const glassType = {
-  fontSize: '11px',
-  fontWeight: '500',
-}
-
-const glassPill = {
-  radius: '999px',
-}
-
-const glassQuietRest = {
+const quiet = {
+  geometry: pill,
+  focus,
   rest: {
     foreground: 'var(--text-primary)',
     background: 'transparent',
     border: 'transparent',
     shadow: 'none',
   },
-  geometry: glassPill,
-  typography: glassType,
+  hover: { background: 'var(--hover-bg)', border: 'transparent' },
+  press: {
+    background: 'var(--active-bg)',
+    border: 'transparent',
+    shadow: 'inset 0 1px 3px #001c4020',
+  },
+  selected: chip,
+  selectedHover: {
+    ...chip,
+    background: 'color-mix(in srgb, var(--liquid-control) 90%, white)',
+  },
+  selectedPress: {
+    ...chip,
+    background: 'var(--active-bg)',
+    shadow: 'inset 0 1px 3px #001c4020',
+  },
 }
 
-const glassOverlay = {
+const viewer = {
+  ...quiet,
+  typography: smallType,
   rest: {
-    foreground: '#ffffff',
-    background: '#2020203d',
-    border: '#ffffff40',
-    shadow:
-      'inset 1px 0 4px var(--glass-chroma-cyan, transparent), inset -1px 0 4px var(--glass-chroma-violet, transparent), inset 0 1px 0 #ffffff60, 0 2px 6px #0003',
-    image: 'var(--glass-refraction-target, none)',
+    ...quiet.rest,
+    background: 'var(--viewer-bg)',
+    border: 'var(--viewer-border)',
   },
-  hover: {
-    foreground: '#ffffff',
-    background: '#20202055',
-    border: '#ffffff60',
-    shadow:
-      'inset 1px 0 4px var(--glass-chroma-cyan, transparent), inset -1px 0 4px var(--glass-chroma-violet, transparent), inset 0 1px 0 #ffffff60, 0 2px 6px #0003',
-    image: 'var(--glass-refraction-target, none)',
-  },
-  press: {
-    foreground: '#ffffff',
-    background: '#20202066',
-    border: '#ffffff60',
-    shadow: 'inset 0 1px 0 #ffffff60, 0 1px 3px #0003',
-    image: 'var(--glass-refraction-target, none)',
-  },
-  selected: chipSelected,
-  selectedHover: chipSelectedHover,
-  selectedPress: {
-    ...chipSelected,
-    background: 'var(--active-bg)',
-  },
+  hover: { ...quiet.hover, background: 'var(--viewer-bg-hover)' },
+  press: { ...quiet.press, foreground: 'var(--text-primary)' },
 }
+
+const shine = 'linear-gradient(180deg, #ffffff1a, transparent 70%)'
+const raised = 'inset 0 1px 1px #ffffff59, 0 2px 6px #00266926'
+const overlay = {
+  foreground: '#fff',
+  background: '#07162b99',
+  border: '#ffffff52',
+  shadow: raised,
+  image: shine,
+}
+const checked = { ...overlay, background: '#005bc4' }
 
 export const glassControlOverrides = {
   app: {
-    action: { focus: glassFocus, geometry: glassPill },
-    quiet: {
-      focus: glassFocus,
-      ...glassQuietRest,
-      selected: chipSelected,
-      selectedHover: chipSelectedHover,
-      selectedPress: {
-        ...chipSelected,
-        background: 'var(--active-bg)',
+    action: {
+      focus,
+      geometry: pill,
+      rest: { shadow: raised, image: shine },
+      hover: {
+        shadow: 'inset 0 1px 1px #ffffff80, 0 3px 9px #00266940',
+        image: shine,
       },
+      press: { shadow: 'inset 0 2px 4px #00194040' },
     },
-    choice: {
-      focus: glassFocus,
-      geometry: glassPill,
-      typography: glassType,
-      selected: chipSelected,
-      selectedHover: chipSelectedHover,
-      selectedPress: {
-        ...chipSelected,
-        background: 'var(--active-bg)',
-      },
-    },
+    quiet,
+    choice: { ...quiet, typography: smallType },
     switch: {
-      focus: glassFocus,
-      selected: {
-        foreground: '#ffffff',
-        background: '#248a4b',
-        border: '#167139',
-        shadow: 'inset 0 1px 3px #0002',
-      },
+      focus,
+      switch: { knob: '#fff', knobChecked: '#fff' },
+      rest: { background: '#7085a459', shadow: 'inset 0 1px 3px #001b3a26' },
+      hover: { background: '#7085a480' },
+      press: { background: '#7085a49c' },
+      selected: { background: '#15834b', border: 'transparent', image: shine },
       selectedHover: {
-        foreground: '#ffffff',
-        background: '#1c7340',
-        border: '#167139',
-        shadow: 'inset 0 1px 3px #0002',
+        background: '#107642',
+        border: 'transparent',
+        image: shine,
       },
+      selectedPress: { background: '#096236', border: 'transparent' },
     },
   },
   viewer: {
-    action: { ...viewerChrome, typography: glassType },
-    quiet: { ...viewerChrome, typography: glassType },
-    choice: { ...viewerChrome, typography: glassType },
-    switch: { focus: glassFocus },
+    action: viewer,
+    quiet: viewer,
+    choice: { ...quiet, typography: smallType },
+    switch: { focus },
   },
-  overlay: glassOverlay,
+  overlay: {
+    rest: overlay,
+    hover: { ...overlay, background: '#07162bc4' },
+    press: { ...overlay, background: '#07162bd9', shadow: 'none' },
+    selected: checked,
+    selectedHover: { ...checked, background: '#004ea8' },
+    selectedPress: { ...checked, background: '#003c86', shadow: 'none' },
+  },
 } satisfies ControlThemeOverrides

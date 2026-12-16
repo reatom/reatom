@@ -1,5 +1,6 @@
 import { Button } from '../design-system'
 import { isFileSystemAccessSupported } from '../filesystem'
+import { registerGlassSurface } from '../glassSurfaces'
 import { pickAndOpenFolder } from '../model'
 import { BauhausEmptyArt } from './BauhausArtwork'
 import { GalleryMarkIcon } from './Icons'
@@ -59,6 +60,7 @@ export const EmptyState = () => {
     >
       <div
         role="region"
+        ref={registerGlassSurface('panel')}
         attr:aria-labelledby="empty-gallery-title"
         attr:aria-describedby={emptyStateDescriptionIds}
         css={`

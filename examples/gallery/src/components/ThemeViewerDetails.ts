@@ -3,21 +3,23 @@ import { crystalRimCss, crystalSurfaceCss } from './CrystalMaterial'
 /** Carry each theme's materials into the full-size image viewer. */
 export const themeViewerCss = `
   &[data-theme-pack='glass'] #gallery-lightbox {
-    background: #191b1f;
+    background: light-dark(#e1e3e6, #191b1f);
+    --liquid-fill: color-mix(in srgb, var(--liquid-solid) 68%, transparent);
     /* Filter the host's backdrop before its own border/shadow are painted.
        A filtered pseudo-element can sample the host's rim at opacity: 1;
        ancestor opacity during fading then changes that backdrop root. */
     :is(#lightbox-toolbar, #lightbox-filmstrip, #slideshow-controls, #lightbox-scrubber) {
       ${crystalSurfaceCss}
       border-radius: 28px;
-      color: #fff;
-      -webkit-backdrop-filter: blur(18px) saturate(1.15);
-      backdrop-filter: blur(18px) saturate(1.15);
+      color: var(--text-primary);
     }
     :is(#lightbox-toolbar, #lightbox-filmstrip, #slideshow-controls, #lightbox-scrubber)::after { ${crystalRimCss} }
     #lightbox-toolbar {
-      inset: 16px 20px auto;
-      padding: 12px 18px;
+      inset: 16px calc(20px + var(--lightbox-aside)) auto 20px;
+      padding: 8px 12px 8px 20px;
+      gap: 8px;
+      > span { color: inherit; font: 600 13px var(--font-ui); font-variant-numeric: tabular-nums; white-space: nowrap; }
+      > div { flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
     }
     :is(#lightbox-toolbar, #lightbox-filmstrip, #slideshow-controls, #lightbox-scrubber, #gallery-lightbox > [data-ui]) input:focus-visible {
       outline: 2px solid #0867d5;
@@ -29,9 +31,10 @@ export const themeViewerCss = `
       width: 60px; height: 60px;
     }
     #lightbox-filmstrip {
-      left: 50%; right: auto; bottom: 12px;
+      left: calc(50% - var(--lightbox-aside) / 2); right: auto; bottom: 12px;
+      justify-content: safe center;
       transform: translateX(-50%);
-      max-width: calc(100% - 32px);
+      max-width: calc(100% - var(--lightbox-aside) - 32px);
       padding: 12px 16px;
     }
     #slideshow-controls { bottom: 92px; padding: 10px 16px; }
@@ -40,24 +43,15 @@ export const themeViewerCss = `
       #lightbox-scrubber { bottom: 154px; min-width: 180px; }
     }
   }
-  &[data-theme-pack='glass'][data-theme-mode='light'] #gallery-lightbox {
-    background: #e1e3e6;
-    :is(#lightbox-toolbar, #lightbox-filmstrip, #slideshow-controls, #lightbox-scrubber) { color: #202020; --liquid-fill: #ffffff20; }
-    #lightbox-toolbar > span { color: #202020; }
-  }
   &[data-theme-pack='glass'][data-glass-refraction='true'] #gallery-lightbox :is(#lightbox-toolbar, #lightbox-filmstrip, #slideshow-controls, #lightbox-scrubber, #gallery-lightbox > [data-ui]) {
-    backdrop-filter: blur(2px) var(--glass-optics, blur(8px));
-  }
-  @media (max-width: 600px) {
-    &[data-theme-pack='glass'][data-glass-refraction='true'] #gallery-lightbox > [data-ui] {
-      backdrop-filter: blur(12px) saturate(1.15);
-    }
+    backdrop-filter: blur(8px) saturate(1.3) var(--glass-optics, blur(4px));
   }
   @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
-    &[data-theme-pack='glass'] #gallery-lightbox :is(#lightbox-toolbar, #lightbox-filmstrip, #slideshow-controls, #lightbox-scrubber) {
-      background: #2b2b2b; color: #fff; -webkit-backdrop-filter: none; backdrop-filter: none;
+    &[data-theme-pack='glass'] #gallery-lightbox :is(#lightbox-toolbar, #lightbox-filmstrip, #slideshow-controls, #lightbox-scrubber, #gallery-lightbox > [data-ui]) {
+      background: var(--liquid-solid);
+      -webkit-backdrop-filter: none; backdrop-filter: none !important;
+      &::after { display: none; }
     }
-    &[data-theme-pack='glass'] #gallery-lightbox :is(#lightbox-toolbar, #lightbox-filmstrip, #slideshow-controls, #lightbox-scrubber, #gallery-lightbox > [data-ui])::after { display: none; }
   }
   &[data-theme-pack='polaroid'] #gallery-lightbox {
     --lightbox-vertical-chrome: 280px;
@@ -184,7 +178,14 @@ export const themeViewerCss = `
     }
   }
   @media (max-width: 600px) {
-    &[data-theme-pack='glass'] #gallery-lightbox #lightbox-toolbar { inset: 8px 8px auto; padding: 8px; }
+    &[data-theme-pack='glass'] #gallery-lightbox {
+      #lightbox-toolbar { inset: 8px 8px auto; padding: 8px 10px; }
+      #lightbox-toolbar > div { gap: 2px; }
+      #lightbox-toolbar [data-ui='button'] { width: 30px; height: 32px; }
+      #slideshow-controls { gap: 2px; padding: 8px; }
+      #slideshow-controls [role='progressbar'] { width: 32px; }
+      #slideshow-controls [data-ui='button'] { padding-inline: 7px; }
+    }
     &[data-theme-pack='glass'] #gallery-lightbox > [data-ui='button'] { width: 44px; height: 44px; }
   }
 `

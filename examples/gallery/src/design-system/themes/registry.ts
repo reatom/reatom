@@ -80,8 +80,8 @@ export const THEME_PACKS: ThemePackMeta[] = [
   {
     value: 'glass',
     label: 'Glass',
-    description: 'Clear lenses, silver light, optical depth',
-    swatches: ['#ffffff', '#c7c7c7', '#333333'],
+    description: 'Frosted lenses, flowing blue and violet light',
+    swatches: ['#93deef', '#a698ed', '#16254a'],
   },
   {
     value: 'minimal',

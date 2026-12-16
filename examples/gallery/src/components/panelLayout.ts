@@ -27,5 +27,6 @@ export const shellEndInset = (
   const panel = openAppPanelInset(settingsOpen, filtersOpen)
   if (panel === '0px') return chromeInset
   if (chromeInset === '0px') return panel
-  return `calc(${chromeInset} + ${panel})`
+  // Floating chrome needs a gap on each side of the panel.
+  return `calc(2 * ${chromeInset} + ${panel})`
 }

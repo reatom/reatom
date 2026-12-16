@@ -71,9 +71,6 @@ export const OPTIONAL_DECORATIVE_TOKEN_KEYS = [
   '--glass-rim',
   '--glass-rim-strong',
   '--glass-specular',
-  '--glass-refraction-target',
-  '--glass-chroma-cyan',
-  '--glass-chroma-violet',
   '--glass-lens-shadow',
 ] as const
 
