@@ -1,5 +1,19 @@
 # Exposing Reatom actions and snapshots through WebMCP
 
+## Give software the same controls as a person
+
+Treat WebMCP as another way to use the application. Start with a task a person
+can perform in the UI. Put its validation, permission checks and state changes
+in one action. Call that action from the UI and expose it with `withMcp`.
+A read-only computed can present the same result to both callers.
+
+For example, a **Save draft** button and a WebMCP tool can call the same
+`saveDraft({ title, body })` action. Both should reject invalid input, save the
+same document and update the same status. If the button alone marks the draft
+as saved, a tool call leaves the UI stale. Keep that update in the action.
+Expose only the data and operations the caller is allowed to use. Internal
+setters, intermediate writes and raw UI events can stay private.
+
 ## Loading a game position
 
 The action takes one object. Register it once in the Reatom context that owns
