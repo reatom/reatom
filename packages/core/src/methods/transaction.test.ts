@@ -1,6 +1,7 @@
 import { expect, test } from 'test'
 
 import { _read, action, atom, notify } from '../core'
+import { withAsync } from '../async'
 import { withChangeHook } from '../extensions'
 import { sleep } from '../utils'
 import { isCausedBy, wrap } from '.'
@@ -291,3 +292,29 @@ test('a repeated rollback() must be a no-op, not an un-rollback', () => {
   increment.rollback()
   expect(counter()).toBe(0)
 })
+
+test.fails(
+  'stop() inside a call commits that call, not a later one in flight',
+  async () => {
+    const draftA = atom('visible', 'draftA').extend(withRollback())
+    const draftB = atom('visible', 'draftB').extend(withRollback())
+
+    const hideDraft = action(
+      async (draft: typeof draftA, ms: number, shouldFail: boolean) => {
+        draft.set('hidden') // optimistic
+        await wrap(sleep(ms))
+        if (shouldFail) throw new Error('delete failed')
+        hideDraft.stop() // success, as in the `withTransaction` docs
+      },
+      'hideDraft',
+    ).extend(withAsync(), withTransaction())
+
+    const first = hideDraft(draftA, 10, false)
+    const second = hideDraft(draftB, 30, true) // now the latest call
+    await wrap(first) // its stop() must not commit `second`
+    await wrap(second.catch(() => {}))
+
+    expect(draftA()).toBe('hidden')
+    expect(draftB()).toBe('visible')
+  },
+)
