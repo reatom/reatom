@@ -485,7 +485,7 @@ Records it emits today:
 | `app.page_view`        | log  | page or route trace            | `url.path`, `url.full`, last-touch `app.utm.*` / `app.click_id.*`, `session.id`, `app.visitor.id`, `app.analytics.consent` |
 | `session.start`        | log  | session rotation               | `session.previous_id`, `app.attribution.first.*`, `app.attribution.last.*`                                                 |
 | `app.page.engagement`  | log  | hide or navigation             | `app.engagement.visible_ms`, `app.engagement.active_ms`                                                                    |
-| `exception`            | log  | window error after consent     | type and source by default, message and stack only with `captureErrorDetails`                                                         |
+| `exception`            | log  | window error after consent     | type and source by default, message and stack only with `captureErrorDetails`                                              |
 | `exception.suppressed` | log  | hide / navigation / `pagehide` | `app.exception.count` for overflow                                                                                         |
 
 All are canonical captured logs and become OTLP log records when exported with `session.id`, `app.visitor.id` (after consent) and `app.analytics.consent`.
@@ -539,10 +539,7 @@ If consent is withdrawn before handoff, call `discard()` immediately. For an inl
 Check consent again when the app loads. With a current grant, attach analytics once and let the router report subsequent swaps.
 
 ```ts
-import {
-  readEarlyWebAnalytics,
-  withWebAnalytics,
-} from '@reatom/opentelemetry'
+import { readEarlyWebAnalytics, withWebAnalytics } from '@reatom/opentelemetry'
 
 const { analytics } = otel.extend(
   withWebAnalytics({
@@ -1818,7 +1815,7 @@ Keys to filter by:
 | `traceId`                             | both            | one scenario                                       | join spans and logs of a page          |
 | `session.id`, `page.url`, `page.path` | general records | captured after analytics grant                     | diagnostic/session joins               |
 | `app.visitor.id`                      | analytics logs  | after consent                                      | visitor joins                          |
-| `exception.type`, `exception.source`  | log             | errors                                             | analytics defaults                    |
+| `exception.type`, `exception.source`  | log             | errors                                             | analytics defaults                     |
 | `reatom.outcome`                      | span            | `error`, `abort`, `pending`                        | not every failure is an error          |
 
 Spans per trace can help distinguish a multi-step operation from an isolated loader. Use cause ids when following the state changes behind it.
@@ -1871,12 +1868,12 @@ import.meta.hot?.dispose(() => otel.dispose())
 
 Analytics requires the form's submitted grant. This schema offers only analytics, so diagnostics remain on. Use default `withGDPR()` to initially deny all three default categories. Document measurements retain extension-application-time identity, including absent identity, across toggles. Later login/consent changes do not relabel those measurements.
 
-| Extension                                 | Added switch and data                                                                                                                                                                          |
-| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `withBrowserNetworkMonkeypatch(options?)` | `.browserNetwork`: fetch/XHR CLIENT spans, sanitized URL, method/status/duration. Propagation defaults off; exact origins or full-URL predicate. `ignoreUrl` excludes capture and propagation. |
-| `withBrowserConsoleMonkeypatch(options?)` | `.browserConsole`: `reatom.console` logs with bounded/redacted arguments and Error details. Levels default warn/error; debug/info/log are opt-in.                                              |
-| `withWebVitals()`                         | `.webVitals`: official `web-vitals` 6.2.3 CLS/FCP/INP/LCP/TTFB document metrics. Availability depends on browser and application timing.                                                       |
-| `withBrowserPerformance(options?)`        | `.browserPerformance`: buffered navigation by default. Pass `resources: true` or `resourceInitiators` for resource timings. `ignoreUrl` excludes entries. Cross-origin fields may be restricted or zero.                 |
+| Extension                                 | Added switch and data                                                                                                                                                                                    |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `withBrowserNetworkMonkeypatch(options?)` | `.browserNetwork`: fetch/XHR CLIENT spans, sanitized URL, method/status/duration. Propagation defaults off; exact origins or full-URL predicate. `ignoreUrl` excludes capture and propagation.           |
+| `withBrowserConsoleMonkeypatch(options?)` | `.browserConsole`: `reatom.console` logs with bounded/redacted arguments and Error details. Levels default warn/error; debug/info/log are opt-in.                                                        |
+| `withWebVitals()`                         | `.webVitals`: official `web-vitals` 6.2.3 CLS/FCP/INP/LCP/TTFB document metrics. Availability depends on browser and application timing.                                                                 |
+| `withBrowserPerformance(options?)`        | `.browserPerformance`: buffered navigation by default. Pass `resources: true` or `resourceInitiators` for resource timings. `ignoreUrl` excludes entries. Cross-origin fields may be restricted or zero. |
 
 Feature switches are requested-enable boolean atoms (`.setTrue`, `.setFalse`, `.toggle`, `.reset`), independent of permission and signals. Toggling applies synchronously. Duplicate installation, even when disabled, throws before effects. Parent disposal is terminal and tears down features; construct a new SDK after HMR. A failing extension rolls back its own setup, while earlier successfully applied extensions remain. Missing browser APIs make capture a no-op.
 

@@ -46,16 +46,16 @@ let getRegistry = (host: object | undefined, key: string) => {
 }
 
 /**
- * Give software access to the same actions a person performs in the UI.
- * Attach `withMcp` to the action shared by the UI and the tool. Keep validation,
+ * Give software access to the same actions a person performs in the UI. Attach
+ * `withMcp` to the action shared by the UI and the tool. Keep validation,
  * permissions and state changes in that action so both entry points behave
  * consistently. Expose a read-only atom or computed for the resulting view.
  * Keep intermediate writes and private helpers internal.
  *
- * Call `registerMcp()` in the scope that owns the tool. Registration ends when that
- * scope aborts or you call the returned function. Registration errors reject
- * the promise. On the server and in unsupported browsers it resolves to a
- * no-op.
+ * Call `registerMcp()` in the scope that owns the tool. Registration ends when
+ * that scope aborts or you call the returned function. Registration errors
+ * reject the promise. On the server and in unsupported browsers it resolves to
+ * a no-op.
  *
  * The browser calls the action with one input object in the registration
  * context. Validate untrusted input in the action and return a
