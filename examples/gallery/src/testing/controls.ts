@@ -1,5 +1,5 @@
 import { button, role, type StoryContext } from 'kahraman'
-import { expect } from 'storybook/test'
+import { expect, waitFor } from 'storybook/test'
 
 import { buildFixtureFolderTree } from '../__fixtures__/fixtureLoader'
 import { createGalleryActor } from './actor'
@@ -175,6 +175,29 @@ export function createControlsActor(context: StoryContext) {
       const panel = await I.see(details.wait())
       await expect(panel).toBeVisible()
       await expect(panel).toHaveTextContent(`Filename${name}`)
+    },
+    async scrollInsideFolderFrame() {
+      const tree = await I.see(role('tree', 'Folders').wait())
+      const frame = tree.parentElement!
+      const bounds = tree.getBoundingClientRect()
+      expect(bounds.right).toBeLessThan(frame.getBoundingClientRect().right)
+      expect(bounds.top).toBeGreaterThan(frame.getBoundingClientRect().top)
+      tree.scrollTop = tree.scrollHeight
+      expect(tree.scrollTop).toBeGreaterThan(0)
+      expect(frame.scrollTop).toBe(0)
+    },
+    async seePreviewBehindDetails(name: string) {
+      const viewer = await I.see(role('dialog', `Image preview: ${name}`))
+      const panel = await I.see(details)
+      await waitFor(() => {
+        const bounds = panel.getBoundingClientRect()
+        expect(viewer.getBoundingClientRect().right).toBeLessThanOrEqual(
+          bounds.left,
+        )
+        expect(
+          document.elementFromPoint(bounds.left + 10, bounds.top / 2),
+        ).toBe(viewer)
+      })
     },
     async seeDetailsClosed() {
       await I.dontSee(details)

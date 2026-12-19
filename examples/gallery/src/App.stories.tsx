@@ -4,7 +4,7 @@ import { buildFixtureFolderTree } from './__fixtures__/fixtureLoader'
 import { fixtureFolderTree } from './__fixtures__/mockData'
 import { App } from './App'
 import { loadEmptyState, loadGalleryState } from './shared/testSetup'
-import { createGridActor } from './testing/grid'
+import { bindGalleryViewport, createGridActor } from './testing/grid'
 
 export default {
   title: 'Integration/Gallery',
@@ -78,5 +78,22 @@ export const SvgThumbnail: StoryObj = {
     const I = createGridActor(context)
     await I.seeThumbnail('shapes_and_text.svg')
     await I.seeArtworkOnTransparentBackground('shapes_and_text.svg')
+  },
+}
+
+export const ResponsiveGallery: StoryObj = {
+  name: 'Folders, sorting and toolbar controls fit the available screen',
+  render: () => {
+    loadGalleryState({ tree: buildFixtureFolderTree('tier-a', 'exif') })
+    return (
+      <div data-viewport-test="" ref={bindGalleryViewport}>
+        <App />
+      </div>
+    )
+  },
+  play: async (context) => {
+    const I = createGridActor(context)
+    await I.seeImageCount(16)
+    if (import.meta.env.TEST) await I.checkGalleryViewports()
   },
 }

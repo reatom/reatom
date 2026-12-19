@@ -80,7 +80,14 @@ export const glassDetailsCss = `
     }
     #gallery-folder-sidebar {
       border-radius: 26px;
-      padding: 12px;
+      overflow: hidden;
+      padding: 12px 8px;
+      /* Keep the lens rim fixed and the scrollbar inside its rounded ends. */
+      > [role='tree'] {
+        min-height: 0;
+        overflow: hidden auto;
+        padding: 4px;
+      }
       [role='treeitem'] {
         padding: 10px 12px;
         border-radius: 18px;
@@ -195,23 +202,15 @@ export const glassDetailsCss = `
         > div:has(input) { order: 2; flex: 1 0 100%; }
         > div:has(input) > div, input { width: 100%; }
       }
-      #gallery-workspace { flex-direction: column; }
-      #gallery-workspace > div:has(> #gallery-folder-sidebar) {
-        height: auto;
-        max-height: 24%;
-        flex-shrink: 0;
-        --sidebar-width: 100%;
-      }
       #gallery-folder-sidebar {
-        padding: 6px;
+        padding: 10px 6px;
         border-radius: 22px;
         &:not([data-open='true']) { display: none; }
         [role='treeitem'] { padding: 8px 12px; }
-        ~ [data-ui] { left: 4px; top: calc(100% + 8px); }
       }
       #gallery-pathbar {
         padding-right: 0;
-        > div:last-child { margin-left: -18px; gap: 2px; }
+        > div:last-child { gap: 2px; }
         [role='group'] { flex-wrap: nowrap; }
         [data-ui='button'] { padding-inline: clamp(4px, 2vw, 10px); }
       }

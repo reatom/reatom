@@ -43,7 +43,7 @@ export const SortPanel = () => (
         sortOrder() === 'asc' ? 'Sort ascending' : 'Sort descending'
       }
       onClick={toggleSortOrder}
-      css="width: 28px; height: 28px;"
+      css="flex-shrink: 0; width: 28px; height: 28px;"
     >
       {() => (sortOrder() === 'asc' ? <SortAscIcon /> : <SortDescIcon />)}
     </IconButton>

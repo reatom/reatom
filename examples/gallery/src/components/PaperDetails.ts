@@ -130,7 +130,7 @@ export const paperDetailsCss = `
       #lightbox-filmstrip { background: #161a1d; }
       #slideshow-controls { bottom: 82px; box-shadow: none; }
       #lightbox-scrubber { bottom: 82px; box-shadow: none; }
-      @media (max-width: 1000px) { #lightbox-scrubber { bottom: 138px; } }
+      @container viewer (max-width: 1000px) { #lightbox-scrubber { bottom: 138px; } }
     }
     @media (max-width: 600px) {
       --header-inline-pad: 12px;

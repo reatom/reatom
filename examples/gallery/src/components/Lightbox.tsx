@@ -387,7 +387,8 @@ const LightboxContent = () => {
       on:mouseleave={endLightboxPan}
       css={`
         position: fixed;
-        inset: 0;
+        inset: 0 var(--lightbox-aside) 0 0;
+        container: viewer / inline-size;
         z-index: 1100;
         background: var(--overlay-bg);
         display: flex;
@@ -400,8 +401,11 @@ const LightboxContent = () => {
         --control-opacity: 1;
         --control-pointer: auto;
         transition: --lightbox-aside ${panelMotionTransition};
-        &[data-details-open='true'] {
-          --lightbox-aside: ${detailsPanelWidth};
+        /* On phones the modal panel overlays the viewer. */
+        @media (min-width: 700px) and (min-height: 501px), (min-width: 800px) {
+          &[data-details-open='true'] {
+            --lightbox-aside: calc(${detailsPanelWidth} + var(--panel-end-gap, 0px));
+          }
         }
         &[data-controls-visible='false'] {
           --control-opacity: 0;
@@ -435,7 +439,6 @@ const LightboxContent = () => {
           align-items: center;
           padding: 12px 16px;
           z-index: 1010;
-          right: var(--lightbox-aside);
           background: linear-gradient(
             to bottom,
             var(--image-overlay),
@@ -446,11 +449,22 @@ const LightboxContent = () => {
         <span
           aria-live="polite"
           aria-atomic="true"
-          css="color: #fff; font-size: 14px; font-family: monospace;"
+          css="color: #fff; font-size: 14px; font-family: monospace; white-space: nowrap;"
         >
           {() => lightboxCounter()}
         </span>
-        <div css="display: flex; gap: 8px; align-items: center;">
+        <div
+          css={`
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: flex-end;
+            align-items: center;
+            gap: 8px;
+            @container viewer (max-width: 560px) {
+              gap: 4px;
+            }
+          `}
+        >
           <IconButton
             {...lightboxActivation}
             label={lightboxFavoriteButtonLabel}
@@ -530,7 +544,15 @@ const LightboxContent = () => {
           justify-content: center;
           width: 100%;
           overflow: hidden;
-          padding: 60px calc(80px + var(--lightbox-aside)) 120px 80px;
+          /* The frame fits the content box left by the viewer controls. */
+          container-type: size;
+          padding: 80px 80px 160px;
+          @container viewer (max-width: 1000px) {
+            padding-bottom: 212px;
+          }
+          @container viewer (max-width: 560px) {
+            padding-top: 120px;
+          }
           pointer-events: none;
         `}
       >
@@ -574,7 +596,7 @@ const LightboxContent = () => {
         onClick={() => navigateLightbox(1)}
         css={`
           ${lightboxChromeCss}
-          ${navLayoutCss} right: calc(16px + var(--lightbox-aside));
+          ${navLayoutCss} right: 16px;
         `}
       >
         <ChevronRightIcon />
@@ -594,11 +616,11 @@ const LightboxContent = () => {
           }
           ${lightboxChromeCss}
           position: absolute;
-          right: max(
-            16px,
-            calc(16px + var(--shadow-clearance, 0px) + var(--lightbox-aside))
-          );
-          bottom: 58px;
+          right: calc(16px + var(--shadow-clearance, 0px));
+          bottom: 80px;
+          @container viewer (max-width: 1000px) {
+            bottom: 144px;
+          }
           display: grid;
           gap: 4px;
           min-width: min(260px, calc(100vw - 32px));
@@ -633,15 +655,37 @@ const LightboxContent = () => {
 
       <div
         id="lightbox-filmstrip"
-        ref={registerGlassSurface('viewer')}
+        ref={(strip) => {
+          const stopGlass = registerGlassSurface('viewer')(strip)
+          const revealCurrent = () => {
+            if (strip.scrollWidth <= strip.clientWidth) return
+            strip.querySelector('[data-ui-selected="true"]')?.scrollIntoView({
+              block: 'nearest',
+              inline: 'nearest',
+            })
+          }
+          const resize = new ResizeObserver(revealCurrent)
+          resize.observe(strip)
+          let frame = 0
+          const unsubscribe = lightboxImage.subscribe(() => {
+            cancelAnimationFrame(frame)
+            frame = requestAnimationFrame(revealCurrent)
+          })
+          return () => {
+            cancelAnimationFrame(frame)
+            unsubscribe()
+            resize.disconnect()
+            stopGlass()
+          }
+        }}
         css={`
           ${lightboxChromeCss}
           position: absolute;
           bottom: 0;
           left: 0;
-          right: var(--lightbox-aside);
+          right: 0;
           display: flex;
-          justify-content: center;
+          justify-content: safe center;
           gap: 4px;
           padding: 8px 16px 12px;
           background: linear-gradient(

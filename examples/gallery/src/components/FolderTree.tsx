@@ -1,4 +1,10 @@
-import { reatomLinkedList, reatomListMap } from '@reatom/core'
+import {
+  computed,
+  reatomBoolean,
+  reatomLinkedList,
+  reatomListMap,
+  reatomMediaQuery,
+} from '@reatom/core'
 
 import { keyboardActivate } from '../a11y'
 import { IconButton } from '../design-system'
@@ -22,10 +28,20 @@ import {
   SidebarIcon,
 } from './Icons'
 
+const compact = reatomMediaQuery('(max-width: 760px)')
+const compactFolders = reatomBoolean(false, 'folderTree.compactVisible')
+const sidebar = () => (compact() ? compactFolders : folderTreeSidebarVisible)
+const visible = computed(() => sidebar()(), 'folderTree.visible')
+
 const folderTreeRootCss = `
   display: flex;
   height: 100%;
   position: relative;
+  @media (max-width: 760px) {
+    position: absolute;
+    inset: 0 auto 0 0;
+    z-index: 20;
+  }
 `
 
 const folderSidebarCss = `
@@ -251,7 +267,8 @@ export const FolderTree = () => (
   <div css={folderTreeRootCss}>
     <div
       id="gallery-folder-sidebar"
-      data-open={folderTreeSidebarVisible}
+      data-open={visible}
+      prop:inert={() => !visible()}
       ref={registerGlassSurface('panel')}
       css={folderSidebarCss}
     >
@@ -308,11 +325,9 @@ export const FolderTree = () => (
     </div>
 
     <IconButton
-      label={() =>
-        folderTreeSidebarVisible() ? 'Hide folder tree' : 'Show folder tree'
-      }
-      expanded={folderTreeSidebarVisible}
-      onClick={folderTreeSidebarVisible.toggle}
+      label={() => (visible() ? 'Hide folder tree' : 'Show folder tree')}
+      expanded={visible}
+      onClick={() => sidebar().toggle()}
       css={folderToggleCss}
     >
       <SidebarIcon />

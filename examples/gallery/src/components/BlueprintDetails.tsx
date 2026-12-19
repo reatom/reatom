@@ -207,7 +207,6 @@ export const blueprintDetailsCss = `
     @media (max-width: 800px) {
       main { padding: 20px; }
       #gallery-pathbar { overflow-x: auto; gap: 8px; padding-inline: 16px; }
-      #gallery-pathbar > div { flex-shrink: 0; }
       #gallery-pathbar > div:last-child { flex-wrap: nowrap; }
       footer[aria-label='Blueprint status'] { padding-inline: 16px; font-size: 8px; gap: 8px; }
       footer[aria-label='Blueprint status'] > span:first-child > span,

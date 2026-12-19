@@ -104,7 +104,91 @@ export const Toolbar = () => (
       flex-shrink: 0;
       min-height: 56px;
       z-index: 100;
-      overflow-x: auto;
+      flex-wrap: wrap;
+
+      @media (max-width: 900px) {
+        & > div:empty {
+          display: none;
+        }
+
+        /* Keep search and the utility buttons together on the second row. */
+        &#gallery-toolbar > div:has(input) {
+          flex: 1 0 calc(100% - 190px);
+          min-width: 0;
+          width: 100%;
+
+          & > div,
+          & input[type='search'] {
+            min-width: 0;
+            width: 100%;
+          }
+        }
+      }
+
+      @media (max-width: 600px) {
+        &#gallery-toolbar {
+          display: grid;
+          grid-template-columns: auto minmax(0, 1fr);
+          grid-template-areas:
+            'folder folder'
+            'view tools'
+            'selection search';
+          padding-inline: 12px;
+          gap: 8px;
+        }
+
+        & > div:first-child {
+          grid-area: folder;
+          column-gap: 4px;
+        }
+
+        & > [role='group'] {
+          grid-area: view;
+          justify-self: start;
+        }
+
+        & > div:last-child {
+          grid-area: tools;
+          justify-self: end;
+        }
+
+        & > [data-selection] {
+          grid-area: selection;
+        }
+
+        & > div:has(input) {
+          grid-area: search;
+        }
+
+        @media (min-width: 500px) and (max-height: 500px) {
+          &#gallery-toolbar {
+            grid-template-columns: auto minmax(0, 1fr) auto;
+            grid-template-areas:
+              'folder folder view'
+              'selection search tools';
+          }
+        }
+
+        &#gallery-toolbar:has([data-selection='true']) {
+          grid-template-columns: auto minmax(0, 1fr);
+          grid-template-areas:
+            'folder folder'
+            'view tools'
+            'selection selection'
+            'search search';
+        }
+      }
+
+      @media (max-height: 500px) {
+        &#gallery-toolbar:has(#gallery-brand) {
+          min-height: 0;
+          max-height: 32dvh;
+          overflow: auto;
+          align-content: start;
+          padding-block: 6px;
+          row-gap: 4px;
+        }
+      }
     `}
   >
     <div
@@ -113,6 +197,8 @@ export const Toolbar = () => (
         align-items: center;
         gap: 10px;
         flex-shrink: 0;
+        flex-wrap: wrap;
+        max-width: 100%;
       `}
     >
       <span
@@ -303,7 +389,10 @@ export const Toolbar = () => (
     />
 
     <div
+      data-selection={() => selectedCount() > 0}
       css={`
+        flex-wrap: wrap;
+        max-width: 100%;
         display: flex;
         align-items: center;
         gap: calc(8px + var(--shadow-clearance, 0px));
@@ -317,7 +406,7 @@ export const Toolbar = () => (
           <span
             css={`
               font-size: 13px;
-              color: var(--accent);
+              color: var(--text-primary);
               font-weight: 500;
               white-space: nowrap;
               background: var(--accent-soft);

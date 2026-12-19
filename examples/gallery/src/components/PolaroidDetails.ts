@@ -24,6 +24,12 @@ export const polaroidDetailsCss = `
         repeating-linear-gradient(0deg, #fffaf205 0 1px, transparent 1px 3px),
         #292c27;
       --polaroid-desk-edge: #0000004d;
+
+      /* Only the photo prints use ivory stock behind their captions. */
+      :is([data-view-mode='list'], [data-view-mode='table']) {
+        --card-bg: var(--bg-secondary);
+        --card-bg-image: none;
+      }
     }
 
     #gallery-workspace { background: var(--polaroid-desk); }

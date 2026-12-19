@@ -18,6 +18,8 @@ export const ImageTableFilters = () => {
       css={`
         display: grid;
         flex-shrink: 0;
+        max-height: 45%;
+        overflow-y: auto;
         gap: 10px;
         padding: 12px;
         border-bottom: var(--border-width) var(--border-style)

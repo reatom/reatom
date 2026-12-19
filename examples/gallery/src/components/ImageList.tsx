@@ -39,6 +39,14 @@ const ListImage = ({
         background-image: var(--card-bg-image);
         background-size: var(--surface-bg-size);
         cursor: pointer;
+        @container (max-width: 440px) {
+          grid-template-columns: 26px min(var(--preview-width), 30cqi) minmax(
+              0,
+              1fr
+            ) 34px;
+          gap: 6px;
+          padding: 8px 6px;
+        }
         ${galleryCardMotionCss}
 
         &:hover {
@@ -56,8 +64,12 @@ const ListImage = ({
 
       <div
         css={`
-          width: var(--preview-width);
+          width: 100%;
           height: var(--preview-height);
+          @container (max-width: 440px) {
+            height: auto;
+            aspect-ratio: 82 / 58;
+          }
           border-radius: var(--radius-sm);
           overflow: hidden;
           background: var(--input-bg);

@@ -4,6 +4,14 @@ import { crystalRimCss, crystalSurfaceCss } from './CrystalMaterial'
 export const themeViewerCss = `
   &[data-theme-pack='glass'] #gallery-lightbox {
     background: light-dark(#e1e3e6, #191b1f);
+    /* The photo stage narrows for Details, but its backdrop spans the window. */
+    &::before {
+      content: '';
+      position: absolute;
+      inset: 0 calc(-1 * var(--lightbox-aside)) 0 100%;
+      background: inherit;
+      z-index: -1;
+    }
     --liquid-fill: color-mix(in srgb, var(--liquid-solid) 68%, transparent);
     /* Filter the host's backdrop before its own border/shadow are painted.
        A filtered pseudo-element can sample the host's rim at opacity: 1;
@@ -15,7 +23,7 @@ export const themeViewerCss = `
     }
     :is(#lightbox-toolbar, #lightbox-filmstrip, #slideshow-controls, #lightbox-scrubber)::after { ${crystalRimCss} }
     #lightbox-toolbar {
-      inset: 16px calc(20px + var(--lightbox-aside)) auto 20px;
+      inset: 16px 20px auto;
       padding: 8px 12px 8px 20px;
       gap: 8px;
       > span { color: inherit; font: 600 13px var(--font-ui); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -31,16 +39,23 @@ export const themeViewerCss = `
       width: 60px; height: 60px;
     }
     #lightbox-filmstrip {
-      left: calc(50% - var(--lightbox-aside) / 2); right: auto; bottom: 12px;
+      left: 50%; right: auto; bottom: 12px;
       justify-content: safe center;
       transform: translateX(-50%);
-      max-width: calc(100% - var(--lightbox-aside) - 32px);
-      padding: 12px 16px;
+      max-width: calc(100% - 32px);
+      padding: 8px 16px;
+      &::-webkit-scrollbar-track { margin-inline: 24px; }
+      &::-webkit-scrollbar-thumb {
+        border-block: 2px solid transparent;
+        background-clip: padding-box;
+      }
     }
+    #lightbox-stage { padding-bottom: 172px; }
     #slideshow-controls { bottom: 92px; padding: 10px 16px; }
     #lightbox-scrubber { bottom: 92px; padding: 14px 20px; gap: 8px; }
-    @media (max-width: 1000px) {
-      #lightbox-scrubber { bottom: 154px; min-width: 180px; }
+    @container viewer (max-width: 1000px) {
+      #lightbox-stage { padding-bottom: 240px; }
+      #lightbox-scrubber { bottom: 160px; min-width: 180px; }
     }
   }
   &[data-theme-pack='glass'][data-glass-refraction='true'] #gallery-lightbox :is(#lightbox-toolbar, #lightbox-filmstrip, #slideshow-controls, #lightbox-scrubber, #gallery-lightbox > [data-ui]) {
@@ -54,9 +69,8 @@ export const themeViewerCss = `
     }
   }
   &[data-theme-pack='polaroid'] #gallery-lightbox {
-    --lightbox-vertical-chrome: 280px;
     background: radial-gradient(ellipse at 50% 38%, #514b40, #242521 78%);
-    #lightbox-stage { padding: 100px 80px 180px; }
+    #lightbox-stage { padding: 100px 80px 208px; }
     #lightbox-print {
       position: relative;
       flex-shrink: 0;
@@ -132,19 +146,18 @@ export const themeViewerCss = `
       backdrop-filter: none;
     }
     #lightbox-scrubber { min-width: 180px; }
-    @media (max-width: 1000px) {
+    @container viewer (max-width: 1000px) {
       #slideshow-controls { left: 20px; transform: none; }
     }
-    @media (max-width: 680px) {
-      --lightbox-vertical-chrome: 320px;
-      #lightbox-stage { padding-top: 110px; padding-bottom: 210px; }
-      #lightbox-toolbar { inset: 12px; align-items: flex-start; gap: 12px; }
+    @container viewer (max-width: 680px) {
+      #lightbox-stage { padding-top: 110px; padding-bottom: 260px; }
+      #lightbox-toolbar { inset: 12px 12px auto; align-items: flex-start; gap: 12px; }
       #lightbox-toolbar > span { padding: 8px; font-size: 16px; white-space: nowrap; }
       #lightbox-toolbar > div { flex-wrap: wrap; justify-content: flex-end; gap: 2px; }
       #lightbox-toolbar [data-ui='button'] { width: 30px; height: 32px; }
       #slideshow-controls { left: 50%; transform: translateX(-50%); gap: 2px; padding: 6px; }
       #slideshow-controls [role='progressbar'] { width: 28px; }
-      #lightbox-scrubber { bottom: 140px; right: 20px; left: 20px; padding: 6px 12px; }
+      #lightbox-scrubber { bottom: 150px; right: 20px; left: 20px; padding: 6px 12px; }
     }
   }
   &[data-theme-pack='retroOs'] #gallery-lightbox {
@@ -173,19 +186,66 @@ export const themeViewerCss = `
       box-shadow: var(--retro-raised), 3px 3px 0 #0004;
       backdrop-filter: none;
     }
-    @media (max-width: 1000px) {
+    @container viewer (max-width: 1000px) {
       #lightbox-scrubber { bottom: 134px; }
     }
   }
-  @media (max-width: 600px) {
+  @container viewer (max-width: 600px) {
     &[data-theme-pack='glass'] #gallery-lightbox {
       #lightbox-toolbar { inset: 8px 8px auto; padding: 8px 10px; }
       #lightbox-toolbar > div { gap: 2px; }
       #lightbox-toolbar [data-ui='button'] { width: 30px; height: 32px; }
+      @media (min-height: 501px) {
+        #lightbox-stage { padding-inline: 12px; }
+        > [data-ui='button'] { top: auto; bottom: 174px; transform: none; }
+        #lightbox-scrubber {
+          inset-inline: max(68px, (100% - 280px) / 2);
+          min-width: 0;
+          input { min-width: 0; width: 100%; }
+        }
+      }
       #slideshow-controls { gap: 2px; padding: 8px; }
       #slideshow-controls [role='progressbar'] { width: 32px; }
       #slideshow-controls [data-ui='button'] { padding-inline: 7px; }
     }
     &[data-theme-pack='glass'] #gallery-lightbox > [data-ui='button'] { width: 44px; height: 44px; }
+  }
+
+  /* Short screens have room for a single row of playback controls. */
+  @media (max-height: 500px) and (min-width: 500px) {
+    &[data-theme-pack] #gallery-lightbox[role='dialog'] {
+      #lightbox-toolbar {
+        padding: 4px 10px;
+        top: 4px;
+        > div { gap: 2px; }
+        [data-ui='button'] { width: 32px; height: 32px; }
+      }
+      #lightbox-stage { padding-block: 66px 116px; }
+      > [data-ui='button'] { top: calc(50% - 25px); }
+      #lightbox-filmstrip {
+        bottom: 0;
+        padding-block: 4px;
+        [data-ui='button'] { padding: 2px; }
+        img { width: 48px; height: 32px; }
+      }
+      #slideshow-controls {
+        bottom: 54px;
+        left: 12px;
+        transform: none;
+        gap: 3px;
+        padding: 4px 6px;
+        [data-ui='button'] { padding-inline: 5px; }
+        [role='progressbar'] { width: 32px; }
+      }
+      #lightbox-scrubber {
+        inset: auto 12px 54px auto;
+        padding: 4px 10px;
+        gap: 2px;
+        min-width: 164px;
+      }
+    }
+    &[data-theme-pack='polaroid'] #gallery-lightbox[role='dialog'] {
+      #lightbox-stage { padding-block: 76px 156px; }
+    }
   }
 `

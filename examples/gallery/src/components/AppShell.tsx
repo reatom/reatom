@@ -11,6 +11,7 @@ export const AppShell = ({ children }: { children: JSX.ElementChildren }) => (
     bindDocument
     css={`
       height: 100vh;
+      height: 100dvh;
       overflow: hidden;
     `}
   >

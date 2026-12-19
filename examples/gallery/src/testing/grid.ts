@@ -1,9 +1,20 @@
+import { top } from '@reatom/core'
 import { within } from '@testing-library/dom'
 import { button, heading, role, type StoryContext, text } from 'kahraman'
 import { expect, waitFor } from 'storybook/test'
 
+import { themeMode, themePack } from '../model'
 import { createGalleryActor } from './actor'
 import { paintedSize } from './paintedSize'
+
+const frames = new WeakMap<HTMLElement, ReturnType<typeof top>>()
+
+export function bindGalleryViewport(element: HTMLElement) {
+  frames.set(element, top())
+  return () => {
+    frames.delete(element)
+  }
+}
 
 const card = (file: string) => button(`Open ${file}`)
 const preview = (file: string) => role('dialog', `Image preview: ${file}`)
@@ -17,6 +28,55 @@ async function focus(element: HTMLElement) {
 
 export function createGridActor(context: StoryContext) {
   return createGalleryActor(context).extend((I) => ({
+    async checkGalleryViewports() {
+      const { page } = await import('vitest/browser')
+      const { innerWidth, innerHeight } = window
+      const frame = frames.get(
+        context.canvasElement.querySelector<HTMLElement>(
+          '[data-viewport-test]',
+        )!,
+      )!
+      const [pack, mode] = frame.run(() => [themePack(), themeMode()] as const)
+      const gallery = await I.see(role('main'))
+      const controls = context.canvasElement.querySelectorAll<HTMLElement>(
+        '#gallery-toolbar, #gallery-pathbar, #gallery-pathbar > div:last-child',
+      )
+      try {
+        for (const [width, height] of [
+          [320, 568],
+          [390, 844],
+          [568, 320],
+          [768, 1024],
+          [1024, 768],
+          [1440, 900],
+          [3840, 2160],
+        ] as const) {
+          await page.viewport(width, height)
+          for (const appearance of Object.values(themePack.enum)) {
+            frame.run(() => themePack.set(appearance))
+            for (const color of ['light', 'dark'] as const) {
+              frame.run(() => themeMode.set(color))
+              await new Promise(requestAnimationFrame)
+              await document.fonts.ready
+              const label = `${appearance} ${color} at ${width}px`
+              expect(gallery.clientWidth, label).toBeGreaterThan(width * 0.6)
+              expect(gallery.clientHeight, label).toBeGreaterThan(height * 0.4)
+              for (const control of controls) {
+                expect(control.scrollWidth, label).toBeLessThanOrEqual(
+                  control.clientWidth + 1,
+                )
+              }
+            }
+          }
+        }
+      } finally {
+        frame.run(() => {
+          themePack.set(pack)
+          themeMode.set(mode)
+        })
+        await page.viewport(innerWidth, innerHeight)
+      }
+    },
     async seeWelcome(title: string) {
       await I.see(heading(title).wait())
       await I.see(button('Open Folder'))

@@ -19,7 +19,7 @@ export const EmptyState = () => {
         flex-direction: column;
         align-items: center;
         justify-content: center;
-        height: 100%;
+        min-height: 100%;
         padding: clamp(20px, 5vw, 48px);
         color: var(--text-secondary);
         position: relative;
@@ -29,7 +29,7 @@ export const EmptyState = () => {
         &::after {
           content: '';
           position: absolute;
-          width: 280px;
+          width: min(280px, 70%);
           height: 280px;
           border-radius: var(--radius-round);
           filter: blur(18px);
@@ -65,6 +65,7 @@ export const EmptyState = () => {
         attr:aria-describedby={emptyStateDescriptionIds}
         css={`
           width: min(560px, 100%);
+          flex-shrink: 0;
           padding: clamp(28px, 6vw, 48px);
           border: max(var(--border-width), 1px) var(--border-style)
             var(--border-strong);

@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/html'
 
 import { App } from '../App'
+import { themePack } from '../model'
 import { loadEmptyState, loadGalleryState } from '../shared/testSetup'
 import { controlGallery, createControlsActor } from '../testing/controls'
 
@@ -54,5 +55,30 @@ export const EmptyGallery: StoryObj = {
     const I = createControlsActor(context)
     await I.seeEmptyGallery()
     await I.seeDetailsClosed()
+  },
+}
+
+export const GlassWithLongFolderList: StoryObj = {
+  name: 'Glass keeps the scroll track and preview backdrop inside their frames',
+  render: () => {
+    const tree = controlGallery()
+    tree.children = Array.from({ length: 60 }, (_, index) => ({
+      ...tree,
+      name: `Roll ${index}`,
+      path: `roll-${index}`,
+      images: [],
+      imageCount: 0,
+    }))
+    loadGalleryState({ tree })
+    themePack.setGlass()
+    return <App />
+  },
+  play: async (context) => {
+    const I = createControlsActor(context)
+    await I.scrollInsideFolderFrame()
+    await I.openPreview('Landscape_1.jpg')
+    await I.showDetails('Landscape_1.jpg')
+    await I.seeDetailsFor('Landscape_1.jpg')
+    await I.seePreviewBehindDetails('Landscape_1.jpg')
   },
 }

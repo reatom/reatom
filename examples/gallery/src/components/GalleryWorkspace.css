@@ -3,3 +3,64 @@
     transform: rotate(360deg);
   }
 }
+
+/* On compact screens the app panels float above the gallery. */
+@media (max-width: 1024px) {
+  #gallery-toolbar,
+  #gallery-workspace {
+    margin-right: var(--chrome-end-inset, 0px) !important;
+  }
+}
+
+/* The sidebar and the app panels both change the available path width. */
+@container (max-width: 680px) {
+  #gallery-workspace #gallery-pathbar {
+    flex-wrap: wrap;
+    gap: 4px;
+    padding-inline: 10px;
+  }
+  #gallery-workspace #gallery-pathbar > div:first-child {
+    flex: 1 1 0;
+    margin-left: calc(var(--folder-toggle-size) + var(--folder-toggle-inset));
+  }
+  #gallery-pathbar > div:empty {
+    display: none;
+  }
+  #gallery-workspace #gallery-pathbar > div:last-child {
+    flex: 0 0 100%;
+    min-width: 0;
+    flex-wrap: nowrap;
+    gap: 4px;
+    overflow-x: auto;
+    padding: 3px 0;
+  }
+  #gallery-workspace #gallery-pathbar [role='group'] {
+    flex-wrap: nowrap;
+    gap: 2px;
+  }
+  #gallery-workspace #gallery-pathbar [data-ui='button'] {
+    padding-inline: clamp(2px, 4cqi - 10px, 10px);
+  }
+}
+
+@container (max-width: 440px) {
+  #gallery-workspace #gallery-main {
+    padding-inline: 10px;
+  }
+}
+
+/* When the phone is sideways, keep space for photos even during selection. */
+@media (max-height: 500px) {
+  @container (min-width: 500px) and (max-width: 680px) {
+    #gallery-workspace #gallery-pathbar {
+      flex-wrap: nowrap;
+      padding-block: 2px;
+    }
+    #gallery-workspace #gallery-pathbar > div:last-child {
+      flex-basis: auto;
+    }
+    #gallery-workspace #gallery-pathbar [data-ui='button'] {
+      padding-inline: 3px;
+    }
+  }
+}

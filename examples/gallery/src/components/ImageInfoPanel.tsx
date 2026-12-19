@@ -21,15 +21,16 @@ const infoRowCss = `
 const labelCss = `
   color: var(--text-muted);
   font-size: 12px;
-  flex-shrink: 0;
   min-width: 70px;
+  max-width: 45%;
+  overflow-wrap: anywhere;
 `
 
 const valueCss = `
   color: var(--text-primary);
   font-size: 13px;
   text-align: right;
-  word-break: break-all;
+  overflow-wrap: anywhere;
   min-width: 0;
 `
 

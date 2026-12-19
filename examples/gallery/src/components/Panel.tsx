@@ -26,7 +26,8 @@ const panelFrameCss = `
   position: fixed;
   top: 0;
   right: 0;
-  height: 100vh;
+  height: 100dvh;
+  max-width: 100%;
   background: var(--bg-secondary);
   border-left: var(--border-width) var(--border-style) var(--border);
   z-index: 1000;
@@ -67,6 +68,8 @@ const panelHeaderCss = `
   justify-content: space-between;
   margin-bottom: 16px;
   @container ${pack.style('retroOs')} and ${mode.style('light')} {
+    --text-primary: #fff;
+    --text-muted: #fff;
     background: var(--retro-title);
     padding: 3px;
     margin: -15px -15px 20px;

@@ -47,8 +47,8 @@ export const Slideshow = ({ onControlPress }: SlideshowProps = {}) => {
       css={`
         ${lightboxChromeCss}
         position: absolute;
-        bottom: 52px;
-        left: calc(50% - var(--lightbox-aside, 0px) / 2);
+        bottom: 80px;
+        left: 50%;
         transform: translateX(-50%);
         display: flex;
         align-items: center;
@@ -61,6 +61,17 @@ export const Slideshow = ({ onControlPress }: SlideshowProps = {}) => {
         z-index: 1020;
         backdrop-filter: var(--panel-backdrop-filter);
         box-shadow: var(--glow);
+        max-width: calc(100% - 16px);
+        @container viewer (max-width: 440px) {
+          gap: 3px;
+          padding-inline: 6px;
+          [data-ui='button'] {
+            padding-inline: 5px;
+          }
+          [role='progressbar'] {
+            width: 32px;
+          }
+        }
       `}
     >
       <IconButton

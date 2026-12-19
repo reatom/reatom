@@ -27,20 +27,13 @@ export const lightboxImageFrameSize = computed(() => {
   const height = model?.height() ?? 0
 
   if (width <= 0 || height <= 0) {
-    return {
-      width: 'max(1px, calc(100vw - 160px))',
-      height: 'max(1px, calc(100vh - var(--lightbox-vertical-chrome, 180px)))',
-    }
+    return { width: '100cqw', height: '100cqh' }
   }
 
   const ratio = width / height
-  const viewportWidth = 'max(1px, calc(100vw - 160px))'
-  const viewportHeight =
-    'max(1px, calc(100vh - var(--lightbox-vertical-chrome, 180px)))'
-
   return {
-    width: `min(${viewportWidth}, calc(${viewportHeight} * ${ratio}))`,
-    height: `min(${viewportHeight}, calc(${viewportWidth} / ${ratio}))`,
+    width: `min(100cqw, calc(100cqh * ${ratio}))`,
+    height: `min(100cqh, calc(100cqw / ${ratio}))`,
   }
 }, 'lightbox.imageFrameSize')
 

@@ -29,6 +29,8 @@ export const GalleryWorkspace = () => (
     }
     css={`
       flex: 1;
+      position: relative;
+      min-height: 0;
       overflow: hidden;
       display: flex;
     `}
@@ -45,7 +47,7 @@ export const GalleryWorkspace = () => (
     }}
     {() => (galleryContentMode() !== 'empty' ? <FolderTree /> : null)}
 
-    <div css="flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden;">
+    <div css="flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; container-type: inline-size;">
       {() => {
         const mode = galleryContentMode()
         if (mode === 'empty') return null

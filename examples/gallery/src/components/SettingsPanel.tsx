@@ -27,6 +27,22 @@ import { settingsPanelOpen } from './panelState'
 const GAP_OPTIONS: GridGap[] = ['none', 'small', 'medium', 'large', 'xl']
 const FIT_OPTIONS: ImageFit[] = ['contain', 'cover', 'fill', 'none']
 
+const optionsCss = `
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(6px + var(--shadow-clearance, 0px));
+
+  > button {
+    flex: 1;
+    min-width: max-content;
+    padding-inline: 6px;
+
+    &[aria-pressed='true'] {
+      --text-muted: currentColor;
+    }
+  }
+`
+
 const SectionTitle = ({ text }: { text: string }) => (
   <h3
     css={`
@@ -171,41 +187,25 @@ export const SettingsPanel = () => (
     </div>
 
     <SectionTitle text="Grid Gap" />
-    <div
-      css={`
-        display: grid;
-        grid-auto-flow: column;
-        grid-auto-columns: minmax(0, 1fr);
-        gap: calc(6px + var(--shadow-clearance, 0px));
-      `}
-    >
+    <div css={optionsCss}>
       {GAP_OPTIONS.map((gap) => (
         <ChoiceButton
           label={gap}
           selected={() => gridGap() === gap}
           onClick={() => setGridGap(gap)}
           bracket
-          css="padding-inline: 6px; min-width: 0;"
         />
       ))}
     </div>
 
     <SectionTitle text="Image Fit" />
-    <div
-      css={`
-        display: grid;
-        grid-auto-flow: column;
-        grid-auto-columns: minmax(0, 1fr);
-        gap: calc(6px + var(--shadow-clearance, 0px));
-      `}
-    >
+    <div css={optionsCss}>
       {FIT_OPTIONS.map((fit) => (
         <ChoiceButton
           label={fit}
           selected={() => imageFit() === fit}
           onClick={() => imageFit.change(fit)}
           bracket
-          css="padding-inline: 6px; min-width: 0;"
         />
       ))}
     </div>
