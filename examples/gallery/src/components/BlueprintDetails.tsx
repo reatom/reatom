@@ -120,7 +120,7 @@ export const blueprintDetailsCss = `
       background-image: var(--app-bg-image);
       background-size: var(--bg-size);
     }
-    [data-view-mode='grid'] { counter-reset: blueprint-plate var(--image-offset, 0); }
+    [data-view-mode='grid'] > [data-image-start] { counter-reset: blueprint-plate var(--image-offset, 0); }
     [data-gap] {
       counter-increment: blueprint-plate;
       border: 1px solid var(--card-border);

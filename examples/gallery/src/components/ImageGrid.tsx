@@ -133,7 +133,7 @@ export const ImageGrid = () => (
         : ''
     }}
     css={`
-      display: grid;
+      display: block;
       grid-template-columns: repeat(var(--columns));
       gap: calc(var(--gap) + var(--shadow-clearance, 0px));
       width: 100%;
@@ -207,18 +207,14 @@ function createImageView() {
     if (mode === 'table')
       return <ImageTable renderThumbnail={renderThumbnail} />
 
-    return (
-      <div css="display: contents;">
-        {mode === 'list' ? (
-          <ImageList renderThumbnail={renderThumbnail} />
-        ) : (
-          <FolderImageTree
-            renderImage={(image) => (
-              <GridImage renderThumbnail={renderThumbnail} image={image} />
-            )}
-          />
+    return mode === 'list' ? (
+      <ImageList renderThumbnail={renderThumbnail} />
+    ) : (
+      <FolderImageTree
+        renderImage={(image) => (
+          <GridImage renderThumbnail={renderThumbnail} image={image} />
         )}
-      </div>
+      />
     )
   }
 }

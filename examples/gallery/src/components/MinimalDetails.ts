@@ -100,6 +100,8 @@ export const minimalDetailsCss = `
     [data-view-mode='grid'] {
       column-gap: calc(var(--gap) * 3);
       row-gap: calc(var(--gap) * 2.5);
+    }
+    [data-view-mode='grid'] > [data-image-start] {
       counter-reset: photograph var(--image-offset, 0);
     }
     [data-gap] {

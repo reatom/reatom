@@ -2,15 +2,23 @@ import { top } from '@reatom/core'
 import { button, role, type StoryContext } from 'kahraman'
 import { expect, waitFor } from 'storybook/test'
 
+import { createFixtureFileHandle } from '../__fixtures__/fixtureLoader'
 import { createMockImage, mockFolderTree } from '../__fixtures__/mockData'
 import { gridColumns, visibleImages } from '../model'
 import { loadGalleryState } from '../shared/testSetup'
 import { createGalleryActor } from './actor'
 
-// Metadata only. This probe measures virtualization and load priority, never pixels.
 export function loadLongFolder(count: number) {
+  // Share the fixture bytes, but give each entry its own model and thumbnail.
+  const handle = createFixtureFileHandle('tier-a', 'png/basn2c08.png')
+  const file = handle.getFile()
+  const fileHandle = { ...handle, getFile: () => file }
+  const digits = String(count - 1).length
   const images = Array.from({ length: count }, (_, index) =>
-    createMockImage({ name: `photo-${String(index).padStart(3, '0')}.png` }),
+    createMockImage({
+      name: `photo-${String(index).padStart(digits, '0')}.png`,
+      fileHandle,
+    }),
   )
   loadGalleryState({
     tree: { ...mockFolderTree, images, children: [], imageCount: count },
@@ -87,6 +95,51 @@ export function createScrollingActor(context: StoryContext) {
         expect(offset(cards()[count - 1]!)).toBe(offset(cards()[0]!))
       })
     },
+    async dragAcrossFolder(stops: number[]) {
+      const scroller = port()
+      const style = getComputedStyle(scroller)
+      const viewport = scroller.getBoundingClientRect()
+      const top = viewport.top + parseFloat(style.paddingTop)
+      const bottom = viewport.bottom - parseFloat(style.paddingBottom)
+      const max = scroller.scrollHeight - scroller.clientHeight
+      const initial = cards()
+      const seen = new Set(initial)
+      const checkCoverage = () => {
+        const mounted = cards()
+        for (const card of mounted) seen.add(card)
+        expect(mounted[0]!.getBoundingClientRect().top).toBeLessThanOrEqual(
+          top + 1,
+        )
+        expect(
+          mounted.at(-1)!.getBoundingClientRect().bottom,
+        ).toBeGreaterThanOrEqual(bottom - 1)
+      }
+
+      await nextFrame()
+      for (const fraction of stops) {
+        scroller.scrollTop = fraction * max
+        // Check before JS receives the scroll event, then at the next paint.
+        // Waiting for the destination alone would miss a blank frame.
+        checkCoverage()
+        await nextFrame()
+        checkCoverage()
+      }
+      // A fling should not mount a fresh screen of cards at every stop.
+      expect(seen.size).toBeLessThan(initial.length * 3)
+    },
+    async seeDenseGrid(file: string, minimum: number) {
+      await waitFor(
+        () => {
+          const mounted = cards()
+          expect(mounted.length).toBeGreaterThanOrEqual(minimum)
+          const image = mounted.find(
+            (card) => card.getAttribute('aria-label') === `Open ${file}`,
+          )
+          expect(image?.querySelector('img')?.naturalWidth).toBeGreaterThan(0)
+        },
+        { timeout: 5000 },
+      )
+    },
     async scrollToMiddle() {
       height = port().scrollHeight
       port().scrollTop = height / 2
@@ -106,6 +159,8 @@ export function createScrollingActor(context: StoryContext) {
       width: number,
       columns: number | 'auto',
     ) {
+      // Start a new gesture outside the previous ResizeObserver delivery.
+      await nextFrame()
       frame.run(() => gridColumns.set(columns === 'auto' ? 0 : columns))
       outer.style.width = `${width}px`
       await waitFor(checkAnchor)
@@ -146,6 +201,8 @@ export function createScrollingActor(context: StoryContext) {
       await expect(cards()).toHaveLength(1)
     },
     async clearSearch() {
+      // Let the one-result layout paint before expanding the grid again.
+      await nextFrame()
       await I.clear(search)
       await waitFor(() => expect(cards().length).toBeGreaterThan(1))
     },

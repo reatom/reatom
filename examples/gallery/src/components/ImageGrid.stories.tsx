@@ -4,7 +4,7 @@ import { buildFixtureFolderTree } from '../__fixtures__/fixtureLoader'
 import { mockEmptyFolder } from '../__fixtures__/mockData'
 import { App } from '../App'
 import { Button } from '../design-system'
-import { gridColumns } from '../model'
+import { bindBackgroundPreviewLoader, gridColumns } from '../model'
 import { StoryWrapper } from '../shared/StoryWrapper'
 import { loadGalleryState } from '../shared/testSetup'
 import { createGridActor } from '../testing/grid'
@@ -182,5 +182,43 @@ export const VirtualScrolling: StoryObj = {
       await I.seeOnlyPhoto('photo-000.png')
       await I.clearSearch()
     }
+  },
+}
+
+export const DenseGridScrolling: StoryObj = {
+  render: () => {
+    loadLongFolder(8000)
+    gridColumns.set(30)
+    return (
+      <StoryWrapper pack="terminal" mode="light">
+        <div
+          id="gallery-main"
+          ref={(element) => {
+            const unbind = bindScrollport(element)
+            const stop = bindBackgroundPreviewLoader()
+            return () => {
+              stop()
+              unbind()
+            }
+          }}
+          role="region"
+          aria-label="Photos"
+          style="width: 1510px; height: 1000px; overflow: auto; padding: 20px;"
+        >
+          <ImageGrid />
+        </div>
+      </StoryWrapper>
+    )
+  },
+  play: async (context) => {
+    const I = createScrollingActor(context)
+    await I.seeDenseGrid('photo-0000.png', 600)
+    await I.dragAcrossFolder([0.3, 0.6, 0.9, 0.2, 1])
+    await I.seeDenseGrid('photo-7999.png', 600)
+    await I.seePreviewPriority('photo-0000.png', 'off')
+    await I.seeFewerThanMountedPhotos(900)
+    await I.dragAcrossFolder([0.7, 0.4, 0.1, 0])
+    await I.seeDenseGrid('photo-0000.png', 600)
+    await I.seePreviewPriority('photo-7999.png', 'off')
   },
 }

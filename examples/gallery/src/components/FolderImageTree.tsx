@@ -1,4 +1,4 @@
-import { effect, reatomListMap } from '@reatom/core'
+import { reatomListMap } from '@reatom/core'
 import type { JSX } from '@reatom/jsx'
 
 import { type ImageModel, visibleIndexMap } from '../model'
@@ -10,39 +10,45 @@ export const FolderImageTree = ({
   renderImage: (image: ImageModel) => JSX.Element
 }) => {
   const window = reatomImageWindow()
+  const inset = () => `${window.stickyInset()}px`
   return (
-    <div
-      style:display="contents"
-      ref={(element) => {
-        const grid = element.closest<HTMLElement>('[data-view-mode]')!
-        const unbind = window.bind(grid, grid.parentElement!)
-        const padding = effect(() => {
-          const { before, after } = window.padding()
-          grid.style.paddingBlock = `${before}px ${after}px`
-          grid.style.setProperty('--image-offset', String(window.offset()))
-        }, 'gallery.gridPadding')
-        return () => {
-          padding.unsubscribe()
-          unbind()
-          grid.style.removeProperty('padding-block')
-          grid.style.removeProperty('--image-offset')
-        }
-      }}
-    >
-      {reatomListMap(window.rows, (image) => {
-        const index = () => visibleIndexMap().get(image) ?? 0
-        return (
-          <div
-            data-image-slot="visible"
-            attr:data-print={() => index() % 3}
-            attr:data-tilt={() => index() % 5}
-            attr:data-tape={() => index() % 6}
-            style:display="contents"
-          >
-            {renderImage(image)}
-          </div>
-        )
-      })}
-    </div>
+    <>
+      <div
+        data-image-start=""
+        css:image-offset={window.offset}
+        style:height={() => `${window.padding().before}px`}
+      />
+      <div
+        css={`
+          position: sticky;
+          display: grid;
+          grid-template-columns: inherit;
+          grid-auto-rows: inherit;
+          gap: inherit;
+        `}
+        style:top={inset}
+        style:bottom={inset}
+        ref={(element) => {
+          const grid = element.closest<HTMLElement>('[data-view-mode]')!
+          return window.bind(element, grid.parentElement!)
+        }}
+      >
+        {reatomListMap(window.rows, (image) => {
+          const index = () => visibleIndexMap().get(image) ?? 0
+          return (
+            <div
+              data-image-slot="visible"
+              attr:data-print={() => index() % 3}
+              attr:data-tilt={() => index() % 5}
+              attr:data-tape={() => index() % 6}
+              style:display="contents"
+            >
+              {renderImage(image)}
+            </div>
+          )
+        })}
+      </div>
+      <div style:height={() => `${window.padding().after}px`} />
+    </>
   )
 }

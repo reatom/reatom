@@ -10,7 +10,7 @@ A modern, feature-rich Progressive Web App (PWA) image gallery built with **Reat
 - **Folder URLs** that restore the selected subfolder after reload and support browser Back/Forward.
 - **Scoped scanning** with optional subfolders, progress state, and cancellation when navigating.
 - **Grid, list, and table views** with configurable columns, preview fit, gap, names, and file sizes.
-- **Virtual scrolling** in all three views keeps the viewport and four extra rows on each side mounted. Those images get priority for thumbnail loading. The gallery prefetches up to 64 more images on each side, starting with the closest, and releases distant previews. Scrolling back may require decoding them again. Table columns appear as EXIF fields are discovered.
+- **Virtual scrolling** in all three views keeps the viewport and four extra rows on each side mounted. The grid and list use [inverse sticky positioning](https://pierre.computer/writing/on-rendering-diffs) to keep cards on screen during large jumps. The grid skips intermediate ranges during fast drags. Mounted images get priority for thumbnail loading. The gallery prefetches up to 64 more images on each side, starting with the closest, and releases distant previews. Scrolling back may require decoding them again. Table columns appear as EXIF fields are discovered.
 - **Sorting and filtering** by name, size, date modified, type, dimensions, file type, size range, filename, and subfolder scope.
 - **Lightbox** with zoom, pan, fullscreen, details panel, thumbnail strip, filtered navigation, folder scrubber, slideshow, download, and copy-as-JPEG.
 - **Navigation preferences** for folder-end wrapping, keeping zoom/pan while navigating, and showing the folder scrubber.

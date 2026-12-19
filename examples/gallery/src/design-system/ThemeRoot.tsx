@@ -166,13 +166,18 @@ const themeBoundaryCss = `
     color: var(--text-primary);
   }
 
-  ::-webkit-scrollbar { width: 8px; height: 8px; }
-  ::-webkit-scrollbar-track { background: transparent; }
-  ::-webkit-scrollbar-thumb {
+  /* Keep the native thumb independent of main-thread grid rendering. */
+  #gallery-main {
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+    scrollbar-width: thin;
+  }
+  :where(:not(#gallery-main))::-webkit-scrollbar { width: 8px; height: 8px; }
+  :where(:not(#gallery-main))::-webkit-scrollbar-track { background: transparent; }
+  :where(:not(#gallery-main))::-webkit-scrollbar-thumb {
     background: var(--scrollbar-thumb);
     border-radius: var(--radius-round);
   }
-  ::-webkit-scrollbar-thumb:hover { background: var(--accent); }
+  :where(:not(#gallery-main))::-webkit-scrollbar-thumb:hover { background: var(--accent); }
 
   &[data-theme-pack='terminal'] {
     letter-spacing: 0.01em;
