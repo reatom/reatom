@@ -229,19 +229,25 @@ export function formatFocalLength(exif: ExifData): string {
 }
 
 export function formatGpsCoordinateParts(coordString: string): string {
-  const entries = coordString.trim().split(/\s+/)
-  const parts: string[] = []
+  const entries = coordString.trim().split(/\s*,\s*|\s+/)
+  if (entries.length > 3 || entries.includes('')) return coordString
+  const [degrees, minutes = 0, seconds = 0] = entries.map(rationalToNumber)
+  if (degrees === null || minutes === null || seconds === null)
+    return coordString
 
-  for (let index = 0; index < entries.length; index++) {
-    const value = rationalToNumber(entries[index] ?? '')
-    if (value === null) return coordString
+  if (degrees < 0 || minutes < 0 || seconds < 0) return coordString
 
-    if (index === 0) parts.push(`${Math.trunc(value)}°`)
-    else if (index === 1) parts.push(`${Math.trunc(value)}'`)
-    else if (index === 2) parts.push(`${value.toFixed(6)}''`)
-  }
-
-  return parts.join(' ')
+  // Some cameras store fractional minutes and leave the seconds field at zero.
+  const totalSeconds = (degrees * 60 + minutes) * 60 + seconds
+  const rounded = Number(totalSeconds.toFixed(6))
+  const parts = [
+    `${Math.floor(rounded / 3600)}°`,
+    `${Math.floor(rounded / 60) % 60}'`,
+    `${(rounded % 60).toFixed(6)}''`,
+  ]
+  const precision =
+    Number.isInteger(minutes) && Number.isInteger(degrees) ? entries.length : 3
+  return parts.slice(0, precision).join(' ')
 }
 
 export function formatGpsAltitude(exif: ExifData): string {
