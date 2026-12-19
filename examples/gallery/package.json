@@ -29,13 +29,13 @@
     "@storybook/html": "^10.6.2",
     "@storybook/html-vite": "^10.6.2",
     "@testing-library/dom": "^10.4.2",
-    "@vitest/browser-playwright": "^5.0.4",
+    "@vitest/browser-playwright": "^5.1.2",
     "kahraman": "catalog:",
-    "playwright": "^1.64.1",
+    "playwright": "^1.66.0",
     "storybook": "^10.6.2",
     "typescript": "^7.0.2",
-    "vite": "^8.3.4",
-    "vitest": "^5.0.4"
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2"
   },
   "dependencies": {
     "@reatom/admin": "workspace:*",
