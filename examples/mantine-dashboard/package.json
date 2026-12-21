@@ -10,20 +10,20 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@mantine/core": "9.2.0",
-    "@mantine/hooks": "9.2.0",
-    "@mantine/notifications": "9.2.0",
-    "@reatom/core": "1001.0.0-rc.1",
-    "@reatom/react": "1001.0.0-rc",
-    "react": "19.2.0",
-    "react-dom": "19.2.0",
-    "zod": "^4.1.13"
+    "@mantine/core": "9.7.2",
+    "@mantine/hooks": "9.7.2",
+    "@mantine/notifications": "9.7.2",
+    "@reatom/core": "1001.*.*",
+    "@reatom/react": "1001.*.*",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/react": "^19.2.0",
-    "@types/react-dom": "^19.2.0",
-    "@vitejs/plugin-react": "^6.0.1",
-    "typescript": "^5.9.3",
-    "vite": "^8.0.3"
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.1.2",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.4"
   }
 }

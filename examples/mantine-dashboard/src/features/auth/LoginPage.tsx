@@ -32,7 +32,7 @@ export const LoginPage = reatomComponent(
         <Stack gap="lg">
           <Stack gap={4}>
             <Text size="sm" fw={700} c="indigo">
-              Reatom 1001 RC + Mantine 9.2
+              Reatom 1001 + Mantine 9
             </Text>
             <Title order={1}>Sign in</Title>
             <Text c="dimmed">
