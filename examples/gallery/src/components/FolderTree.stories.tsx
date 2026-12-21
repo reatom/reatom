@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/html'
 
-import { expect } from 'storybook/test'
+import { expect, userEvent, within } from 'storybook/test'
 
 import { mockEmptyFolder, mockFolderTree } from '../__fixtures__/mockData'
 import { Button } from '../design-system'
@@ -9,6 +9,8 @@ import { bindGalleryRoute } from '../models/folderRoute'
 import { StoryWrapper } from '../shared/StoryWrapper'
 import { loadGalleryState } from '../shared/testSetup'
 import { createFolderActor } from '../testing/controlsFolders'
+import { Toolbar } from './Toolbar'
+import { BreadcrumbNav } from './BreadcrumbNav'
 import { FolderTree } from './FolderTree'
 
 function renderTree(tree = mockFolderTree) {
@@ -84,8 +86,9 @@ export const ExpandCollapse: StoryObj = {
   name: 'Collapsing Gallery hides its child until expanded again',
   play: async (context) => {
     const I = createFolderActor(context)
-    await I.seeFolder('subfolder, 2 images')
+    const child = await I.seeFolder('subfolder, 2 images')
     await I.collapseFolder('Gallery')
+    await expect(child).not.toBeInTheDocument()
     await I.dontSeeFolder('subfolder')
     await I.expandFolder('Gallery')
     await I.seeFolder('subfolder, 2 images')
@@ -146,5 +149,37 @@ export const ProgressiveRootDiscovery: StoryObj = {
     const child = await I.seeFolder('subfolder, not loaded')
     await I.publishFolderNames()
     await expect(await I.seeFolder('subfolder, 2 images')).toBe(child)
+  },
+}
+
+export const ScanKeepsNavigation: StoryObj = {
+  name: 'Count changes preserve breadcrumb and reset buttons',
+  render: () => {
+    loadGalleryState({
+      tree: mockFolderTree,
+      currentFolderNode: mockFolderTree.children[0],
+    })
+    return (
+      <StoryWrapper>
+        <Toolbar />
+        <BreadcrumbNav />
+        <Button
+          label="Update count"
+          onClick={() =>
+            folderTree.set(
+              (tree) => tree && { ...tree, imageCount: tree.imageCount + 1 },
+            )
+          }
+        />
+      </StoryWrapper>
+    )
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const reset = canvas.getByRole('button', { name: 'Reset' })
+    const parent = canvas.getByRole('button', { name: 'Gallery' })
+    await userEvent.click(canvas.getByRole('button', { name: 'Update count' }))
+    await expect(reset).toBeInTheDocument()
+    await expect(parent).toBeInTheDocument()
   },
 }

@@ -19,9 +19,10 @@ sources. Consequently a cache hit repeated file reads and thumbnail decoding.
    completed thumbnail artifacts.
 2. Share models globally by image ID: rejected because parents, descendants,
    separate roots, and simultaneous Reatom contexts acquire overlapping ownership.
-3. Cache selected-folder scopes in the existing loader: selected. Each scope owns
-   its model maps, source atom, sorted tree, visible images, and demand leases.
-   Parent, child, recursive, and All scopes are deliberately independent.
+3. Cache scans in the existing loader. A scope owns its model maps, source atom,
+   sorted tree, visible images, and demand leases. Several routes can select
+   different branches of one completed recursive scan. Each image model still
+   has exactly one owner.
 
 The platform directory handles resolve deep links without traversing unrelated
 subtrees. Reatom atoms provide context-local state, actions provide explicit
@@ -34,6 +35,13 @@ The loader reads route parameters, a per-context root-generation Symbol, the
 root handle, and recursion inputs synchronously. It yields through `wrap` before
 creating a scope or accessing the filesystem: cache key discovery executes this
 synchronous prefix speculatively even on hits.
+
+After an exact route cache miss, the loader checks the active scan and then
+cached scans from the same root generation. A completed recursive scan can
+supply any known descendant. The route stores its branch alongside the scope
+so history navigation restores the correct selection. A shallow view omits
+children from the branch and leaves the original scan intact. Switching branches
+keeps the active scope connected and leaves sidebar counts unchanged.
 
 A progressive scan publishes files only into its own scope. The sidebar receives
 separate directory-only snapshots, with counts and discovered branches retained.

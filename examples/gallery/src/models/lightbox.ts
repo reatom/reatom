@@ -95,11 +95,11 @@ export const lightboxCounter = computed(() => {
 
 export const thumbnailWindow = computed(() => {
   const current = lightboxImage()
-  if (!current || !current.visible()) return []
+  if (!current) return []
 
   const images = visibleImages()
-  const currentIndex = images.indexOf(current)
-  if (currentIndex === -1) return []
+  const currentIndex = visibleIndexMap().get(current)
+  if (currentIndex === undefined) return []
 
   return images.slice(
     Math.max(currentIndex - 5, 0),

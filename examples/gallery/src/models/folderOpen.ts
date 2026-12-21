@@ -8,7 +8,6 @@ import {
 } from '@reatom/core'
 
 import { isFileSystemAccessSupported, pickDirectory } from '../filesystem'
-import { resetGallerySession } from './collection'
 import {
   authorizedFolderHandle,
   currentFolder,
@@ -17,8 +16,7 @@ import {
   resetFolderState,
   selectedFolderHandle,
 } from './folder'
-import { clearGalleryRouteCache, galleryRoute } from './folderRoute'
-import { resetLightboxOnFolderChange } from './lightbox'
+import { resetGallerySession, galleryRoute } from './folderRoute'
 
 export const pendingFolderRestore = atom<FileSystemDirectoryHandle | null>(
   null,
@@ -76,10 +74,8 @@ export const openFolder = action(
     }
 
     pendingFolderRestore.set(null)
-    clearGalleryRouteCache()
-    preloadedFolderTree.set(null)
-    resetLightboxOnFolderChange()
     resetGallerySession()
+    preloadedFolderTree.set(null)
     folderTree.set(null)
     currentFolder.set(null)
 
@@ -90,7 +86,7 @@ export const openFolder = action(
     using cancellation = abortVar.subscribe(() => {
       galleryRoute.loader.abort()
       authorizedFolderHandle.set(null)
-      clearGalleryRouteCache()
+      resetGallerySession()
       folderTree.set(null)
       currentFolder.set(null)
     })
@@ -139,8 +135,6 @@ export const resetOpenedFolder = action(() => {
   restoreSelectedFolder.abort()
   requestFolderRestore.abort()
   pendingFolderRestore.set(null)
-  clearGalleryRouteCache()
-  resetLightboxOnFolderChange()
   resetGallerySession()
   resetFolderState()
   galleryRoute.go({}, true)

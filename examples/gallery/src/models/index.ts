@@ -65,7 +65,6 @@ export {
   imageInfoPanelExpanded,
   inspectedImage,
   inspectionCameraHudRows,
-  inspectionContextLabel,
   inspectionExifRows,
 } from './inspection'
 export {
@@ -146,6 +145,7 @@ export {
 } from './loupe'
 export {
   folderBreadcrumbSegments,
+  hasOpenFolder,
   folderTreeIsAllSelected,
   folderTreeSidebarVisible,
 } from './navigation'

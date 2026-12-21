@@ -33,6 +33,7 @@ import {
 
 type FolderRouteData = {
   scope: GalleryFolderScope
+  branch?: FolderNode
   root: FileSystemDirectoryHandle | null
   generation: symbol
   key: string
@@ -177,27 +178,54 @@ function directoryTree(tree: FolderNode): FolderNode {
 }
 function findFolder(tree: FolderNode, path: string): FolderNode | undefined {
   if (tree.path === path) return tree
-  for (const child of tree.children) {
-    const found = findFolder(child, path)
-    if (found) return found
-  }
+  const child = tree.children.find(
+    (child) => child.path === path || path.startsWith(child.path + '/'),
+  )
+  return child && findFolder(child, path)
 }
 const beginScope = action((key: string, generation: symbol) => {
+  const previous = desiredScope()
   desiredScope.set({ key, generation })
-  const current = activeGalleryScope()
-  if (current?.key === key && current.generation === generation) return
-  resetLightboxOnFolderChange()
-  activeGalleryScope.set(null)
-  current?.deactivate()
-  currentFolder.set(null)
+  if (previous?.key !== key || previous.generation !== generation)
+    resetLightboxOnFolderChange()
 }, 'gallery.beginScope')
-const activateScope = action((scope: GalleryFolderScope) => {
-  const desired = desiredScope()
-  if (desired?.key === scope.key && desired.generation === scope.generation) {
+
+const activateScope = action(
+  (scope: GalleryFolderScope, key = scope.key, branch?: FolderNode) => {
+    const desired = desiredScope()
+    if (desired?.key !== key || desired.generation !== scope.generation) return
+    scope.branch.set(branch ?? null)
     scope.activate()
     activeGalleryScope.set(scope)
+  },
+  'gallery.activateScope',
+)
+
+// The active scan can outlive its cache entry. Prefer it so moving within a
+// large tree never deactivates and reactivates thousands of image models.
+function findScannedBranch(
+  path: string,
+  recursive: boolean,
+  generation: symbol,
+) {
+  const active = activeGalleryScope()
+  const candidates = new Set(active ? [active] : [])
+  for (const scope of cachedScopes(galleryLoader.cacheAtom()))
+    candidates.add(scope)
+  for (const scope of candidates) {
+    if (
+      scope.generation !== generation ||
+      !scope.recursive ||
+      !scope.complete()
+    )
+      continue
+    const tree = scope.source()
+    if (!tree) continue
+    const folder = findFolder(tree, path)
+    if (folder)
+      return { scope, branch: recursive ? folder : { ...folder, children: [] } }
   }
-}, 'gallery.activateScope')
+}
 
 /**
  * Route cache owns completed scopes; the active scope pins a pending/evicted
@@ -210,7 +238,6 @@ export const galleryRoute = reatomRoute({
       normalizeLocation(location),
   },
   async loader(location): Promise<FolderRouteData | null> {
-    discoverFolderChildren.abort()
     const root = authorizedFolderHandle()
     const generation = galleryRootGeneration()
     const recursive = location.all === '1' || includeSubfolders()
@@ -220,11 +247,30 @@ export const galleryRoute = reatomRoute({
     // withCache evaluates synchronous dependencies speculatively. No scope or
     // filesystem work may begin until a cache hit has cancelled that execution.
     await wrap(Promise.resolve())
-    if (!root && !preloaded) return null
     const path = location.folder ?? ''
+    if (root) {
+      const match = peek(findScannedBranch, path, recursive, generation)
+      if (match)
+        return {
+          ...match,
+          root,
+          generation,
+          key,
+          path,
+          all: location.all === '1',
+        }
+    }
+    if (!root && !preloaded) {
+      activeGalleryScope.set(null)
+      currentFolder.set(null)
+      return null
+    }
     let scope = peek(activeGalleryScope)
-    if (root || scope?.key !== key || scope.generation !== generation)
+    if (root || scope?.key !== key || scope.generation !== generation) {
+      activeGalleryScope.set(null)
+      currentFolder.set(null)
       scope = reatomGalleryFolderScope(key, recursive, generation)
+    }
     const ownedScope = scope!
     let completed = false
     try {
@@ -266,6 +312,7 @@ export const galleryRoute = reatomRoute({
           }),
         )
         publish(result)
+        ownedScope.complete.set(true)
       } else publish({ tree: resolved.selected })
       completed = true
       return {
@@ -338,13 +385,15 @@ addCallHook(galleryLoader.onFulfill, ({ payload }) => {
     payload.root !== authorizedFolderHandle()
   )
     return
-  activateScope(payload.scope)
+  activateScope(payload.scope, payload.key, payload.branch)
   const tree = folderTree()
   currentFolder.set(
     payload.all ? null : tree ? (findFolder(tree, payload.path) ?? null) : null,
   )
 })
-export const clearGalleryRouteCache = action(() => {
+export const resetGallerySession = action(() => {
+  // Directory discovery belongs to the whole root, across route changes.
+  discoverFolderChildren.abort()
   desiredScope.set(null)
   resetLightboxOnFolderChange()
   const previous = activeGalleryScope()
@@ -354,7 +403,7 @@ export const clearGalleryRouteCache = action(() => {
   for (const record of galleryLoader.cacheAtom().values())
     clearTimeout(record.clearTimeoutId)
   galleryLoader.cacheAtom.clear()
-}, 'gallery.clearRouteCache')
+}, 'gallery.resetSession')
 
 /**
  * Explicit adapter for synchronous preloaded demos and isolated component
@@ -376,9 +425,14 @@ export const installPreloadedGalleryScope = action(
   'gallery.installPreloadedScope',
 )
 
-export const selectFolder = action((folder: FolderNode | null) => {
-  galleryRoute.go(folder ? { folder: folder.path || undefined } : { all: '1' })
-}, 'gallery.selectFolder')
+export const selectFolder = action(
+  (folder: Pick<FolderNode, 'path'> | null) => {
+    galleryRoute.go(
+      folder ? { folder: folder.path || undefined } : { all: '1' },
+    )
+  },
+  'gallery.selectFolder',
+)
 
 export const bindGalleryRoute = () => {
   const binding = effect(() => galleryRoute.loader.data(), 'gallery.bindRoute')
@@ -405,20 +459,22 @@ export const discoverFolderChildren = action(async (node: FolderNode) => {
   }
   if (authorizedFolderHandle() !== root) return
   function update(tree: FolderNode): FolderNode {
-    if (tree.path === node.path)
-      return tree === node
-        ? {
-            ...tree,
-            children: children.map(
-              (child) =>
-                tree.children.find(
-                  (existing) => existing.path === child.path,
-                ) ?? child,
-            ),
-            childrenLoaded: true,
-          }
-        : tree
-    const nextChildren = tree.children.map(update)
+    if (tree.path === node.path) {
+      // Navigation can replace a shell while its listing is in flight.
+      // Keep any completed scan and preserve known descendants by path.
+      if (tree.childrenLoaded) return tree
+      const known = new Map(tree.children.map((child) => [child.path, child]))
+      return {
+        ...tree,
+        children: children.map((child) => known.get(child.path) ?? child),
+        childrenLoaded: true,
+      }
+    }
+    const nextChildren = tree.children.map((child) =>
+      node.path === child.path || node.path.startsWith(child.path + '/')
+        ? update(child)
+        : child,
+    )
     return nextChildren.every((child, index) => child === tree.children[index])
       ? tree
       : { ...tree, children: nextChildren }

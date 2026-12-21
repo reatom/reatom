@@ -145,7 +145,6 @@ const expandBtnCss = `
 const FolderTreeNode = ({ row, depth }: { row: FolderRow; depth: number }) => {
   const { expanded, isSelected, hasChildren, name } = row
   const indent = depth > 0 && depth <= 5 ? 12 : 0
-  const children = reatomList(row.children, `folderTree.${row.path}.rows`)
 
   return (
     <div
@@ -221,22 +220,17 @@ const FolderTreeNode = ({ row, depth }: { row: FolderRow; depth: number }) => {
         </span>
       </div>
 
-      {() =>
-        hasChildren() ? (
-          <div
-            data-expanded={expanded}
-            css={`
-              &[data-expanded='false'] {
-                display: none;
-              }
-            `}
-          >
+      {() => {
+        if (!expanded() || !hasChildren()) return null
+        const children = reatomList(row.children, `folderTree.${row.path}.rows`)
+        return (
+          <div>
             {reatomListMap(children, ({ value }) => (
               <FolderTreeNode row={value} depth={depth + 1} />
             ))}
           </div>
-        ) : null
-      }
+        )
+      }}
     </div>
   )
 }

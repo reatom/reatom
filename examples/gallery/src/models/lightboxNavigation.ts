@@ -1,7 +1,6 @@
 import { action, computed } from '@reatom/core'
 
 import {
-  currentImages,
   findVisibleNeighbor,
   visibleImages,
   visibleIndexMap,
@@ -33,11 +32,8 @@ const lightboxPreloadTarget = computed(() => {
   const currentImage = lightboxImage()
   if (!currentImage) return null
 
-  const current = currentImages().find((node) => node.id === currentImage.id)
-  if (!current) return null
-
   return findVisibleNeighbor(
-    current,
+    currentImage,
     lightboxNavigationDirection(),
     wrapFolderNavigation(),
   )
@@ -79,13 +75,11 @@ export { primeLightboxPreload }
 export const navigateLightbox = action((direction: 1 | -1) => {
   const currentImage = lightboxImage()
   if (!currentImage) return false
-  const current = currentImages().find((node) => node.id === currentImage.id)
-  if (!current) return false
 
   lightboxNavigationDirection.set(direction)
 
   const neighbor = findVisibleNeighbor(
-    current,
+    currentImage,
     direction,
     wrapFolderNavigation(),
   )

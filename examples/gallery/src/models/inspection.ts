@@ -6,22 +6,13 @@ import {
   isPinnedExifDetailTag,
 } from '../image-engine/exifDisplay'
 import { EXIF_TAGS_WITH_CUSTOM_FORMAT } from '../image-engine/formats/exif'
-import { primarySelectedImage, selectedCount } from './collection'
-import type { GalleryImageModel } from './contracts'
 import { lightboxImage, lightboxOpen } from './lightbox'
 import { imageInfoPanelOpen } from './panels'
 
-export const inspectedImage = computed((): GalleryImageModel | null => {
-  if (lightboxOpen()) return lightboxImage()
-  return primarySelectedImage()
-}, 'inspection.inspectedImage')
-
-export const inspectionContextLabel = computed(() => {
-  if (lightboxOpen()) return 'Lightbox image'
-  const count = selectedCount()
-  if (count > 1) return `Showing first of ${count} selected`
-  return 'Selected image'
-}, 'inspection.contextLabel')
+export const inspectedImage = computed(
+  () => (imageInfoPanelOpen() && lightboxOpen() ? lightboxImage() : null),
+  'inspection.inspectedImage',
+)
 
 export const inspectionCameraHudRows = computed(
   () => buildCameraHudRows(inspectedImage()?.meta.data()?.exif),
@@ -42,6 +33,6 @@ export const inspectionExifRows = computed((): [string, string][] => {
 }, 'inspection.exifRows')
 
 export const imageInfoPanelExpanded = computed(
-  () => imageInfoPanelOpen() && lightboxOpen() && inspectedImage() !== null,
+  () => inspectedImage() !== null,
   'inspection.panelExpanded',
 )

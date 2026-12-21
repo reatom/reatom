@@ -1,6 +1,5 @@
-import { computed, reatomBoolean } from '@reatom/core'
+import { computed, isDeepEqual, reatomBoolean, withMemo } from '@reatom/core'
 
-import type { FolderNode } from '../types'
 import { currentFolder, folderTree } from './folder'
 
 export const folderTreeSidebarVisible = reatomBoolean(
@@ -8,25 +7,27 @@ export const folderTreeSidebarVisible = reatomBoolean(
   'folderTree.sidebarVisible',
 )
 
-const findPathToFolder = (
-  root: FolderNode,
-  target: FolderNode,
-): FolderNode[] => {
-  if (root.path === target.path) return [root]
-  for (const child of root.children) {
-    const pathToTarget = findPathToFolder(child, target)
-    if (pathToTarget.length > 0) return [root, ...pathToTarget]
-  }
-  return []
-}
+export const hasOpenFolder = computed(
+  () => folderTree() !== null,
+  'navigation.hasOpenFolder',
+)
 
 export const folderBreadcrumbSegments = computed(() => {
   const root = folderTree()
-  const current = currentFolder()
   if (!root) return []
-  if (!current) return [root]
-  return findPathToFolder(root, current)
-}, 'navigation.breadcrumbSegments')
+  let folder = root
+  const segments = [{ name: folder.name, path: folder.path }]
+  const target = currentFolder()?.path
+  while (target && folder.path !== target) {
+    const child = folder.children.find(
+      ({ path }) => path === target || target.startsWith(path + '/'),
+    )
+    if (!child) return []
+    segments.push({ name: child.name, path: child.path })
+    folder = child
+  }
+  return segments
+}, 'navigation.breadcrumbSegments').extend(withMemo(isDeepEqual))
 
 export const folderTreeIsAllSelected = computed(
   () => currentFolder() === null,

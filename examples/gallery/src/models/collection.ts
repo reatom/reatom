@@ -1,6 +1,6 @@
 import { action, computed } from '@reatom/core'
 import { activeGalleryScope } from './galleryScope'
-import { clearGalleryRouteCache } from './folderRoute'
+export { resetGallerySession } from './folderRoute'
 export type { GalleryFolderModel } from './galleryScope'
 import type { GalleryFolderModel } from './galleryScope'
 import type { GalleryImageModel } from './contracts'
@@ -22,9 +22,6 @@ export function collectAllGalleryImages(
 ): GalleryImageModel[] {
   return [...folder.images, ...folder.children.flatMap(collectAllGalleryImages)]
 }
-export const resetGallerySession = action(() => {
-  clearGalleryRouteCache()
-}, 'collection.resetGallerySession')
 export const visibleIndexMap = computed(() => {
   const map = new Map<GalleryImageModel, number>()
   for (const [index, node] of visibleImages().entries()) {
@@ -82,8 +79,8 @@ export const findVisibleNeighbor = (
   wrapNavigation: boolean,
 ) => {
   const images = visibleImages()
-  const currentIndex = images.indexOf(source)
-  if (currentIndex === -1) return null
+  const currentIndex = visibleIndexMap().get(source)
+  if (currentIndex === undefined) return null
 
   const nextIndex = currentIndex + direction
   if (nextIndex >= 0 && nextIndex < images.length) {

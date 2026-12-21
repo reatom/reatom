@@ -19,6 +19,7 @@ import { bindGalleryRoute } from '../models/folderRoute'
 import { activeGalleryScope } from '../models/galleryScope'
 import { StoryWrapper } from '../shared/StoryWrapper'
 import { loadGalleryState } from '../shared/testSetup'
+import { createFolderActor } from '../testing/controlsFolders'
 import {
   createColumnActor,
   createProgressiveActor,
@@ -280,6 +281,54 @@ export const TableKeepsExifControlsAndCells: Story = {
     await I.seeSameCell('Alice')
     await I.toggleColumn('Make')
     await I.seeColumn('Make', 'Camera')
+  },
+}
+
+export const OpenScannedSubfolder: Story = {
+  render: () => {
+    includeSubfolders.setTrue()
+    loadGalleryState({ tree: mockEmptyFolder })
+    const film = {
+      ...mockEmptyFolder.handle,
+      name: 'film',
+      values: async function* () {
+        yield image('frame.png').fileHandle
+      },
+    } as FileSystemDirectoryHandle
+    const root = {
+      ...mockEmptyFolder.handle,
+      name: 'Photos',
+      values: async function* () {
+        yield image('cover.png').fileHandle
+        yield film
+      },
+    } as FileSystemDirectoryHandle
+    return (
+      <StoryWrapper>
+        <Button
+          label="Open Photos"
+          ref={() => {
+            const stop = bindGalleryRoute()
+            return () => {
+              stop()
+              resetOpenedFolder()
+            }
+          }}
+          onClick={() => void openFolder(root)}
+        />
+        <GalleryWorkspace />
+      </StoryWrapper>
+    )
+  },
+  play: async (context) => {
+    const grid = createProgressiveActor(context)
+    const folders = createFolderActor(context)
+    await grid.openFolder('Photos')
+    await grid.rememberThumbnails('cover.png', 'frame.png')
+    await folders.selectFolder('film, 1 image')
+    await grid.seeFilesInOrder('frame.png')
+    await grid.seeSameThumbnails('frame.png')
+    await folders.seeFolder('Photos, 2 images')
   },
 }
 

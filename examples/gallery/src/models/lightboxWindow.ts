@@ -1,6 +1,6 @@
 import { computed } from '@reatom/core'
 
-import { visibleImages } from './collection'
+import { visibleImages, visibleIndexMap } from './collection'
 import { lightboxImage, lightboxOpen } from './lightboxState'
 
 const SIZED_IMAGE_WINDOW_RADIUS = 2
@@ -10,8 +10,8 @@ export const lightboxSizedImageWindow = computed(() => {
   if (!current || !lightboxOpen()) return new Set<NonNullable<typeof current>>()
 
   const images = visibleImages()
-  const currentIndex = images.indexOf(current)
-  if (currentIndex === -1) return new Set([current])
+  const currentIndex = visibleIndexMap().get(current)
+  if (currentIndex === undefined) return new Set([current])
 
   const start = Math.max(0, currentIndex - SIZED_IMAGE_WINDOW_RADIUS)
   const end = Math.min(

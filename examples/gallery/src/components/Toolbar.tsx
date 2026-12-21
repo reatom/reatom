@@ -5,7 +5,7 @@ import { registerGlassSurface } from '../glassSurfaces'
 import { isFileSystemAccessSupported } from '../filesystem'
 import {
   clearSelection,
-  folderTree,
+  hasOpenFolder,
   pickAndOpenFolder,
   resetOpenedFolder,
   searchQuery,
@@ -48,7 +48,9 @@ const FullscreenToggle = () => {
       disabled={!document.fullscreenEnabled}
       ref={() => {
         const syncFullscreen = () => {
-          isFullscreen.set(document.fullscreenElement === document.documentElement)
+          isFullscreen.set(
+            document.fullscreenElement === document.documentElement,
+          )
         }
         syncFullscreen()
         return onEvent(document, 'fullscreenchange', syncFullscreen)
@@ -321,7 +323,7 @@ export const Toolbar = () => (
       />
 
       {() => {
-        if (folderTree() === null) return null
+        if (!hasOpenFolder()) return null
         return (
           <Button
             appearance="quiet"

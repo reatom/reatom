@@ -2,7 +2,6 @@ import {
   imageInfoPanelExpanded,
   inspectedImage,
   inspectionCameraHudRows,
-  inspectionContextLabel,
   inspectionExifRows,
 } from '../model'
 import { Panel } from './Panel'
@@ -48,7 +47,7 @@ export const ImageInfoPanel = () => (
           Image Details
         </div>
         <div css="font-size: 12px; color: var(--text-muted); margin-top: 4px;">
-          {inspectionContextLabel}
+          Lightbox image
         </div>
       </div>
     }

@@ -83,13 +83,18 @@ function reatomSortedImages(images: GalleryImageModel[], name: string) {
   }, name)
 }
 
-/** A route owns these models, independently of sidebar shells and other routes. */
+/**
+ * A scan owns the image models. Descendant routes only change the visible
+ * branch.
+ */
 export function reatomGalleryFolderScope(
   key: string,
   recursive: boolean,
   generation: symbol,
 ) {
   const source = atom<FolderNode | null>(null, `galleryScope.${key}.source`)
+  const complete = atom(false, `galleryScope.${key}.complete`)
+  const branch = atom<FolderNode | null>(null, `galleryScope.${key}.branch`)
   const models = new Map<string, GalleryImageModel>()
   const previews = createThumbnailCache()
   const stopCacheLimit = thumbnailCacheMB.subscribe((mb) =>
@@ -134,7 +139,7 @@ export function reatomGalleryFolderScope(
     return model
   }
   const modelTree = computed(() => {
-    const tree = source()
+    const tree = branch() ?? source()
     return tree ? createFolder(tree) : null
   }, `galleryScope.${key}.tree`)
   function collect(folder: GalleryFolderModel): GalleryImageModel[] {
@@ -212,6 +217,7 @@ export function reatomGalleryFolderScope(
     resident.clear()
     models.clear()
     folders.clear()
+    branch.set(null)
     source.set(null)
   }, `galleryScope.${key}.dispose`)
   return {
@@ -219,6 +225,8 @@ export function reatomGalleryFolderScope(
     recursive,
     generation,
     source,
+    complete,
+    branch,
     modelTree,
     images,
     visibleImages,

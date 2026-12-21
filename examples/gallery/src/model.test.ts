@@ -216,9 +216,9 @@ test('visibleIndexMap respects includeSubfolders', async () =>
     includeSubfolders.setTrue()
     const withSub = visibleIndexMap().size
     includeSubfolders.setFalse()
-    await wrap(Promise.resolve())
-    const withoutSub = visibleIndexMap().size
-    expect(withSub).toBeGreaterThan(withoutSub)
+    await wrap(galleryRoute.loader())
+    expect(withSub).toBe(mockFolderTree.imageCount)
+    expect(visibleIndexMap().size).toBe(mockFolderTree.images.length)
   }))
 
 test('imagesList is scoped to the selected folder', async () =>

@@ -5,6 +5,7 @@ import { createMockDirHandle } from '../__fixtures__/fixtureLoader'
 import { currentImages, visibleImages } from './collection'
 import * as imageEngine from '../image-engine'
 import * as imageModels from './image'
+import { folderTreeRoot } from './folderTree'
 import { activeGalleryScope } from './galleryScope'
 import { mockFolderTree } from '../__fixtures__/mockData'
 import { loadGalleryState } from '../shared/testSetup'
@@ -98,7 +99,7 @@ test('restore resolves an escaped deep link without scanning sibling images', ()
     resetOpenedFolder()
   }))
 
-test('root and All folders preserve their different recursive scopes', () =>
+test('shallow root stays separate and recursive root reuses the All folders scan', () =>
   context.start(async () => {
     const child = directory('child', [image('child.jpg')])
     const root = directory('Root', [image('root.jpg'), child])
@@ -129,8 +130,53 @@ test('root and All folders preserve their different recursive scopes', () =>
     includeSubfolders.setTrue()
     await wrap(galleryRoute.loader())
     expect(currentImages()).toHaveLength(2)
-    expect(root.values).toHaveBeenCalledTimes(rootScans + 1)
-    expect(child.values).toHaveBeenCalledTimes(childScans + 1)
+    expect(root.values).toHaveBeenCalledTimes(rootScans)
+    expect(child.values).toHaveBeenCalledTimes(childScans)
+    resetOpenedFolder()
+    unbind()
+  }))
+
+test('a completed recursive scan serves descendants without emptying the grid or rescanning', () =>
+  context.start(async () => {
+    const roll = directory('roll', [image('frame.jpg')])
+    const film = directory('film', [image('cover.jpg'), roll])
+    const root = directory('Root', [image('root.jpg'), film])
+    location()
+    includeSubfolders.setTrue()
+    const unbind = bindGalleryRoute()
+    await wrap(openFolder(root))
+    const sidebar = folderTree()
+    const [first, cover, frame] = currentImages()
+    const sizes: number[] = []
+    const stop = currentImages.subscribe((images) => sizes.push(images.length))
+    for (const dir of [root, film, roll]) dir.values.mockClear()
+
+    galleryRoute.go({ folder: 'film' })
+    await wrap(galleryLoader())
+    expect(currentFolder()?.imageCount).toBe(2)
+    expect(currentImages()).toEqual([cover, frame])
+    includeSubfolders.setFalse()
+    await wrap(galleryLoader())
+    expect(currentImages()).toEqual([cover])
+    galleryRoute.go({ folder: 'film/roll' })
+    await wrap(galleryLoader())
+    expect(currentImages()).toEqual([frame])
+    includeSubfolders.setTrue()
+    await wrap(galleryLoader())
+    galleryRoute.go({})
+    await wrap(galleryLoader())
+    expect(currentImages()).toEqual([first, cover, frame])
+    galleryRoute.go({ folder: 'film' })
+    await wrap(galleryLoader())
+    expect(currentImages()[0]).toBe(cover)
+    expect(currentImages()[1]).toBe(frame)
+    expect(sizes).not.toContain(0)
+    expect(folderTree()).toBe(sidebar)
+    for (const dir of [root, film, roll]) {
+      expect(dir.values).not.toHaveBeenCalled()
+      expect(dir.getDirectoryHandle).not.toHaveBeenCalled()
+    }
+    stop()
     resetOpenedFolder()
     unbind()
   }))
@@ -191,6 +237,39 @@ test('a missing folder recovers to root and invalid traversal never resolves a d
     await wrap(galleryRoute.loader())
     expect(currentImages()).toHaveLength(1)
     expect(root.getDirectoryHandle).not.toHaveBeenCalled()
+    resetOpenedFolder()
+    unbind()
+  }))
+
+test('expansion survives navigation to a sibling while the directory is loading', () =>
+  context.start(async () => {
+    const leaf = directory('nested')
+    const a = directory('a', [leaf])
+    const b = directory('b', [image('b.jpg')])
+    location()
+    includeSubfolders.setFalse()
+    const unbind = bindGalleryRoute()
+    await wrap(openFolder(directory('Root', [a, b])))
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    a.values.mockImplementationOnce(async function* () {
+      await gate
+      yield leaf
+    })
+    const row = folderTreeRoot()!.children()[0]!
+    row.toggle()
+    galleryRoute.go({ folder: 'b' })
+    await wrap(galleryRoute.loader())
+    release()
+    await wrap(
+      vi.waitFor(wrap(() => expect(discoverFolderChildren.pending()).toBe(0))),
+    )
+    expect(folderTreeRoot()!.children()[0]).toBe(row)
+    expect(row.expanded()).toBe(true)
+    expect(row.children().map((child) => child.path)).toEqual(['a/nested'])
+    expect(currentFolder()?.path).toBe('b')
     resetOpenedFolder()
     unbind()
   }))
