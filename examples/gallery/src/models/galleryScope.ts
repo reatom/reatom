@@ -1,13 +1,5 @@
-import type { Computed, Unsubscribe } from '@reatom/core'
-import {
-  action,
-  atom,
-  computed,
-  noop,
-  peek,
-  withChangeHook,
-  withConnectHook,
-} from '@reatom/core'
+import type { Computed } from '@reatom/core'
+import { action, atom, computed } from '@reatom/core'
 import type { FolderNode } from '../types'
 import type { GalleryImageModel } from './contracts'
 import { imageFilterCount, sortField, sortOrder } from './filters'
@@ -91,6 +83,7 @@ export function reatomGalleryFolderScope(
   key: string,
   recursive: boolean,
   generation: symbol,
+  children: ReadonlyMap<string, GalleryFolderScope> = new Map(),
 ) {
   const source = atom<FolderNode | null>(null, `galleryScope.${key}.source`)
   const complete = atom(false, `galleryScope.${key}.complete`)
@@ -102,18 +95,22 @@ export function reatomGalleryFolderScope(
   )
   const resident = new Set<GalleryImageModel>()
   const trimCache = action((keep: Set<GalleryImageModel>) => {
+    for (const child of children.values()) child.trimCache(keep)
     for (const image of resident) {
-      if (!keep.has(image) && !demands.has(image) && image.releaseMedia()) {
+      if (!keep.has(image) && image.releaseMedia()) {
         resident.delete(image)
       }
     }
   }, `galleryScope.${key}.trimCache`)
   const folders = new Map<string, GalleryFolderModel>()
-  const demands = new Map<GalleryImageModel, Unsubscribe>()
-  let connected = false
   let enabled = true
   let disposed = false
   function createFolder(folder: FolderNode): GalleryFolderModel {
+    // A cached child keeps ownership of its media and sorted image models.
+    for (const [path, child] of children) {
+      if (folder.path === path || folder.path.startsWith(path + '/'))
+        return child.createFolder(folder)
+    }
     const previous = folders.get(folder.path)
     if (previous?.source === folder) return previous
     const images = folder.images.map((file) => {
@@ -149,28 +146,11 @@ export function reatomGalleryFolderScope(
     const tree = modelTree()
     return tree ? collect(tree) : []
   }, `galleryScope.${key}.images`)
-  function release(image: GalleryImageModel) {
-    demands.get(image)?.()
-    demands.delete(image)
-    image.previewLoadPriority.set('off')
-  }
   // Start a bounded batch while the view is still measuring its first rows.
   const previewRange = atom(
     { start: 0, end: maxParallelThumbnails * 2 },
     `galleryScope.${key}.previewRange`,
-  ).extend(withChangeHook(() => sync(peek(visibleImages))))
-  function sync(images: GalleryImageModel[]) {
-    if (!connected || !enabled || disposed) return
-    const { start, end } = peek(previewRange)
-    const next = images.slice(start, end)
-    const present = new Set(next)
-    for (const image of demands.keys()) if (!present.has(image)) release(image)
-    for (const image of next) {
-      if (demands.has(image)) continue
-      image.previewLoadPriority.set('high')
-      demands.set(image, image.thumbnail.data.subscribe(noop))
-    }
-  }
+  )
   const filteredImages = computed(
     () =>
       imageFilterCount()
@@ -178,24 +158,9 @@ export function reatomGalleryFolderScope(
         : images(),
     `galleryScope.${key}.filtered`,
   )
-  const visibleImages = computed(
-    () => filteredImages(),
-    `galleryScope.${key}.visible`,
-  ).extend(
-    withChangeHook(sync),
-    withConnectHook((target) => {
-      connected = true
-      sync(peek(target))
-      return () => {
-        connected = false
-        for (const image of [...demands.keys()]) release(image)
-      }
-    }),
-  )
   const deactivate = action(() => {
     if (!enabled) return
     enabled = false
-    for (const image of [...demands.keys()]) release(image)
     for (const image of models.values()) {
       image.previewLoadPriority.set('off')
       image.deactivate()
@@ -205,7 +170,6 @@ export function reatomGalleryFolderScope(
     if (disposed || enabled) return
     enabled = true
     for (const image of models.values()) image.activate()
-    if (connected) sync(peek(visibleImages))
   }, `galleryScope.${key}.activate`)
   const dispose = action(() => {
     if (disposed) return
@@ -222,6 +186,8 @@ export function reatomGalleryFolderScope(
   }, `galleryScope.${key}.dispose`)
   return {
     key,
+    children,
+    createFolder,
     recursive,
     generation,
     source,
@@ -229,7 +195,6 @@ export function reatomGalleryFolderScope(
     branch,
     modelTree,
     images,
-    visibleImages,
     filteredImages,
     previewRange,
     trimCache,
@@ -238,4 +203,6 @@ export function reatomGalleryFolderScope(
     dispose,
   }
 }
-export type GalleryFolderScope = ReturnType<typeof reatomGalleryFolderScope>
+export interface GalleryFolderScope extends ReturnType<
+  typeof reatomGalleryFolderScope
+> {}

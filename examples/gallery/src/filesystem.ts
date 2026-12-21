@@ -40,6 +40,8 @@ export type ScanDirectoryOptions = {
   path?: string
   rootName?: string
   recursive?: boolean
+  /** Completed descendants connected by unscanned directory shells. */
+  seed?: FolderNode
 }
 
 export async function scanDirectoryRecursive(
@@ -72,8 +74,7 @@ export async function scanDirectoryRecursive(
 
   // Published arrays must stay immutable; unchanged branches keep their models.
   function snapshot(folder: FolderNode): FolderNode {
-    const cached = snapshots.get(folder)
-    if (cached && !dirtyFolders.has(folder)) return cached
+    if (!dirtyFolders.has(folder)) return snapshots.get(folder) ?? folder
     const next = {
       ...folder,
       images: [...folder.images],
@@ -84,15 +85,33 @@ export async function scanDirectoryRecursive(
     return next
   }
 
-  const root = createFolder(rootHandle, options?.path ?? '')
+  // Copy only the shells the scanner will mutate. Completed branches keep
+  // their snapshot identity, including in the first batch.
+  function prepare(folder: FolderNode): FolderNode {
+    if (folder.loaded) return folder
+    const draft = createFolder(folder.handle, folder.path)
+    draft.children = folder.children.map(prepare)
+    draft.imageCount = folder.imageCount
+    return draft
+  }
+
+  const root = options?.seed
+    ? prepare(options.seed)
+    : createFolder(rootHandle, options?.path ?? '')
+  if (options?.seed) {
+    options.onBatch?.({ tree: options.seed })
+    firstImagePublished = root.imageCount > 0
+  }
 
   async function walkTree(
     folderNode: FolderNode,
     ancestors: FolderNode[],
   ): Promise<void> {
+    if (folderNode.loaded) return
     folderNode.loaded = true
     const currentPath = folderNode.path
     const branch = [...ancestors, folderNode]
+    for (const folder of branch) dirtyFolders.add(folder)
     const subdirectoryHandles: FileSystemDirectoryHandle[] = []
 
     const iterator = folderNode.handle.values()
@@ -142,11 +161,20 @@ export async function scanDirectoryRecursive(
       }
     }
 
+    const seeded = new Map(
+      folderNode.children.map((child) => [child.path, child]),
+    )
+    folderNode.children = []
     for (const subDirHandle of subdirectoryHandles) {
       const childPath = currentPath
         ? `${currentPath}/${subDirHandle.name}`
         : subDirHandle.name
-      folderNode.children.push(createFolder(subDirHandle, childPath))
+      const known = seeded.get(childPath)
+      folderNode.children.push(known ?? createFolder(subDirHandle, childPath))
+      seeded.delete(childPath)
+    }
+    for (const missing of seeded.values()) {
+      for (const folder of branch) folder.imageCount -= missing.imageCount
     }
     folderNode.childrenLoaded = true
     for (const folder of branch) dirtyFolders.add(folder)

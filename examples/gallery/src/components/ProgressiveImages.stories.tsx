@@ -7,6 +7,7 @@ import {
   bindBackgroundPreviewLoader,
   currentImages,
   folderTree,
+  galleryRoute,
   includeSubfolders,
   openFolder,
   resetOpenedFolder,
@@ -328,6 +329,75 @@ export const OpenScannedSubfolder: Story = {
     await folders.selectFolder('film, 1 image')
     await grid.seeFilesInOrder('frame.png')
     await grid.seeSameThumbnails('frame.png')
+    await folders.seeFolder('Photos, 2 images')
+  },
+}
+
+export const OpenParentWhileScanningSibling: Story = {
+  render: () => {
+    includeSubfolders.setTrue()
+    loadGalleryState({ tree: mockEmptyFolder })
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const digital = {
+      ...mockEmptyFolder.handle,
+      name: 'digital photo',
+      values: async function* () {
+        yield image('known.png').fileHandle
+      },
+    } as FileSystemDirectoryHandle
+    const film = {
+      ...mockEmptyFolder.handle,
+      name: 'film',
+      values: async function* () {
+        await gate
+        yield image('new.png').fileHandle
+      },
+    } as FileSystemDirectoryHandle
+    const root = {
+      ...mockEmptyFolder.handle,
+      name: 'Photos',
+      getDirectoryHandle: async () => digital,
+      values: async function* () {
+        yield digital
+        yield film
+      },
+    } as FileSystemDirectoryHandle
+    return (
+      <StoryWrapper>
+        <Button
+          label="Open digital photo"
+          ref={() => {
+            const stop = bindGalleryRoute()
+            return () => {
+              release()
+              stop()
+              resetOpenedFolder()
+            }
+          }}
+          onClick={() => {
+            galleryRoute.go({ folder: digital.name })
+            void openFolder(root, 'restore')
+          }}
+        />
+        <Button label="Continue parsing" onClick={release} />
+        <GalleryWorkspace />
+      </StoryWrapper>
+    )
+  },
+  play: async (context) => {
+    const grid = createProgressiveActor(context)
+    const folders = createFolderActor(context)
+    await grid.openFolder('digital photo')
+    await grid.rememberThumbnails('known.png')
+    await folders.seeFolder('Photos, not loaded')
+    await folders.selectFolder('Photos, not loaded')
+    await grid.seeSameThumbnails('known.png')
+    await grid.releaseNextBatch()
+    await grid.seeFilesInOrder('known.png', 'new.png')
+    await grid.seeSameThumbnails('known.png')
     await folders.seeFolder('Photos, 2 images')
   },
 }

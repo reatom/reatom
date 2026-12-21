@@ -1,10 +1,11 @@
-import { clearStack, context, urlAtom, wrap } from '@reatom/core'
+import { clearStack, context, isAbort, urlAtom, wrap } from '@reatom/core'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
 import { createMockDirHandle } from '../__fixtures__/fixtureLoader'
 import { currentImages, visibleImages } from './collection'
 import * as imageEngine from '../image-engine'
 import * as imageModels from './image'
+import { bindBackgroundPreviewLoader } from './previewLoad'
 import { folderTreeRoot } from './folderTree'
 import { activeGalleryScope } from './galleryScope'
 import { mockFolderTree } from '../__fixtures__/mockData'
@@ -177,6 +178,237 @@ test('a completed recursive scan serves descendants without emptying the grid or
       expect(dir.getDirectoryHandle).not.toHaveBeenCalled()
     }
     stop()
+    resetOpenedFolder()
+    unbind()
+  }))
+
+test('opening a parent keeps completed children visible while a new sibling scans', () =>
+  context.start(async () => {
+    const photos = directory('digital photo', [image('known.jpg')])
+    const film = directory('film')
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    film.values.mockImplementation(async function* () {
+      await gate
+      yield image('new.jpg')
+    })
+    const root = directory('Root', [photos, film])
+    location('?folder=digital+photo')
+    includeSubfolders.setTrue()
+    selectedFolderHandle.set(root)
+    const unbind = bindGalleryRoute()
+    await wrap(restoreSelectedFolder())
+    const original = currentImages()[0]!
+    const dispose = vi.spyOn(original, 'dispose')
+    const sizes: number[] = []
+    const stop = currentImages.subscribe((images) => sizes.push(images.length))
+    galleryRoute.go({})
+    const opening = galleryLoader()
+    await wrap(vi.waitFor(() => expect(film.values).toHaveBeenCalledOnce()))
+    expect(currentFolder()?.path).toBe('')
+    expect(currentImages()[0]).toBe(original)
+    expect(folderTree()?.children[0]?.imageCount).toBe(1)
+    release()
+    await wrap(opening)
+    expect(sizes).not.toContain(0)
+    expect(photos.values).toHaveBeenCalledOnce()
+    expect(currentImages()[0]).toBe(original)
+    expect(currentImages()[1]?.source.name).toBe('new.jpg')
+    expect(folderTree()?.imageCount).toBe(2)
+    galleryLoader.cacheAtom.clear()
+    expect(dispose).not.toHaveBeenCalled()
+    galleryRoute.go({ folder: 'digital photo' })
+    await wrap(galleryLoader())
+    expect(currentImages()[0]).toBe(original)
+    expect(photos.values).toHaveBeenCalledOnce()
+    stop()
+    resetOpenedFolder()
+    await wrap(galleryLoader())
+    expect(dispose).toHaveBeenCalledOnce()
+    unbind()
+  }))
+
+test('a parent reuses multiple nested scans and drops a missing child', () =>
+  context.start(async () => {
+    const a = directory('a', [image('a.jpg')])
+    const b = directory('b', [image('b.jpg')])
+    const removed = directory('removed', [image('gone.jpg')])
+    const entries = [a, b, removed]
+    const album = directory('album', entries)
+    const root = directory('Root', [image('root.jpg'), album])
+    location('?folder=album%2Fa')
+    includeSubfolders.setTrue()
+    selectedFolderHandle.set(root)
+    const unbind = bindGalleryRoute()
+    await wrap(restoreSelectedFolder())
+    const originalA = currentImages()[0]!
+    galleryRoute.go({ folder: 'album/b' })
+    await wrap(galleryLoader())
+    const originalB = currentImages()[0]!
+    galleryRoute.go({ folder: 'album/removed' })
+    await wrap(galleryLoader())
+    entries.pop()
+    galleryRoute.go({})
+    await wrap(galleryLoader())
+    expect(currentImages()).toHaveLength(3)
+    expect(currentImages()[1]).toBe(originalA)
+    expect(currentImages()[2]).toBe(originalB)
+    expect(folderTree()?.imageCount).toBe(3)
+    expect(folderTree()?.children[0]?.imageCount).toBe(2)
+    expect(
+      [...galleryLoader.cacheAtom().values()].some(
+        (record) => record.value?.path === 'album/removed',
+      ),
+    ).toBe(false)
+    galleryLoader.cacheAtom.clear()
+    galleryRoute.go({ folder: 'album/removed' })
+    // The missing-path redirect supersedes this loader.
+    await wrap(
+      galleryLoader().catch((error) => {
+        if (!isAbort(error)) throw error
+      }),
+    )
+    await wrap(galleryLoader())
+    expect(
+      currentImages().some((image) => image.source.name === 'gone.jpg'),
+    ).toBe(false)
+    expect(currentFolder()?.path).toBe('')
+    for (const child of [a, b, removed])
+      expect(child.values).toHaveBeenCalledOnce()
+    resetOpenedFolder()
+    unbind()
+  }))
+
+test('a shared foreground thumbnail stays high priority after navigating up', () =>
+  context.start(async () => {
+    const file = image('known.jpg')
+    vi.mocked(file.getFile).mockResolvedValue(new File(['known'], file.name))
+    const meta = vi
+      .spyOn(imageEngine, 'parseImagePreviewMeta')
+      .mockResolvedValue({
+        width: 1200,
+        height: 800,
+        format: 'jpeg',
+        isProgressive: false,
+        hasExifThumbnail: false,
+      })
+    const decode = vi
+      .spyOn(imageEngine, 'loadThumbnailWithMeta')
+      .mockResolvedValue({
+        url: 'blob:known',
+        width: 82,
+        height: 54,
+        source: 'generated',
+      })
+    viewMode.setList()
+    location('?folder=known')
+    selectedFolderHandle.set(directory('Root', [directory('known', [file])]))
+    const unbind = bindGalleryRoute()
+    const stop = visibleImages.subscribe()
+    const stopBackground = bindBackgroundPreviewLoader()
+    try {
+      await wrap(restoreSelectedFolder())
+      const original = currentImages()[0]!
+      await wrap(original.thumbnail())
+      galleryRoute.go({})
+      await wrap(galleryLoader())
+      expect(currentImages()[0]).toBe(original)
+      expect(original.previewLoadPriority()).toBe('high')
+      listPreviewWidth.set(400)
+      await wrap(
+        vi.waitFor(() => expect(decode.mock.calls.length).toBeGreaterThan(1)),
+      )
+      await wrap(
+        vi.waitFor(wrap(() => expect(original.thumbnail.pending()).toBe(0))),
+      )
+    } finally {
+      stopBackground()
+      stop()
+      resetOpenedFolder()
+      unbind()
+      meta.mockRestore()
+      decode.mockRestore()
+    }
+  }))
+
+test('opening a parent pins all five cached siblings before the pending route evicts one', () =>
+  context.start(async () => {
+    const children = Array.from({ length: 5 }, (_, i) =>
+      directory(String(i), [image(i + '.jpg')]),
+    )
+    location('?folder=0')
+    selectedFolderHandle.set(directory('Root', children))
+    const unbind = bindGalleryRoute()
+    await wrap(restoreSelectedFolder())
+    const originals = [currentImages()[0]!]
+    for (let i = 1; i < 5; i++) {
+      galleryRoute.go({ folder: String(i) })
+      await wrap(galleryLoader())
+      originals.push(currentImages()[0]!)
+    }
+    galleryRoute.go({})
+    await wrap(galleryLoader())
+    expect(children.map((child) => child.values.mock.calls.length)).toEqual([
+      1, 1, 1, 1, 1,
+    ])
+    expect(currentImages()).toEqual(originals)
+    resetOpenedFolder()
+    unbind()
+  }))
+
+test('moving up lists the parent without re-enumerating known ancestors', () =>
+  context.start(async () => {
+    const kid = directory('kid', [image('a.jpg')])
+    const parent = directory('parent', [kid])
+    const grand = directory('grand', [parent])
+    const root = directory('Root', [grand])
+    location('?folder=grand%2Fparent%2Fkid')
+    selectedFolderHandle.set(root)
+    const unbind = bindGalleryRoute()
+    await wrap(restoreSelectedFolder())
+    for (const dir of [root, grand, parent, kid]) dir.values.mockClear()
+    galleryRoute.go({ folder: 'grand/parent' })
+    await wrap(galleryLoader())
+    expect(
+      [root, grand, parent, kid].map((dir) => dir.values.mock.calls.length),
+    ).toEqual([0, 0, 1, 0])
+    resetOpenedFolder()
+    unbind()
+  }))
+
+test('canceling a parent scan keeps the completed child usable', () =>
+  context.start(async () => {
+    const known = directory('known', [image('known.jpg')])
+    const slow = directory('slow')
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    slow.values.mockImplementation(async function* () {
+      await gate
+      yield image('late.jpg')
+    })
+    location('?folder=known')
+    includeSubfolders.setTrue()
+    selectedFolderHandle.set(directory('Root', [known, slow]))
+    const unbind = bindGalleryRoute()
+    await wrap(restoreSelectedFolder())
+    const original = currentImages()[0]!
+    const dispose = vi.spyOn(original, 'dispose')
+    // Simulate expiry of the completed child's cache entry while still active.
+    galleryLoader.cacheAtom.clear()
+    galleryRoute.go({})
+    const scanning = galleryLoader().catch(() => null)
+    await wrap(vi.waitFor(() => expect(slow.values).toHaveBeenCalledOnce()))
+    galleryRoute.go({ folder: 'known' })
+    await wrap(galleryLoader())
+    release()
+    await wrap(scanning)
+    expect(currentImages()).toEqual([original])
+    expect(known.values).toHaveBeenCalledOnce()
+    expect(dispose).not.toHaveBeenCalled()
     resetOpenedFolder()
     unbind()
   }))
@@ -866,6 +1098,11 @@ test('a completed shallow directory listing removes previously known directories
     expect(folderTree()?.childrenLoaded).toBe(true)
     expect(folderTree()?.children).toEqual([])
     expect(folderTree()?.imageCount).toBe(0)
+    expect(
+      [...galleryLoader.cacheAtom().values()].some(
+        (record) => record.value?.path === 'album/target',
+      ),
+    ).toBe(false)
     resetOpenedFolder()
     unbind()
   }))

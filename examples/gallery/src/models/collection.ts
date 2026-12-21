@@ -1,4 +1,11 @@
-import { action, computed } from '@reatom/core'
+import {
+  action,
+  computed,
+  effect,
+  noop,
+  type Unsubscribe,
+  withConnectHook,
+} from '@reatom/core'
 import { activeGalleryScope } from './galleryScope'
 export { resetGallerySession } from './folderRoute'
 export type { GalleryFolderModel } from './galleryScope'
@@ -14,8 +21,35 @@ export const currentImages = computed(
   'currentImages',
 )
 export const visibleImages = computed(
-  () => activeGalleryScope()?.visibleImages() ?? [],
+  () => activeGalleryScope()?.filteredImages() ?? [],
   'visibleImages',
+).extend(
+  withConnectHook(() => {
+    // One viewport owns foreground demand, even when two routes share images.
+    const demands = new Map<GalleryImageModel, Unsubscribe>()
+    const sync = action((next: Set<GalleryImageModel>) => {
+      for (const [image, stop] of demands) {
+        if (next.has(image)) continue
+        stop()
+        demands.delete(image)
+        image.previewLoadPriority.set('off')
+      }
+      for (const image of next) {
+        if (demands.has(image)) continue
+        image.previewLoadPriority.set('high')
+        demands.set(image, image.thumbnail.data.subscribe(noop))
+      }
+    }, 'gallery.syncForegroundPreviews')
+    const watcher = effect(() => {
+      const scope = activeGalleryScope()
+      const range = scope?.previewRange()
+      sync(new Set(scope?.filteredImages().slice(range?.start, range?.end)))
+    }, 'gallery.foregroundPreviews')
+    return () => {
+      watcher.unsubscribe()
+      sync(new Set())
+    }
+  }),
 )
 export function collectAllGalleryImages(
   folder: GalleryFolderModel,
