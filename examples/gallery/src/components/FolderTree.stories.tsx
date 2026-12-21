@@ -1,8 +1,11 @@
 import type { Meta, StoryObj } from '@storybook/html'
 
+import { expect } from 'storybook/test'
+
 import { mockEmptyFolder, mockFolderTree } from '../__fixtures__/mockData'
 import { Button } from '../design-system'
 import { folderTree, folderTreeSidebarVisible } from '../model'
+import { bindGalleryRoute } from '../models/folderRoute'
 import { StoryWrapper } from '../shared/StoryWrapper'
 import { loadGalleryState } from '../shared/testSetup'
 import { createFolderActor } from '../testing/controlsFolders'
@@ -13,7 +16,9 @@ function renderTree(tree = mockFolderTree) {
   folderTreeSidebarVisible.setTrue()
   return (
     <StoryWrapper pack="paper" mode="light">
-      <FolderTree />
+      <div ref={() => bindGalleryRoute()} css="display: contents;">
+        <FolderTree />
+      </div>
     </StoryWrapper>
   )
 }
@@ -29,6 +34,7 @@ export const WithNestedFolders: StoryObj = {
     const I = createFolderActor(context)
     await I.seeFolder('Gallery, 6 images')
     await I.seeFolder('subfolder, 2 images')
+    await I.selectFolder('subfolder, 2 images')
   },
 }
 
@@ -99,6 +105,7 @@ export const TogglePositionFollowsSidebarWidth: StoryObj = {
 export const ProgressiveRootDiscovery: StoryObj = {
   name: 'Newly discovered folders appear under the expanded root',
   render: () => {
+    let published = false
     loadGalleryState({
       tree: {
         ...mockFolderTree,
@@ -112,16 +119,18 @@ export const ProgressiveRootDiscovery: StoryObj = {
       <StoryWrapper pack="paper" mode="light">
         <Button
           label="Publish folder names"
-          onClick={() =>
+          onClick={() => {
             folderTree.set({
               ...mockFolderTree,
               images: [],
               children: mockFolderTree.children.map((child) => ({
                 ...child,
+                loaded: published,
                 images: [],
               })),
             })
-          }
+            published = true
+          }}
         />
         <FolderTree />
       </StoryWrapper>
@@ -129,10 +138,13 @@ export const ProgressiveRootDiscovery: StoryObj = {
   },
   play: async (context) => {
     const I = createFolderActor(context)
-    await I.seeFolder('Gallery, not loaded')
+    const root = await I.seeFolder('Gallery, not loaded')
     await I.dontSeeFolder('subfolder')
     await I.publishFolderNames()
     await I.seeExpandedFolder('Gallery')
-    await I.seeFolder('subfolder, 2 images')
+    await expect(await I.seeFolder('Gallery, 6 images')).toBe(root)
+    const child = await I.seeFolder('subfolder, not loaded')
+    await I.publishFolderNames()
+    await expect(await I.seeFolder('subfolder, 2 images')).toBe(child)
   },
 }

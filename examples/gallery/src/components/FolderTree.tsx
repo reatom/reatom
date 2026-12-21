@@ -1,7 +1,7 @@
 import {
   computed,
   reatomBoolean,
-  reatomLinkedList,
+  peek,
   reatomListMap,
   reatomMediaQuery,
 } from '@reatom/core'
@@ -18,6 +18,7 @@ import {
   reatomFolderTreeNodeUi,
   selectFolder,
 } from '../model'
+import { reatomList } from '../shared/reatomList'
 import { pack } from '../themeVars'
 import type { FolderNode } from '../types'
 import { BauhausSidebarPrint } from './BauhausArtwork'
@@ -144,50 +145,70 @@ const expandBtnCss = `
   }
 `
 
+const folderNames = new Intl.Collator(undefined, {
+  numeric: true,
+  sensitivity: 'base',
+})
+const rootPath = computed(() => folderTree()?.path, 'folderTree.rootPath')
+
 const FolderTreeNode = ({
-  node,
+  read,
   depth,
 }: {
-  node: FolderNode
+  read: () => FolderNode | null | undefined
   depth: number
 }) => {
+  const initial = peek(read)
+  if (!initial) return null
+  const { path } = initial
+  // A removed row can still receive updates until the list detaches it.
+  const node = computed(() => read() ?? initial, `folderTree.${path}.node`)
   const { expanded, isSelected } = reatomFolderTreeNodeUi(
-    node.path,
+    path,
     depth === 0 ||
-      (depth < 2 && (node.loaded !== false || node.children.length > 0)),
+      (depth < 2 && (initial.loaded !== false || initial.children.length > 0)),
   )
   // Each nested group already inherits its ancestors' indentation. Leave room
   // for names and counts even when a directory is many levels deep.
   const indent = depth > 0 && depth <= 5 ? 12 : 0
-  const hasChildren = node.children.length > 0 || node.childrenLoaded === false
-  const children = reatomLinkedList(
-    node.children
-      .toSorted((left, right) =>
-        left.name.localeCompare(right.name, undefined, {
-          numeric: true,
-          sensitivity: 'base',
-        }),
-      )
-      .map((node) => ({ node })),
-    `folderTree.${node.path}.children`,
+  const hasChildren = computed(
+    () => node().children.length > 0 || node().childrenLoaded === false,
+    `folderTree.${path}.hasChildren`,
+  )
+  const childNodes = computed(
+    () => node().children,
+    `folderTree.${path}.childNodes`,
+  )
+  const childrenByPath = computed(
+    () => new Map(childNodes().map((child) => [child.path, child])),
+    `folderTree.${path}.childrenByPath`,
+  )
+  const children = reatomList(
+    () =>
+      Array.from(childrenByPath().values())
+        .sort((left, right) => folderNames.compare(left.name, right.name))
+        .map((child) => child.path),
+    `folderTree.${path}.children`,
   )
 
   return (
     <div
       role="group"
-      aria-label={node.name}
+      aria-label={() => node().name}
       css={`
         padding-left: ${indent}px;
       `}
     >
       <div
         role="treeitem"
-        aria-label={`${node.name}, ${node.loaded === false ? 'not loaded' : formatImageCount(node.imageCount)}`}
+        aria-label={() =>
+          `${node().name}, ${node().loaded === false ? 'not loaded' : formatImageCount(node().imageCount)}`
+        }
         aria-selected={isSelected}
-        aria-expanded={hasChildren ? expanded : undefined}
+        aria-expanded={() => (hasChildren() ? expanded() : undefined)}
         tabindex={0}
-        on:click={() => selectFolder(node)}
-        {...keyboardActivate(() => selectFolder(node))}
+        on:click={() => selectFolder(node())}
+        {...keyboardActivate(() => selectFolder(node()))}
         data-selected={isSelected}
         css={`
           ${treeNodeCss}
@@ -202,35 +223,37 @@ const FolderTreeNode = ({
           }
         `}
       >
-        {hasChildren ? (
-          <button
-            type="button"
-            on:click={(event: MouseEvent) => {
-              event.stopPropagation()
-              expanded.toggle()
-              if (expanded()) discoverFolderChildren(node)
-            }}
-            aria-label={() =>
-              expanded() ? `Collapse ${node.name}` : `Expand ${node.name}`
-            }
-            data-expanded={expanded}
-            css={`
-              ${expandBtnCss}
-              &[data-expanded='true'] {
-                transform: rotate(90deg);
+        {() =>
+          hasChildren() ? (
+            <button
+              type="button"
+              on:click={(event: MouseEvent) => {
+                event.stopPropagation()
+                expanded.toggle()
+                if (expanded()) discoverFolderChildren(node())
+              }}
+              aria-label={() =>
+                expanded() ? `Collapse ${node().name}` : `Expand ${node().name}`
               }
-            `}
-          >
-            <ChevronRightIcon />
-          </button>
-        ) : (
-          <span css="width: 16px; flex-shrink: 0;" />
-        )}
+              data-expanded={expanded}
+              css={`
+                ${expandBtnCss}
+                &[data-expanded='true'] {
+                  transform: rotate(90deg);
+                }
+              `}
+            >
+              <ChevronRightIcon />
+            </button>
+          ) : (
+            <span css="width: 16px; flex-shrink: 0;" />
+          )
+        }
         <span css="flex-shrink: 0; font-size: 15px;">
           <FolderIcon />
         </span>
         <span
-          title={node.name}
+          title={() => node().name}
           css={`
             overflow: hidden;
             text-overflow: ellipsis;
@@ -238,27 +261,32 @@ const FolderTreeNode = ({
             min-width: 0;
           `}
         >
-          {node.name}
+          {() => node().name}
         </span>
         <span css="color: var(--text-muted); font-size: 11px; flex-shrink: 0;">
-          {node.loaded === false ? '…' : node.imageCount}
+          {() => (node().loaded === false ? '…' : node().imageCount)}
         </span>
       </div>
 
-      {hasChildren ? (
-        <div
-          data-expanded={expanded}
-          css={`
-            &[data-expanded='false'] {
-              display: none;
-            }
-          `}
-        >
-          {reatomListMap(children, ({ node }) => (
-            <FolderTreeNode node={node} depth={depth + 1} />
-          ))}
-        </div>
-      ) : null}
+      {() =>
+        hasChildren() ? (
+          <div
+            data-expanded={expanded}
+            css={`
+              &[data-expanded='false'] {
+                display: none;
+              }
+            `}
+          >
+            {reatomListMap(children, ({ value }) => (
+              <FolderTreeNode
+                read={() => childrenByPath().get(value)}
+                depth={depth + 1}
+              />
+            ))}
+          </div>
+        ) : null
+      }
     </div>
   )
 }
@@ -311,14 +339,13 @@ export const FolderTree = () => (
         />
 
         {() => {
-          const tree = folderTree()
-          if (!tree)
+          if (rootPath() === undefined)
             return (
               <div css="color: var(--text-muted); font-size: 13px; padding: 8px;">
                 No folder opened
               </div>
             )
-          return <FolderTreeNode node={tree} depth={0} />
+          return <FolderTreeNode read={folderTree} depth={0} />
         }}
       </div>
       <BauhausSidebarPrint />

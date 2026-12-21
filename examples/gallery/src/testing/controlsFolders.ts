@@ -12,6 +12,12 @@ export function createFolderActor(context: StoryContext) {
       // Storybook can start play during the sidebar's opening fade.
       const item = await I.see(folder(name).wait())
       await waitFor(() => expect(item).toBeVisible())
+      return item
+    },
+    async selectFolder(name: string) {
+      await I.click(folder(name))
+      const item = await I.see(folder(name).wait())
+      await waitFor(() => expect(item).toHaveAttribute('aria-selected', 'true'))
     },
     async seeEvenFolderRows(root: string, branch: string, leaf: string) {
       const label = async (name: string) => {
