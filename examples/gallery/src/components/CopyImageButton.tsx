@@ -3,6 +3,7 @@ import { atom, effect, sleep, wrap } from '@reatom/core'
 import { IconButton } from '../design-system'
 import {
   copyLightboxImageAsJpeg,
+  lightboxCopySizes,
   lightboxCopyState,
   lightboxImage,
   lightboxOpen,
@@ -10,18 +11,10 @@ import {
 } from '../model'
 import { CheckIcon, CopyJpegIcon } from './Icons'
 
-const copy4KLongEdge = 3840
-const largeImageLongEdge = 6000
-
 export const CopyImageButton = () => {
   const expanded = atom(false, 'lightbox.copyResolutionExpanded')
   const touchOptionsVisible = !window.matchMedia('(hover: hover)').matches
-  const largeImage = () => {
-    const image = lightboxImage()
-    return (
-      !!image && Math.max(image.width(), image.height()) >= largeImageLongEdge
-    )
-  }
+  const hasOptions = () => lightboxCopySizes().length > 0
   const disabled = () =>
     copyLightboxImageAsJpeg.pending() > 0 ||
     (lightboxImage()?.thumbnailMeta.pending() ?? 0) > 0
@@ -40,7 +33,7 @@ export const CopyImageButton = () => {
   return (
     <div
       aria-busy={() => copyLightboxImageAsJpeg.pending() > 0}
-      attr:data-copy-options-open={() => largeImage() && expanded()}
+      attr:data-copy-options-open={() => hasOptions() && expanded()}
       on:mousedown={(event: MouseEvent) => event.stopPropagation()}
       on:mouseenter={() => expanded.set(true)}
       on:mouseleave={(
@@ -61,7 +54,7 @@ export const CopyImageButton = () => {
         }
       }}
       on:keydown={(event: KeyboardEvent) => {
-        if (event.key === 'Escape' && largeImage() && expanded()) {
+        if (event.key === 'Escape' && hasOptions() && expanded()) {
           event.preventDefault()
           event.stopPropagation()
           trigger.focus({ preventScroll: true })
@@ -171,27 +164,33 @@ export const CopyImageButton = () => {
         role="group"
         aria-label="Copy resized image"
         style:display={() =>
-          largeImage() && (expanded() || touchOptionsVisible) ? 'flex' : 'none'
+          hasOptions() && (expanded() || touchOptionsVisible) ? 'flex' : 'none'
         }
         css={`
           position: absolute;
           top: 100%;
           left: 0;
           padding-top: 6px;
+          flex-direction: column;
+          gap: 6px;
         `}
       >
-        <IconButton
-          surface="viewer"
-          stopPropagation
-          onBefore={lightboxShowControlsFromPointer}
-          label="Copy at 4K"
-          title=""
-          disabled={disabled}
-          onClick={() => copy(copy4KLongEdge)}
-          css="font-size: 12px; font-weight: 700;"
-        >
-          4K
-        </IconButton>
+        {() =>
+          lightboxCopySizes().map(({ label, longEdge }) => (
+            <IconButton
+              surface="viewer"
+              stopPropagation
+              onBefore={lightboxShowControlsFromPointer}
+              label={`Copy at ${label}`}
+              title=""
+              disabled={disabled}
+              onClick={() => copy(longEdge)}
+              css="min-width: 62px; font-size: 12px; font-weight: 700;"
+            >
+              {label}
+            </IconButton>
+          ))
+        }
       </div>
     </div>
   )

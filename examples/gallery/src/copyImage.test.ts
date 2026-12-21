@@ -89,18 +89,19 @@ test('starts the clipboard write synchronously and preserves original JPEG bytes
   }))
 
 test.each([
-  [8000, 6000, 3840, 2880],
-  [6000, 8000, 2880, 3840],
-  [2000, 1000, 2000, 1000],
+  [8000, 6000, 3840, 3840, 2880],
+  [4000, 3000, 1920, 1920, 1440],
+  [6000, 8000, 3840, 2880, 3840],
+  [2000, 1000, 3840, 2000, 1000],
 ])(
-  '4K copy bounds %s × %s without changing proportions or upscaling',
-  (width, height, outputWidth, outputHeight) =>
+  'copy bounds %s × %s to %s without changing proportions or upscaling',
+  (width, height, longEdge, outputWidth, outputHeight) =>
     context.start(async () => {
       stubClipboard()
       const raster = stubRaster(width, height)
       const file = new Blob(['jpeg'], { type: 'image/jpeg' })
 
-      await wrap(copyImageAsJpegToClipboard(fakeImage(file), 3840))
+      await wrap(copyImageAsJpegToClipboard(fakeImage(file), longEdge))
 
       expect(raster.sizes).toEqual([[outputWidth, outputHeight]])
       expect(raster.drawImage).toHaveBeenCalledWith(

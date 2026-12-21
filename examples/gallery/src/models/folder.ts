@@ -1,7 +1,6 @@
 import { action, atom, withIndexedDb } from '@reatom/core'
 
 import type { FolderNode } from '../types'
-import { resetFolderTreeUi } from './navigation'
 
 // A persisted handle is not usable until the permission workflow authorizes it.
 export const authorizedFolderHandle = atom<FileSystemDirectoryHandle | null>(
@@ -39,7 +38,6 @@ export async function hasPersistedSelectedFolderHandle(): Promise<boolean> {
 }
 
 export const resetFolderState = action(() => {
-  resetFolderTreeUi()
   folderTree.set(null)
   currentFolder.set(null)
   preloadedFolderTree.set(null)
@@ -50,7 +48,6 @@ export const resetFolderState = action(() => {
 export const publishFolderScan = action((result: { tree: FolderNode }) => {
   preloadedFolderTree.set(result.tree)
   if (folderTree() === null) {
-    resetFolderTreeUi()
     currentFolder.set(result.tree)
   } else {
     const selected = currentFolder()

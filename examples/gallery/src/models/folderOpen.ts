@@ -19,7 +19,6 @@ import {
 } from './folder'
 import { clearGalleryRouteCache, galleryRoute } from './folderRoute'
 import { resetLightboxOnFolderChange } from './lightbox'
-import { resetFolderTreeUi } from './navigation'
 
 export const pendingFolderRestore = atom<FileSystemDirectoryHandle | null>(
   null,
@@ -79,7 +78,6 @@ export const openFolder = action(
     pendingFolderRestore.set(null)
     clearGalleryRouteCache()
     preloadedFolderTree.set(null)
-    resetFolderTreeUi()
     resetLightboxOnFolderChange()
     resetGallerySession()
     folderTree.set(null)

@@ -3,7 +3,11 @@ import { beforeEach, expect, test, vi } from 'vitest'
 
 import { copyImageAsJpegToClipboard } from '../copyImage'
 import type { GalleryImageModel } from './contracts'
-import { copyLightboxImageAsJpeg, lightboxCopyState } from './lightbox'
+import {
+  copyLightboxImageAsJpeg,
+  lightboxCopySizes,
+  lightboxCopyState,
+} from './lightbox'
 import { lightboxImage } from './lightboxState'
 
 vi.mock('../copyImage', () => ({ copyImageAsJpegToClipboard: vi.fn() }))
@@ -49,3 +53,19 @@ test('a denied clipboard write shows failure instead of success and can be retri
     await wrap(copyLightboxImageAsJpeg())
     expect(lightboxCopyState()).toBe('success')
   }))
+
+test.each([
+  [2500, 2500, []],
+  [2000, 3001, [1920]],
+  [5000, 3000, [1920]],
+  [3001, 5000, [3840, 1920]],
+] as const)('copy sizes for %i × %i', (width, height, expected) =>
+  context.start(() => {
+    const image = Object.assign(() => {}, {
+      width: () => width,
+      height: () => height,
+    })
+    lightboxImage.set(() => image as unknown as GalleryImageModel)
+    expect(lightboxCopySizes().map((size) => size.longEdge)).toEqual(expected)
+  }),
+)

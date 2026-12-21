@@ -15,6 +15,7 @@ import {
   filterSizeMin,
   filterTypes,
   folderTree,
+  folderTreeRoot,
   galleryContentMode,
   includeSubfolders,
   keepLightboxView,
@@ -40,7 +41,6 @@ import {
   wrapFolderNavigation,
 } from './model'
 import { lightboxSizedImageWindowIds } from './models/lightboxWindow'
-import { reatomFolderTreeNodeUi } from './models/navigation'
 import { loadGalleryState } from './shared/testSetup'
 import type { FolderNode, ImageFile } from './types'
 
@@ -287,7 +287,7 @@ test('opening a folder publishes immutable image batches before each frame', () 
     const secondChild = second.children[0]!
     const selectedImage = currentImages()[0]!
     selectImage(selectedImage)
-    const childUi = reatomFolderTreeNodeUi('child')
+    const childUi = folderTreeRoot()!.children()[0]!
     childUi.expanded.setTrue()
     expect(currentImages()).toHaveLength(2)
 
@@ -300,7 +300,7 @@ test('opening a folder publishes immutable image batches before each frame', () 
     expect(currentImages()).toHaveLength(4)
     expect(currentImages()[0]).toBe(selectedImage)
     expect(selectedImage.selected()).toBe(true)
-    expect(reatomFolderTreeNodeUi('child')).toBe(childUi)
+    expect(folderTreeRoot()!.children()[0]!).toBe(childUi)
     expect(childUi.expanded()).toBe(true)
     expect(first.children).toEqual([])
     expect(first.imageCount).toBe(1)
@@ -525,4 +525,25 @@ test('resetOpenedFolder unloads the gallery', () =>
     expect(lightboxImage()).toBeNull()
     expect(galleryContentMode()).toBe('empty')
     expect(visibleIndexMap().size).toBe(0)
+  }))
+
+test('folder counts reuse the sorted rows and new siblings preserve expansion', () =>
+  context.start(() => {
+    const child = { ...mockFolderTree.children[0]!, name: '10', path: '10' }
+    const root = { ...mockFolderTree, children: [child] }
+    folderTree.set(root)
+    const tree = folderTreeRoot()!
+    const rows = tree.children()
+    rows[0]!.expanded.setFalse()
+    const updated = { ...child, imageCount: 7 }
+    folderTree.set({ ...root, children: [updated] })
+    expect(tree.children()).toBe(rows)
+    expect(rows[0]!.count()).toBe(7)
+    folderTree.set({
+      ...root,
+      children: [updated, { ...child, name: '2', path: '2' }],
+    })
+    expect(tree.children().map((row) => row.name())).toEqual(['2', '10'])
+    expect(tree.children()[1]).toBe(rows[0])
+    expect(tree.children()[1]!.expanded()).toBe(false)
   }))

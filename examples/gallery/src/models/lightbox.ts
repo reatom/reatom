@@ -141,6 +141,22 @@ export const downloadLightboxImage = action(async () => {
   }
 }, 'lightbox.downloadImage').extend(withAsync(), withAbort())
 
+const fullHD = { label: 'FullHD', longEdge: 1920 }
+const copySizes = {
+  none: [],
+  fullHD: [fullHD],
+  both: [{ label: '4K', longEdge: 3840 }, fullHD],
+} as const
+
+export const lightboxCopySizes = computed(() => {
+  const image = lightboxImage()
+  if (!image) return copySizes.none
+  const sum = image.width() + image.height()
+  if (sum > 8000) return copySizes.both
+  if (sum > 5000) return copySizes.fullHD
+  return copySizes.none
+}, 'lightbox.copySizes')
+
 const copyImageTarget = atom<GalleryImageModel | null>(
   null,
   'lightbox.copyTarget',

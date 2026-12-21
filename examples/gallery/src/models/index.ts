@@ -81,6 +81,7 @@ export {
   handleLightboxKeyDown,
   keepLightboxView,
   lightboxCounter,
+  lightboxCopySizes,
   lightboxCopyState,
   lightboxImage,
   lightboxNavigationDirection,
@@ -147,7 +148,6 @@ export {
   folderBreadcrumbSegments,
   folderTreeIsAllSelected,
   folderTreeSidebarVisible,
-  reatomFolderTreeNodeUi,
 } from './navigation'
 export {
   filterPanelOpen,
@@ -226,3 +226,5 @@ export {
 export { activeGalleryScope } from './galleryScope'
 
 export { lightboxDisplayPreloadCount } from './lightboxWindow'
+
+export { folderTreeRoot, type FolderRow } from './folderTree'

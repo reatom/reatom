@@ -1,6 +1,6 @@
 import { waitFor, within } from '@testing-library/dom'
 import { button, role, type StoryContext } from 'kahraman'
-import { expect } from 'storybook/test'
+import { expect, userEvent } from 'storybook/test'
 
 import { largeFixtureEntries } from '../__fixtures__/fixtureLoader'
 import { assertHoverChangesPaint } from '../design-system/testing/paint'
@@ -66,6 +66,18 @@ export function createImageActor(context: StoryContext) {
       await I.seeNumberOfElements(
         button().options({ current: true }).within(role('dialog')).all(),
         1,
+      )
+    },
+    async seeCopySizes() {
+      const copy = await I.see(control('Copy as JPEG'))
+      await userEvent.hover(copy)
+      const fourK = await I.see(control('Copy at 4K').wait())
+      const fullHD = await I.see(control('Copy at FullHD').wait())
+      await userEvent.hover(fourK)
+      await userEvent.hover(fullHD)
+      await expect(fullHD).toBeVisible()
+      await expect(fullHD.getBoundingClientRect().top).toBeGreaterThan(
+        fourK.getBoundingClientRect().bottom,
       )
     },
     async seeHoverFeedback(label: string) {

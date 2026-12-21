@@ -41,6 +41,15 @@ export const OpenWithImages: StoryObj = {
   },
 }
 
+export const CopyResizedImage: StoryObj = {
+  render: () => renderPreview('large-01.jpg'),
+  play: async (context) => {
+    const I = createImageActor(context)
+    await I.seePreviewOf('large-01.jpg')
+    await I.seeCopySizes()
+  },
+}
+
 export const KeepsFilmstripButtonsAcrossNavigation: StoryObj = {
   play: async (context) => {
     const I = createImageActor(context)
