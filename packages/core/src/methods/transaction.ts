@@ -137,14 +137,18 @@ interface TransactionVariable extends Variable<Rollbacks, [Rollbacks?]> {
      * Custom state transformation function called during rollback.
      *
      * Use this when the default rollback behavior (restore to `beforeState`
-     * only if `currentState === transactionState`) doesn't fit your needs.
+     * only if the atom was not written after the transaction) doesn't fit your
+     * needs.
      *
      * @default
-     *   ({ beforeState, currentState, transactionState }) =>
-     *     Object.is(currentState, transactionState) ? beforeState : currentState
+     *   ({ beforeState, currentState, transactionState, overwritten }) =>
+     *     overwritten || !Object.is(currentState, transactionState)
+     *       ? currentState
+     *       : beforeState
      * @param params.beforeState - State before the change in transaction
      * @param params.transactionState - State after the change in transaction
      * @param params.currentState - Current state at the time rollback executes
+     * @param params.overwritten - Whether a later write replaced this atom
      * @returns The state to set after rollback
      */
     onRollback?: Rollback<AtomState<Target>>
@@ -261,24 +265,30 @@ export type Rollback<State = any> = ({
   beforeState,
   currentState,
   transactionState,
+  overwritten,
 }: {
   beforeState: State
   currentState: State
   transactionState: State
+  /**
+   * `true` when this atom was written after the transaction that registered the
+   * rollback (including writes that land back on `transactionState`).
+   */
+  overwritten?: boolean
 }) => State
 
 /**
  * Default rollback strategy for `withRollback` extension.
  *
  * This function determines what state to restore when a rollback occurs. It
- * only restores the `beforeState` if the `currentState` hasn't changed since
- * the transaction started (i.e., `currentState === transactionState`). If the
- * state was modified after the transaction, it preserves the current state to
- * avoid overwriting unrelated changes.
+ * restores `beforeState` only when the atom was not written after the
+ * transaction. A later write keeps `currentState` even if it is `Object.is`
+ * equal to `transactionState` (ABA).
  *
  * @param params.beforeState - State before the change in transaction
  * @param params.transactionState - State after the change in transaction
  * @param params.currentState - Current state at the time rollback executes
+ * @param params.overwritten - Whether a later write replaced this atom
  * @returns The state to set after rollback
  * @see {@link reatomTransaction} To customize the default rollback for a
  *   transaction scope
@@ -289,7 +299,11 @@ export let defaultRollback: Rollback = ({
   beforeState,
   currentState,
   transactionState,
-}) => (Object.is(currentState, transactionState) ? beforeState : currentState)
+  overwritten,
+}) =>
+  overwritten || !Object.is(currentState, transactionState)
+    ? currentState
+    : beforeState
 
 /**
  * Creates an isolated transaction context with rollback capabilities.
@@ -319,9 +333,9 @@ export let defaultRollback: Rollback = ({
  * @param options.name - Unique name for the transaction scope (used in debug)
  * @param options.defaultRollback - Custom rollback strategy applied to all
  *   atoms using `withRollback()` from this transaction scope. Defaults to
- *   {@link defaultRollback} which only restores state if it hasn't changed since
- *   the transaction. Can be overridden per-atom via the `onRollback` option in
- *   `withRollback()`.
+ *   {@link defaultRollback} which restores `beforeState` only if the atom was
+ *   not written after the transaction. Can be overridden per-atom via the
+ *   `onRollback` option in `withRollback()`.
  * @returns Transaction variable with `withRollback`, `withTransaction`, and
  *   `rollback` methods
  * @see {@link defaultRollback} The default rollback strategy
@@ -376,6 +390,7 @@ export let reatomTransaction = ({
    * rollback in its chain (see the "subscriber-created wrap" test).
    */
   let flushing = new WeakSet<Rollbacks>()
+  let lastQueue = new WeakMap<Atom, Rollbacks>()
 
   let flushRollbacks = (rollbacks: undefined | Rollbacks) => {
     if (!rollbacks) return
@@ -414,16 +429,22 @@ export let reatomTransaction = ({
 
                 if (!Object.is(prevState, nextState)) {
                   let rollbacks = findRollbacks()
-                  if (rollbacks && !flushing.has(rollbacks)) {
-                    rollbacks.push(() =>
-                      target.set((state) =>
-                        onRollback({
-                          beforeState: prevState,
-                          currentState: state,
-                          transactionState: nextState,
-                        }),
-                      ),
-                    )
+                  if (rollbacks) {
+                    if (!flushing.has(rollbacks)) {
+                      lastQueue.set(target, rollbacks)
+                      rollbacks.push(() =>
+                        target.set((state) =>
+                          onRollback({
+                            beforeState: prevState,
+                            currentState: state,
+                            transactionState: nextState,
+                            overwritten: lastQueue.get(target) !== rollbacks,
+                          }),
+                        ),
+                      )
+                    }
+                  } else {
+                    lastQueue.delete(target)
                   }
                 }
                 return nextState
