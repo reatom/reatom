@@ -169,13 +169,21 @@ Apple M4 Pro, Bun 1.5.0, median ms of 7 interleaved rounds (2026-12-22).
 
 | Scenario                  | AoT before | AoT now | JIT before | JIT now |
 | ------------------------- | ---------: | ------: | ---------: | ------: |
-| diamond update x1000      |      1.253 |   0.864 |      1.009 |   0.831 |
-| fan-out 1-100 x100        |      1.888 |   1.471 |      1.495 |   1.386 |
-| dynamic deps x1000        |      0.326 |   0.243 |      0.278 |   0.228 |
-| unsubscribed reads x10000 |      1.749 |   1.279 |      1.591 |   1.326 |
-| atom reads x10000         |      0.248 |   0.073 |      0.131 |   0.055 |
-| action calls x1000        |      0.188 |   0.141 |      0.180 |   0.144 |
-| create+sub+unsub x500     |      0.187 |   0.160 |      0.221 |   0.189 |
+| diamond update x1000      |      1.181 |   0.710 |      0.901 |   0.619 |
+| fan-out 1-100 x100        |      1.803 |   1.169 |      1.318 |   1.082 |
+| dynamic deps x1000        |      0.308 |   0.201 |      0.252 |   0.199 |
+| unsubscribed reads x10000 |      1.634 |   1.132 |      1.435 |   1.163 |
+| atom reads x10000         |      0.233 |   0.069 |      0.127 |   0.046 |
+| object reads x10000       |      0.267 |   0.094 |      0.132 |   0.096 |
+| action calls x1000        |      0.175 |   0.122 |      0.168 |   0.128 |
+| create+sub+unsub x500     |      0.176 |   0.142 |      0.196 |   0.169 |
+
+To check that a kernel change keeps the behaviour, compare it with another
+checkout on random programs:
+
+```bash
+bun bench/check_kernel.mjs ../reference/core . 2500
+```
 
 ---
 
