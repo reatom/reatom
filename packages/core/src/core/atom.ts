@@ -650,41 +650,40 @@ function unlink(sub: AtomLike, oldPubs: Frame['pubs']) {
   for (let i = oldPubs.length - 1; i > 0; i--) {
     let pub = oldPubs[i]!
 
-    let idx = pub.subs.lastIndexOf(sub)
-
-    // looks like the pub was dirty
-    if (idx === -1) continue
-
-    if (idx === pub.subs.length - 1) {
-      pub.subs.pop()
-      if (pub.subs.length === 0) {
+    let { subs } = pub
+    if (subs[subs.length - 1] === sub) {
+      subs.pop()
+      if (subs.length === 0) {
         if (getMeta(pub).onConnect !== undefined) {
           _enqueue(getMeta(pub).onConnect!.abort, 'effect')
         }
         unlink(pub.atom, pub.pubs)
       }
     } else {
+      let idx = subs.lastIndexOf(sub)
+      if (idx === -1) continue
+
       // Search the suitable element (not effect) from the end to reduce the shift (`splice`) complexity.
-      let shiftIdx = pub.subs.findLastIndex((el) => el !== sub)
+      let shiftIdx = subs.findLastIndex((el) => el !== sub)
 
       if (shiftIdx === -1) {
         shiftIdx = idx
       }
-      pub.subs[idx] = pub.subs[shiftIdx]!
-      pub.subs.splice(shiftIdx, 1)
+      subs[idx] = subs[shiftIdx]!
+      subs.splice(shiftIdx, 1)
     }
   }
 }
 
 function relink(frame: Frame, oldPubs: Frame['pubs']) {
-  let changed = oldPubs.length !== frame.pubs.length
-  for (let i = 1; !changed && i < oldPubs.length; i++) {
-    changed = oldPubs[i]!.atom !== frame.pubs[i]!.atom
+  let { pubs } = frame
+  if (oldPubs.length === pubs.length) {
+    let i = 1
+    while (i < pubs.length && oldPubs[i]!.atom === pubs[i]!.atom) i++
+    if (i === pubs.length) return
   }
-  if (changed) {
-    link(frame)
-    unlink(frame.atom, oldPubs)
-  }
+  link(frame)
+  unlink(frame.atom, oldPubs)
 }
 
 /**
