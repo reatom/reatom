@@ -1,3 +1,4 @@
 build/
 packages/jsx/src/jsx.d.ts
 docs/.astro
+examples/gallery/desktop/.hutch

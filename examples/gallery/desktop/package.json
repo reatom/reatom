@@ -1,0 +1,11 @@
+{
+  "name": "gallery-desktop",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "electrobun build --env=dev"
+  },
+  "devDependencies": {
+    "electrobun": "2.0.8"
+  }
+}
