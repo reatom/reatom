@@ -3,6 +3,7 @@ import {
   _createGlobal,
   _read,
   action,
+  atom,
   bind,
   computed,
   context,
@@ -11,7 +12,6 @@ import {
   top,
   withMiddleware,
 } from '../core'
-import { lazy, withLazy } from '../extensions/_lazy'
 import { cacheVar } from '../extensions/withCache'
 import { abortVar, getCalls, ifChanged, reset, retryComputed } from '../methods'
 import type { Fn } from '../utils'
@@ -229,27 +229,20 @@ export let withAsync: {
       cacheParams = false,
     } = options ?? {}
 
-    let { name } = target
-
     let onFulfill: AsyncExt['onFulfill'] = action((payload, params) => {
       if (resetError === 'onFulfill') error.set(emptyError)
       return onSettle({ payload, params }) as any // TODO
-    }, `${name}.onFulfill`)
-    let onReject = lazy<AsyncExt['onReject']>(() => ({
-      name: `${name}.onReject`,
-      initState: [],
-      computed: (err, params) => {
-        if (!isAbort(err)) {
-          error.set((err = parseError(err)))
-        }
-        return onSettle({ error: err, params }) as any // TODO
-      },
-      reactive: false,
-    }))
+    }, `${target.name}.onFulfill`)
+    let onReject: AsyncExt['onReject'] = action((err, params) => {
+      if (!isAbort(err)) {
+        error.set((err = parseError(err)))
+      }
+      return onSettle({ error: err, params }) as any // TODO
+    }, `${target.name}.onReject`)
     let onSettle: AsyncExt['onSettle'] = action((call) => {
       pending.set((state) => state - 1)
       return call
-    }, `${name}._onSettle`)
+    }, `${target.name}._onSettle`)
 
     let pending = createAtom(
       {
@@ -273,7 +266,7 @@ export let withAsync: {
           return state
         },
       },
-      `${name}._pending`,
+      `${target.name}._pending`,
     )
 
     let error = createAtom(
@@ -286,53 +279,41 @@ export let withAsync: {
             }
           : undefined,
       },
-      `${name}._error`,
+      `${target.name}._error`,
     )
 
-    let ready = lazy<AsyncExt['ready']>(() => ({
-      name: `${name}.ready`,
-      computed: () => pending() === 0,
-      writable: false,
-    }))
+    let ready = computed(() => pending() === 0, `${target.name}.ready`)
 
-    let paramsAtom = lazy<AsyncExt['params']>(() => ({
-      name: `${name}._params`,
-      initState: () => {
-        if (!cacheParams) {
-          throw new ReatomError(
-            'You should enable params caching in the options to use retry.',
-          )
-        }
-        return null
-      },
-    }))
+    let paramsAtom = atom<null | any[]>(() => {
+      if (!cacheParams) {
+        throw new ReatomError(
+          'You should enable params caching in the options to use retry.',
+        )
+      }
+      return null
+    }, `${target.name}._params`)
 
     // Retry action
-    let retry = lazy<AsyncExt['retry']>(() => ({
-      name: `${name}.retry`,
-      initState: [],
-      computed: () => {
-        if (target.__reatom.reactive) {
-          // For atoms (computeds), just re-evaluate by resetting dependencies
-          reset(target)
-          return target() as Promise<any>
-        } else {
-          const lastParams = paramsAtom()()
-          if (!lastParams) {
-            throw new ReatomError('Nothing to retry, params is empty')
-          }
-          return target(...lastParams)
+    let retry: AsyncExt['retry'] = action(() => {
+      if (target.__reatom.reactive) {
+        // For atoms (computeds), just re-evaluate by resetting dependencies
+        reset(target)
+        return target() as Promise<any>
+      } else {
+        const lastParams = paramsAtom()
+        if (!lastParams) {
+          throw new ReatomError('Nothing to retry, params is empty')
         }
-      },
-      reactive: false,
-    }))
+        return target(...lastParams)
+      }
+    }, `${target.name}.retry`)
 
     let touched = new WeakSet<Promise<any>>()
 
     let asyncMiddleware = (next: Fn, ...params: any[]) => {
       // Cache params if enabled
       if (cacheParams) {
-        paramsAtom().set(params)
+        paramsAtom.set(params)
       }
 
       // TODO should throw abort if the cause it rollback?
@@ -382,7 +363,7 @@ export let withAsync: {
             if (isAbort(error)) {
               abortVar.spawn(onSettle, { error, params })
             } else {
-              abortVar.spawn(onReject(), error, params)
+              abortVar.spawn(onReject, error, params)
             }
           }, frame),
         )
@@ -411,11 +392,16 @@ export let withAsync: {
         () => asyncMiddleware,
         target.__reatom.reactive ? 'invalidation' : 'read',
       ),
-      withLazy({ ready }),
-      () => ({ onFulfill }),
-      withLazy({ onReject }),
-      () => ({ onSettle, pending, error }),
-      withLazy({ params: paramsAtom, retry }),
+      () => ({
+        ready,
+        onFulfill,
+        onReject,
+        onSettle,
+        pending,
+        error,
+        params: paramsAtom,
+        retry,
+      }),
       status ? withAsyncStatus() : () => ({ status: defaultStatus }),
     ) satisfies AtomLike & AsyncExt
   }
