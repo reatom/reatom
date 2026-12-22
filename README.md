@@ -25,6 +25,10 @@ the pull requests.
    - `check(core)` returns `{ value, ok, text }`, also as a promise. Use it for a
      bug fix: `ok` says if the behaviour is right.
 
+   `demo(core, libs, root)` is optional. It draws a live example in both iframes and
+   returns `steps`, the buttons that act on both sides, and `stop`. `demoOrder` lists
+   the buttons that the check presses.
+
 CI publishes a commit only when it changes a package. For other base commits,
 `core/builds.js` names the published commit with the same `packages/core` tree.
 

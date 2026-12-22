@@ -75,6 +75,7 @@ export default {
       },
     },
   ],
+  demoOrder: [change, open, change, back, change],
   demo: app,
   scenarios: [
     { name: 'No transition: change A', check: press([change], 'A1') },

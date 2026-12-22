@@ -31,3 +31,7 @@ figure { flex: 1 1 18rem; margin: 0; border: 1px solid var(--line); border-radiu
 figcaption { padding: 0.4rem 0.8rem; background: var(--soft); font-weight: 600; }
 iframe { display: block; width: 100%; height: 6rem; border: 0; }
 #root { padding: 1rem; font-size: 1.25rem; }
+.problem { color: light-dark(#c93636, #ff8a80); }
+#root form { display: grid; gap: 0.6rem; justify-items: start; font-size: 1rem; }
+#root input { font: inherit; margin-right: 0.4rem; }
+#root fieldset { border: 1px solid var(--line); border-radius: 6px; min-width: 12rem; }

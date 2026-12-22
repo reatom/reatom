@@ -63,11 +63,11 @@ async function checkCore(page, pr, control) {
   if (await steps.count()) {
     const screens = async () =>
       (await Promise.all(frames.map((frame) => text(frame.locator('#root'))))).join(' | ')
-    // The last button starts again. With three others, press them as in #1434.
-    for (const i of (await steps.count()) > 3 ? [0, 1, 0, 2, 0] : [0, 1]) {
-      await steps.nth(i).click()
+    const order = JSON.parse(await app.locator('#steps').getAttribute('data-order'))
+    for (const name of order) {
+      await app.locator('#steps').getByRole('button', { name, exact: true }).click()
       await page.waitForTimeout(900)
-      rows.push(`after "${await text(steps.nth(i))}": ${await screens()}`)
+      rows.push(`after "${name}": ${await screens()}`)
     }
   }
   rows.push(`frames: ${frames.length}, separate globals: ${new Set(own.map(([p]) => p)).size}`)

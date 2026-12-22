@@ -61,6 +61,7 @@ export default {
       },
     },
   ],
+  demoOrder: ['Change the source and open the page', 'Change the source'],
   demo(core, _, root) {
     const { source, resource, header, page } = app(core, 500)
     const stops = [header.subscribe()]

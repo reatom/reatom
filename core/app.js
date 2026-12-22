@@ -134,6 +134,7 @@ async function start() {
   const frames = await Promise.all(
     builds.map(async (build) => {
       const frame = h('iframe', { src: 'frame.html', title: build.label })
+      if (config.demoHeight) frame.style.height = config.demoHeight
       const loaded = new Promise((resolve) => (frame.onload = resolve))
       framesBox.append(h('figure', {}, h('figcaption', {}, `${build.label} ${short(build.commit)}`), frame))
       await loaded
@@ -171,6 +172,8 @@ async function start() {
   )
 
   if (config.demo) {
+    // The check script presses the buttons in this order.
+    document.querySelector('#steps').dataset.order = JSON.stringify(config.demoOrder ?? [])
     const start = () => frames.map(({ window }) => window.startDemo())[0]
     document.querySelector('#steps').replaceChildren(
       ...start().map((name) =>
