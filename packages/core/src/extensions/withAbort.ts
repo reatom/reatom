@@ -6,7 +6,7 @@ import { _getPrevFrame, onAbortSubscriptionChange } from '../methods/context'
 import { throwAbort, throwIfAborted } from '../utils'
 import { type Fn } from '../utils'
 import { isAbort, noop, removeItem } from '../utils'
-import { lazy, withLazy } from './_lazy'
+import { lazy } from './_lazy'
 
 export interface AbortExt {
   abort: Action<[reason?: any]>
@@ -220,6 +220,7 @@ export let withAbort =
 
     withMiddleware(() => withAbort)(target)
 
+    let { name } = target
     let abort = lazy(() =>
       action((reason?: any) => {
         let targetFrame = _read(target)
@@ -238,8 +239,13 @@ export let withAbort =
         if (activeControllers) {
           abortControllers(activeControllers, reason || 'abort')
         }
-      }, `${target.name}._abort`),
+      }, `${name}._abort`),
     )
 
-    return withLazy({ abort })(target)
+    return {
+      // `extend` reads it right away, only `withAsyncData` postpones it
+      get abort() {
+        return abort()
+      },
+    }
   }

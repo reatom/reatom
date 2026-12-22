@@ -230,22 +230,24 @@ export let withAsync: {
       cacheParams = false,
     } = options ?? {}
 
+    let { name } = target
+
     let onFulfill: AsyncExt['onFulfill'] = action((payload, params) => {
       if (resetError === 'onFulfill') error.set(emptyError)
       return onSettle({ payload, params }) as any // TODO
-    }, `${target.name}.onFulfill`)
+    }, `${name}.onFulfill`)
     let onReject = lazy<AsyncExt['onReject']>(() =>
       action((err, params) => {
         if (!isAbort(err)) {
           error.set((err = parseError(err)))
         }
         return onSettle({ error: err, params }) as any // TODO
-      }, `${target.name}.onReject`),
+      }, `${name}.onReject`),
     )
     let onSettle: AsyncExt['onSettle'] = action((call) => {
       pending.set((state) => state - 1)
       return call
-    }, `${target.name}._onSettle`)
+    }, `${name}._onSettle`)
 
     let pending = createAtom(
       {
@@ -269,7 +271,7 @@ export let withAsync: {
           return state
         },
       },
-      `${target.name}._pending`,
+      `${name}._pending`,
     )
 
     let error = createAtom(
@@ -282,12 +284,10 @@ export let withAsync: {
             }
           : undefined,
       },
-      `${target.name}._error`,
+      `${name}._error`,
     )
 
-    let ready = lazy(() =>
-      computed(() => pending() === 0, `${target.name}.ready`),
-    )
+    let ready = lazy(() => computed(() => pending() === 0, `${name}.ready`))
 
     let paramsAtom = lazy(() =>
       atom<null | any[]>(() => {
@@ -297,7 +297,7 @@ export let withAsync: {
           )
         }
         return null
-      }, `${target.name}._params`),
+      }, `${name}._params`),
     )
 
     // Retry action
@@ -314,7 +314,7 @@ export let withAsync: {
           }
           return target(...lastParams)
         }
-      }, `${target.name}.retry`),
+      }, `${name}.retry`),
     )
 
     let touched = new WeakSet<Promise<any>>()

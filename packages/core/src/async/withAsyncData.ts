@@ -235,6 +235,8 @@ export function withAsyncData(
 ): (target: AtomLike<any, any[], Promise<any>>) => any {
   const { initState, mapPayload = identity, ...asyncOptions } = options
   return (target: AtomLike<Promise<any>>) => {
+    let { name } = target
+
     let data = createAtom(
       {
         initState:
@@ -250,27 +252,31 @@ export function withAsyncData(
           return state
         },
       },
-      `${target.name}.data`,
-    ).extend((data) =>
-      withLazy({
+      `${name}.data`,
+    ).extend((data) => {
+      let { name } = data
+      return withLazy({
         /** Resets the data atom to its initial state */
         reset: lazy(() =>
-          action(() => data.set(() => initState), `${data.name}.reset`),
+          action(() => data.set(() => initState), `${name}.reset`),
         ),
-      })(data),
-    )
+      })(data)
+    })
 
     let asyncDataReset = lazy(() =>
       action(() => {
         reset(target)
         data.reset()
-      }, `${target.name}.reset`),
+      }, `${name}.reset`),
     )
 
     let asyncTarget = target.extend(
       () => ({ data }),
       withLazy({ reset: asyncDataReset }),
-      withAbort(),
+      (target) => {
+        let ext = withAbort()(target)
+        return withLazy({ abort: () => ext.abort })(target)
+      },
       withAsync(asyncOptions),
     )
 

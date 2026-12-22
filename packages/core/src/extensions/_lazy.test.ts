@@ -4,6 +4,7 @@ import { withAsync, withAsyncData } from '../async'
 import { action, addGlobalExtension, EXTENSIONS } from '../core'
 import { wrap } from '../methods'
 import { noop, sleep } from '../utils'
+import { withAbort } from './withAbort'
 import { withCallHook } from './withChangeHook'
 
 const lazyHelpers = [
@@ -112,4 +113,35 @@ test('a helper keeps the rules of a regular property', async () => {
   const spy = vi.spyOn(spied, 'retry').mockReturnValue(Promise.resolve(2))
   expect(await wrap(spied.retry())).toBe(2)
   expect(spy).toBeCalledTimes(1)
+})
+
+test('withAbort returns its action to a custom extension', () => {
+  const query = action(async () => 1, 'lazyAbort').extend((target) => {
+    const { abort } = withAbort()(target)
+    return { abort: action(() => abort('cancelled'), 'lazyAbort.cancel') }
+  })
+
+  expect(query.abort.name).toBe('lazyAbort.cancel')
+})
+
+test('helpers are plain properties when a global extension is registered', () => {
+  addGlobalExtension((target) => target)
+  try {
+    const query = action(async () => 1, 'lazyPlain').extend(withAsyncData())
+    for (const key of lazyHelpers) expect(isCreated(query, key)).toBe(true)
+    expect(isCreated(query.data, 'reset')).toBe(true)
+  } finally {
+    EXTENSIONS.pop()
+  }
+})
+
+test('a late helper keeps the name from the creation of the query', () => {
+  const query = action(async () => 1, 'lazyRename').extend(withAsyncData())
+  Object.defineProperty(query, 'name', { value: 'other' })
+  Object.defineProperty(query.data, 'name', { value: 'other' })
+
+  expect(query.retry.name).toBe('lazyRename.retry')
+  expect(query.abort.name).toBe('lazyRename._abort')
+  expect(query.reset.name).toBe('lazyRename.reset')
+  expect(query.data.reset.name).toBe('lazyRename.data.reset')
 })

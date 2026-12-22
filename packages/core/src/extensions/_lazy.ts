@@ -7,19 +7,22 @@ import type { Rec } from '../utils'
  * use, because each of them holds about 1 kB of heap.
  *
  * Global extensions must not notice it. If there are any, the helper is created
- * right away. If they are registered later, they do not affect the helper, the
- * same as they do not affect its already created target.
+ * right away. If they are registered later, they are hidden from the helper,
+ * because they do not affect the atoms that already exist.
+ *
+ * `create` must only create the atom. It must not run user code, which could
+ * read the hidden extensions. So read `target.name` before, not inside of it.
  */
 export let lazy = <T extends AtomLike>(create: () => T): (() => T) => {
   let helper = EXTENSIONS.length === 0 ? undefined : create()
 
   return () => {
     if (helper === undefined) {
-      let extensions = EXTENSIONS.splice(0)
+      let hidden = EXTENSIONS.length === 0 ? undefined : EXTENSIONS.splice(0)
       try {
         helper = create()
       } finally {
-        EXTENSIONS.push(...extensions)
+        if (hidden) EXTENSIONS.push(...hidden)
       }
     }
     return helper
@@ -34,6 +37,13 @@ export let withLazy =
     [K in keyof Helpers]: () => Helpers[K]
   }) =>
   (target: AtomLike): Helpers => {
+    // The helpers already exist, let `extend` assign them as usual
+    if (EXTENSIONS.length !== 0) {
+      let result = {} as Helpers
+      for (let key in helpers) result[key] = helpers[key]()
+      return result
+    }
+
     for (let key in helpers) {
       if (key in target) {
         throw new ReatomError(
