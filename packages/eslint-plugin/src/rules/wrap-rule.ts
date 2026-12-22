@@ -1,6 +1,6 @@
 import type * as estree from 'estree'
-import type { Rule } from 'eslint'
-import { reatomFactoryPattern } from '../shared'
+import type { Rule, Scope } from 'eslint'
+import { reatomFactoryPattern } from '../shared.ts'
 
 // List of functions whose callbacks must be wrapped
 const CALLBACK_FUNCS = [
@@ -11,80 +11,146 @@ const CALLBACK_FUNCS = [
 ]
 const NODE_CALLBACK_FUNCS = ['process.nextTick']
 
-function isReatomContextCallee(node: estree.Node): boolean {
+// `computed` and `effect` are not in the shared list: the naming rule uses it
+const CONTEXT_FUNCS = ['computed', 'effect']
+
+function findVariable(
+  node: estree.Node,
+  name: string,
+  sourceCode: Rule.RuleContext['sourceCode'],
+): Scope.Variable | undefined {
+  let scope: Scope.Scope | null = sourceCode.getScope(node)
+  while (scope) {
+    const variable = scope.set.get(name)
+    if (variable) return variable
+    scope = scope.upper
+  }
+  return undefined
+}
+
+// Other libraries export the same names, for example `computed` in Vue.
+// Relative imports are allowed: they can re-export Reatom.
+function isForeignImport(
+  node: estree.Identifier,
+  sourceCode: Rule.RuleContext['sourceCode'],
+): boolean {
+  const definition = findVariable(node, node.name, sourceCode)?.defs[0]
+  // `import action = require('...')` has no source
+  if (definition?.parent?.type !== 'ImportDeclaration') return false
+  const source = String(definition.parent.source.value)
+  return !source.startsWith('@reatom/') && !source.startsWith('.')
+}
+
+function isReatomFactory(
+  callee: estree.Node,
+  sourceCode: Rule.RuleContext['sourceCode'],
+): boolean {
   // action(...), computed(...), effect(...)
-  if (node.type === 'Identifier' && reatomFactoryPattern.test(node.name)) {
-    return true
-  }
+  return (
+    callee.type === 'Identifier' &&
+    (reatomFactoryPattern.test(callee.name) ||
+      CONTEXT_FUNCS.includes(callee.name)) &&
+    !isForeignImport(callee, sourceCode)
+  )
+}
+
+function isExtend(callee: estree.Node): boolean {
   // .extend(...)
-  if (
-    node.type === 'MemberExpression' &&
-    node.property.type === 'Identifier' &&
-    node.property.name === 'extend'
-  ) {
-    return true
-  }
-  // .extend(withActions(...))
-  if (
-    node.type === 'MemberExpression' &&
-    node.property.type === 'Identifier' &&
-    node.property.name === 'extend'
-  ) {
-    return true
-  }
-  return false
+  return (
+    callee.type === 'MemberExpression' &&
+    callee.property.type === 'Identifier' &&
+    callee.property.name === 'extend'
+  )
 }
 
 function isReatomContext(
   node: estree.Node,
-  context: Rule.RuleContext,
+  sourceCode: Rule.RuleContext['sourceCode'],
 ): boolean {
-  // Walk up the AST to see if this function is passed to a reatom context
+  // Walk up the AST to see if this node is in a function passed to a reatom context
+  let child = node
   let parent = (node as any).parent
+  let inFunction = false
   while (parent) {
-    if (parent.type === 'CallExpression') {
-      if (isReatomContextCallee(parent.callee)) {
-        // If this node is the first argument
-        if (parent.arguments[0] === node) return true
-      }
-      // .extend(withSomething(...))
+    // `atom(await load())` runs the await before the call, not in a context
+    if (
+      child.type === 'ArrowFunctionExpression' ||
+      child.type === 'FunctionExpression'
+    ) {
+      inFunction = true
+    }
+    // A function that is called in place does not reach the outer call
+    if (parent.type === 'CallExpression' && parent.callee === child) {
+      inFunction = false
+    }
+    if (inFunction && parent.type === 'CallExpression') {
       if (
-        parent.callee.type === 'MemberExpression' &&
-        parent.callee.property.type === 'Identifier' &&
-        parent.callee.property.name === 'extend'
+        isReatomFactory(parent.callee, sourceCode) &&
+        parent.arguments[0] === child
       ) {
-        if (parent.arguments[0] === node) return true
+        return true
       }
-      // .extend(withActions(target => ({ ... })))
+      // .extend(withSomething(...), withActions(target => ({ ... })))
+      // An object argument belongs to another library, for example Zod
       if (
-        parent.callee.type === 'MemberExpression' &&
-        parent.callee.property.type === 'Identifier' &&
-        parent.callee.property.name === 'extend'
+        isExtend(parent.callee) &&
+        parent.arguments.includes(child) &&
+        child.type !== 'ObjectExpression'
       ) {
-        if (parent.arguments[0] === node) return true
+        return true
       }
     }
+    child = parent
     parent = parent.parent
   }
   return false
 }
 
-function isWrapped(node: estree.Node): boolean {
+// True for a value import of Reatom `wrap`, also under an alias
+function isWrapImport(variable: Scope.Variable | undefined): boolean {
+  const definition = variable?.defs[0]
+  if (definition?.parent?.type !== 'ImportDeclaration') return false
+  const specifier = definition.node as estree.ImportSpecifier & {
+    importKind?: string
+  }
+  const declaration = definition.parent as { importKind?: string }
+  return (
+    specifier.type === 'ImportSpecifier' &&
+    specifier.imported.type === 'Identifier' &&
+    specifier.imported.name === 'wrap' &&
+    specifier.importKind !== 'type' &&
+    declaration.importKind !== 'type'
+  )
+}
+
+function isWrapped(
+  node: estree.Node,
+  sourceCode: Rule.RuleContext['sourceCode'],
+): boolean {
   // Checks if node is wrap(...)
   return (
     node.type === 'CallExpression' &&
     node.callee.type === 'Identifier' &&
-    node.callee.name === 'wrap'
+    (node.callee.name === 'wrap' ||
+      isWrapImport(findVariable(node, node.callee.name, sourceCode)))
   )
 }
 
-function findImportDeclaration(
+// The last named specifier of a value import from `@reatom/core`
+function findImportSpecifier(
   sourceCode: Rule.RuleContext['sourceCode'],
-): estree.ImportDeclaration | undefined {
-  return sourceCode.ast.body.find(
-    (n: any) =>
-      n.type === 'ImportDeclaration' && n.source.value === '@reatom/core',
-  ) as estree.ImportDeclaration | undefined
+): estree.ImportSpecifier | undefined {
+  for (const node of sourceCode.ast.body) {
+    if (
+      node.type === 'ImportDeclaration' &&
+      node.source.value === '@reatom/core' &&
+      (node as { importKind?: string }).importKind !== 'type'
+    ) {
+      const specifier = node.specifiers.at(-1)
+      if (specifier?.type === 'ImportSpecifier') return specifier
+    }
+  }
+  return undefined
 }
 
 export const wrapRule: Rule.RuleModule = {
@@ -107,58 +173,40 @@ export const wrapRule: Rule.RuleModule = {
   // @ts-expect-error: required by @typescript-eslint/rule-tester
   defaultOptions: [],
   create(context) {
-    const sourceCode = context.getSourceCode()
-    function ensureWrapImport(fixer: Rule.RuleFixer) {
-      const importDecl = findImportDeclaration(sourceCode)
-      if (!importDecl) return null
-      const hasWrap = importDecl.specifiers.some(
-        (s) =>
-          s.type === 'ImportSpecifier' &&
-          (s.imported as estree.Identifier).name === 'wrap',
-      )
-      if (hasWrap) return null
-      // Insert wrap into the import specifiers
-      if (importDecl.specifiers.length > 0) {
-        const lastSpecifier =
-          importDecl.specifiers[importDecl.specifiers.length - 1]
-        if (lastSpecifier) {
-          return fixer.insertTextAfter(lastSpecifier, `, wrap`)
-        }
-      } else {
-        // No specifiers, insert wrap as the first specifier
-        const importStart = importDecl.source.range
-          ? importDecl.source.range[0]
-          : null
-        if (importStart !== null) {
-          // This is a rare case, but for safety
-          return fixer.insertTextBefore(importDecl.source, 'wrap, ')
-        }
-        // fallback: do nothing
-        return null
-      }
-      return null
-    }
+    const sourceCode = context.sourceCode
 
-    function wrapFixer(node: estree.Node, fixer: Rule.RuleFixer) {
-      // Wrap the node in wrap(...)
-      return fixer.replaceText(node, `wrap(${sourceCode.getText(node)})`)
-    }
+    function createFix(node: estree.Node): Rule.ReportFixer | null {
+      const text = sourceCode.getText(node)
+      // `await[a][0]` has no space that separates `await` from the new call
+      const before = sourceCode.text[node.range![0] - 1] ?? ''
+      const space = /[\w$]/.test(before) ? ' ' : ''
+      const argument = node.type === 'SequenceExpression' ? `(${text})` : text
+      const wrapNode = (fixer: Rule.RuleFixer) =>
+        fixer.replaceText(node, `${space}wrap(${argument})`)
 
-    function addWrapAndImportFix(node: estree.Node, fixer: Rule.RuleFixer) {
-      const fixes = [wrapFixer(node, fixer)]
-      const importFix = ensureWrapImport(fixer)
-      if (importFix) fixes.push(importFix)
-      return fixes
+      // Look outside the node: a callback can have its own `wrap` parameter
+      const outer = (node as Rule.Node).parent
+      const variable = findVariable(outer, 'wrap', sourceCode)
+      if (variable) return isWrapImport(variable) ? wrapNode : null
+
+      // Without a place for the import, the fix would leave `wrap` undefined
+      const specifier = findImportSpecifier(sourceCode)
+      if (!specifier) return null
+
+      return (fixer) => [
+        wrapNode(fixer),
+        fixer.insertTextAfter(specifier, ', wrap'),
+      ]
     }
 
     return {
       AwaitExpression(node: estree.AwaitExpression) {
-        if (!isReatomContext(node, context)) return
-        if (isWrapped(node.argument)) return
+        if (!isReatomContext(node, sourceCode)) return
+        if (isWrapped(node.argument, sourceCode)) return
         context.report({
           node,
           messageId: 'awaitMissingWrap',
-          fix: (fixer) => addWrapAndImportFix(node.argument, fixer),
+          fix: createFix(node.argument),
         })
       },
       CallExpression(node: estree.CallExpression) {
@@ -179,10 +227,10 @@ export const wrapRule: Rule.RuleModule = {
         }
         if (!calleeName) return
         // Only check if in reatom context
-        if (!isReatomContext(node, context)) return
+        if (!isReatomContext(node, sourceCode)) return
         const callbackArg = node.arguments[0]
         if (!callbackArg) return
-        if (isWrapped(callbackArg)) return
+        if (isWrapped(callbackArg, sourceCode)) return
         // Only functions or identifiers (for named functions)
         if (
           callbackArg.type === 'FunctionExpression' ||
@@ -193,7 +241,7 @@ export const wrapRule: Rule.RuleModule = {
             node: callbackArg,
             messageId: 'callbackMissingWrap',
             data: { name: calleeName },
-            fix: (fixer) => addWrapAndImportFix(callbackArg, fixer),
+            fix: createFix(callbackArg),
           })
         }
       },

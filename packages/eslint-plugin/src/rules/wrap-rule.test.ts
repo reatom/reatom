@@ -114,8 +114,167 @@ tester.run('wrap-rule', wrapRule, {
         });
       `,
     },
+    // Same names from another library
+    {
+      code: `
+        import { computed } from "vue";
+        computed(async () => await fetch("/"));
+      `,
+    },
+    // The await runs before the call
+    {
+      code: `
+        import { atom } from "@reatom/core";
+        async function init() {
+          return atom([await fetch("/")]);
+        }
+      `,
+    },
+    // The function runs before the call
+    {
+      code: `
+        import { atom } from "@reatom/core";
+        atom((async () => await fetch("/"))());
+      `,
+    },
+    // extend of another library
+    {
+      code: `
+        z.object({}).extend({ id: z.string().refine(async (id) => await exists(id)) });
+      `,
+    },
+    // An import without a source must not crash the rule
+    {
+      code: `
+        import other = require("other");
+        other(async () => await fetch("/"));
+      `,
+    },
+    // wrap under an alias
+    {
+      code: `
+        import { action, wrap as track } from "@reatom/core";
+        action(async () => { await track(fetch("/")); });
+      `,
+    },
   ],
   invalid: [
+    // --- syntax of the fix ---
+    {
+      code: `
+        import { action, wrap } from "@reatom/core";
+        action(async () => { await (log(), fetch("/")); });
+      `,
+      output: `
+        import { action, wrap } from "@reatom/core";
+        action(async () => { await (wrap((log(), fetch("/")))); });
+      `,
+      errors: [{ messageId: 'awaitMissingWrap' }],
+    },
+    {
+      code: `
+        import { action, wrap } from "@reatom/core";
+        action(async () => { await[fetch("/")][0]; });
+      `,
+      output: `
+        import { action, wrap } from "@reatom/core";
+        action(async () => { await wrap([fetch("/")][0]); });
+      `,
+      errors: [{ messageId: 'awaitMissingWrap' }],
+    },
+    // --- another meaning of wrap: report without a fix ---
+    {
+      code: `
+        import { action, type wrap } from "@reatom/core";
+        action(async () => { await fetch("/"); });
+      `,
+      output: null,
+      errors: [{ messageId: 'awaitMissingWrap' }],
+    },
+    {
+      code: `
+        import { action } from "@reatom/core";
+        action(async (wrap: boolean) => { await fetch("/"); });
+      `,
+      output: null,
+      errors: [{ messageId: 'awaitMissingWrap' }],
+    },
+    {
+      code: `
+        import action = require("unrelated");
+        action(async () => { await fetch("/"); });
+      `,
+      output: null,
+      errors: [{ messageId: 'awaitMissingWrap' }],
+    },
+    // The callback parameter does not hide wrap at the place of the fix
+    {
+      code: `
+        import { action } from "@reatom/core";
+        action(() => { setTimeout((wrap) => {}, 0); });
+      `,
+      output: `
+        import { action, wrap } from "@reatom/core";
+        action(() => { setTimeout(wrap((wrap) => {}), 0); });
+      `,
+      errors: [{ messageId: 'callbackMissingWrap' }],
+    },
+
+    // --- imports of the fix ---
+    // A type-only import cannot hold wrap
+    {
+      code: `
+        import type { Atom } from "@reatom/core";
+        import { action } from "@reatom/core";
+        action(async () => { await fetch("/"); });
+      `,
+      output: `
+        import type { Atom } from "@reatom/core";
+        import { action, wrap } from "@reatom/core";
+        action(async () => { await wrap(fetch("/")); });
+      `,
+      errors: [{ messageId: 'awaitMissingWrap' }],
+    },
+    // wrap is imported in a second declaration
+    {
+      code: `
+        import { action } from "@reatom/core";
+        import { wrap } from "@reatom/core";
+        action(async () => { await fetch("/"); });
+      `,
+      output: `
+        import { action } from "@reatom/core";
+        import { wrap } from "@reatom/core";
+        action(async () => { await wrap(fetch("/")); });
+      `,
+      errors: [{ messageId: 'awaitMissingWrap' }],
+    },
+    // No import to extend: report without a fix
+    {
+      code: `
+        import { action } from "./reatom";
+        action(async () => { await fetch("/"); });
+      `,
+      output: null,
+      errors: [{ messageId: 'awaitMissingWrap' }],
+    },
+    // Not only the first extension
+    {
+      code: `
+        import { atom, wrap } from "@reatom/core";
+        atom(0).extend(withReset(0), withActions(() => ({
+          load: async () => { await fetch("/"); }
+        })));
+      `,
+      output: `
+        import { atom, wrap } from "@reatom/core";
+        atom(0).extend(withReset(0), withActions(() => ({
+          load: async () => { await wrap(fetch("/")); }
+        })));
+      `,
+      errors: [{ messageId: 'awaitMissingWrap' }],
+    },
+
     // --- await ---
     {
       code: `
@@ -191,7 +350,7 @@ tester.run('wrap-rule', wrapRule, {
         })));
       `,
       output: `
-        import { atom, wrap, withActions } from "@reatom/core";
+        import { atom, withActions, wrap } from "@reatom/core";
         const anAtom = atom(0).extend(withActions(target => ({
           doAsync: async () => {
             await wrap(Promise.resolve());
