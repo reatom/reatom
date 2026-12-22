@@ -24,7 +24,7 @@ async function visit(page, path) {
     await page.goto(base + path)
     return page.mainFrame()
   }
-  const address = `${base}?view=preview&initialPath=${encodeURIComponent(path)}`
+  const address = `${base}?embed=1&view=preview&hideExplorer=1&hideNavigation=1&initialPath=${encodeURIComponent(path)}`
   for (let attempt = 1; attempt <= 4; attempt++) {
     await page.goto(address)
     // The first import of a commit can hang, and a reload helps.
@@ -81,7 +81,8 @@ async function checkGallery(page, pr) {
     const open = gallery.getByRole('button', { name: /open folder/i }).first()
     // The second build restores the folder that the first one opened.
     await photos.first().or(open).first().waitFor({ timeout: 30_000 })
-    if (!(await photos.count())) await open.click()
+    // The folder can be restored, and the button gone, between these two lines.
+    if (!(await photos.count())) await open.click({ timeout: 5000 }).catch(() => {})
     await photos.nth(5).waitFor({ timeout: 60_000 })
     await page.waitForTimeout(1500)
     const loaded = await photos.evaluateAll((all) => all.filter((img) => img.naturalWidth > 0).length)
@@ -103,26 +104,24 @@ await browser.close()
 process.exitCode = failed ? 1 : 0
 
 async function checkPage(name) {
-  {
-    const [kind, pr, control] = name.split('/')
-    const context = await browser.newContext({ viewport: { width: 1280, height: 900 } })
-    const page = await context.newPage()
-    const problems = []
-    // The sandbox around the preview logs problems of its own.
-    const report = (text, url) =>
-      !(sandbox && /^https:\/\/([\w-]+\.)*(stackblitz|staticblitz|w-credentialless-staticblitz)\.com\//.test(url)) &&
-      problems.push(`${text} ${url}`)
-    page.on('console', (message) => {
-      if (['error', 'warning'].includes(message.type())) report(`${message.type()}: ${message.text()}`, message.location().url)
-    })
-    page.on('pageerror', (error) => problems.push(`page error: ${error.message}`))
-    page.on('response', (r) => r.status() >= 400 && report(r.status(), r.url()))
-    const check = kind === 'core' ? checkCore : checkGallery
-    const result = await check(page, pr, control).catch((error) => ({ rows: [error.message], ok: false }))
-    const ok = result.ok && !problems.length
-    failed ||= !ok
-    await page.screenshot({ path: join(shots, `${name.replaceAll('/', '-')}.png`), fullPage: !sandbox })
-    console.log([`== ${name}: ${ok ? 'ok' : 'FAILED'}`, ...result.rows, ...problems].join('\n  '))
-    await context.close()
-  }
+  const [kind, pr, control] = name.split('/')
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } })
+  const page = await context.newPage()
+  const problems = []
+  // The sandbox around the preview logs problems of its own.
+  const report = (text, url) =>
+    !(sandbox && /^https:\/\/([\w-]+\.)*(stackblitz|staticblitz|w-credentialless-staticblitz)\.com\//.test(url)) &&
+    problems.push(`${text} ${url}`)
+  page.on('console', (message) => {
+    if (['error', 'warning'].includes(message.type())) report(`${message.type()}: ${message.text()}`, message.location().url)
+  })
+  page.on('pageerror', (error) => problems.push(`page error: ${error.message}`))
+  page.on('response', (r) => r.status() >= 400 && report(r.status(), r.url()))
+  const check = kind === 'core' ? checkCore : checkGallery
+  const result = await check(page, pr, control).catch((error) => ({ rows: [error.message], ok: false }))
+  const ok = result.ok && !problems.length
+  failed ||= !ok
+  await page.screenshot({ path: join(shots, `${name.replaceAll('/', '-')}.png`), fullPage: !sandbox })
+  console.log([`== ${name}: ${ok ? 'ok' : 'FAILED'}`, ...result.rows, ...problems].join('\n  '))
+  await context.close()
 }

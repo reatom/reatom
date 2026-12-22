@@ -44,7 +44,7 @@ results and fails on console errors. Run it on the public address after each pus
 
 The public address of a page is
 
-    https://stackblitz.com/github/reatom/reatom/tree/<commit of this branch>?view=preview&initialPath=<encoded path, for example /core/index.html?pr=1434>
+    https://stackblitz.com/github/reatom/reatom/tree/<commit of this branch>?embed=1&view=preview&hideExplorer=1&hideNavigation=1&initialPath=<encoded path, for example /core/index.html?pr=1434>
 
 It contains the commit of this branch, so a later push does not change what it shows.
 The first opening of a commit can stay on "Cloning repo". Then reload it. The check

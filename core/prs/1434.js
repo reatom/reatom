@@ -61,7 +61,7 @@ const back = 'Go back to tab A'
 export default {
   title: 'React: the visible component keeps its updates during a transition',
   summary:
-    'The buttons control both sides. Press “Change atom A”, “Open tab B”, and “Change atom A” again: the left side keeps the old value.',
+    'The buttons control both sides. Press “Change atom A”, “Open tab B”, and “Change atom A” again: “Before” keeps the old value.',
   artifact: 'https://github.com/reatom/reatom/pull/1434/artifacts/1',
   builds: [
     { label: 'Before', ...withReact(v1001['4d324083']) },
