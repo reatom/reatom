@@ -263,6 +263,9 @@ function bindMediaSession(element: HTMLAudioElement) {
   const session = navigator.mediaSession
   if (!session) return () => {}
 
+  const seekOrigin = () =>
+    loaded && loaded === currentTrack() ? element.currentTime : position()
+
   const handlers: Partial<
     Record<MediaSessionAction, MediaSessionActionHandler>
   > = {
@@ -271,10 +274,8 @@ function bindMediaSession(element: HTMLAudioElement) {
     stop: () => stop(),
     previoustrack: () => skip(-1),
     nexttrack: () => skip(1),
-    seekbackward: ({ seekOffset = 10 }) =>
-      seek(element.currentTime - seekOffset),
-    seekforward: ({ seekOffset = 10 }) =>
-      seek(element.currentTime + seekOffset),
+    seekbackward: ({ seekOffset = 10 }) => seek(seekOrigin() - seekOffset),
+    seekforward: ({ seekOffset = 10 }) => seek(seekOrigin() + seekOffset),
     seekto: ({ seekTime }) => {
       if (seekTime !== undefined) seek(seekTime)
     },

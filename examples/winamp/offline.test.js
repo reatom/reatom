@@ -247,6 +247,14 @@ test('system media controls share the player transport', async (t) => {
       handlers.get(action)({ action, ...details })
   })
   await page.goto(url)
+  await page.evaluate(() => {
+    window.mediaAction('seekto', { seekTime: 5 })
+    window.mediaAction('seekforward')
+    window.mediaAction('seekbackward', { seekOffset: 2 })
+  })
+  await page.waitForFunction(
+    () => document.querySelector('.seek').value === '13',
+  )
   await play(page)
   const title = await page.evaluate(() => navigator.mediaSession.metadata.title)
   assert.ok(title)
