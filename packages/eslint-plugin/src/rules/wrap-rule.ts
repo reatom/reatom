@@ -72,33 +72,37 @@ function isReatomContext(
   let parent = (node as any).parent
   let inFunction = false
   while (parent) {
-    // `atom(await load())` runs the await before the call, not in a context
     if (
       child.type === 'ArrowFunctionExpression' ||
       child.type === 'FunctionExpression'
     ) {
       inFunction = true
     }
-    // A function that is called in place does not reach the outer call
-    if (parent.type === 'CallExpression' && parent.callee === child) {
-      inFunction = false
-    }
-    if (inFunction && parent.type === 'CallExpression') {
+    if (parent.type === 'CallExpression' || parent.type === 'NewExpression') {
       if (
+        inFunction &&
         isReatomFactory(parent.callee, sourceCode) &&
         parent.arguments[0] === child
       ) {
         return true
       }
-      // .extend(withSomething(...), withActions(target => ({ ... })))
-      // An object argument belongs to another library, for example Zod
       if (
+        inFunction &&
         isExtend(parent.callee) &&
         parent.arguments.includes(child) &&
+        // An object argument belongs to another library, for example Zod
         child.type !== 'ObjectExpression'
       ) {
         return true
       }
+      // Another call gets the function: `atom(urls.map(async () => ...))`
+      // runs it before `atom`. Only `.extend(withSomething(...))` keeps it.
+      const isExtension =
+        parent.callee !== child &&
+        parent.parent.type === 'CallExpression' &&
+        parent.parent.callee !== parent &&
+        isExtend(parent.parent.callee)
+      if (!isExtension) inFunction = false
     }
     child = parent
     parent = parent.parent

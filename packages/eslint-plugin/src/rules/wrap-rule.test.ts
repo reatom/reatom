@@ -137,6 +137,14 @@ tester.run('wrap-rule', wrapRule, {
         atom((async () => await fetch("/"))());
       `,
     },
+    // Another call gets the function and runs it before atom
+    {
+      code: `
+        import { atom } from "@reatom/core";
+        atom(urls.map(async (url) => await fetch(url)));
+        atom(new Promise(async (resolve) => resolve(await fetch("/"))));
+      `,
+    },
     // extend of another library
     {
       code: `
@@ -257,6 +265,23 @@ tester.run('wrap-rule', wrapRule, {
       `,
       output: null,
       errors: [{ messageId: 'awaitMissingWrap' }],
+    },
+    // The same call inside the context, and an option of a factory
+    {
+      code: `
+        import { action, reatomForm, wrap } from "@reatom/core";
+        action(() => urls.map(async (url) => await fetch(url)));
+        reatomForm({ onSubmit: async () => await fetch("/") });
+      `,
+      output: `
+        import { action, reatomForm, wrap } from "@reatom/core";
+        action(() => urls.map(async (url) => await wrap(fetch(url))));
+        reatomForm({ onSubmit: async () => await wrap(fetch("/")) });
+      `,
+      errors: [
+        { messageId: 'awaitMissingWrap' },
+        { messageId: 'awaitMissingWrap' },
+      ],
     },
     // Not only the first extension
     {
