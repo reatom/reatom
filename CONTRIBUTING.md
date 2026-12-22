@@ -81,6 +81,18 @@ See also [`AGENTS.md`](AGENTS.md) and [`skills/README.md`](skills/README.md) for
 
 - use `// @ts-ignore` if you're not sure why an error appears or you think it's acceptable to suppress it temporarily. Use `// @ts-expect-error` if you're certain the error is a false positive and you want TypeScript to expect it.
 
+## Linting
+
+Run ESLint from the repository root, because the baseline is read from the current directory:
+
+- `pnpm run lint` checks all packages, as CI does. For some files only, use `pnpm exec eslint --pass-on-unpruned-suppressions <path>`.
+- `pnpm run lint:fix <path>` applies autofixes.
+- The type-aware rules read the built types of other packages. To get the same result as CI in `packages/admin`, first run `pnpm --filter @reatom/jsx --filter @reatom/opentelemetry run build`.
+
+`eslint-suppressions.json` is the baseline: the number of known errors per file and rule. ESLint fails only when a file gets more errors than that. After you fix known errors, run `pnpm exec eslint packages --prune-suppressions` and commit the smaller file. Do not add new errors to it.
+
+ESLint uses TypeScript 6 from `tools/eslint`, because `typescript-eslint` does not support TypeScript 7 yet. Builds and type checks use TypeScript 7.
+
 ## Commit messages
 
 Commit messages should follow the [Conventional Commits](https://conventionalcommits.org) specification:

@@ -1,21 +1,27 @@
-import js from '@eslint/js'
-// import reatomPlugin from "@reatom/eslint-plugin";
-import simpleImportSort from 'eslint-plugin-simple-import-sort'
-import unusedImports from 'eslint-plugin-unused-imports'
-import globals from 'globals'
-import tseslint from 'typescript-eslint'
+import reatomPlugin from './packages/eslint-plugin/src/index.ts'
+import {
+  globals,
+  js,
+  simpleImportSort,
+  tseslint,
+  unusedImports,
+} from './tools/eslint/index.js'
 
 export default tseslint.config(
+  { ignores: ['**/dist/**', '**/build/**'] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
-  // {
-  //   plugins: {
-  //     "@reatom": reatomPlugin,
-  //   },
-  //   rules: {
-  //     ...reatomPlugin.configs.recommended.rules,
-  //   },
-  // },
+  {
+    plugins: {
+      '@reatom': reatomPlugin,
+    },
+    rules: {
+      ...reatomPlugin.configs.recommended.rules,
+      // Off: this repository uses names that the rule rejects, for example
+      // `${name}._state`, and its autofix renames atoms, which is not safe.
+      '@reatom/naming-rule': 'off',
+    },
+  },
   {
     plugins: {
       'unused-imports': unusedImports,
@@ -62,9 +68,30 @@ export default tseslint.config(
         ...globals.node,
         ...globals.es2021,
       },
+    },
+  },
+  {
+    // Some scripts list their globals in a `/* global */` comment
+    rules: { 'no-redeclare': ['error', { builtinGlobals: false }] },
+    files: ['**/*.js', '**/*.mjs', '**/*.cjs'],
+  },
+  {
+    languageOptions: {
       parserOptions: {
-        project: ['./tsconfig.json'], // Adjust if your tsconfig is located elsewhere
+        // Take the type information from the nearest tsconfig.json of each file
+        projectService: {
+          // TypeScript skips it: signal.test.ts has the same base name
+          allowDefaultProject: ['packages/preact/src/signal.test.tsx'],
+        },
+        tsconfigRootDir: import.meta.dirname,
       },
+    },
+    // These rules need type information
+    rules: {
+      '@typescript-eslint/await-thenable': 'error',
+      '@typescript-eslint/no-array-delete': 'error',
+      '@typescript-eslint/no-for-in-array': 'error',
+      '@typescript-eslint/no-misused-promises': 'error',
     },
     files: ['**/*.ts', '**/*.tsx'],
   },

@@ -1,0 +1,1284 @@
+{
+  "packages/admin/.storybook/preview.ts": {
+    "@typescript-eslint/triple-slash-reference": {
+      "count": 1
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/bench/causal-model.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/causal/buses.test.ts": {
+    "no-useless-assignment": {
+      "count": 1
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/causal/graph.test.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/causal/graph.ts": {
+    "no-control-regex": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/causal/model.test.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/causal/model.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/gantt/index.ts": {
+    "simple-import-sort/exports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/gantt/paths.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/gantt/records.test.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/gantt/selection.test.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/index.ts": {
+    "simple-import-sort/exports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/mcp/analytics.test.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/mcp/cap.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/mcp/index.ts": {
+    "simple-import-sort/exports": {
+      "count": 1
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/mcp/journey.test.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/mcp/tools.test.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/mcp/tools.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/mcp/types.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/otlp/analytics.test.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/otlp/analyticsModel.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/otlp/bind.test.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/otlp/calculator.test.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/otlp/calculator.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/otlp/chrome.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/otlp/connect.test.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/otlp/connect.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/otlp/filter.test.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/otlp/filter.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/otlp/importRecords.test.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/otlp/index.ts": {
+    "simple-import-sort/exports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/otlp/ingest.test.ts": {
+    "no-empty": {
+      "count": 1
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/otlp/mount.test.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/otlp/sessions.test.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/otlp/sessions.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/otlp/sessionsModel.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/otlp/values.test.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/otlp/values.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/stories/chat/live.stories.ts": {
+    "no-useless-assignment": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/stories/design-system/kind-icons.stories.tsx": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/stories/design-system/shell-lifecycle.stories.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/stories/design-system/workspace.stories.tsx": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/stories/gallery/journeys-shared.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/stories/harness/live.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/stories/otlp/analytics.stories.ts": {
+    "@typescript-eslint/consistent-type-imports": {
+      "count": 1
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/stories/otlp/causal.stories.ts": {
+    "@typescript-eslint/consistent-type-imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/stories/otlp/clickhouse-boot.tsx": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/stories/otlp/frame-ux.stories.ts": {
+    "@typescript-eslint/consistent-type-imports": {
+      "count": 1
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/stories/otlp/mount-logs.stories.ts": {
+    "@typescript-eslint/consistent-type-imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/stories/otlp/pagination.stories.ts": {
+    "@typescript-eslint/consistent-type-imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/stories/reatom-jsx-xo/gantt.stories.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/stories/shell/lifecycle.stories.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/stories/shell/opening.stories.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/stories/shell/settings.stories.ts": {
+    "@typescript-eslint/consistent-type-imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/testing/admin-log-dom.ts": {
+    "no-useless-escape": {
+      "count": 3
+    }
+  },
+  "packages/admin/src/view/components/FilterEditor.tsx": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/view/components/GraphNodes.tsx": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/view/components/HeaderBar.tsx": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/view/components/PredicateBuilder.tsx": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/view/components/SessionControls.tsx": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/view/design-system/DebuggerWorkspace.tsx": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/view/design-system/Disclosure.tsx": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/view/design-system/RailGraph.tsx": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/view/design-system/Toast.tsx": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/view/design-system/index.ts": {
+    "simple-import-sort/exports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/view/design-system/splitPointer.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/view/design-system/tokens.ts": {
+    "simple-import-sort/exports": {
+      "count": 1
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/view/format.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/view/inspector/Inspector.tsx": {
+    "no-useless-assignment": {
+      "count": 1
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/view/inspector/index.ts": {
+    "simple-import-sort/exports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/view/inspector/model.test.ts": {
+    "@typescript-eslint/no-array-delete": {
+      "count": 1
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/view/inspector/model.ts": {
+    "@typescript-eslint/no-unsafe-function-type": {
+      "count": 1
+    },
+    "no-useless-assignment": {
+      "count": 1
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/view/otlp/AnalyticsScreen.tsx": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/view/otlp/App.tsx": {
+    "@typescript-eslint/no-misused-promises": {
+      "count": 1
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/view/otlp/CausalRelationships.tsx": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/view/otlp/CausalTimeline.tsx": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/view/otlp/EventOverview.tsx": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/view/otlp/FilterBar.tsx": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/view/otlp/FilterCalculator.tsx": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/view/otlp/FiltersScreen.tsx": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/view/otlp/FloatingWindow.tsx": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/view/otlp/FrameCard.tsx": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/view/otlp/GanttChart.tsx": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/view/otlp/GraphScreen.tsx": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/view/otlp/Inspector.tsx": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/view/otlp/PathStepCard.tsx": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/view/otlp/SessionsScreen.tsx": {
+    "@reatom/wrap-rule": {
+      "count": 1
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/view/otlp/SettingsScreen.tsx": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/view/otlp/TimelineControls.tsx": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/view/otlp/calculatorPad.test.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/view/otlp/calculatorPad.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/view/otlp/frameValues.test.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/view/otlp/frameValues.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/view/otlp/index.ts": {
+    "simple-import-sort/exports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/view/otlp/recordKind.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/view/resizeDrag.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/view/settings.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/admin/src/view/shell/DevtoolsShell.tsx": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/core/src/async/withAsyncStatus.test.ts": {
+    "@reatom/wrap-rule": {
+      "count": 2
+    }
+  },
+  "packages/core/src/core/atom.reset.test.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/core/src/core/atom.ts": {
+    "no-useless-assignment": {
+      "count": 2
+    }
+  },
+  "packages/core/src/extensions/withAbort.ts": {
+    "@typescript-eslint/no-misused-promises": {
+      "count": 1
+    }
+  },
+  "packages/core/src/extensions/withCache.test.ts": {
+    "@reatom/wrap-rule": {
+      "count": 2
+    }
+  },
+  "packages/core/src/extensions/withConnectHook.ts": {
+    "@typescript-eslint/no-misused-promises": {
+      "count": 1
+    }
+  },
+  "packages/core/src/extensions/withSuspense.test.ts": {
+    "@reatom/wrap-rule": {
+      "count": 2
+    }
+  },
+  "packages/core/src/methods/deatomize.test.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/core/src/methods/effect.test.ts": {
+    "@reatom/wrap-rule": {
+      "count": 2
+    }
+  },
+  "packages/core/src/methods/schedule.test.ts": {
+    "@typescript-eslint/await-thenable": {
+      "count": 6
+    }
+  },
+  "packages/core/src/methods/take.ts": {
+    "@reatom/wrap-rule": {
+      "count": 1
+    }
+  },
+  "packages/core/src/methods/transaction.test.ts": {
+    "@typescript-eslint/no-misused-promises": {
+      "count": 1
+    }
+  },
+  "packages/core/src/methods/wrap.test.ts": {
+    "no-unassigned-vars": {
+      "count": 1
+    }
+  },
+  "packages/core/src/methods/wrap.ts": {
+    "@typescript-eslint/no-misused-promises": {
+      "count": 1
+    }
+  },
+  "packages/core/src/persist/web-storage/broadcastChannel.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/core/src/persist/web-storage/cookieStore.ts": {
+    "@reatom/wrap-rule": {
+      "count": 3
+    }
+  },
+  "packages/core/src/persist/web-storage/indexedDb.ts": {
+    "@reatom/wrap-rule": {
+      "count": 12
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/core/src/primitives/index.ts": {
+    "simple-import-sort/exports": {
+      "count": 1
+    }
+  },
+  "packages/core/src/primitives/linkedList/linkedListDerivations.test-d.ts": {
+    "no-constant-condition": {
+      "count": 3
+    }
+  },
+  "packages/core/src/primitives/pagination/index.ts": {
+    "simple-import-sort/exports": {
+      "count": 1
+    }
+  },
+  "packages/core/src/primitives/pagination/withListLoading.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/core/src/primitives/pagination/withPagination.test-d.ts": {
+    "no-constant-condition": {
+      "count": 2
+    }
+  },
+  "packages/core/src/primitives/pagination/withPagination.test.ts": {
+    "@reatom/wrap-rule": {
+      "count": 1
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/core/src/routing/route.pagination.test.browser.ts": {
+    "@reatom/wrap-rule": {
+      "count": 1
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/core/src/routing/route.ts": {
+    "@reatom/wrap-rule": {
+      "count": 1
+    }
+  },
+  "packages/core/src/test.ts": {
+    "simple-import-sort/exports": {
+      "count": 1
+    }
+  },
+  "packages/core/src/utils.ts": {
+    "no-useless-assignment": {
+      "count": 1
+    }
+  },
+  "packages/core/src/web/rAF.ts": {
+    "@reatom/wrap-rule": {
+      "count": 2
+    }
+  },
+  "packages/core/src/web/reatomWebSocket.ts": {
+    "@reatom/wrap-rule": {
+      "count": 1
+    }
+  },
+  "packages/core/src/web/url.ts": {
+    "@reatom/wrap-rule": {
+      "count": 1
+    }
+  },
+  "packages/eslint-plugin/src/index.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/eslint-plugin/src/rules/unit-naming-rule.test.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/eslint-plugin/src/rules/unit-naming-rule.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/eslint-plugin/src/rules/wrap-rule.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/jsx/src/cssVar.test.tsx": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/jsx/src/index.ts": {
+    "simple-import-sort/exports": {
+      "count": 1
+    }
+  },
+  "packages/jsx/vitest.config.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/lit/demo/index.ts": {
+    "@typescript-eslint/consistent-type-imports": {
+      "count": 1
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/lit/src/html.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/lit/src/index.test.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/lit/src/watch.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/bench/browser-sdk/measure.mjs": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/bench/browser-sdk/smoke.mjs": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/e2e/collector/clickhouse-runner.mjs": {
+    "no-empty": {
+      "count": 1
+    },
+    "preserve-caught-error": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/e2e/collector/run-clickhouse.mjs": {
+    "no-empty": {
+      "count": 3
+    }
+  },
+  "packages/opentelemetry/e2e/faro/fixture.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/e2e/faro/native.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/e2e/faro/prepare.mjs": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/e2e/faro/provenance.mjs": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/e2e/faro/provenance.test.mjs": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/e2e/faro/run.mjs": {
+    "no-unsafe-finally": {
+      "count": 1
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/e2e/faro/runner.mjs": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/examples/browser.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/src/attributes/index.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/src/browser-actions/frustration.ts": {
+    "no-empty": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/src/browser-actions/index.test.browser.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/src/browser-actions/index.ts": {
+    "no-empty": {
+      "count": 1
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/src/browser-connectors.test.browser.ts": {
+    "@reatom/wrap-rule": {
+      "count": 2
+    }
+  },
+  "packages/opentelemetry/src/browser-console/index.test.browser.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/src/browser-console/index.ts": {
+    "no-empty": {
+      "count": 1
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/src/browser-csp/index.test.browser.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/src/browser-csp/index.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/src/browser-errors/index.test.browser.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/src/browser-errors/index.test.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/src/browser-errors/index.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/src/browser-metadata/index.test.browser.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/src/browser-metadata/index.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/src/browser-network/index.test.browser.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/src/browser-network/index.ts": {
+    "no-empty": {
+      "count": 1
+    },
+    "no-useless-assignment": {
+      "count": 1
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/src/browser-performance/index.test.browser.ts": {
+    "@reatom/wrap-rule": {
+      "count": 3
+    }
+  },
+  "packages/opentelemetry/src/browser-performance/index.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/src/browserActivity.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/src/browserCapture.test.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/src/buildLogRecord.ts": {
+    "@typescript-eslint/consistent-type-imports": {
+      "count": 1
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/src/buildSpan.ts": {
+    "@typescript-eslint/consistent-type-imports": {
+      "count": 1
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/src/canonicalCapture.test.ts": {
+    "@typescript-eslint/consistent-type-imports": {
+      "count": 1
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/src/capture/index.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/src/captureBudgets.test.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/src/captureEngine.ts": {
+    "@reatom/wrap-rule": {
+      "count": 2
+    }
+  },
+  "packages/opentelemetry/src/captureValues.ts": {
+    "simple-import-sort/exports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/src/createBatchQueue.ts": {
+    "no-empty": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/src/devWarnings.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/src/exporter.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/src/faro/client.test.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/src/faro/client.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/src/faro/events.test.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/src/faro/sink.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/src/faro/stacktrace.test.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/src/faro/stacktrace.ts": {
+    "no-useless-assignment": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/src/feature.ts": {
+    "simple-import-sort/exports": {
+      "count": 1
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/src/gdpr/index.ts": {
+    "simple-import-sort/exports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/src/index.test.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/src/integration.v2.test.browser.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/src/kernel/reatomTelemetry.ts": {
+    "@reatom/wrap-rule": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/src/kernel/sinks.test.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/src/logRecords.test.ts": {
+    "@reatom/wrap-rule": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/src/otlp/delivery.test.ts": {
+    "@reatom/wrap-rule": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/src/otlp/index.test.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/src/otlp/index.ts": {
+    "simple-import-sort/exports": {
+      "count": 1
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/src/otlp/runtime.ts": {
+    "@reatom/wrap-rule": {
+      "count": 5
+    }
+  },
+  "packages/opentelemetry/src/otlp/sink.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/src/readonlyView.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/src/reatom/index.ts": {
+    "simple-import-sort/exports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/src/reatomOpentelemetry.test.ts": {
+    "@reatom/wrap-rule": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/src/records.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/src/roots.route.test.ts": {
+    "@typescript-eslint/await-thenable": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/src/scrubEmail.ts": {
+    "no-useless-escape": {
+      "count": 2
+    }
+  },
+  "packages/opentelemetry/src/sinks/index.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/src/strict-capture/index.ts": {
+    "simple-import-sort/exports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/src/web-analytics/connectWebAnalytics.ts": {
+    "no-useless-escape": {
+      "count": 1
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/src/web-analytics/earlyHandoff.test.browser.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/src/web-analytics/identity.test.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/src/web-analytics/identity.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/src/web-analytics/index.ts": {
+    "simple-import-sort/exports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/src/web-analytics/installEarlyWebAnalytics.test.browser.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/src/web-analytics/installEarlyWebAnalytics.test.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/src/web-analytics/test-helpers.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/src/web-vitals/index.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/src/withOTel.test.ts": {
+    "@typescript-eslint/await-thenable": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/talk/examples/e01-shop/analytics.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/talk/examples/e01-shop/checkout.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/talk/examples/s00-wrap.ts": {
+    "@reatom/wrap-rule": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/type-tests/browser-metrics.ts": {
+    "@typescript-eslint/consistent-type-imports": {
+      "count": 4
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/type-tests/browser.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/type-tests/compatibility.ts": {
+    "@typescript-eslint/consistent-type-imports": {
+      "count": 5
+    }
+  },
+  "packages/opentelemetry/type-tests/faro.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/type-tests/kernel.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/type-tests/native-extensions.ts": {
+    "@typescript-eslint/consistent-type-imports": {
+      "count": 2
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/type-tests/otlp.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/opentelemetry/type-tests/web-analytics.ts": {
+    "@typescript-eslint/consistent-type-imports": {
+      "count": 2
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/preact/src/signal.test.tsx": {
+    "simple-import-sort/imports": {
+      "count": 1
+    },
+    "unused-imports/no-unused-imports": {
+      "count": 2
+    }
+  },
+  "packages/react/src/hooks.test.tsx": {
+    "unused-imports/no-unused-imports": {
+      "count": 1
+    }
+  },
+  "packages/react/src/reatomStrictMode.test.tsx": {
+    "@typescript-eslint/no-misused-promises": {
+      "count": 1
+    }
+  },
+  "packages/solid-js/src/index.test.tsx": {
+    "simple-import-sort/imports": {
+      "count": 1
+    },
+    "unused-imports/no-unused-imports": {
+      "count": 7
+    }
+  },
+  "packages/vite/src/index.ts": {
+    "simple-import-sort/exports": {
+      "count": 1
+    }
+  },
+  "packages/vite/src/transform.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "packages/vite/vitest.config.ts": {
+    "@typescript-eslint/triple-slash-reference": {
+      "count": 1
+    }
+  },
+  "packages/zod/vitest.config.ts": {
+    "@typescript-eslint/triple-slash-reference": {
+      "count": 1
+    }
+  }
+}
