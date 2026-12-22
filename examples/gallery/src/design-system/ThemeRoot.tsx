@@ -11,6 +11,9 @@ import { obsidianCss } from '../components/ObsidianDetails'
 import { paperDetailsCss } from '../components/PaperDetails'
 import { polaroidDetailsCss } from '../components/PolaroidDetails'
 import { retroDetailsCss } from '../components/RetroDetails'
+import { workbenchDetailsCss } from '../components/WorkbenchTheme'
+import { plumGroveDetailsCss } from '../components/PlumGroveDetails'
+import { terminalDetailsCss } from '../components/TerminalDetails'
 import { themeViewerCss } from '../components/ThemeViewerDetails'
 import { bindGlassSurfaces } from '../glassSurfaces'
 import {
@@ -138,6 +141,9 @@ const themeBoundaryCss = `
   ${blueprintDetailsCss}
   ${obsidianCss}
   ${minimalDetailsCss}
+  ${terminalDetailsCss}
+  ${workbenchDetailsCss}
+  ${plumGroveDetailsCss}
   display: flex;
   flex-direction: column;
   background: var(--bg-primary);
@@ -178,48 +184,6 @@ const themeBoundaryCss = `
     border-radius: var(--radius-round);
   }
   :where(:not(#gallery-main))::-webkit-scrollbar-thumb:hover { background: var(--accent); }
-
-  &[data-theme-pack='terminal'] {
-    letter-spacing: 0.01em;
-  }
-
-  &[data-theme-pack='terminal'][data-theme-mode='light'] main {
-    background-color: #f4f6ef;
-    background-image:
-      linear-gradient(rgba(15, 107, 58, 0.055) 50%, transparent 50%),
-      linear-gradient(90deg, rgba(15, 107, 58, 0.03) 1px, transparent 1px);
-    background-size: 100% 4px, 22px 22px;
-  }
-
-  &[data-theme-pack='terminal'] input {
-    border-radius: 0;
-  }
-
-  &[data-theme-pack='terminal'] [data-terminal-bracket='true'] {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 0.25em;
-  }
-
-  &[data-theme-pack='terminal'] [data-terminal-bracket='true']::before {
-    content: '[';
-    color: var(--text-muted);
-  }
-
-  &[data-theme-pack='terminal'] [data-terminal-bracket='true']::after {
-    content: ']';
-    color: var(--text-muted);
-  }
-
-  &[data-theme-pack='polaroid'][data-theme-mode='light'] {
-    background-color: #eadfcf;
-    background-image: radial-gradient(
-      circle at 50% 10%,
-      rgba(255, 255, 255, 0.44),
-      transparent 34%
-    );
-  }
 `
 
 export const ThemeRoot = ({

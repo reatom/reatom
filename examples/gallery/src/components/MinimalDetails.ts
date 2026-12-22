@@ -39,15 +39,6 @@ export const minimalDetailsCss = `
       border-right: 1px solid var(--border);
       box-shadow: none;
     }
-    #gallery-folder-sidebar::before {
-      content: 'Library';
-      display: block;
-      margin: 0 10px 16px;
-      font-size: 11px;
-      letter-spacing: .14em;
-      text-transform: uppercase;
-      color: var(--text-muted);
-    }
     #gallery-folder-sidebar [role='treeitem'] {
       min-height: 36px;
       padding: 8px 10px;
@@ -101,14 +92,10 @@ export const minimalDetailsCss = `
       column-gap: calc(var(--gap) * 3);
       row-gap: calc(var(--gap) * 2.5);
     }
-    [data-view-mode='grid'] > [data-image-start] {
-      counter-reset: photograph var(--image-offset, 0);
-    }
     [data-gap] {
       border: 0;
       background: transparent;
       box-shadow: none;
-      counter-increment: photograph;
     }
     [data-gap]:hover { box-shadow: none; }
     [data-gap]:not([data-gap='none']) {
@@ -134,13 +121,6 @@ export const minimalDetailsCss = `
       display: flex;
       align-items: baseline;
       gap: 10px;
-    }
-    [data-gap]:not([data-gap='none']) [data-caption]::before {
-      content: counter(photograph, decimal-leading-zero);
-      font-size: 11px;
-      color: var(--text-muted);
-      font-variant-numeric: tabular-nums;
-      letter-spacing: .02em;
     }
     [data-gap]:not([data-gap='none']) [data-caption] > div {
       color: var(--text-secondary);

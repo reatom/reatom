@@ -23,6 +23,9 @@ export const themePack = reatomEnum(
     'minimal',
     'retroOs',
     'cartoon',
+    'workbench',
+    'plum',
+    'grove',
   ],
   {
     name: 'themePack',

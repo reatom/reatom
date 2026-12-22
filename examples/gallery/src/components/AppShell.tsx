@@ -2,8 +2,6 @@ import type { JSX } from '@reatom/jsx'
 
 import { srOnlyCss } from '../a11y'
 import { ThemeRoot } from '../design-system'
-import { BlueprintFooter } from './BlueprintDetails'
-import { ObsidianFooter } from './ObsidianDetails'
 
 export const AppShell = ({ children }: { children: JSX.ElementChildren }) => (
   <ThemeRoot
@@ -44,7 +42,5 @@ export const AppShell = ({ children }: { children: JSX.ElementChildren }) => (
       Skip to gallery
     </a>
     {children}
-    <BlueprintFooter />
-    <ObsidianFooter />
   </ThemeRoot>
 )

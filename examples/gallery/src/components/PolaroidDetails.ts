@@ -1,29 +1,17 @@
-import drawerPullUrl from '../assets/polaroid-drawer-pull.svg'
-import folderJacketUrl from '../assets/polaroid-folder.svg'
-
 /** Contact-sheet and photographer's desk art direction for Polaroid. */
 export const polaroidDetailsCss = `
   &[data-theme-pack='polaroid'] {
+    --polaroid-hand: 'Bradley Hand', 'Segoe Print', 'Ink Free', cursive;
     --polaroid-ink: #31261c;
-    --polaroid-coral: #d94f45;
-    --polaroid-blue: #4f7fa8;
+    --polaroid-coral: #c8443a;
+    --polaroid-blue: #426f97;
     --polaroid-paper: #fffaf2;
     --polaroid-tape: rgba(235, 202, 139, 0.9);
-    --polaroid-desk:
-      radial-gradient(ellipse at 50% 0%, #fff7e599, transparent 60%),
-      radial-gradient(ellipse at 50% 45%, transparent 55%, #63503b1f 100%),
-      repeating-linear-gradient(0deg, #63503b08 0 1px, transparent 1px 3px),
-      repeating-linear-gradient(90deg, #fffaf218 0 1px, transparent 1px 4px),
-      #d9ceba;
-    --polaroid-desk-edge: #31261c40;
+    --polaroid-desk: radial-gradient(ellipse at 50% 0%, #f3ecdf, transparent 70%), #e3dacb;
+    --polaroid-spectrum: linear-gradient(90deg, #4a86ad 0 20%, #5f9b7d 0 40%, #e2b045 0 60%, #dc7f3e 0 80%, #c8443a 0);
 
     &[data-theme-mode='dark'] {
-      --polaroid-desk:
-        radial-gradient(ellipse at 50% 0%, #b69e7124, transparent 60%),
-        radial-gradient(ellipse at 50% 45%, transparent 55%, #0000004d 100%),
-        repeating-linear-gradient(0deg, #fffaf205 0 1px, transparent 1px 3px),
-        #292c27;
-      --polaroid-desk-edge: #0000004d;
+      --polaroid-desk: radial-gradient(ellipse at 50% 0%, #2b2621, transparent 70%), #1d1a17;
 
       /* Only the photo prints use ivory stock behind their captions. */
       :is([data-view-mode='list'], [data-view-mode='table']) {
@@ -40,47 +28,44 @@ export const polaroidDetailsCss = `
       padding-top: 10px;
       padding-bottom: 10px;
       overflow: visible;
-      border-bottom-color: var(--border-strong);
-      box-shadow: 0 8px 24px var(--shadow);
+      box-shadow: none;
       position: relative;
     }
     #gallery-toolbar::after {
       content: '';
       position: absolute;
-      right: 18px;
-      bottom: -3px;
+      bottom: -2px;
       left: 18px;
+      width: 116px;
       height: 3px;
-      background: repeating-linear-gradient(90deg, var(--polaroid-coral) 0 24px, var(--polaroid-blue) 24px 42px, transparent 42px 58px);
-      opacity: 0.9;
+      background: var(--polaroid-spectrum);
       pointer-events: none;
     }
     #gallery-brand {
       color: var(--text-primary);
       font-family: 'Helvetica Neue', Arial, sans-serif;
-      font-size: 25px;
-      font-weight: 800;
-      letter-spacing: -0.07em;
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: -0.05em;
       text-transform: none;
     }
     #gallery-brand > span:first-child {
-      width: 40px;
-      height: 40px;
+      width: 34px;
+      height: 34px;
       border-radius: 0;
       background: none;
       box-shadow: none;
-      transform: rotate(-5deg);
     }
     #gallery-toolbar input {
       border-color: var(--input-border);
       border-radius: 2px;
-      box-shadow: 0 2px 0 var(--shadow);
+      box-shadow: none;
     }
     #gallery-toolbar input:focus { border-color: var(--polaroid-coral); }
 
     [data-gap] {
       border-color: var(--card-border);
-      box-shadow: 0 8px 16px var(--shadow);
+      box-shadow: 0 1px 2px var(--shadow), 0 8px 18px -4px var(--shadow);
       isolation: isolate;
       transition: transform 220ms cubic-bezier(.2, .8, .2, 1), box-shadow 220ms ease;
     }
@@ -119,7 +104,7 @@ export const polaroidDetailsCss = `
     }
     [data-gap]:not([data-gap='none']) [data-caption] > div:first-child {
       color: var(--polaroid-ink);
-      font-family: 'Bradley Hand', 'Segoe Print', 'Comic Sans MS', cursive;
+      font-family: var(--polaroid-hand);
       font-size: 15px;
       font-weight: 400;
       letter-spacing: 0;
@@ -165,169 +150,25 @@ export const polaroidDetailsCss = `
       box-shadow: 0 0 0 2px var(--polaroid-coral), 0 3px 6px var(--shadow-strong);
     }
     #gallery-folder-sidebar {
-      position: relative;
-      padding: 28px 12px 24px;
+      padding: 20px 12px;
       background: none;
       backdrop-filter: none;
-      border-right: 1px solid color-mix(in srgb, var(--polaroid-desk-edge) 40%, transparent);
-      box-shadow: inset -12px 0 18px -14px var(--polaroid-desk-edge);
-    }
-    #gallery-folder-sidebar [role='tree'] {
-      position: relative;
-      isolation: isolate;
-      padding: 20px 8px 92px;
-      background:
-        linear-gradient(180deg, #120d09 0, #120d0900 34px),
-        repeating-linear-gradient(90deg, #ffe7c00a 0 2px, transparent 2px 9px),
-        linear-gradient(90deg, #2a2017, #45362a 50%, #2a2017);
-      border: 6px solid #9a7148;
-      border-top: 5px solid #c79f6f;
-      border-bottom: 0;
-      border-radius: 3px 3px 0 0;
-      box-shadow:
-        inset 12px 0 10px -8px #000a,
-        inset -12px 0 10px -8px #000a,
-        inset 0 1px #f3d5a640,
-        0 14px 22px #31261c38,
-        0 2px 3px #31261c30;
-    }
-    #gallery-folder-sidebar [role='tree']::after {
-      content: '';
-      position: absolute;
-      left: -10px; right: -10px; bottom: -8px;
-      height: 92px;
-      border: 1px solid #6c4a2c;
-      border-radius: 3px 3px 5px 5px;
-      background:
-        url("${drawerPullUrl}") center bottom 10px / 90px 30px no-repeat,
-        linear-gradient(180deg, #fff3dc29, transparent 30%, transparent 70%, #3b220f1f),
-        repeating-linear-gradient(1.5deg, transparent 0 3px, #4b301b14 3px 4px, transparent 4px 8px),
-        linear-gradient(100deg, #a2764a, #bf935f 45%, #a87c4d);
-      box-shadow:
-        0 -7px 12px -4px #0007,
-        inset 0 3px #e7c08c,
-        inset 0 -3px #7a5432,
-        inset 2px 0 #cfa574,
-        inset -2px 0 #8d6139,
-        0 5px 8px #31261c40;
-      pointer-events: none;
-      z-index: 1;
-    }
-    #gallery-folder-sidebar [role='group'] > [role='treeitem'] {
-      position: relative;
-      isolation: isolate;
-      overflow: visible;
-      box-sizing: border-box;
-      height: 76px;
-      min-height: 0;
-      margin: 0 -3px -30px;
-      padding: 8px 23% 0 5px;
-      align-items: flex-start;
-      gap: 3px;
-      border: 0;
-      border-radius: 0;
-      background: none;
       box-shadow: none;
-      color: #44351f;
-      transform: translateY(var(--folder-lift, 0px));
-      transition: transform 160ms ease;
     }
-    #gallery-folder-sidebar [role='group'] > [role='treeitem']::before {
-      content: '';
-      position: absolute;
-      z-index: -1;
-      inset: 0;
-      background: url("${folderJacketUrl}") center / 100% 100% no-repeat;
-      pointer-events: none;
+    #gallery-folder-sidebar [role='treeitem'] {
+      min-height: 34px;
+      border-radius: 2px;
     }
-    #gallery-folder-sidebar [role='group'] > [role='treeitem']:hover::before {
-      filter: brightness(1.045);
+    /* The open album is a paper label resting on the desk. */
+    #gallery-folder-sidebar [role='treeitem'][aria-selected='true'] {
+      background: var(--polaroid-paper);
+      color: var(--polaroid-ink);
+      font-weight: 600;
+      box-shadow: inset 3px 0 var(--polaroid-coral), 0 1px 2px var(--shadow), 0 6px 14px -6px var(--shadow-strong);
     }
-    #gallery-folder-sidebar [role='group'] > [role='treeitem'][aria-selected='true'] {
-      --folder-lift: -8px;
-
-      &::before { filter: brightness(1.08) drop-shadow(0 -2px 3px #0006); }
-      & > span:nth-child(3),
-      & > span:nth-child(4) { color: #963d31; }
-    }
-    @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-      #gallery-folder-sidebar [role='group'] > [role='treeitem']:hover {
-        transform: translateY(calc(var(--folder-lift, 0px) - 3px));
-      }
-    }
-    #gallery-folder-sidebar [role='group'] > [role='treeitem']:focus-visible {
-      outline: none;
-    }
-    #gallery-folder-sidebar [role='group'] > [role='treeitem']:focus-visible::after {
-      content: '';
-      position: absolute;
-      inset: 6px 21% auto 4px;
-      height: 26px;
-      border: 2px solid #325d77;
-      border-radius: 5px;
-      pointer-events: none;
-    }
-    #gallery-folder-sidebar [role='group'] > [role='treeitem'] > span:nth-child(2) { display: none; }
-    #gallery-folder-sidebar [role='group'] > [role='treeitem'] > span:nth-child(3) {
-      flex: 1;
-      min-width: 0;
-      padding: 0;
-      color: #44351f;
-      font: 500 14px / 22px 'Helvetica Neue', Arial, sans-serif;
-      text-shadow: 0 1px 1px #fff0bc80;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-    #gallery-folder-sidebar [role='group'] > [role='treeitem'] > span:nth-child(4) {
-      color: #614a28;
-      font: 500 12px / 22px 'Helvetica Neue', Arial, sans-serif;
-      font-variant-numeric: tabular-nums;
-      text-shadow: 0 1px #f5dda480;
-    }
-    #gallery-folder-sidebar [role='group'] > [role='treeitem'] button {
-      margin-top: 3px;
-    }
-    #gallery-folder-sidebar [role='tree'] > [role='treeitem'] {
-      position: absolute;
-      left: 50%; bottom: 40px;
-      transform: translateX(-50%);
-      z-index: 2;
-      min-height: 0;
-      margin: 0;
-      padding: 0;
-      border: 0;
-      background: none;
-      box-shadow: none;
-      white-space: nowrap;
-    }
-    #gallery-folder-sidebar [role='tree'] > [role='treeitem']::before,
-    #gallery-folder-sidebar [role='tree'] > [role='treeitem'] > span:first-child { display: none; }
-    #gallery-folder-sidebar [role='tree'] > [role='treeitem'] > span:last-child {
-      display: block;
-      min-width: 96px;
-      max-width: 160px;
-      padding: 2px 14px 1px;
-      white-space: nowrap;
-      text-align: center;
-      border: 3px solid;
-      border-image: linear-gradient(180deg, #f6e7bb, #b59c64 45%, #7a6440) 1;
-      box-shadow: inset 0 1px 3px #5443254d, 0 1px #f0cf9e66, 0 2px 3px #0005;
-      font: 400 15px / 20px 'Bradley Hand', 'Segoe Print', 'Comic Sans MS', cursive;
-      color: #31261c;
-      background:
-        repeating-linear-gradient(180deg, transparent 0 19px, #4f7fa81f 19px 20px),
-        linear-gradient(180deg, #fffdf6, #f1e8d4);
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-    #gallery-folder-sidebar [role='tree'] > [role='treeitem'][aria-selected='true'] > span:last-child {
-      color: #963d31;
-    }
-    #gallery-folder-sidebar [role='treeitem'] button { color: #51412a; }
-    #gallery-folder-divider { display: none; }
+    #gallery-folder-sidebar [role='treeitem'][aria-selected='true'] > :is(button, span:last-child) { color: #7d6a58; }
     aside[role='dialog'] { border-left-color: var(--border); }
-    aside[role='dialog'] h2 { font-family: Georgia, 'Times New Roman', serif; letter-spacing: -0.04em; }
+    aside[role='dialog'] h2 { font: 26px/1.2 var(--polaroid-hand); }
     aside[role='dialog'] input[type='range'] { accent-color: var(--polaroid-blue); }
     #gallery-pathbar [role='group'][aria-label='Sort by'] {
       gap: 0;
@@ -352,6 +193,34 @@ export const polaroidDetailsCss = `
       }
     }
 
+    /* The welcome card is itself a fresh print, with a sunset still developing. */
+    #gallery-empty [role='region'] {
+      --text-primary: var(--polaroid-ink);
+      --text-secondary: #655240;
+      width: min(440px, 100%);
+      gap: 14px;
+      padding: 18px 18px 32px;
+      border: 0;
+      background: var(--polaroid-paper);
+      box-shadow: 0 1px 3px var(--shadow), 0 28px 60px -12px var(--shadow-strong);
+      transform: rotate(-.8deg);
+    }
+    #empty-gallery-mark {
+      width: 100%;
+      height: clamp(150px, 26vh, 230px);
+      margin-bottom: 8px;
+      border-radius: 1px;
+      background:
+        radial-gradient(120% 90% at 18% 122%, #33424d 60%, transparent 60.4%),
+        radial-gradient(130% 84% at 88% 124%, #4f6673 60%, transparent 60.4%),
+        radial-gradient(circle at 62% 52%, #fff0c9 0 8%, #ffdf9e66 8.6%, transparent 34%),
+        linear-gradient(#5d8ba8, #a9b9ae 34%, #efc58c 58%, #dd8a5b 78%);
+      box-shadow: inset 0 0 0 1px #31261c1f, inset 0 0 40px #31261c30;
+    }
+    #empty-gallery-mark svg { display: none; }
+    #empty-gallery-title { font: 400 clamp(26px, 5vw, 32px)/1.15 var(--polaroid-hand); letter-spacing: 0; }
+    #empty-gallery-description { font-size: 14px; max-width: 340px; }
+
     #gallery-loupe {
       padding: 10px 10px 24px;
       border: 0;
@@ -369,7 +238,7 @@ export const polaroidDetailsCss = `
       }
       [data-loupe-name] {
         color: var(--polaroid-ink);
-        font-family: 'Bradley Hand', 'Segoe Print', 'Comic Sans MS', cursive;
+        font-family: var(--polaroid-hand);
         font-size: 16px;
         font-weight: 400;
         line-height: 1.25;
@@ -386,15 +255,11 @@ export const polaroidDetailsCss = `
 
     @media (prefers-reduced-motion: reduce) {
       [data-gap] { transition: none; }
-      #gallery-folder-sidebar [role='treeitem'] { transition: none; }
-      #gallery-brand > span:first-child { transform: none; }
       [data-gap]:hover,
       [data-gap]:focus-within { transform: none !important; }
     }
     @media (max-width: 600px) {
-      #gallery-toolbar::after { right: 12px; left: 12px; }
-      #gallery-folder-sidebar { padding: 20px 12px; }
-      #gallery-folder-sidebar::after { display: none; }
+      #gallery-toolbar::after { left: 12px; }
     }
   }
 `

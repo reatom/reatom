@@ -247,7 +247,7 @@ const deriveAppSwitch = (vars: ThemeVariables): SwitchPalette => ({
     knobChecked: vars['--accent-contrast'],
     width: '40px',
     height: '22px',
-    knobSize: '18px',
+    knobSize: '14px',
   },
 })
 
@@ -314,7 +314,7 @@ const deriveViewerSwitch = (vars: ThemeVariables): SwitchPalette => ({
     knobChecked: vars['--accent-contrast'],
     width: '40px',
     height: '22px',
-    knobSize: '18px',
+    knobSize: '14px',
   },
 })
 
