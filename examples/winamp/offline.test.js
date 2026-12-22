@@ -231,3 +231,61 @@ test('metal controls pair press and release offline and respect the sound settin
   await stop.click()
   assert.equal((await strokes()).length, 0)
 })
+
+test('system media controls share the player transport', async (t) => {
+  const { context, url } = await serve(t, '/')
+  const page = await context.newPage()
+  await page.addInitScript(() => {
+    const session = navigator.mediaSession
+    const register = session.setActionHandler.bind(session)
+    const handlers = new Map()
+    session.setActionHandler = (name, handler) => {
+      register(name, handler)
+      handlers.set(name, handler)
+    }
+    window.mediaAction = (action, details) =>
+      handlers.get(action)({ action, ...details })
+  })
+  await page.goto(url)
+  await play(page)
+  const title = await page.evaluate(() => navigator.mediaSession.metadata.title)
+  assert.ok(title)
+  const audio = page.locator('audio')
+  await page.evaluate(() => window.mediaAction('pause'))
+  assert.equal(await audio.evaluate((el) => el.paused), true)
+  assert.equal(
+    await page.evaluate(() => navigator.mediaSession.playbackState),
+    'paused',
+  )
+  await page.evaluate(() => {
+    window.mediaAction('seekto', { seekTime: 5 })
+    window.mediaAction('seekforward')
+    window.mediaAction('seekbackward', { seekOffset: 2 })
+  })
+  assert.equal(await audio.evaluate((el) => el.currentTime), 13)
+  await page.evaluate(() => window.mediaAction('previoustrack'))
+  assert.equal(await audio.evaluate((el) => el.currentTime), 0)
+  await page.evaluate(() => window.mediaAction('play'))
+  await page.waitForFunction(
+    () => navigator.mediaSession.playbackState === 'playing',
+  )
+  await page.evaluate(() => window.mediaAction('nexttrack'))
+  await page.waitForFunction(
+    (first) =>
+      navigator.mediaSession.metadata.title !== first &&
+      !document.querySelector('audio').paused,
+    title,
+  )
+  await page.evaluate(() => window.mediaAction('previoustrack'))
+  await page.waitForFunction(
+    (first) =>
+      navigator.mediaSession.metadata.title === first &&
+      !document.querySelector('audio').paused,
+    title,
+  )
+  await page.evaluate(() => window.mediaAction('stop'))
+  assert.deepEqual(await audio.evaluate((el) => [el.paused, el.currentTime]), [
+    true,
+    0,
+  ])
+})

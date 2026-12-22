@@ -18,6 +18,8 @@ To try this locally, run `pnpm build` and `pnpm preview`. The development server
 
 ## Play your music
 
+After you start playback, you can use media keys, headset buttons, and lock-screen controls even when the tab is in the background. Available controls depend on your browser and device. Previous restarts the current track after three seconds. Seek buttons jump ten seconds unless the device requests a different interval.
+
 - **ADD** opens files or a folder and replaces the current playlist. You can also drop audio files onto the player.
 - **FIND** searches the playlist by name or path. Enter plays the first result and Escape closes the search.
 - **MISC** controls shuffle and repeat, restores the demos, or clears the playlist. Picture in picture appears in browsers that support it.

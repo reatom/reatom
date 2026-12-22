@@ -259,6 +259,71 @@ export const openFolder = action(async () => {
   }
 }, 'openFolder').extend(withAsync(), withAbort())
 
+function bindMediaSession(element: HTMLAudioElement) {
+  const session = navigator.mediaSession
+  if (!session) return () => {}
+
+  const handlers: Partial<
+    Record<MediaSessionAction, MediaSessionActionHandler>
+  > = {
+    play: () => void play(),
+    pause: () => pause(),
+    stop: () => stop(),
+    previoustrack: () => skip(-1),
+    nexttrack: () => skip(1),
+    seekbackward: ({ seekOffset = 10 }) =>
+      seek(element.currentTime - seekOffset),
+    seekforward: ({ seekOffset = 10 }) =>
+      seek(element.currentTime + seekOffset),
+    seekto: ({ seekTime }) => {
+      if (seekTime !== undefined) seek(seekTime)
+    },
+  }
+  const registered: MediaSessionAction[] = []
+  for (const name of Object.keys(handlers) as MediaSessionAction[]) {
+    try {
+      session.setActionHandler(name, wrap(handlers[name]!))
+      registered.push(name)
+    } catch {
+      // Browsers support different subsets of media actions.
+    }
+  }
+
+  const metadata = effect(() => {
+    const track = currentTrack()
+    if (typeof MediaMetadata !== 'undefined') {
+      session.metadata = track
+        ? new MediaMetadata({ title: trackTitle(track) })
+        : null
+    }
+  }, 'mediaMetadata')
+  const playback = effect(() => {
+    session.playbackState = isPlaying()
+      ? 'playing'
+      : currentTrack()
+        ? 'paused'
+        : 'none'
+  }, 'mediaPlayback')
+  const progress = effect(() => {
+    const length = duration()
+    session.setPositionState?.(
+      length > 0
+        ? { duration: length, position: Math.min(position(), length) }
+        : undefined,
+    )
+  }, 'mediaPosition')
+
+  return () => {
+    metadata.unsubscribe()
+    playback.unsubscribe()
+    progress.unsubscribe()
+    for (const name of registered) session.setActionHandler(name, null)
+    session.metadata = null
+    session.playbackState = 'none'
+    session.setPositionState?.()
+  }
+}
+
 export function bindAudioElement(element: HTMLAudioElement) {
   audio = element
   graph = createAudioGraph(element)
@@ -270,6 +335,7 @@ export function bindAudioElement(element: HTMLAudioElement) {
   }, 'syncMedia')
 
   const cleanup = [
+    bindMediaSession(element),
     onEvent(element, 'timeupdate', () => {
       if (loaded) position.set(element.currentTime)
     }),
