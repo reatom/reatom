@@ -95,7 +95,13 @@ export const Client = ({
         </label>
       </header>
       <p class="status" role="status" data-waiting={() => waiting() > 0}>
-        {status}
+        {status}{' '}
+        {() =>
+          online() &&
+          sync.error() && (
+            <button on:click={() => sync().catch(() => {})}>Try again</button>
+          )
+        }
       </p>
       <ul class="items">{() => ids().map((id) => <Row id={id} />)}</ul>
       <form
@@ -133,7 +139,7 @@ export const Client = ({
         }
       </ul>
       {() =>
-        sync.error()?.message.startsWith('The server cannot tell') && (
+        sync.error()?.name === 'ForkError' && (
           <p class="fork">
             The server lost track of this device.{' '}
             <button

@@ -69,7 +69,7 @@ writeRecord(record)
 | `uid(name)`                                              | A new id that is the same in every run of the command.                            |
 | `Refusal`                                                | Throw it when a rule forbids the call. The user may read its message.             |
 
-`stock.journal().pending` lists what the server did not confirm, also while the client is offline. `sync.pending()` counts only running exchanges.
+`stock.journal().pending` lists what the server did not confirm, also while the client is offline. `sync.pending()` counts calls of `sync` that are not finished.
 
 ## Rules for a shared action
 
@@ -93,14 +93,15 @@ A write outside a shared action throws, because the server would never hear of i
 stock.journal.extend(withLocalStorage({ key: 'stock', subscribe: false }))
 ```
 
-Each running client needs its own key. When two clients share a journal, the second one stops with an error and keeps its commands until `discard()`.
+Each running client needs its own key. When two clients share a journal, the second one stops with an error and keeps its commands: `sync` rejects with an error named `ForkError` until `discard()`. That call drops the commands here. It cannot take back one that the server already ran.
 
 ## Limits
 
 - One shared state is one text. Every exchange parses, runs and writes all of it.
 - Shared atoms must survive the codec. With JSON, a `Map` or a `Date` does not, and an `undefined` field disappears.
 - A command with an action the server does not know is not lost: the exchange fails until the server knows it, or until `discard()`.
-- The server keeps one small entry per client and never drops it. Dropping one is safe: a client with nothing to send goes on, another one asks for `discard()`.
+- The server keeps one small entry per client, together with the state. Do not drop one or restore them apart: a client whose first answer got lost would run its commands twice.
+- A server restored from a backup loses what came after it. A client with nothing to send takes the old state, another one stops with a `ForkError`.
 - `drifted` is a hint. A lost answer loses it, and it says nothing when the client was behind.
-- All copies end with the same state. That does not mean everybody's intent survived: the later of two renames wins.
+- When every client reaches the server and no `ForkError` stands, all copies are equal. That does not mean everybody's intent survived: the later of two renames wins.
 - Hooks and effects do not run in a replay, but synchronous middleware such as `withTap` does.

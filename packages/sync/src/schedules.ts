@@ -245,12 +245,17 @@ export async function runSchedule(
     )
   }
 
-  const start = (name: string, saved?: Journal, before?: string[]) => {
+  const start = (
+    name: string,
+    online = true,
+    saved?: Journal,
+    before?: string[],
+  ) => {
     const frame = context.start()
     const client = {
       name,
       frame,
-      online: true,
+      online,
       issued: [] as string[],
       sync: undefined as unknown as ReturnType<typeof connect>,
     }
@@ -323,13 +328,17 @@ export async function runSchedule(
           message.abandoned = true
         }
       }
-      const fresh = start(client.name, JSON.parse(saved), refusals)
+      const fresh = start(
+        client.name,
+        client.online,
+        JSON.parse(saved),
+        refusals,
+      )
       fresh.issued = issued
       clients[index] = fresh
       if (fresh.frame.run(() => JSON.stringify(model.items())) !== shown) {
         problems.push('a restart changed the shown state')
       }
-      fresh.online = client.online
     } else if (dice < 0.57) {
       // Another connection in the same page. Answers to the old one still come.
       seen.reconnect++
@@ -383,6 +392,18 @@ export async function runSchedule(
   }
   const accepted = final.log.map(({ id }) => id.split(':')[0]!)
   const ran = accepted.filter((id, i) => id !== accepted[i - 1])
+  // A move writes two entries, and never only one of them.
+  const halves = final.log.filter(({ id }) => id.includes(':'))
+  if (
+    halves.some(({ id }, i) =>
+      i % 2
+        ? id !== halves[i - 1]!.id.replace(':take', ':put')
+        : !id.endsWith(':take'),
+    ) ||
+    halves.length % 2
+  ) {
+    problems.push('a move ran by half')
+  }
   const refusals: string[] = []
   let drifts = 0
   for (const client of clients) {

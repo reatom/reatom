@@ -3,7 +3,7 @@ import { expect, test } from 'vitest'
 import { type Faults, runSchedule } from './schedules.ts'
 
 const run = async (from: number, to: number, faults?: Faults) => {
-  const total = { issued: 0, refused: 0, drifts: 0, omitted: 0, failed: 0 }
+  const total = { issued: 0, refused: 0, drifts: 0, omitted: 0 }
   const problems: string[] = []
   for (let seed = from; seed < to; seed++) {
     const result = await runSchedule(seed, { faults })
@@ -11,18 +11,19 @@ const run = async (from: number, to: number, faults?: Faults) => {
     total.refused += result.refused
     total.drifts += result.drifts
     total.omitted += result.seen.omitted
-    if (result.problems.length) total.failed++
     problems.push(...result.problems.map((text) => `seed ${seed}: ${text}`))
   }
   return { ...total, problems }
 }
 
 test('two clients and the server end with one state', async () => {
-  const { problems, drifts, issued, refused } = await run(0, 500)
+  const { problems, drifts, issued, refused, omitted } = await run(0, 500)
   expect(problems).toEqual([])
   expect(drifts).toBe(0)
   expect(issued).toBeGreaterThan(5000)
   expect(refused).toBeGreaterThan(100)
+  // Most answers need no state.
+  expect(omitted).toBeGreaterThan(5000)
 }, 60_000)
 
 test('an unrecorded input is noticed, and the copies still converge', async () => {
@@ -38,6 +39,7 @@ test('an unrecorded input is noticed, and the copies still converge', async () =
 }, 30_000)
 
 test('the checks see a server that forgets which commands it has', async () => {
-  const { failed } = await run(0, 50, { forgetful: true })
-  expect(failed).toBeGreaterThan(10)
+  const { problems } = await run(0, 50, { forgetful: true })
+  const twice = problems.filter((text) => text.endsWith('a command ran twice'))
+  expect(twice.length).toBeGreaterThan(10)
 }, 30_000)

@@ -191,7 +191,7 @@ export function recorded<T>(name: string, read: () => T): T {
 export function uid(name: string): string {
   if (!current) return crypto.randomUUID()
   let n = (current.ids[name] = (current.ids[name] ?? 0) + 1)
-  return `${current.command.id}-${name}${n > 1 ? `-${n}` : ''}`
+  return `${current.command.id}-${name}-${n}`
 }
 
 let isPromise = (value: any) => {
@@ -200,16 +200,18 @@ let isPromise = (value: any) => {
   return true
 }
 
+let assertSync = (name: string, result: unknown) => {
+  if (isPromise(result)) {
+    throw new TypeError(`Shared action "${name}" must be synchronous`)
+  }
+}
+
 function execute<T>(execution: Omit<Execution, 'ids'>, run: () => T): T {
   let outer = current
   current = { ...execution, ids: Object.create(null) }
   try {
     let result = run()
-    if (isPromise(result)) {
-      throw new TypeError(
-        `Shared action "${execution.command.name}" must be synchronous`,
-      )
-    }
+    assertSync(execution.command.name, result)
     return result
   } finally {
     current = outer
@@ -353,7 +355,11 @@ export function share(
       withActionMiddleware(() => (next, ...params) => {
         if (current) {
           // Part of a command already, here or in a replay.
-          if (current.owner === atoms) return next(...params)
+          if (current.owner === atoms) {
+            let result = next(...params)
+            assertSync(key, result)
+            return result
+          }
           throw new Error(
             `"${key}" belongs to another shared state than "${current.command.name}"`,
           )
@@ -460,7 +466,10 @@ export function connect(shared: Shared, transport: Transport) {
 
     if (answer.fork) {
       if (now.pending.length) {
-        throw new Error('The server cannot tell which commands it already has')
+        throw Object.assign(
+          new Error('The server cannot tell which commands it already has'),
+          { name: 'ForkError' },
+        )
       }
       discard()
       return exchange()
@@ -482,8 +491,10 @@ export function connect(shared: Shared, transport: Transport) {
     if (answer.drift) drifted(sent.map(({ name }) => name))
   }
 
-  let start = () => {
+  let start = (): Promise<void> => {
     queued = null
+    // Stopped while this exchange waited for its turn.
+    if (stopped) return Promise.resolve()
     return (running = exchange().finally(() => {
       running = null
     }))

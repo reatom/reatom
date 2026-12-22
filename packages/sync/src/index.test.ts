@@ -669,6 +669,68 @@ describe('found in review', () => {
       globalThis.queueMicrotask = was
     }
   })
+
+  test('a stopped connection sends nothing, also not what was queued', async () => {
+    const t = counter()
+    const frame = context.start()
+    const sizes: number[] = []
+    let release = () => {}
+    const sync = frame.run(() =>
+      connect(t.shared, async (request) => {
+        sizes.push(request.commands.length)
+        await new Promise<void>((resolve) => (release = resolve))
+        return t.serve(request)
+      }),
+    )
+    frame.run(() => t.inc())
+    await settled()
+    sync.stop()
+    frame.run(() => t.inc())
+    release()
+    await settled()
+    expect(sizes).toEqual([0])
+    expect(frame.run(t.shared.journal).pending).toHaveLength(2)
+  })
+
+  test('two names never give one id', () => {
+    const ids = atom<string[]>([], 'ids')
+    const add = action(() => {
+      ids.set([uid('row'), uid('row'), uid('row-2'), uid('row-1')])
+    }, 'add')
+    share({ atoms: { ids }, actions: { add } })
+    context.start(() => {
+      add()
+      expect(new Set(ids()).size).toBe(4)
+    })
+  })
+
+  test('a nested asynchronous action is rejected too', () => {
+    const n = atom(0, 'n')
+    const child = action(async () => void n.set(1), 'child')
+    const parent = action(() => void child(), 'parent')
+    share({ atoms: { n }, actions: { child, parent } })
+    context.start(() => {
+      expect(() => parent()).toThrow('"child" must be synchronous')
+      expect(n()).toBe(0)
+    })
+  })
+
+  test('LIMIT: a server that forgets a client can run its first command twice', () => {
+    const t = counter()
+    const request = {
+      client: 'c',
+      after: null,
+      revision: 0,
+      digest: '',
+      commands: [{ id: '1', name: 'inc', params: '[]', inputs: {} }],
+    }
+    const first = receive(t.shared, null, request).record
+    // The answer got lost, and the state was kept without the client's entry.
+    const again = receive(t.shared, { ...first, clients: {} }, request)
+    expect(JSON.parse(again.record.state)).toEqual({ count: 2 })
+    // With the entry it is recognised.
+    expect(receive(t.shared, first, request).record).toEqual(first)
+  })
 })
 
 test('the effect of a command can be compared with the effect that was seen', async () => {

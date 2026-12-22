@@ -43,6 +43,12 @@ const amount = (value: unknown) => {
   }
   return value as number
 }
+const day = (value: unknown) => {
+  if (typeof value !== 'string' || !/^\d{4}-\d\d-\d\d$/.test(value)) {
+    throw new Refusal('That is not a date')
+  }
+  return value
+}
 
 export const addItem = action((name: string, count: number) => {
   const added = recorded('today', () =>
@@ -51,13 +57,13 @@ export const addItem = action((name: string, count: number) => {
   const id = uid('item')
   items.set((list) => [
     ...list,
-    { id, name: text(name), count: amount(count), added },
+    { id, name: text(name), count: amount(count), added: day(added) },
   ])
   return id
 }, 'addItem')
 
 export const putItem = action((id: string, count: number) => {
-  change(id, { count: find(id).count + amount(count) })
+  change(id, { count: amount(find(id).count + amount(count)) })
 }, 'putItem')
 
 export const takeItem = action((id: string, count: number) => {

@@ -51,10 +51,13 @@ export const start = action((name: string) => {
     live?.close()
     if (!isOnline) return
     live = new EventSource('/sync/live')
-    // The first message comes with every connection, so a reconnection is
-    // noticed too. Something may wait, or the server may have started again.
+    let first = true
+    live.onopen = () => (first = true)
     live.onmessage = wrap(({ data }) => {
-      if (Number(data) !== revision() || waiting()) sync().catch(() => {})
+      // After a connection always ask: the server may have started again, and
+      // its new state can have the same revision.
+      if (first || Number(data) !== revision()) sync().catch(() => {})
+      first = false
     })
   })
   online.subscribe(listen)
