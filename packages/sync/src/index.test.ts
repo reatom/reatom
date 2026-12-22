@@ -28,7 +28,7 @@ const setup = (options: { check?: boolean; codec?: typeof devalue } = {}) => {
   const hook = vi.fn()
   todos.extend(withChangeHook(hook))
   const add = action((text: string) => {
-    const id = uid()
+    const id = uid('todo')
     const day = recorded('today', () => today)
     todos.set((list) => [...list, { id, text, day }])
     focus.set(id)
@@ -49,7 +49,9 @@ const setup = (options: { check?: boolean; codec?: typeof devalue } = {}) => {
     'todos',
   )
   const told = vi.fn()
-  shared.refused.extend(withCallHook((reason, [name]) => told(name, reason)))
+  shared.refused.extend(
+    withCallHook((_, [{ name, reason }]) => told(name, reason)),
+  )
 
   let record: ServerRecord | null = null
   let requests: SyncRequest[] = []
@@ -423,7 +425,13 @@ test('the server rejects what it does not know, and stores nothing', () => {
     client: 'c',
     after: null,
     commands: [
-      { id: '1', name: 'add', params: '["x"]', inputs: {}, ...command },
+      {
+        id: '1',
+        name: 'add',
+        params: '["x"]',
+        inputs: { today: '"day"' },
+        ...command,
+      },
     ],
     revision: 0,
     digest: '',
@@ -439,4 +447,264 @@ test('the server rejects what it does not know, and stores nothing', () => {
   ]) {
     expect(() => receive(t.shared, null, request(command))).toThrow('Malformed')
   }
+})
+
+describe('found in review', () => {
+  const counter = () => {
+    const count = atom(0, 'count')
+    const inc = action(() => count.set((n) => n + 1), 'inc')
+    const shared = share({ atoms: { count }, actions: { inc } })
+    let record: ServerRecord | null = null
+    const serve = (request: SyncRequest, options = {}) => {
+      const result = receive(shared, record, request, options)
+      record = result.record
+      return result.answer
+    }
+    return {
+      count,
+      inc,
+      shared,
+      serve,
+      server: () => JSON.parse(record!.state).count,
+    }
+  }
+
+  test('a late answer to a stopped connection changes nothing', async () => {
+    const t = counter()
+    const frame = context.start()
+    const late: (() => void)[] = []
+    const first = frame.run(() =>
+      connect(t.shared, (request) => {
+        const answer = t.serve(request)
+        return new Promise((resolve) => late.push(() => resolve(answer)))
+      }),
+    )
+    late.shift()!()
+    await settled()
+    frame.run(() => t.inc())
+    await settled()
+    first.stop()
+    let online = true
+    const second = frame.run(() =>
+      connect(t.shared, async (request) => {
+        if (!online) throw new Error('offline')
+        return t.serve(request)
+      }),
+    )
+    await settled()
+    online = false
+    frame.run(() => t.inc())
+    await settled()
+    late.shift()!()
+    await settled()
+    expect(frame.run(t.shared.journal).pending).toHaveLength(1)
+    online = true
+    await frame.run(() => second())
+    expect([frame.run(t.count), t.server()]).toEqual([2, 2])
+  })
+
+  test('an id belongs to its name, whatever branch the server takes', async () => {
+    type Part = { id: string; kind: string; text: string }
+    const parts = atom<Part[]>([], 'parts')
+    const put = (kind: string) => {
+      const id = uid(kind)
+      parts.set((list) => [...list, { id, kind, text: '' }])
+      return id
+    }
+    const add = action(() => {
+      if (!parts().length) put('header')
+      const row = put('row')
+      put('footer')
+      return row
+    }, 'add')
+    const edit = action((id: string, text: string) => {
+      parts.set((list) => list.map((p) => (p.id === id ? { ...p, text } : p)))
+    }, 'edit')
+    const shared = share({
+      atoms: { parts },
+      actions: { add, edit },
+      check: true,
+    })
+    let record: ServerRecord | null = null
+    const [ann, bob] = [context.start(), context.start()]
+    bob.run(() => add())
+    ann.run(() => edit(add(), 'mine'))
+    for (const frame of [bob, ann]) {
+      const { client, pending } = frame.run(shared.journal)
+      record = receive(shared, record, {
+        client,
+        after: null,
+        commands: pending,
+        revision: 0,
+        digest: '',
+      }).record
+    }
+    const edited = (JSON.parse(record!.state).parts as Part[]).filter(
+      (p) => p.text,
+    )
+    expect(edited.map((p) => p.kind)).toEqual(['row'])
+  })
+
+  test('an asynchronous rule stops the exchange, it does not accept', () => {
+    const t = counter()
+    const request = {
+      client: 'c',
+      after: null,
+      revision: 0,
+      digest: '',
+      commands: [
+        { id: '1', name: 'inc', params: '[]', inputs: { today: '"day"' } },
+      ],
+    }
+    expect(() =>
+      t.serve(request, {
+        allow: async () => {
+          throw new Refusal('no')
+        },
+      }),
+    ).toThrow('must be synchronous')
+    expect(t.serve(request)).toMatchObject({ revision: 1 })
+  })
+
+  test('an action cannot write or call into another shared state', () => {
+    const [a, b] = [counter(), counter()]
+    const both = action(() => b.inc(), 'both')
+    const write = action(() => b.count.set(5), 'write')
+    share({ atoms: { x: atom(0, 'x') }, actions: { both, write } })
+    context.start(() => {
+      expect(() => both()).toThrow('another shared state')
+      expect(() => write()).toThrow('write it in a shared action')
+      expect(b.count()).toBe(0)
+      a.inc()
+    })
+  })
+
+  test('a value that was not recorded is not made up in a replay', () => {
+    const n = atom(3, 'n')
+    const clear = action(() => {
+      if (recorded('seen', n) !== n()) throw new Refusal('It changed')
+      n.set(0)
+    }, 'clear')
+    const shared = share({ atoms: { n }, actions: { clear } })
+    const onError = vi.fn()
+    const { answer } = receive(
+      shared,
+      null,
+      {
+        client: 'c',
+        after: null,
+        revision: 0,
+        digest: '',
+        commands: [{ id: '1', name: 'clear', params: '[]', inputs: {} }],
+      },
+      { onError },
+    )
+    expect(answer).toMatchObject({ refused: [{ reason: 'Failed' }] })
+    expect(String(onError.mock.calls[0]![0])).toContain(
+      '"seen" is not recorded',
+    )
+  })
+
+  test('a command made in a refusal hook is sent', async () => {
+    const t = counter()
+    let refuse = true
+    t.shared.refused.extend(withCallHook(() => void t.inc()))
+    const frame = context.start()
+    frame.run(() =>
+      connect(t.shared, async (request) =>
+        t.serve(request, {
+          allow: () => {
+            if (refuse) {
+              refuse = false
+              throw new Refusal('once')
+            }
+          },
+        }),
+      ),
+    )
+    await settled()
+    frame.run(() => t.inc())
+    await settled()
+    await settled()
+    expect(frame.run(t.shared.journal).pending).toEqual([])
+    expect(t.server()).toBe(1)
+  })
+
+  test('a call of sync during a failing exchange tries again', async () => {
+    const t = counter()
+    const frame = context.start()
+    let fail = () => {}
+    let calls = 0
+    const sync = frame.run(() =>
+      connect(t.shared, (request) =>
+        calls++
+          ? Promise.resolve(t.serve(request))
+          : new Promise(
+              (_, reject) => (fail = () => reject(new Error('down'))),
+            ),
+      ),
+    )
+    const again = frame.run(() => sync())
+    fail()
+    await again
+    expect(calls).toBe(2)
+  })
+
+  test('the server runs where queueMicrotask does not exist', () => {
+    const t = counter()
+    const was = globalThis.queueMicrotask
+    // @ts-expect-error
+    delete globalThis.queueMicrotask
+    try {
+      expect(
+        t.serve({
+          client: 'c',
+          after: null,
+          revision: 0,
+          digest: '',
+          commands: [{ id: '1', name: 'inc', params: '[]', inputs: {} }],
+        }),
+      ).toMatchObject({ revision: 1, refused: [] })
+    } finally {
+      globalThis.queueMicrotask = was
+    }
+  })
+})
+
+test('the effect of a command can be compared with the effect that was seen', async () => {
+  // Joins a line to the one above it. The other client moved the line meanwhile.
+  const lines = atom(['A', 'B', 'C'], 'lines')
+  const join = action((line: string) => {
+    const at = lines().indexOf(line)
+    const above = lines()[at - 1]
+    if (recorded(`above ${line}`, () => above) !== above) {
+      throw new Refusal('The line moved')
+    }
+    lines.set((all) =>
+      all.flatMap((l, i) => (i === at ? [] : i === at - 1 ? [l + line] : [l])),
+    )
+  }, 'join')
+  const move = action((line: string, to: number) => {
+    lines.set((all) => all.filter((l) => l !== line).toSpliced(to, 0, line))
+  }, 'move')
+  const shared = share({ atoms: { lines }, actions: { join, move } })
+  const [ann, bob] = [context.start(), context.start()]
+  ann.run(() => move('B', 2))
+  bob.run(() => join('B'))
+  expect(bob.run(lines)).toEqual(['AB', 'C'])
+  let record: ServerRecord | null = null
+  const answers = [ann, bob].map((frame) => {
+    const { client, pending } = frame.run(shared.journal)
+    const result = receive(shared, record, {
+      client,
+      after: null,
+      commands: pending,
+      revision: 0,
+      digest: '',
+    })
+    record = result.record
+    return result.answer
+  })
+  expect(JSON.parse(record!.state).lines).toEqual(['A', 'C', 'B'])
+  expect(answers[1]).toMatchObject({ refused: [{ reason: 'The line moved' }] })
 })

@@ -49,7 +49,7 @@ export function stock({ faulty = false } = {}) {
     const added = faulty
       ? surroundings.today
       : recorded('today', () => surroundings.today)
-    const id = uid()
+    const id = uid('item')
     items.set((list) => [...list, { id, name, count, added }])
     note(mark, count)
     notice.set(`Added ${name}`)
@@ -95,12 +95,25 @@ export function stock({ faulty = false } = {}) {
   const refusals = atom<string[]>([], 'refusals')
   const drifts = atom(0, 'drifts')
   shared.refused.extend(
-    withCallHook((_reason, [, params]) => {
+    withCallHook((_, [{ params }]) => {
       refusals.set((list) => [...list, params[0] as string])
     }),
   )
   shared.drifted.extend(withCallHook(() => void drifts.set((n) => n + 1)))
-  return { shared, items, log, notice, refusals, drifts, ...shared.actions }
+  return {
+    shared,
+    items,
+    log,
+    notice,
+    refusals,
+    drifts,
+    add,
+    put,
+    take,
+    move,
+    rename,
+    remove,
+  }
 }
 
 /** Mulberry32. */
@@ -140,6 +153,7 @@ export interface Outcome {
     | 'lostAnswer'
     | 'lateRequest'
     | 'restart'
+    | 'reconnect'
     | 'omitted'
     | 'sent',
     number
@@ -166,6 +180,7 @@ export async function runSchedule(
     lostAnswer: 0,
     lateRequest: 0,
     restart: 0,
+    reconnect: 0,
     omitted: 0,
     sent: 0,
   }
@@ -216,6 +231,20 @@ export async function runSchedule(
   }
   const wire: Message[] = []
 
+  const connectClient = (client: {
+    online: boolean
+    sync: ReturnType<typeof connect>
+  }) => {
+    client.sync = connect(
+      shared,
+      (request) =>
+        new Promise((resolve, reject) => {
+          if (!client.online) return reject(new Error('offline'))
+          wire.push({ request, abandoned: false, resolve, reject })
+        }),
+    )
+  }
+
   const start = (name: string, saved?: Journal, before?: string[]) => {
     const frame = context.start()
     const client = {
@@ -228,14 +257,7 @@ export async function runSchedule(
     frame.run(() => {
       if (saved) shared.journal.set(saved)
       if (before) model.refusals.set(before)
-      client.sync = connect(
-        shared,
-        (request) =>
-          new Promise((resolve, reject) => {
-            if (!client.online) return reject(new Error('offline'))
-            wire.push({ request, abandoned: false, resolve, reject })
-          }),
-      )
+      connectClient(client)
     })
     return client
   }
@@ -308,7 +330,12 @@ export async function runSchedule(
         problems.push('a restart changed the shown state')
       }
       fresh.online = client.online
-    } else if (dice < 0.6) poke(client)
+    } else if (dice < 0.57) {
+      // Another connection in the same page. Answers to the old one still come.
+      seen.reconnect++
+      client.sync.stop()
+      client.frame.run(() => connectClient(client))
+    } else if (dice < 0.61) poke(client)
     else if (wire.length) {
       const message = pick(wire)
       if (message.answer) {
@@ -378,7 +405,10 @@ export async function runSchedule(
     client.sync.stop()
   }
   const issued = clients.flatMap((client) => client.issued)
-  if (new Set(ran).size !== ran.length) problems.push('a command ran twice')
+  // Every entry has a mark of its own, also the two entries of a move.
+  if (new Set(final.log.map(({ id }) => id)).size !== final.log.length) {
+    problems.push('a command ran twice')
+  }
   if (new Set(refusals).size !== refusals.length)
     problems.push('a refusal was told twice')
   const told = [...ran, ...refusals].sort().join()
