@@ -106,10 +106,10 @@ export let notify = () => {
     }
   }
 
-  if (iHook !== 0) state.hook = []
-  if (iCompute !== 0) state.compute = []
-  if (iCleanup !== 0) state.cleanup = []
-  if (iEffect !== 0) state.effect = []
+  state.hook = []
+  state.compute = []
+  state.cleanup = []
+  state.effect = []
 
   state.scheduled = false
 }

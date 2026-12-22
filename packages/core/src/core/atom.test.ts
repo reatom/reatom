@@ -629,3 +629,12 @@ test('cached reads check proxies inside the atom frame', () => {
   value()
   expect(seen).toEqual(['proxy', 'proxy'])
 })
+
+test('notify detaches empty queues', () => {
+  const { hook } = context().state
+  notify()
+  const stale = vi.fn()
+  hook.push(stale)
+  notify()
+  expect(stale.mock.calls).toEqual([])
+})
