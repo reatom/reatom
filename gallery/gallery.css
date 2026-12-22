@@ -1,0 +1,7 @@
+body { display: flex; flex-direction: column; height: 100dvh; }
+#bar { display: flex; flex-wrap: wrap; gap: 0.25rem 1.25rem; align-items: center; padding: 0.5rem 1rem; font-size: 0.875rem; border-bottom: 1px solid var(--line); }
+#bar p { margin: 0; max-width: none; }
+#bar .grow { flex: 1 1 20rem; }
+#bar [aria-pressed='true'] { background: var(--accent); color: light-dark(#fff, #0c1a30); border-color: transparent; }
+#bar button { border: 1px solid var(--line); border-radius: 6px; background: transparent; color: inherit; cursor: pointer; }
+#gallery { flex: 1; border: 0; width: 100%; }

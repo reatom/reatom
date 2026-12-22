@@ -1,0 +1,45 @@
+# Previews of open pull requests
+
+This branch holds runnable previews and nothing else. It has no pull request and
+is not meant to be merged. All results here are explorations.
+
+## Before / after page for `@reatom/core`
+
+`core/index.html?pr=<number>` runs the same scenarios on a base build and on the
+build of the pull request. Each build runs in its own iframe, because copies of
+`@reatom/core` 1001.x on one page share `globalThis.__REATOM`. An iframe downloads
+the package that CI published for a commit, checks the SHA-256 of `dist/index.js`,
+and imports exactly these bytes. `&control` runs the first build on every side and
+shows the noise.
+
+Browser times are only a demonstration. The measurements are in the artifacts of
+the pull requests.
+
+### Add a pull request
+
+1. Get the pinned hash: `scripts/pin.sh <full commit>`.
+2. Add `core/prs/<number>.js`. It exports `title`, `summary`, `artifact`, `builds`
+   and `scenarios`. The builds are compared from left to right. See
+   `core/prs/1429.js` for both kinds of scenario:
+   - `time(core)` prepares a graph and returns `run(n)`, which does `n` operations.
+   - `check(core)` returns `{ value, ok, text }`, also as a promise. Use it for a
+     bug fix: `ok` says if the behaviour is right.
+
+CI publishes a commit only when it changes a package. For other base commits,
+`core/builds.js` names the published commit with the same `packages/core` tree.
+
+## Gallery previews
+
+`gallery/index.html?pr=<number>` shows builds from `gallery/builds/<commit>`, made by
+`scripts/build-gallery.sh` from a clean clone with the lockfile of that commit.
+`preview.html` in each build is its `index.html` with one more script,
+`gallery/sample-folder.js`. That script puts generated photos behind "Open folder"
+and counts atoms. The code of the pull request is not changed.
+
+## Check
+
+`scripts/check.mjs` opens the previews in clean browser sessions, waits for the
+results and fails on console errors. Run it on the public address after each push.
+
+Links in the pull requests contain the commit of this branch, so a later push does
+not change what they show.

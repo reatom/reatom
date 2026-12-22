@@ -1,0 +1,239 @@
+const BATCH_MS = 12
+const ROUNDS = 15
+
+const page = document.querySelector('#page')
+const params = new URLSearchParams(location.search)
+const pr = params.get('pr')
+const control = params.has('control')
+
+const repo = 'https://github.com/reatom/reatom'
+const packageUrl = (commit) => `https://pkg.pr.new/@reatom/core@${commit}`
+const short = (commit) => commit.slice(0, 8)
+
+function h(tag, props, ...children) {
+  const element = Object.assign(document.createElement(tag), props)
+  element.append(...children.filter((child) => child != null))
+  return element
+}
+const link = (href, text) => h('a', { href }, text)
+const pause = () => new Promise((resolve) => setTimeout(resolve))
+const median = (values) => values.toSorted((a, b) => a - b)[values.length >> 1]
+
+function formatTime(ms) {
+  if (ms >= 1) return `${ms.toPrecision(3)} ms`
+  if (ms >= 1e-3) return `${(ms * 1e3).toPrecision(3)} µs`
+  return `${(ms * 1e6).toPrecision(3)} ns`
+}
+function formatChange(before, after) {
+  const ratio = before / after
+  if (ratio >= 10) return `${Math.round(ratio).toLocaleString('en')}× faster`
+  if (ratio <= 0.1) return `${Math.round(1 / ratio).toLocaleString('en')}× slower`
+  const percent = Math.round((after / before - 1) * 100)
+  return percent === 0 ? 'same' : `${percent > 0 ? '+' : '−'}${Math.abs(percent)}% time`
+}
+
+async function start() {
+  if (!/^\d+$/.test(pr ?? '')) {
+    page.replaceChildren(
+      h('h1', {}, 'Reatom before / after'),
+      h(
+        'form',
+        {},
+        h('label', {}, 'Pull request ', h('input', { name: 'pr', inputMode: 'numeric' })),
+        h('button', {}, 'Open'),
+      ),
+    )
+    return
+  }
+
+  const scenarioUrl = new URL(`prs/${pr}.js`, import.meta.url).href
+  const { default: config } = await import(scenarioUrl)
+  // The control runs the first build on every side: it shows the noise.
+  const builds = control
+    ? config.builds.map((_, i) => ({ ...config.builds[0], label: `Control ${i + 1}` }))
+    : config.builds
+
+  document.title = `#${pr} before / after`
+  const status = h('p', { className: 'status', role: 'status' }, 'Loading the builds…')
+  const again = h('button', { disabled: true }, 'Run again')
+  const proof = h('tbody')
+  const results = h('tbody')
+  page.replaceChildren(
+    h('h1', {}, config.title),
+    h(
+      'p',
+      {},
+      link(`${repo}/pull/${pr}`, `Pull request #${pr}`),
+      '. ',
+      config.summary,
+    ),
+    h(
+      'p',
+      { className: 'note' },
+      h('strong', {}, 'This page is only a demonstration. '),
+      'Times come from your browser and your machine, and other tabs change them. The measured result is in ',
+      link(config.artifact, 'the artifact of the pull request'),
+      '. ',
+      control
+        ? link(`?pr=${pr}`, 'Compare the real builds')
+        : link(`?pr=${pr}&control`, 'Run the same build on every side'),
+      control ? '.' : ' to see how large the noise is.',
+    ),
+    h('div', { className: 'bar' }, status, again),
+    h(
+      'div',
+      { className: 'scroll' },
+      h(
+        'table',
+        { id: 'results' },
+        h(
+          'thead',
+          {},
+          h(
+            'tr',
+            {},
+            h('th', {}, 'Scenario'),
+            ...builds.map((build) =>
+              h('th', {}, build.label, h('br'), link(`${repo}/commit/${build.commit}`, short(build.commit))),
+            ),
+          ),
+        ),
+        results,
+      ),
+    ),
+    h('h2', {}, 'What runs on each side'),
+    h(
+      'p',
+      {},
+      'Each side is an iframe with its own global state. It downloads the package that CI published for the commit, compares its SHA-256 with the pinned one, and imports exactly these bytes.',
+    ),
+    h(
+      'div',
+      { className: 'scroll' },
+      h(
+        'table',
+        { id: 'proof' },
+        h(
+          'thead',
+          {},
+          h('tr', {}, ...['Side', 'Commit', 'Published package', 'SHA-256 of index.js', 'Running functions', 'Own global state'].map((text) => h('th', {}, text))),
+        ),
+        proof,
+      ),
+    ),
+    ...(config.notes ?? []).map((note) => h('p', {}, note)),
+  )
+
+  const frames = await Promise.all(
+    builds.map(async (build) => {
+      const frame = h('iframe', { src: 'frame.html', title: build.label })
+      const loaded = new Promise((resolve) => (frame.onload = resolve))
+      document.querySelector('#frames').append(frame)
+      await loaded
+      const published = build.published ?? build.commit
+      const info = await frame.contentWindow.loadBuild(
+        { url: packageUrl(published), sha256: build.sha256 },
+        scenarioUrl,
+      )
+      return { build, published, window: frame.contentWindow, ...info }
+    }),
+  )
+  const isolated = new Set(frames.map((frame) => frame.runtime)).size === frames.length
+  if (!isolated) throw new Error('Two sides share the global state of Reatom')
+  proof.replaceChildren(
+    ...frames.map(({ build, published, hash, code }) =>
+      h(
+        'tr',
+        {},
+        h('th', {}, build.label),
+        h('td', {}, link(`${repo}/commit/${build.commit}`, short(build.commit)), ` ${build.branch}`),
+        h(
+          'td',
+          {},
+          link(packageUrl(published), `@reatom/core@${short(published)}`),
+          published === build.commit ? null : h('small', {}, ` ${build.why}`),
+        ),
+        h('td', {}, h('code', { title: hash }, hash.slice(0, 16)), ' as pinned'),
+        h('td', {}, h('code', { title: code }, code.slice(0, 16))),
+        h('td', {}, 'yes'),
+      ),
+    ),
+  )
+
+  const rows = config.scenarios.map(({ name }) => {
+    const cells = builds.map(() => h('td', {}, '…'))
+    results.append(h('tr', {}, h('th', {}, name), ...cells))
+    return cells
+  })
+
+  async function runTime(index, cells) {
+    // Each build gets its own batch size, because the timer of a browser is coarse.
+    const sizes = []
+    for (const { window } of frames) {
+      let n = 1
+      let spent = 0
+      let time = 0
+      // Warm up for a few batches, so the engine has optimized the code.
+      while (time < BATCH_MS || spent < 4 * BATCH_MS) {
+        time = window.runBatch(index, n)
+        spent += time
+        if (time < BATCH_MS) n = Math.ceil(n * Math.min(8, (1.2 * BATCH_MS) / Math.max(time, 0.05)))
+      }
+      sizes.push(n)
+      await pause()
+    }
+    const times = frames.map(() => [])
+    for (let round = 0; round < ROUNDS; round++) {
+      // Interleave the builds and change their order in each round.
+      const order = frames.map((_, i) => (i + round) % frames.length)
+      for (const i of order) {
+        times[i].push(frames[i].window.runBatch(index, sizes[i]) / sizes[i])
+      }
+      await pause()
+    }
+    for (const { window } of frames) window.endScenario(index)
+    const medians = times.map(median)
+    const slowest = Math.max(...medians)
+    cells.forEach((cell, i) => {
+      const changes = medians
+        .slice(0, i)
+        .map((before, j) => `${formatChange(before, medians[i])} vs ${builds[j].label}`)
+      cell.replaceChildren(
+        h('strong', {}, formatTime(medians[i])),
+        h('span', { className: 'meter', style: `--part: ${medians[i] / slowest}` }),
+        ...changes.map((text) => h('small', {}, text)),
+      )
+    })
+  }
+
+  async function runCheck(index, cells) {
+    for (const [i, { window }] of frames.entries()) {
+      const { value, ok, text = ok ? 'right' : 'wrong' } = await window.runCheck(index)
+      cells[i].className = ok == null ? '' : ok ? 'right' : 'wrong'
+      cells[i].replaceChildren(
+        h('strong', {}, String(value)),
+        ok == null ? null : h('small', {}, `${ok ? '✓' : '✗'} ${text}`),
+      )
+      await pause()
+    }
+  }
+
+  async function run() {
+    again.disabled = true
+    for (const [index, scenario] of config.scenarios.entries()) {
+      status.textContent = `Running ${index + 1} of ${rows.length}: ${scenario.name}`
+      await pause()
+      await (scenario.time ? runTime : runCheck)(index, rows[index])
+    }
+    status.textContent = `Done. ${rows.length} scenarios on ${frames.length} builds.`
+    again.disabled = false
+  }
+  again.onclick = () => run().catch(fail)
+  await run()
+}
+
+function fail(error) {
+  console.error(error)
+  page.prepend(h('p', { className: 'error', role: 'alert' }, `The preview failed: ${error.message}`))
+}
+start().catch(fail)
