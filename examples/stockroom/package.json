@@ -5,9 +5,12 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "start": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview"
+  },
+  "stackblitz": {
+    "installDependencies": false,
+    "startCommand": "npm pkg delete devDependencies.typescript && npm install && npm run dev"
   },
   "dependencies": {
     "@reatom/core": "1001.3.0",
