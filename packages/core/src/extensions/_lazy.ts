@@ -1,33 +1,44 @@
 import type { AtomLike } from '../core'
-import { EXTENSIONS, ReatomError } from '../core'
-import type { Rec } from '../utils'
+import { createAtom, EXTENSIONS, ReatomError } from '../core'
+import type { Fn, Rec } from '../utils'
+
+/** The setup of `createAtom` with the name of the atom */
+interface HelperSetup {
+  name: string
+  initState?: unknown
+  computed?: Fn
+  /** `false` for actions */
+  reactive?: boolean
+  /** `false` for computeds */
+  writable?: boolean
+}
+
+let create = <T extends AtomLike>(
+  getSetup: () => HelperSetup,
+  skipExtensions: boolean,
+) => {
+  let setup = { ...getSetup(), skipExtensions }
+  return createAtom(setup, setup.name) as AtomLike as T
+}
 
 /**
  * Postpones the creation of a rarely used helper atom or action to its first
  * use, because each of them holds about 1 kB of heap.
  *
  * Global extensions must not notice it. If there are any, the helper is created
- * right away. If they are registered later, they are hidden from the helper,
- * because they do not affect the atoms that already exist.
- *
- * `create` must only create the atom. It must not run user code, which could
- * read the hidden extensions. So read `target.name` before, not inside of it.
+ * right away. If they are registered later, the helper skips them, because they
+ * do not affect the atoms that already exist.
  */
-export let lazy = <T extends AtomLike>(create: () => T): (() => T) => {
-  let helper = EXTENSIONS.length === 0 ? undefined : create()
+export let lazy = <T extends AtomLike>(
+  getSetup: () => HelperSetup,
+): (() => T) => {
+  let helper = EXTENSIONS.length === 0 ? undefined : create<T>(getSetup, false)
 
   return () => {
     if (helper === undefined) {
-      // A locked registry can not be restored, so leave it as it is
-      let hidden =
-        EXTENSIONS.length !== 0 && Object.isExtensible(EXTENSIONS)
-          ? EXTENSIONS.splice(0)
-          : undefined
-      try {
-        helper = create()
-      } finally {
-        if (hidden) EXTENSIONS.push(...hidden)
-      }
+      let created = create<T>(getSetup, true)
+      // The name can run user code, which could already use this helper
+      helper ??= created
     }
     return helper
   }

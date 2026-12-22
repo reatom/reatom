@@ -3,7 +3,6 @@ import {
   _createGlobal,
   _read,
   action,
-  atom,
   bind,
   computed,
   context,
@@ -236,14 +235,17 @@ export let withAsync: {
       if (resetError === 'onFulfill') error.set(emptyError)
       return onSettle({ payload, params }) as any // TODO
     }, `${name}.onFulfill`)
-    let onReject = lazy<AsyncExt['onReject']>(() =>
-      action((err, params) => {
+    let onReject = lazy<AsyncExt['onReject']>(() => ({
+      name: `${name}.onReject`,
+      initState: [],
+      computed: (err, params) => {
         if (!isAbort(err)) {
           error.set((err = parseError(err)))
         }
         return onSettle({ error: err, params }) as any // TODO
-      }, `${name}.onReject`),
-    )
+      },
+      reactive: false,
+    }))
     let onSettle: AsyncExt['onSettle'] = action((call) => {
       pending.set((state) => state - 1)
       return call
@@ -287,22 +289,29 @@ export let withAsync: {
       `${name}._error`,
     )
 
-    let ready = lazy(() => computed(() => pending() === 0, `${name}.ready`))
+    let ready = lazy<AsyncExt['ready']>(() => ({
+      name: `${name}.ready`,
+      computed: () => pending() === 0,
+      writable: false,
+    }))
 
-    let paramsAtom = lazy(() =>
-      atom<null | any[]>(() => {
+    let paramsAtom = lazy<AsyncExt['params']>(() => ({
+      name: `${name}._params`,
+      initState: () => {
         if (!cacheParams) {
           throw new ReatomError(
             'You should enable params caching in the options to use retry.',
           )
         }
         return null
-      }, `${name}._params`),
-    )
+      },
+    }))
 
     // Retry action
-    let retry = lazy<AsyncExt['retry']>(() =>
-      action(() => {
+    let retry = lazy<AsyncExt['retry']>(() => ({
+      name: `${name}.retry`,
+      initState: [],
+      computed: () => {
         if (target.__reatom.reactive) {
           // For atoms (computeds), just re-evaluate by resetting dependencies
           reset(target)
@@ -314,8 +323,9 @@ export let withAsync: {
           }
           return target(...lastParams)
         }
-      }, `${name}.retry`),
-    )
+      },
+      reactive: false,
+    }))
 
     let touched = new WeakSet<Promise<any>>()
 

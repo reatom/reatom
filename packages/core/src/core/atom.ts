@@ -1211,6 +1211,8 @@ export let createAtom: {
     reactive?: boolean
     /** @internal `false` for computeds */
     writable?: boolean
+    /** @internal `true` to hide this atom from the global extensions */
+    skipExtensions?: boolean
   },
   name: string = named('atom', setup?.computed?.name),
 ): Atom<State> => {
@@ -1316,7 +1318,7 @@ export let createAtom: {
     _recompile(target)
   }
 
-  return EXTENSIONS.length === 0
+  return EXTENSIONS.length === 0 || setup.skipExtensions
     ? target
     : (target.extend(...EXTENSIONS) as typeof target)
 }

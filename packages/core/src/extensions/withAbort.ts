@@ -1,5 +1,5 @@
 import type { Action, AssignerExt, AtomLike, Frame } from '../core'
-import { _enqueue, _read, action, top, withMiddleware } from '../core'
+import { _enqueue, _read, top, withMiddleware } from '../core'
 import { memoKey, ReatomAbortController } from '../methods'
 import { abortVar } from '../methods'
 import { _getPrevFrame, onAbortSubscriptionChange } from '../methods/context'
@@ -172,8 +172,10 @@ export let setupAbort = (
   withMiddleware(() => withAbort)(target)
 
   let { name } = target
-  let abort = lazy(() =>
-    action((reason?: any) => {
+  let abort = lazy<AbortExt['abort']>(() => ({
+    name: `${name}._abort`,
+    initState: [],
+    computed: (reason?: any) => {
       let targetFrame = _read(target)
       let abortState = targetFrame?.run(getAbortState)
       let activeControllers = abortState?.activeControllers
@@ -190,8 +192,9 @@ export let setupAbort = (
       if (activeControllers) {
         abortControllers(activeControllers, reason || 'abort')
       }
-    }, `${name}._abort`),
-  )
+    },
+    reactive: false,
+  }))
 
   return abort
 }

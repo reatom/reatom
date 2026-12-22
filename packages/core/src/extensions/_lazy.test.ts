@@ -1,7 +1,7 @@
 import { expect, test, vi } from 'test'
 
 import { withAsync, withAsyncData } from '../async'
-import { action, addGlobalExtension, EXTENSIONS } from '../core'
+import { action, addGlobalExtension, atom, EXTENSIONS } from '../core'
 import { wrap } from '../methods'
 import { noop, sleep } from '../utils'
 import { withAbort } from './withAbort'
@@ -158,4 +158,122 @@ test('an extension can assign a helper and remove itself', () => {
 
   expect(query.extend(withAsyncData()).retry.name).toBe('lazyOneShot.retry')
   expect(EXTENSIONS).toHaveLength(0)
+})
+
+// The conversion of a custom name is the only user code that runs while a late
+// helper is created. `onName` gets the number of the conversion.
+const createWithCustomName = (onName: (call: number) => void) => {
+  let calls = 0
+  const query = action(async () => 1, 'lazyCustom')
+  Object.defineProperty(query, 'name', {
+    value: {
+      toString() {
+        onName(++calls)
+        return 'lazyCustom'
+      },
+    },
+  })
+  const extended = query.extend(withAsync())
+  calls = 0
+  return extended
+}
+
+const trackCreated = () => {
+  const seen: string[] = []
+  addGlobalExtension((target) => {
+    seen.push(target.name)
+    return target
+  })
+  return seen
+}
+
+test('only the late helper skips global extensions, not atoms of user code', () => {
+  let active = false
+  const query = createWithCustomName((call) => {
+    if (active && call === 1) atom(0, 'lazyUserAtom')
+  })
+  const seen = trackCreated()
+  try {
+    active = true
+    expect(query.retry.name).toBe('lazyCustom.retry')
+    atom(0, 'lazyAfter')
+    expect(seen).toEqual(['lazyUserAtom', 'lazyAfter'])
+  } finally {
+    EXTENSIONS.pop()
+  }
+})
+
+test('a failed creation of a late helper leaves nothing behind', () => {
+  let active = false
+  const query = createWithCustomName((call) => {
+    if (active && call === 1) throw new Error('name')
+  })
+  const seen = trackCreated()
+  try {
+    active = true
+    expect(() => query.retry).toThrow('name')
+    atom(0, 'lazyAfterError')
+    expect(query.retry.name).toBe('lazyCustom.retry')
+    expect(seen).toEqual(['lazyAfterError'])
+  } finally {
+    EXTENSIONS.pop()
+  }
+})
+
+test('a late helper can be created inside of another one', () => {
+  let active = false
+  const nested: unknown[] = []
+  const query = createWithCustomName((call) => {
+    if (!active) return
+    if (call === 1) nested.push(query.retry)
+    if (call === 2) nested.push(query.ready)
+    if (call === 3) atom(0, 'lazyNestedUserAtom')
+  })
+  const seen = trackCreated()
+  try {
+    active = true
+    const { retry } = query
+    expect(nested).toEqual([query.ready, retry])
+    expect(query.retry).toBe(retry)
+    expect(seen).toEqual(['lazyNestedUserAtom'])
+  } finally {
+    EXTENSIONS.pop()
+  }
+})
+
+test.each([
+  ['frozen', (list: unknown[]) => Object.freeze(list)],
+  [
+    'with a read-only length',
+    (list: unknown[]) =>
+      Object.defineProperty(list, 'length', { writable: false }),
+  ],
+])('a late helper ignores a registry that is %s', async (_, lock) => {
+  // A lock is permanent, so it needs a separate copy of the library
+  const original = globalThis.__REATOM
+  globalThis.__REATOM = undefined
+  vi.resetModules()
+  try {
+    const lib = await import('../index')
+    expect(lib.EXTENSIONS).not.toBe(EXTENSIONS)
+    const query = lib
+      .action(async () => 1, 'lazyLocked')
+      .extend(lib.withAsyncData())
+    const seen: string[] = []
+    lib.addGlobalExtension((target) => {
+      seen.push(target.name)
+      return target
+    })
+    lock(lib.EXTENSIONS)
+
+    expect(query.retry.name).toBe('lazyLocked.retry')
+    expect(seen).toEqual([])
+    expect(lib.EXTENSIONS).toHaveLength(1)
+    expect(lib.EXTENSIONS[0]).toBeTypeOf('function')
+    lib.atom(0, 'lazyLockedAfter')
+    expect(seen).toEqual(['lazyLockedAfter'])
+  } finally {
+    globalThis.__REATOM = original
+    vi.resetModules()
+  }
 })
