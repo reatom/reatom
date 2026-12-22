@@ -977,7 +977,8 @@ function _computedImpl(next: Fn, args: null | any[]) {
     if (invalid) {
       invalid = false
 
-      frame.pubs = [null]
+      // _isPubsChanged already reset the list for a dependent computation.
+      if (!dependent) frame.pubs = [null]
       try {
         getMeta(frame).linking = true
         frame.state = newState = next(newState)
@@ -1056,19 +1057,18 @@ export let _recompile = (target: AtomLike) => {
 export function _cacheImpl(next: Fn, args: null | any[], direct: boolean): any {
   let topFrame = STACK[STACK.length - 2]!
   let frame = STACK[STACK.length - 1]!
-  let target = frame.atom
   let meta = getMeta(frame)
   let { reactive } = meta
   let push = !reactive || args !== null
 
   let { error, state } = frame
   let dirty = frame.pubs[0] === null
-  let dependent = frame.pubs.length !== 1
   let subscribed = frame.subs.length !== 0
-  let isInit = frame.state instanceof AtomInitState
+  let isInit = state instanceof AtomInitState
 
   if (
-    (meta.processing === 0 && (push || dirty || (dependent && !subscribed))) ||
+    (meta.processing === 0 &&
+      (push || dirty || (frame.pubs.length !== 1 && !subscribed))) ||
     (!error && isInit)
   ) {
     let recursionTries = 10
@@ -1111,27 +1111,24 @@ export function _cacheImpl(next: Fn, args: null | any[], direct: boolean): any {
       }
 
       if (push && changed) {
-        markComputingReaders(target)
+        markComputingReaders(frame.atom)
       }
 
-      if (reactive) {
-        meta.processing--
-        if (meta.processing > 0) {
-          meta.processing = 0
-          if (!push) {
-            if (recursionTries === 0) {
-              throw new ReatomError('Stuck in recursion')
-            }
-
-            frame.pubs[0] = null
-            dirty = true
-
-            if (getMeta(topFrame).linking) {
-              topFrame.pubs.pop()
-            }
-
-            continue recursion
+      if (reactive && --meta.processing > 0) {
+        meta.processing = 0
+        if (!push) {
+          if (recursionTries === 0) {
+            throw new ReatomError('Stuck in recursion')
           }
+
+          frame.pubs[0] = null
+          dirty = true
+
+          if (getMeta(topFrame).linking) {
+            topFrame.pubs.pop()
+          }
+
+          continue recursion
         }
       }
 
