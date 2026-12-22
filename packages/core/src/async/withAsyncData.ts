@@ -1,7 +1,8 @@
 import type { Action, Atom, AtomLike } from '../core'
-import { action, createAtom, withActions } from '../core'
+import { action, createAtom } from '../core'
 import type { AbortExt } from '../extensions'
 import { withAbort, withCallHook } from '../extensions'
+import { lazy, withLazy } from '../extensions/_lazy'
 import { getCalls, reset } from '../methods'
 import { identity, noop } from '../utils'
 import type { AsyncExt, AsyncOptions } from './withAsync'
@@ -250,20 +251,25 @@ export function withAsyncData(
         },
       },
       `${target.name}.data`,
-    ).extend(
-      withActions((target) => ({
+    ).extend((data) =>
+      withLazy({
         /** Resets the data atom to its initial state */
-        reset: () => target.set(() => initState),
-      })),
+        reset: lazy(() =>
+          action(() => data.set(() => initState), `${data.name}.reset`),
+        ),
+      })(data),
     )
 
-    let asyncDataReset = action(() => {
-      reset(target)
-      data.reset()
-    }, `${target.name}.reset`)
+    let asyncDataReset = lazy(() =>
+      action(() => {
+        reset(target)
+        data.reset()
+      }, `${target.name}.reset`),
+    )
 
     let asyncTarget = target.extend(
-      () => ({ data, reset: asyncDataReset }),
+      () => ({ data }),
+      withLazy({ reset: asyncDataReset }),
       withAbort(),
       withAsync(asyncOptions),
     )

@@ -6,6 +6,7 @@ import { _getPrevFrame, onAbortSubscriptionChange } from '../methods/context'
 import { throwAbort, throwIfAborted } from '../utils'
 import { type Fn } from '../utils'
 import { isAbort, noop, removeItem } from '../utils'
+import { lazy, withLazy } from './_lazy'
 
 export interface AbortExt {
   abort: Action<[reason?: any]>
@@ -219,8 +220,8 @@ export let withAbort =
 
     withMiddleware(() => withAbort)(target)
 
-    return {
-      abort: action((reason?: any) => {
+    let abort = lazy(() =>
+      action((reason?: any) => {
         let targetFrame = _read(target)
         let abortState = targetFrame?.run(getAbortState)
         let activeControllers = abortState?.activeControllers
@@ -238,5 +239,7 @@ export let withAbort =
           abortControllers(activeControllers, reason || 'abort')
         }
       }, `${target.name}._abort`),
-    }
+    )
+
+    return withLazy({ abort })(target)
   }
