@@ -1303,7 +1303,12 @@ export let createAtom: {
         !write &&
         meta.pipeline === null &&
         frame.pubs[0] !== null &&
-        (frame.pubs.length === 1 || frame.subs.length !== 0)
+        (frame.pubs.length === 1 || frame.subs.length !== 0) &&
+        // Objects may still require initialization. Keep the instanceof
+        // check inside the stack frame in case a proxy traps it.
+        (frame.state === null ||
+          (typeof frame.state !== 'object' &&
+            typeof frame.state !== 'function'))
       ) {
         // A read of an actual value, the same as the last branch of
         // `_cacheImpl`, but without touching the stack.

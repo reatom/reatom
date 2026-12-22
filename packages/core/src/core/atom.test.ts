@@ -7,6 +7,7 @@ import {
   action,
   type Atom,
   atom,
+  AtomInitState,
   computed,
   context,
   createAtom,
@@ -602,4 +603,29 @@ test('frames of an earlier library copy without `meta`', () => {
     unsubscribe()
     expect(isConnected(source)).toBe(false)
   })
+})
+
+test('cached reads resolve a pending initializer', () => {
+  const value = atom(() => new AtomInitState(() => 42), 'lazy')
+  expect(value()).toBeInstanceOf(AtomInitState)
+  expect(value()).toBe(42)
+})
+
+test('cached reads check proxies inside the atom frame', () => {
+  const seen: string[] = []
+  const value = atom(
+    new Proxy(
+      {},
+      {
+        getPrototypeOf(target) {
+          seen.push(top().atom.name)
+          return Reflect.getPrototypeOf(target)
+        },
+      },
+    ),
+    'proxy',
+  )
+  value()
+  value()
+  expect(seen).toEqual(['proxy', 'proxy'])
 })
