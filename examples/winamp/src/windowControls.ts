@@ -2,14 +2,6 @@ import { action, atom, computed, onEvent, withAsync, wrap } from '@reatom/core'
 
 import { message, openFolder, stop } from './model'
 
-declare global {
-  interface Window {
-    documentPictureInPicture?: {
-      requestWindow(options: { width: number; height: number }): Promise<Window>
-    }
-  }
-}
-
 export const playerWindow = atom<Window>(window, 'playerWindow')
 export const inPicture = computed(() => playerWindow() !== window, 'inPicture')
 

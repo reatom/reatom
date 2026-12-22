@@ -6,6 +6,16 @@ A local music player built with `@reatom/core`, `@reatom/jsx`, and the Web Audio
 
 From this directory, run `pnpm install` and `pnpm dev`, then open the localhost URL printed by Vite. Run `pnpm build` for the type check and production build.
 
+## Install and play offline
+
+Open the production build online once over HTTPS or localhost. When **MISC** shows **Ready offline**, you can disconnect and reopen the same URL. To launch the player from an app icon, choose **Install** or **Add to Home Screen** in your browser if available.
+
+The player, skin, equalizer, and all four demo tracks work offline. You can still open local files and folders. The [storage rules](#local-storage) stay the same.
+
+Updates download in the background. Close all Winamp tabs and windows to use a waiting update on the next launch. If you clear site data, open the player online again to rebuild the cache.
+
+To try this locally, run `pnpm build` and `pnpm preview`. The development server skips registration. Run `pnpm exec playwright install chromium` once and `pnpm test` to check offline startup, updates during playback, and a failed installation.
+
 ## Play your music
 
 - **ADD** opens files or a folder and replaces the current playlist. You can also drop audio files onto the player.
@@ -32,8 +42,17 @@ Files stay on your device. Where the File System Access API is available, the pl
 
 ## Implementation
 
+- [The Vite build](vite.config.js) hashes the player assets, icons, manifest, and [service worker](sw.js) together. The worker caches one build per version and scopes cleanup to this player’s URL. Local audio never enters this cache.
 - [model.ts](src/model.ts) coordinates the queue, playback, and browser media events.
 - [audioGraph.ts](src/audioGraph.ts) connects ten EQ bands and a preamp to the spectrum analyser.
 - [Visualizer.tsx](src/components/Visualizer.tsx) draws the initial spectrum and switches to live frequency data during playback.
 - [The WebGL 2 renderer](src/metal/index.ts) uses two passes. The [surface shader](src/metal/surface.frag) builds a height map for the raised lettering, gold grips, and [skin artwork](src/skin/). The [lighting shader](src/metal/chrome.frag) traces rays from a centered camera into that map, then calculates reflections and shadows at the visible surface. The faceplate stays aligned with the native controls. Reduced motion disables pointer lighting.
 - [player.css](src/player.css) lays out the native controls on a 1280 × 1560 design grid (1280 × 1704 in compact mode) and supplies a static skin when WebGL 2 is unavailable.
+
+### How offline readiness works
+
+`onLineAtom` reports network connectivity. A connected device can still have an incomplete cache. Winamp needs to know when its worker activates, when installation fails, and when a new version is [waiting to activate](https://web.dev/articles/service-worker-lifecycle#waiting).
+
+[`reatomServiceWorker(scriptURL, options?)`](src/reatomServiceWorker.ts) exposes a `register` action and the `active` and `waiting` worker atoms. The production entry point starts registration even when **MISC** stays closed. Registration waits for activation and reports failures through `register.error()`.
+
+[Winamp](src/offline.ts) asks the active worker to check its cache at startup and whenever **MISC** opens. The worker downloads missing entries and checks each download against the build’s integrity hash. This catches servers that return an HTML fallback for a missing asset. **Ready offline** means the last check succeeded. If repair fails, playback remains available for tracks the player can still access. Reopen **MISC** online to retry a cache check.

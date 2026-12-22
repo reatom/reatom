@@ -14,6 +14,7 @@ import {
   trackDuration,
   trackTitle,
 } from '../model'
+import { offlineStatus } from '../offline'
 import { isFileSystemAccessSupported } from '../scanFolder'
 import { inPicture, togglePicture } from '../windowControls'
 
@@ -261,6 +262,7 @@ export const Playlist = () => {
               <MenuIcon name="clear" />
               Clear playlist
             </button>
+            {offlineStatus && <output class="offline">{offlineStatus}</output>}
           </div>
         )
       }

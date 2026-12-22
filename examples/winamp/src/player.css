@@ -801,6 +801,14 @@ input[type='range']:focus-visible {
   color: #ffbb98;
 }
 
+.popup .offline {
+  padding: 0.65em;
+  border-top: 2px solid #33504f;
+  font-size: 0.85em;
+  text-align: center;
+  color: #97c5bd;
+}
+
 .search {
   grid-template-columns: auto 1fr auto auto;
   align-items: center;
