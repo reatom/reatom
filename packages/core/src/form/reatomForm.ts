@@ -94,7 +94,7 @@ export interface FormAtom<
 > extends ValidationlessFieldSetAtom<InitState> {
   /**
    * Atom with validation state of the form, computed from all the fields in
-   * `fieldsList`
+   * `allFieldsList`
    */
   validation: Computed<FieldSetValidation> & {
     /** Action to trigger form validation. */
@@ -119,7 +119,7 @@ export interface FormAtom<
 
   /**
    * Submit async handler. It checks the validation of all the fields in
-   * `fieldsList`, calls the form's `validate` options handler, and then the
+   * `allFieldsList`, calls the form's `validate` options handler, and then the
    * `onSubmit` options handler.
    *
    * @see {@link https://reatom.dev/handbook/async/#basic-async-actions|Async actions documentation}
@@ -530,7 +530,10 @@ export function reatomForm<
     if (schema) {
       field.validation.trigger.extend(
         withCallHook(() => {
-          if (!isCausedBy(submit)) triggerSchemaValidation()
+          // The form validation runs the schema itself. It triggers arrays every
+          // time, so they would always abort and repeat that run.
+          if (!isCausedBy(isFieldArrayAtom(field) ? triggerValidation : submit))
+            triggerSchemaValidation()
         }),
       )
     }
@@ -606,10 +609,7 @@ export function reatomForm<
         }
       }
 
-      for (const field of [
-        ...fieldSet.fieldsList(),
-        ...fieldSet.fieldArraysList(),
-      ]) {
+      for (const field of fieldSet.allFieldsList()) {
         const placedErrors = touched.get(field)
         if (!placedErrors) {
           if (field.validation.errors().find((e) => e.source == 'schema'))
@@ -629,12 +629,34 @@ export function reatomForm<
 
   const origTriggerValidation = fieldSet.validation.trigger
   const triggerValidation = action(async () => {
-    const status = origTriggerValidation()
-    const validationResult = status.validating
-      ? await wrap(status.validating)
-      : status
-    const { errors } = validationResult
-    if (errors.length) throw new Error(errors[0]!.message)
+    const { errors, validating } = origTriggerValidation()
+    if (validating) {
+      // `validating` has only the async errors, add the ones that are ready.
+      const syncError = errors.find(
+        ({ source, field }) =>
+          source === 'validation' && !field.validation().validating,
+      )
+      const asyncErrors = (await wrap(validating)).errors
+      let error: FieldError | undefined = syncError ?? asyncErrors[0]
+
+      // Another trigger, for example of a fieldset with the same array, can
+      // replace the validation that was awaited. Wait for the new one too.
+      const findPendingArray = () =>
+        fieldSet
+          .fieldArraysList()
+          .find((array) => !array.disabled() && array.validation().validating)
+      for (let array; (array = findPendingArray());)
+        await wrap(array.validation().validating)
+
+      error ??= fieldSet
+        .validation()
+        .errors.find(
+          ({ source, field }) =>
+            source === 'validation' && isFieldArrayAtom(field),
+        )
+
+      if (error) throw new Error(error.message)
+    } else if (errors.length) throw new Error(errors[0]!.message)
 
     let state: any
 

@@ -480,7 +480,7 @@ const runValidation = <State, Value = State>({
   }
 
   if (promise instanceof Promise) {
-    const validationPromise = (async () => {
+    const validationPromise: FieldValidation['validating'] = (async () => {
       try {
         const errors = await wrap(promise)
 
@@ -493,7 +493,9 @@ const runValidation = <State, Value = State>({
         return { errors }
       } catch (error) {
         if (isAbort(error)) {
-          validationAtom.merge({ validating: undefined })
+          // A newer validation can already have its own pending state.
+          if (validationAtom().validating === validationPromise)
+            validationAtom.merge({ validating: undefined })
           return { errors: validationAtom.errors() }
         }
 
@@ -787,6 +789,7 @@ export const withBaseField =
       )
       focus.set(fieldInitFocus)
 
+      validation.errors.set([])
       validation.set(fieldInitValidation)
       validation.trigger.abort('reset')
     }, `${name}._reset`)

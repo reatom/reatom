@@ -5,7 +5,9 @@ import type {
   Deatomize,
   FieldError,
   FieldFocus,
+  FieldValidation,
   Rec,
+  RecordAtom,
 } from '../'
 import {
   action,
@@ -32,7 +34,7 @@ import { fieldInitFocus, isFieldAtom } from './withBaseField'
 
 /** Field validation error with a reference to the field where it occurred. */
 export interface FieldSetFieldError extends FieldError {
-  field: FieldAtom
+  field: FieldAtom | FieldArrayAtom
 }
 
 /**
@@ -92,6 +94,12 @@ export interface ValidationlessFieldSetAtom<InitState extends FieldSetInitState>
   fieldArraysList: Computed<FieldArrayAtom[]>
 
   /**
+   * Computed list of all the fields and field arrays from the fields tree, in
+   * the order of the tree. A field array goes before the fields of its items.
+   */
+  allFieldsList: Computed<Array<FieldAtom | FieldArrayAtom>>
+
+  /**
    * Atom with the state of the fieldset, computed from all the fields in
    * `fieldsList`
    *
@@ -101,7 +109,7 @@ export interface ValidationlessFieldSetAtom<InitState extends FieldSetInitState>
 
   /**
    * Atom with focus state of the fieldset, computed from all the fields in
-   * `fieldsList`
+   * `allFieldsList`
    */
   focus: Computed<FieldFocus>
 
@@ -121,7 +129,7 @@ export interface FieldSetAtom<
 > extends ValidationlessFieldSetAtom<InitState> {
   /**
    * Atom with validation state of the fieldset, computed from all the fields in
-   * `fieldsList`
+   * `allFieldsList`
    */
   validation: Computed<FieldSetValidation> & {
     /** Action to trigger fieldset validation. */
@@ -142,8 +150,9 @@ export interface FieldSetAtom<
  * - **Aggregated state** — track combined `focus`, `validation`, and values of
  *   multiple fields
  *
- * Provides `fieldsList`/`fieldArraysList` for iteration, `init`/`reset` for
- * bulk operations. The fieldset itself is a computed atom of all field values.
+ * Provides `fieldsList`/`fieldArraysList`/`allFieldsList` for iteration,
+ * `init`/`reset` for bulk operations. The fieldset itself is a computed atom of
+ * all field values.
  *
  * @example
  *   // Reusable field group
@@ -203,12 +212,19 @@ export const reatomFieldSet = <InitState extends FieldSetInitState>(
     `${name}.fields`,
   )
 
+  const allFieldsList = computed(
+    () => computeAllFieldsList(fields),
+    `${name}._allFieldsList`,
+  )
   const fieldsList = computed(
-    () => computeFieldsList(fields),
+    () =>
+      allFieldsList().filter(
+        (field): field is FieldAtom => !isFieldArrayAtom(field),
+      ),
     `${name}._fieldsList`,
   )
   const fieldArraysList = computed(
-    () => computeFieldArraysList(fields),
+    () => allFieldsList().filter(isFieldArrayAtom),
     `${name}._fieldArraysList`,
   )
   const fieldsState = computed(() => deatomize(fields), name)
@@ -216,7 +232,7 @@ export const reatomFieldSet = <InitState extends FieldSetInitState>(
   const focus = computed(() => {
     const focus = { ...fieldInitFocus }
 
-    for (const field of fieldsList()) {
+    for (const field of allFieldsList()) {
       if (field.disabled()) continue
 
       const { active, dirty, touched } = field.focus()
@@ -237,7 +253,7 @@ export const reatomFieldSet = <InitState extends FieldSetInitState>(
       triggered: true,
     }
 
-    for (const field of fieldsList()) {
+    for (const field of allFieldsList()) {
       if (field.disabled()) continue
 
       const errors = field.validation.errors()
@@ -263,8 +279,9 @@ export const reatomFieldSet = <InitState extends FieldSetInitState>(
     return validation
   }, `${name}.validation`).extend(withMemo(), (target) => ({
     trigger: action(() => {
-      for (const field of fieldsList()) {
-        if (!field.validation().triggered) field.validation.trigger()
+      for (const field of allFieldsList()) {
+        if (isFieldArrayAtom(field)) revalidateFieldArray(field)
+        else if (!field.validation().triggered) field.validation.trigger()
       }
 
       return target()
@@ -297,7 +314,11 @@ export const reatomFieldSet = <InitState extends FieldSetInitState>(
   const reset = action((initState?: FieldSetPartialState<InitState>) => {
     if (initState) init(initState)
 
-    fieldArraysList().forEach((fieldArray) => fieldArray.reset())
+    // Arrays go first: their reset changes which fields are in `fieldsList`. The
+    // list is read again on each step, because the reset of an array can bring
+    // back its nested arrays, which always come after it.
+    for (let i = 0; i < fieldArraysList().length; i++)
+      fieldArraysList()[i]!.reset()
     fieldsList().forEach((fieldAtom) => fieldAtom.reset())
   }, `${name}.reset`)
 
@@ -306,6 +327,7 @@ export const reatomFieldSet = <InitState extends FieldSetInitState>(
     fieldsState,
     fieldsList,
     fieldArraysList,
+    allFieldsList,
     focus,
     validation,
     init,
@@ -314,36 +336,41 @@ export const reatomFieldSet = <InitState extends FieldSetInitState>(
   })
 }
 
-const computeFieldArraysList = <InitState extends FieldsAtomizeInitState>(
+/**
+ * Validates a field array even if it is already `triggered`. The items of an
+ * array can change without a change of the array itself, so `triggered` does
+ * not prove that its last errors are still actual. Errors from other sources,
+ * like a form schema or a server response, are dropped for the same reason.
+ */
+const revalidateFieldArray = ({ disabled, validation }: FieldArrayAtom) => {
+  if (disabled()) return
+
+  if (validation.errors().some(({ source }) => source !== 'validation'))
+    validation.errors.set((errors) =>
+      errors.filter(({ source }) => source === 'validation'),
+    )
+
+  if (validation().triggered) {
+    const target = validation as unknown as RecordAtom<FieldValidation>
+    target.merge({ triggered: false })
+  }
+
+  validation.trigger()
+}
+
+const computeAllFieldsList = <InitState extends FieldsAtomizeInitState>(
   fields: FieldsAtomize<InitState> | FieldsAtomize<FieldsAtomizeInitState>,
-): FieldArrayAtom[] => {
-  const fieldsList: FieldArrayAtom[] = []
+): Array<FieldAtom | FieldArrayAtom> => {
+  const fieldsList: Array<FieldAtom | FieldArrayAtom> = []
 
   if (isFieldArrayAtom(fields)) {
     fieldsList.push(fields)
     const list = fields()
     for (let node = list.head; node; node = getListNext(list, node))
-      fieldsList.push(...computeFieldArraysList(node))
+      fieldsList.push(...computeAllFieldsList(node))
   } else if (isRec(fields)) {
     for (const element of Object.values(fields)) {
-      fieldsList.push(...computeFieldArraysList(element as typeof fields))
-    }
-  }
-  return fieldsList
-}
-
-const computeFieldsList = <InitState extends FieldsAtomizeInitState>(
-  fields: FieldsAtomize<InitState> | FieldsAtomize<FieldsAtomizeInitState>,
-): Array<FieldAtom> => {
-  const fieldsList: Array<FieldAtom> = []
-
-  if (isFieldArrayAtom(fields)) {
-    const list = fields()
-    for (let node = list.head; node; node = getListNext(list, node))
-      fieldsList.push(...computeFieldsList(node))
-  } else if (isRec(fields)) {
-    for (const element of Object.values(fields)) {
-      fieldsList.push(...computeFieldsList(element as typeof fields))
+      fieldsList.push(...computeAllFieldsList(element as typeof fields))
     }
   } else {
     fieldsList.push(fields as FieldAtom)
