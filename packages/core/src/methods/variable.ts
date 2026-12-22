@@ -198,7 +198,8 @@ export class Variable<T extends NonUndefined, Params extends any[] = any[]> {
   }
 
   /**
-   * Traverses the frame tree to find and map the variable value.
+   * Traverses the frame tree to find and map the variable value. The callback
+   * is called once per frame, until it returns something.
    *
    * @template Result - Return type of the callback
    * @param {(value: undefined | T) => undefined | Result} [cb] - Optional
@@ -213,22 +214,45 @@ export class Variable<T extends NonUndefined, Params extends any[] = any[]> {
       payload as undefined | Result,
     frame = top(),
   ): undefined | Result {
-    let result = cb(frame[this.name] as undefined | T)
-    if (result !== undefined || frame.atom === this.spawn) return result
+    return this._find(cb, frame)
+  }
 
-    for (
-      let i = frame.atom.__reatom.reactive ? this._findReactiveStartIndex : 0;
-      i < frame.pubs.length;
-      i++
-    ) {
-      let pub = frame.pubs[i]
-      if (pub !== null && pub!.atom !== context) {
-        let result = this.find(cb, pub)
+  /**
+   * Depth-first search. Publishers of one frame can share ancestors, so once
+   * the path forks every frame is visited at most once: walking each path
+   * separately is exponential. An unforked path is a plain loop.
+   */
+  private _find<Result>(
+    cb: (payload: undefined | T) => undefined | Result,
+    frame: Frame,
+    visited?: Set<Frame>,
+  ): undefined | Result {
+    while (true) {
+      let result = cb(frame[this.name] as undefined | T)
+      if (result !== undefined || frame.atom === this.spawn) return result
+
+      let { pubs } = frame
+      let last = pubs.length - 1
+      let i = frame.atom.__reatom.reactive ? this._findReactiveStartIndex : 0
+      // most computeds have no cause but the root, that is not a fork
+      if (i === 0 && (pubs[0] === null || pubs[0]?.atom === context)) i = 1
+
+      if (i < last) visited ??= new Set()
+
+      for (; i < last; i++) {
+        let pub = pubs[i]!
+        if (pub.atom === context || visited!.has(pub)) continue
+        visited!.add(pub)
+
+        let result = this._find(cb, pub, visited)
         if (result !== undefined) return result
       }
-    }
 
-    return undefined
+      let pub = i > last ? undefined : pubs[last]
+      if (!pub || pub.atom === context || visited?.has(pub)) return undefined
+      visited?.add(pub)
+      frame = pub
+    }
   }
 
   /**

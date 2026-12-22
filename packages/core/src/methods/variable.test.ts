@@ -111,3 +111,51 @@ test('tracer', async () => {
   expect(traces.length).toBe(2)
   expect(spans.length).toBe(5)
 })
+
+test('find visits a frame shared by several paths once', () => {
+  const traceVar = variable<number>('traceVar')
+  let visits = 0
+
+  // every level reads the two below, so the number of paths grows exponentially
+  const levels = [atom(0, 'l0'), atom(0, 'l1')]
+  for (let i = 2; i < 20; i++) {
+    const [a, b] = [levels[i - 1]!, levels[i - 2]!]
+    levels.push(computed(() => a() + b(), `l${i}`))
+  }
+  // subscribed computeds keep one frame for all their readers
+  for (const level of levels) level.subscribe()
+
+  computed(() => {
+    levels.at(-1)!()
+    traceVar.find(() => {
+      visits++
+      return undefined
+    })
+  }, 'reader')()
+
+  // the reader itself and each level
+  expect(visits).toBe(levels.length + 1)
+})
+
+test('find takes the value from the first publisher that has it', () => {
+  const nameVar = variable<string>('nameVar')
+
+  const shared = atom(0, 'shared')
+  const plain = computed(() => shared(), 'plain')
+  const named = (name: string) =>
+    computed(() => {
+      nameVar.set(name)
+      return shared()
+    }, name)
+  const first = named('first')
+  const second = named('second')
+
+  const reader = computed(() => {
+    plain()
+    first()
+    second()
+    return nameVar.get()
+  }, 'reader')
+
+  expect(reader()).toBe('first')
+})
