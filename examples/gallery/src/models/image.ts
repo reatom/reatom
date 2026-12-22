@@ -194,7 +194,9 @@ function reatomGalleryMedia(
     `${name}.sizedImageActive`,
   )
 
-  const dimensions = computed(() => {
+  // Dimensions and labels are cheap projections of cached atoms. An atom for
+  // each of them would cost more memory than the value it caches.
+  const dimensions = () => {
     const meta = imageModel.thumbnailMeta.data()
     if (!meta) return { width: 0, height: 0 }
     return resolveOrientedMetaDimensions(
@@ -203,7 +205,7 @@ function reatomGalleryMedia(
       meta.exif,
       ignoreExifOrientation(),
     )
-  }, `${name}.dimensions`)
+  }
 
   const displayTargetSize = computed(() => {
     if (!sizedImageActive()) return null
@@ -242,8 +244,6 @@ function reatomGalleryMedia(
     readHeicDecodeSupported: heicDecodeSupported,
   })
 
-  // Views read these cheap projections directly. An atom for each of them would
-  // cost more memory than the values it caches.
   const width = () => dimensions().width
   const height = () => dimensions().height
 
