@@ -24,4 +24,10 @@ small { display: block; opacity: 0.75; }
 .meter { display: block; height: 4px; margin: 0.3rem 0; width: calc(var(--part) * 8rem); min-width: 2px; background: var(--accent); }
 .right strong { color: light-dark(#1a7f37, #56d364); }
 .wrong strong { color: light-dark(#c93636, #ff8a80); }
-#frames { display: none; }
+#frames:not(.visible) { display: none; }
+#frames { display: flex; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.5rem; }
+#steps { flex-wrap: wrap; }
+figure { flex: 1 1 18rem; margin: 0; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+figcaption { padding: 0.4rem 0.8rem; background: var(--soft); font-weight: 600; }
+iframe { display: block; width: 100%; height: 6rem; border: 0; }
+#root { padding: 1rem; font-size: 1.25rem; }

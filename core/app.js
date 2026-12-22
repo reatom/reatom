@@ -7,7 +7,7 @@ const pr = params.get('pr')
 const control = params.has('control')
 
 const repo = 'https://github.com/reatom/reatom'
-const packageUrl = (commit) => `https://pkg.pr.new/@reatom/core@${commit}`
+const packageUrl = (name, commit) => `https://pkg.pr.new/${name}@${commit}`
 const short = (commit) => commit.slice(0, 8)
 
 function h(tag, props, ...children) {
@@ -56,9 +56,11 @@ async function start() {
   document.title = `#${pr} before / after`
   const status = h('p', { className: 'status', role: 'status' }, 'Loading the builds…')
   const again = h('button', { disabled: true }, 'Run again')
+  const timed = config.scenarios.some(({ time }) => time)
   const proof = h('tbody')
   const results = h('tbody')
-  page.replaceChildren(
+  const framesBox = h('div', { id: 'frames', className: config.demo ? 'visible' : '' })
+  page.replaceChildren(...[
     h('h1', {}, config.title),
     h(
       'p',
@@ -67,17 +69,22 @@ async function start() {
       '. ',
       config.summary,
     ),
+    config.state ? h('p', { className: 'error' }, h('strong', {}, config.state)) : null,
+    config.demo ? h('div', { id: 'steps', className: 'bar' }) : null,
+    framesBox,
     h(
       'p',
       { className: 'note' },
       h('strong', {}, 'This page is only a demonstration. '),
-      'Times come from your browser and your machine, and other tabs change them. The measured result is in ',
+      timed
+        ? 'Times come from your browser and your machine, and other tabs change them. The measured result is in '
+        : 'The full evidence is in ',
       link(config.artifact, 'the artifact of the pull request'),
       '. ',
       control
         ? link(`?pr=${pr}`, 'Compare the real builds')
         : link(`?pr=${pr}&control`, 'Run the same build on every side'),
-      control ? '.' : ' to see how large the noise is.',
+      control ? '.' : timed ? ' to see how large the noise is.' : ' as a control.',
     ),
     h('div', { className: 'bar' }, status, again),
     h(
@@ -105,7 +112,7 @@ async function start() {
     h(
       'p',
       {},
-      'Each side is an iframe with its own global state. It downloads the package that CI published for the commit, compares its SHA-256 with the pinned one, and imports exactly these bytes.',
+      'Each side is an iframe with its own global state. It downloads the package that CI published for the commit, compares its SHA-256 with the pinned one, and imports exactly these bytes. The last column is a hash of the functions that run in the iframe.',
     ),
     h(
       'div',
@@ -116,23 +123,27 @@ async function start() {
         h(
           'thead',
           {},
-          h('tr', {}, ...['Side', 'Commit', 'Published package', 'SHA-256 of index.js', 'Running functions', 'Own global state'].map((text) => h('th', {}, text))),
+          h('tr', {}, ...['Side', 'Commit', 'Published package', 'SHA-256 of index.js', 'Running functions'].map((text) => h('th', {}, text))),
         ),
         proof,
       ),
     ),
     ...(config.notes ?? []).map((note) => h('p', {}, note)),
-  )
+  ].filter(Boolean))
 
   const frames = await Promise.all(
     builds.map(async (build) => {
       const frame = h('iframe', { src: 'frame.html', title: build.label })
       const loaded = new Promise((resolve) => (frame.onload = resolve))
-      document.querySelector('#frames').append(frame)
+      framesBox.append(h('figure', {}, h('figcaption', {}, `${build.label} ${short(build.commit)}`), frame))
       await loaded
       const published = build.published ?? build.commit
       const info = await frame.contentWindow.loadBuild(
-        { url: packageUrl(published), sha256: build.sha256 },
+        Object.entries(build.packages).map(([name, sha256]) => ({
+          name,
+          sha256,
+          url: packageUrl(name, published),
+        })),
         scenarioUrl,
       )
       return { build, published, window: frame.contentWindow, ...info }
@@ -141,8 +152,8 @@ async function start() {
   const isolated = new Set(frames.map((frame) => frame.runtime)).size === frames.length
   if (!isolated) throw new Error('Two sides share the global state of Reatom')
   proof.replaceChildren(
-    ...frames.map(({ build, published, hash, code }) =>
-      h(
+    ...frames.flatMap(({ build, published, running }) =>
+      Object.entries(build.packages).map(([name, hash], i) => h(
         'tr',
         {},
         h('th', {}, build.label),
@@ -150,15 +161,24 @@ async function start() {
         h(
           'td',
           {},
-          link(packageUrl(published), `@reatom/core@${short(published)}`),
+          link(packageUrl(name, published), `${name}@${short(published)}`),
           published === build.commit ? null : h('small', {}, ` ${build.why}`),
         ),
         h('td', {}, h('code', { title: hash }, hash.slice(0, 16)), ' as pinned'),
-        h('td', {}, h('code', { title: code }, code.slice(0, 16))),
-        h('td', {}, 'yes'),
-      ),
+        h('td', {}, h('code', { title: running[i] }, running[i].slice(0, 16))),
+      )),
     ),
   )
+
+  if (config.demo) {
+    const start = () => frames.map(({ window }) => window.startDemo())[0]
+    document.querySelector('#steps').replaceChildren(
+      ...start().map((name) =>
+        h('button', { onclick: () => frames.forEach(({ window }) => window.demoStep(name)) }, name),
+      ),
+      h('button', { onclick: start }, 'Start again'),
+    )
+  }
 
   const rows = config.scenarios.map(({ name }) => {
     const cells = builds.map(() => h('td', {}, '…'))
@@ -212,7 +232,7 @@ async function start() {
       cells[i].className = ok == null ? '' : ok ? 'right' : 'wrong'
       cells[i].replaceChildren(
         h('strong', {}, String(value)),
-        ok == null ? null : h('small', {}, `${ok ? '✓' : '✗'} ${text}`),
+        ok == null ? '' : h('small', {}, `${ok ? '✓' : '✗'} ${text}`),
       )
       await pause()
     }
@@ -220,6 +240,11 @@ async function start() {
 
   async function run() {
     again.disabled = true
+    document.querySelector('.error[role=alert]')?.remove()
+    for (const cell of rows.flat()) {
+      cell.className = ''
+      cell.textContent = '…'
+    }
     for (const [index, scenario] of config.scenarios.entries()) {
       status.textContent = `Running ${index + 1} of ${rows.length}: ${scenario.name}`
       await pause()
@@ -228,8 +253,16 @@ async function start() {
     status.textContent = `Done. ${rows.length} scenarios on ${frames.length} builds.`
     again.disabled = false
   }
-  again.onclick = () => run().catch(fail)
-  await run()
+  const start = () =>
+    run().catch((error) => {
+      // Old values next to an error would look like a result.
+      for (const cell of rows.flat()) cell.textContent = '—'
+      status.textContent = 'Stopped.'
+      again.disabled = false
+      fail(error)
+    })
+  again.onclick = start
+  await start()
 }
 
 function fail(error) {

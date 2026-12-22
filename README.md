@@ -39,7 +39,15 @@ and counts atoms. The code of the pull request is not changed.
 ## Check
 
 `scripts/check.mjs` opens the previews in clean browser sessions, waits for the
-results and fails on console errors. Run it on the public address after each push.
+results and fails on console errors. Run it on the public address after each push:
+`node scripts/check.mjs https://stackblitz.com/github/reatom/reatom/tree/<commit> <folder>`.
 
-Links in the pull requests contain the commit of this branch, so a later push does
-not change what they show.
+The public address of a page is
+
+    https://stackblitz.com/github/reatom/reatom/tree/<commit of this branch>?view=preview&initialPath=<encoded path, for example /core/index.html?pr=1434>
+
+It contains the commit of this branch, so a later push does not change what it shows.
+The first opening of a commit can stay on "Cloning repo". Then reload it. The check
+does this too, so visitors get a commit that was already opened.
+
+To run the previews locally: `node server.mjs`.

@@ -13,7 +13,10 @@ function sharedGraph({ atom, computed }) {
   return levels.at(-1)
 }
 
-/** Calls `operation` n times inside a computed that reads the graph. */
+/**
+ * Calls `operation` n times inside a computed that reads the graph. Each batch also
+ * has one update of the graph, a few µs. It is less than 0.1% of a batch.
+ */
 const inside = (operation) => (core) => {
   const last = sharedGraph(core)
   const call = operation(core)
@@ -37,6 +40,7 @@ const inside = (operation) => (core) => {
 export default {
   title: 'wrap and variable lookup on shared dependencies',
   summary: `The graph has ${LEVELS} levels. Each computed reads the two before it, so the number of paths grows exponentially, but the number of frames does not.`,
+  state: 'This pull request is closed: the maintainer already had the same fix.',
   artifact: 'https://github.com/reatom/reatom/pull/1429/artifacts/2',
   builds: [
     { label: 'Before', ...v1001['4d324083'] },
@@ -44,7 +48,7 @@ export default {
       label: 'This PR',
       branch: 'fix/variable-find-shared-frames',
       commit: '2740ea5688b201555398a7ed8d5e9ce23fccf088',
-      sha256: '125c09060f1a7da25775e9eebee53e98d69a50989d4ece650289f752e7e29cc8',
+      packages: { '@reatom/core': '125c09060f1a7da25775e9eebee53e98d69a50989d4ece650289f752e7e29cc8' },
     },
   ],
   scenarios: [

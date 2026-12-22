@@ -16,12 +16,33 @@ const browser = await chromium.launch()
 
 const text = async (locator) => (await locator.innerText()).replace(/\s+/g, ' ').trim()
 
+const sandbox = base.includes('stackblitz.com')
+
+/** Opens a page and returns its frame: the top one, or the one inside the sandbox. */
+async function visit(page, path) {
+  if (!sandbox) {
+    await page.goto(base + path)
+    return page.mainFrame()
+  }
+  const address = `${base}?view=preview&initialPath=${encodeURIComponent(path)}`
+  for (let attempt = 1; attempt <= 4; attempt++) {
+    await page.goto(address)
+    // The first import of a commit can hang, and a reload helps.
+    for (let i = 0; i < 35; i++) {
+      await page.waitForTimeout(1000)
+      const frame = page.frames().find((f) => f !== page.mainFrame() && /\/(core|gallery)\/index\.html/.test(f.url()))
+      if (frame && (await frame.locator('#bar button, #results').count().catch(() => 0))) return frame
+    }
+  }
+  throw new Error('The sandbox did not start')
+}
+
 async function checkCore(page, pr, control) {
-  await page.goto(`${base}/core/index.html?pr=${pr}${control ? '&control' : ''}`)
-  const done = page.getByRole('status').filter({ hasText: /^Done/ })
-  await done.or(page.getByRole('alert')).waitFor({ timeout: 90_000 })
+  const app = await visit(page, `/core/index.html?pr=${pr}${control ? '&control' : ''}`)
+  const done = app.getByRole('status').filter({ hasText: /^Done/ })
+  await done.or(app.getByRole('alert')).waitFor({ timeout: 90_000 })
   const rows = []
-  for (const row of await page.locator('#results tr, #proof tr').all()) rows.push(await text(row))
+  for (const row of await app.locator('#results tr, #proof tr').all()) rows.push(await text(row))
   // Ask the frames, and do not trust the text of the page.
   const frames = page.frames().filter((frame) => frame.url().endsWith('frame.html'))
   const own = await Promise.all(
@@ -32,19 +53,30 @@ async function checkCore(page, pr, control) {
       }),
     ),
   )
+  const steps = app.locator('#steps button')
+  if (await steps.count()) {
+    const screens = async () =>
+      (await Promise.all(frames.map((frame) => text(frame.locator('#root'))))).join(' | ')
+    // Press the buttons in the order of the instruction: change, open, change, back, change.
+    for (const i of [0, 1, 0, 2, 0]) {
+      await steps.nth(i).click()
+      await page.waitForTimeout(150)
+      rows.push(`after "${await text(steps.nth(i))}": ${await screens()}`)
+    }
+  }
   rows.push(`frames: ${frames.length}, separate globals: ${new Set(own.map(([p]) => p)).size}`)
   return { rows, ok: await done.isVisible() }
 }
 
 async function checkGallery(page, pr) {
-  await page.goto(`${base}/gallery/index.html?pr=${pr}`)
+  const app = await visit(page, `/gallery/index.html?pr=${pr}`)
   const rows = []
-  const buttons = page.locator('#bar button')
+  const buttons = app.locator('#bar button')
   await buttons.first().waitFor()
   for (let i = 0; i < (await buttons.count()); i++) {
     const button = buttons.nth(i)
     await button.click()
-    const gallery = page.frameLocator('#gallery')
+    const gallery = app.frameLocator('#gallery')
     const photos = gallery.locator('img[src^="blob:"]')
     const open = gallery.getByRole('button', { name: /open folder/i }).first()
     // The second build restores the folder that the first one opened.
@@ -53,32 +85,44 @@ async function checkGallery(page, pr) {
     await photos.nth(5).waitFor({ timeout: 60_000 })
     await page.waitForTimeout(1500)
     const loaded = await photos.evaluateAll((all) => all.filter((img) => img.naturalWidth > 0).length)
-    rows.push(`${await text(button)}: ${loaded} photos on screen. ${await text(page.locator('#atoms'))}`)
+    rows.push(`${await text(button)}: ${loaded} photos on screen. ${await text(app.locator('#atoms'))}`)
     await page.screenshot({ path: join(shots, `gallery-${pr}-${i}.png`) })
   }
   return { rows, ok: true }
 }
 
 let failed = false
+// Three at once: a sandbox runs a whole server in its page.
+const queue = only.length ? only : pages
 await Promise.all(
-  (only.length ? only : pages).map(async (name) => {
-    const [kind, pr, control] = name.split('/')
-    const context = await browser.newContext({ viewport: { width: 1280, height: 900 } })
-    const page = await context.newPage()
-    const problems = []
-    page.on('console', (message) => {
-      if (['error', 'warning'].includes(message.type())) problems.push(`${message.type()}: ${message.text()} ${message.location().url}`)
-    })
-    page.on('pageerror', (error) => problems.push(`page error: ${error.message}`))
-    page.on('response', (r) => r.status() >= 400 && problems.push(`${r.status()} ${r.url()}`))
-    const check = kind === 'core' ? checkCore : checkGallery
-    const result = await check(page, pr, control).catch((error) => ({ rows: [error.message], ok: false }))
-    const ok = result.ok && !problems.length
-    failed ||= !ok
-    await page.screenshot({ path: join(shots, `${name.replaceAll('/', '-')}.png`), fullPage: true })
-    console.log([`== ${name}: ${ok ? 'ok' : 'FAILED'}`, ...result.rows, ...problems].join('\n  '))
-    await context.close()
+  Array.from({ length: 3 }, async () => {
+    for (let name; (name = queue.shift()); ) await checkPage(name)
   }),
 )
 await browser.close()
 process.exitCode = failed ? 1 : 0
+
+async function checkPage(name) {
+  {
+    const [kind, pr, control] = name.split('/')
+    const context = await browser.newContext({ viewport: { width: 1280, height: 900 } })
+    const page = await context.newPage()
+    const problems = []
+    // The sandbox around the preview logs problems of its own.
+    const report = (text, url) =>
+      !(sandbox && /^https:\/\/([\w-]+\.)*(stackblitz|staticblitz|w-credentialless-staticblitz)\.com\//.test(url)) &&
+      problems.push(`${text} ${url}`)
+    page.on('console', (message) => {
+      if (['error', 'warning'].includes(message.type())) report(`${message.type()}: ${message.text()}`, message.location().url)
+    })
+    page.on('pageerror', (error) => problems.push(`page error: ${error.message}`))
+    page.on('response', (r) => r.status() >= 400 && report(r.status(), r.url()))
+    const check = kind === 'core' ? checkCore : checkGallery
+    const result = await check(page, pr, control).catch((error) => ({ rows: [error.message], ok: false }))
+    const ok = result.ok && !problems.length
+    failed ||= !ok
+    await page.screenshot({ path: join(shots, `${name.replaceAll('/', '-')}.png`), fullPage: !sandbox })
+    console.log([`== ${name}: ${ok ? 'ok' : 'FAILED'}`, ...result.rows, ...problems].join('\n  '))
+    await context.close()
+  }
+}

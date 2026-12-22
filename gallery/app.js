@@ -18,7 +18,8 @@ async function start() {
   const buttons = config.builds.map((build) =>
     h('button', { onclick: () => open(build) }, `${build.label} ${build.commit.slice(0, 8)}`),
   )
-  const own = h('input', { type: 'checkbox', disabled: !window.showDirectoryPicker })
+  // Browsers block the folder dialog inside a frame of another site.
+  const own = h('input', { type: 'checkbox', disabled: !window.showDirectoryPicker || window.top !== window })
   let current
 
   function open(build) {
@@ -45,7 +46,7 @@ async function start() {
     h('a', { href: `${repo}/pull/${pr}` }, `#${pr}`),
     ...buttons,
     h('p', { className: 'grow' }, config.summary, ' Press “Open folder”: it opens generated photos.'),
-    h('label', {}, own, ' Use my own folder'),
+    h('label', { title: 'Open the preview in its own tab to use this' }, own, ' Use my own folder'),
     atoms,
     h('p', {}, 'Commits: ', ...config.builds.flatMap((build, i) => [
       i ? ', ' : '',

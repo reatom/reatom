@@ -1,62 +1,112 @@
 // Runs inside one iframe. The iframe has its own `globalThis`, so the shared
 // state that Reatom keeps in `globalThis.__REATOM` belongs to one build only.
-
-const hex = (buffer) =>
-  [...new Uint8Array(buffer)].map((b) => b.toString(16).padStart(2, '0')).join('')
-const sha256 = async (bytes) => hex(await crypto.subtle.digest('SHA-256', bytes))
-
-/** Returns one file from an npm tarball. */
-async function unpack(response, path) {
-  const stream = response.body.pipeThrough(new DecompressionStream('gzip'))
-  const tar = new Uint8Array(await new Response(stream).arrayBuffer())
-  const text = (from, length) =>
-    new TextDecoder().decode(tar.subarray(from, from + length)).split('\0')[0]
-  for (let at = 0; at + 512 <= tar.length; ) {
-    const name = text(at, 100)
-    if (!name) break
-    const size = parseInt(text(at + 124, 12), 8)
-    if (name === path) return tar.slice(at + 512, at + 512 + size)
-    at += 512 + Math.ceil(size / 512) * 512
-  }
-  throw new Error(`${path} is not in the package`)
-}
-
-let core
-let scenarios
-const running = new Map()
-
-window.loadBuild = async ({ url, sha256: pinned }, scenarioUrl) => {
-  const response = await fetch(url)
-  if (!response.ok) throw new Error(`${url} answered ${response.status}`)
-  const bytes = await unpack(response, 'package/dist/index.js')
-  const hash = await sha256(bytes)
-  if (hash !== pinned) {
-    throw new Error(`The build has SHA-256 ${hash}, but ${pinned} is pinned`)
+// This is a classic script, because the import map must come before any module.
+{
+  const libraries = {
+    // The only bare import of @reatom/core, used by the IndexedDB persistence.
+    'idb-keyval': 'https://cdn.jsdelivr.net/npm/idb-keyval@6.3.0/dist/index.js',
+    // The asterisk keeps the imports of `react` and `scheduler` bare.
+    react: 'https://esm.sh/react@19.3.1',
+    'react/jsx-runtime': 'https://esm.sh/*react@19.3.1/jsx-runtime',
+    'react-dom': 'https://esm.sh/*react-dom@19.3.1',
+    'react-dom/client': 'https://esm.sh/*react-dom@19.3.1/client',
+    scheduler: 'https://esm.sh/scheduler@0.28.0',
   }
 
-  if (globalThis.__REATOM) throw new Error('Another Reatom copy is on this page')
-  const blob = URL.createObjectURL(new Blob([bytes], { type: 'text/javascript' }))
-  core = await import(blob)
-  scenarios = (await import(scenarioUrl)).default.scenarios
+  const hex = (buffer) =>
+    [...new Uint8Array(buffer)].map((b) => b.toString(16).padStart(2, '0')).join('')
+  const sha256 = async (bytes) => hex(await crypto.subtle.digest('SHA-256', bytes))
 
-  // Taken from the running functions, not from the downloaded text.
-  const sources = Object.keys(core)
-    .sort()
-    .filter((key) => typeof core[key] === 'function')
-    .map((key) => `${key}:${Function.prototype.toString.call(core[key])}`)
-  const code = await sha256(new TextEncoder().encode(sources.join('\n')))
-  return { hash, code, runtime: globalThis.__REATOM }
+  /** Returns one file from an npm tarball. */
+  async function unpack(response, path) {
+    const stream = response.body.pipeThrough(new DecompressionStream('gzip'))
+    const tar = new Uint8Array(await new Response(stream).arrayBuffer())
+    const text = (from, length) =>
+      new TextDecoder().decode(tar.subarray(from, from + length)).split('\0')[0]
+    for (let at = 0; at + 512 <= tar.length; ) {
+      const name = text(at, 100)
+      if (!name) break
+      const size = parseInt(text(at + 124, 12), 8)
+      if (name === path) return tar.slice(at + 512, at + 512 + size)
+      at += 512 + Math.ceil(size / 512) * 512
+    }
+    throw new Error(`${path} is not in the package`)
+  }
+
+  /** Downloads a published package and returns its verified code as a blob URL. */
+  async function verified(url, pinned) {
+    const response = await fetch(url)
+    if (!response.ok) throw new Error(`${url} answered ${response.status}`)
+    const bytes = await unpack(response, 'package/dist/index.js')
+    const hash = await sha256(bytes)
+    if (hash !== pinned) {
+      throw new Error(`${url} has SHA-256 ${hash}, but ${pinned} is pinned`)
+    }
+    return URL.createObjectURL(new Blob([bytes], { type: 'text/javascript' }))
+  }
+
+  /** A hash of the running functions, not of the downloaded text. */
+  function fingerprint(module) {
+    const sources = Object.keys(module)
+      .sort()
+      .filter((key) => typeof module[key] === 'function')
+      .map((key) => `${key}:${Function.prototype.toString.call(module[key])}`)
+    return sha256(new TextEncoder().encode(sources.join('\n')))
+  }
+
+  let core
+  let libs = {}
+  let config
+  let demo
+  const running = new Map()
+
+  /** `packages`: [{ name, url, sha256 }] */
+  window.loadBuild = async (packages, scenarioUrl) => {
+    if (globalThis.__REATOM) throw new Error('Another Reatom copy is on this page')
+    const imports = { ...libraries }
+    await Promise.all(
+      packages.map(async ({ name, url, sha256 }) => {
+        imports[name] = await verified(url, sha256)
+      }),
+    )
+    const map = document.createElement('script')
+    map.type = 'importmap'
+    map.textContent = JSON.stringify({ imports })
+    document.head.append(map)
+
+    core = await import('@reatom/core')
+    const running = [await fingerprint(core)]
+    if ('@reatom/react' in imports) {
+      const [React, dom, reatomReact] = await Promise.all([
+        import('react'),
+        import('react-dom/client'),
+        import('@reatom/react'),
+      ])
+      libs = { React: React.default, createRoot: dom.createRoot, reatomReact }
+      running.push(await fingerprint(reatomReact))
+    }
+    config = (await import(scenarioUrl)).default
+    return { running, runtime: globalThis.__REATOM }
+  }
+
+  /** Runs `n` operations of a time scenario and returns the time in ms. */
+  window.runBatch = (index, n) => {
+    let run = running.get(index)
+    if (!run) running.set(index, (run = config.scenarios[index].time(core, libs)))
+    const start = performance.now()
+    run(n)
+    return performance.now() - start
+  }
+  window.endScenario = (index) => running.delete(index)
+
+  /** Runs a scenario with an exact result instead of a time. */
+  window.runCheck = (index) => config.scenarios[index].check(core, libs)
+
+  /** Starts the live demo again and returns the names of its buttons. */
+  window.startDemo = () => {
+    demo?.stop()
+    demo = config.demo(core, libs, document.querySelector('#root'))
+    return Object.keys(demo.steps)
+  }
+  window.demoStep = (name) => demo.steps[name]()
 }
-
-/** Runs `n` operations of a time scenario and returns the time in ms. */
-window.runBatch = (index, n) => {
-  let run = running.get(index)
-  if (!run) running.set(index, (run = scenarios[index].time(core)))
-  const start = performance.now()
-  run(n)
-  return performance.now() - start
-}
-window.endScenario = (index) => running.delete(index)
-
-/** Runs a scenario with an exact result instead of a time. */
-window.runCheck = (index) => scenarios[index].check(core)
