@@ -10,7 +10,7 @@ import {
   showImageNames,
   themePack,
   viewMode,
-  visibleIndexMap,
+  visibleImages,
 } from '../model'
 import { pack } from '../themeVars'
 import { FolderImageTree } from './FolderImageTree'
@@ -19,7 +19,7 @@ import { GridLoupe } from './GridLoupe'
 import { SearchIcon } from './Icons'
 import { ImageList } from './ImageList'
 import { ImageTable } from './ImageTable'
-import { createThumbnailRenderer } from './thumbnailRenderer'
+import { reatomThumbnailRenderer } from './thumbnailRenderer'
 
 const gridEntryCss = `
   ${pack.container('bauhaus')} {
@@ -97,7 +97,7 @@ const NoImagesMessage = () => (
 )
 
 const hasVisibleImages = computed(
-  () => visibleIndexMap().size > 0,
+  () => visibleImages().length > 0,
   'gallery.hasVisibleImages',
 )
 
@@ -195,9 +195,9 @@ export const ImageGrid = () => (
 
 function createImageView() {
   const renderers = {
-    grid: createThumbnailRenderer('grid'),
-    list: createThumbnailRenderer('list'),
-    table: createThumbnailRenderer('table'),
+    grid: reatomThumbnailRenderer('grid'),
+    list: reatomThumbnailRenderer('list'),
+    table: reatomThumbnailRenderer('table'),
   }
   return () => {
     if (!hasVisibleImages()) return null

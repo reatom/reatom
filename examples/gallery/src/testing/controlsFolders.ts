@@ -15,9 +15,14 @@ export function createFolderActor(context: StoryContext) {
       return item
     },
     async selectFolder(name: string) {
-      await I.click(folder(name))
-      const item = await I.see(folder(name).wait())
-      await waitFor(() => expect(item).toHaveAttribute('aria-selected', 'true'))
+      // The selected row can gain a count before the click finishes.
+      const target = folder(name)
+      const item = await I.see(target.wait())
+      await I.click(target)
+      await waitFor(() => {
+        expect(item).toBeInTheDocument()
+        expect(item).toHaveAttribute('aria-selected', 'true')
+      })
     },
     async seeEvenFolderRows(root: string, branch: string, leaf: string) {
       const label = async (name: string) => {

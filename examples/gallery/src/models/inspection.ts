@@ -6,21 +6,21 @@ import {
   isPinnedExifDetailTag,
 } from '../image-engine/exifDisplay'
 import { EXIF_TAGS_WITH_CUSTOM_FORMAT } from '../image-engine/formats/exif'
-import { lightboxImage, lightboxOpen } from './lightbox'
+import { lightboxImage } from './lightboxState'
 import { imageInfoPanelOpen } from './panels'
 
 export const inspectedImage = computed(
-  () => (imageInfoPanelOpen() && lightboxOpen() ? lightboxImage() : null),
+  () => (imageInfoPanelOpen() ? lightboxImage() : null),
   'inspection.inspectedImage',
 )
 
 export const inspectionCameraHudRows = computed(
-  () => buildCameraHudRows(inspectedImage()?.meta.data()?.exif),
+  () => buildCameraHudRows(inspectedImage()?.media.meta.data()?.exif),
   'inspection.cameraHudRows',
 )
 
 export const inspectionExifRows = computed((): [string, string][] => {
-  const exif = inspectedImage()?.meta.data()?.exif
+  const exif = inspectedImage()?.media.meta.data()?.exif
   if (!exif) return []
 
   return Object.entries(exif)

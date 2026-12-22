@@ -1,26 +1,21 @@
 export { setViewMode } from './appActions'
-export type { GalleryFolderModel } from './collection'
 export {
   clearSelection,
-  collectAllGalleryImages,
   currentImages,
   favoriteImages,
   favoritesCount,
-  folderModelTree,
-  primarySelectedImage,
   resetGallerySession,
   selectAllImages,
   selectedCount,
   selectedImages,
   selectImage,
   visibleImages,
-  visibleIndexMap,
 } from './collection'
-export type { GalleryImageModel, ImageModel } from './contracts'
+export type { GalleryImageModel } from './contracts'
 export {
   activeFilterCount,
-  clearFilterTypes,
   clearFilters,
+  clearFilterTypes,
   filterSizeMax,
   filterSizeMaxKb,
   filterSizeMin,
@@ -40,27 +35,35 @@ export {
   currentFolder,
   folderTree,
   hasPersistedSelectedFolderHandle,
-  publishFolderScan,
   preloadedFolderTree,
+  publishFolderScan,
   resetFolderState,
   selectedFolderHandle,
 } from './folder'
 export {
   openFolder,
-  pickAndOpenFolder,
   pendingFolderRestore,
+  pickAndOpenFolder,
   queryDirectoryPermission,
   requestFolderRestore,
   resetOpenedFolder,
   restoreSelectedFolder,
 } from './folderOpen'
 export {
+  bindGalleryRoute,
+  discoverFolderChildren,
+  galleryRoute,
+  selectFolder,
+} from './folderRoute'
+export { type FolderRow, folderTreeRoot } from './folderTree'
+export {
   browserCanDecodeHeic,
   ensureHeicDecodeSupportProbed,
   heicDecodeSupported,
 } from './formatCapability'
+export { activeGalleryScope } from './galleryScope'
 export { imageGrid } from './gridLayout'
-export { isGalleryImageModel, reatomGalleryImage } from './image'
+export { reatomGalleryImage } from './image'
 export {
   imageInfoPanelExpanded,
   inspectedImage,
@@ -74,21 +77,18 @@ export {
 } from './keyboardShortcuts'
 export { galleryContentMode } from './lifecycle'
 export {
+  bindLightboxPreload,
   closeLightbox,
-  copyLightboxImageAsJpeg,
   downloadLightboxImage,
   handleLightboxKeyDown,
   keepLightboxView,
-  lightboxCounter,
+  lightboxCopy,
   lightboxCopySizes,
   lightboxCopyState,
+  lightboxCounter,
   lightboxImage,
   lightboxNavigationDirection,
   lightboxOpen,
-  lightboxPanX,
-  lightboxPanY,
-  lightboxPreloadImageElement,
-  lightboxPreloadImageUrl,
   lightboxScrubberMax,
   lightboxScrubberValue,
   lightboxZoom,
@@ -98,25 +98,15 @@ export {
   navigateLightbox,
   openLightbox,
   openLightboxAtVisibleIndex,
-  resetLightboxPan,
+  selectLightboxImage,
   showLightboxScrubber,
   thumbnailWindow,
   toggleLightboxImageFavorite,
   wrapFolderNavigation,
 } from './lightbox'
+export { lightboxDisplayTarget } from './lightboxDisplayTarget'
 export {
-  bindLightboxDisplayTargetDebouncer,
-  lightboxDisplayTarget,
-  lightboxFitDisplayTarget,
-  lightboxSizedImageWindow,
-  resetLightboxDisplayTargetDebouncer,
-} from './lightboxDisplay'
-export { lightboxDebouncedDisplayTarget } from './lightboxDisplayTarget'
-export {
-  bindLightboxHideControlsAfterInactivity,
-  bindLightboxResetSessionOnClose,
   endLightboxPan,
-  lightboxControlsActivity,
   lightboxControlsVisible,
   lightboxDetailsButtonLabel,
   lightboxDialogLabel,
@@ -126,15 +116,15 @@ export {
   lightboxImageCursor,
   lightboxImageFrameSize,
   lightboxImageTransform,
-  lightboxIsFullscreen,
-  lightboxIsPanning,
-  lightboxPanStartX,
-  lightboxPanStartY,
+  lightboxSession,
   lightboxShowControlsFromPointer,
   moveLightboxPan,
-  resetLightboxSession,
   startLightboxPan,
 } from './lightboxSession'
+export {
+  lightboxDisplayPreloadCount,
+  lightboxSizedImageWindow,
+} from './lightboxWindow'
 export {
   bindLoupeDismiss,
   hideLoupe,
@@ -145,9 +135,9 @@ export {
 } from './loupe'
 export {
   folderBreadcrumbSegments,
-  hasOpenFolder,
   folderTreeIsAllSelected,
   folderTreeSidebarVisible,
+  hasOpenFolder,
 } from './navigation'
 export {
   filterPanelOpen,
@@ -170,13 +160,8 @@ export {
   thumbnailCacheMB,
   toggleResolvedThemeMode,
 } from './preferences'
+export { bindBackgroundPreviewLoader } from './previewLoad'
 export {
-  bindBackgroundPreviewLoader,
-  ensureGalleryImagePreviewHigh,
-} from './previewLoad'
-export {
-  bindSlideshowAutoAdvance,
-  bindSlideshowPauseOnPageHidden,
   slideshowInterval,
   slideshowPlaying,
   slideshowProgressPercent,
@@ -215,16 +200,3 @@ export {
   viewportLongEdge,
   viewportSize,
 } from './viewport'
-
-export {
-  galleryRoute,
-  selectFolder,
-  bindGalleryRoute,
-  discoverFolderChildren,
-} from './folderRoute'
-
-export { activeGalleryScope } from './galleryScope'
-
-export { lightboxDisplayPreloadCount } from './lightboxWindow'
-
-export { folderTreeRoot, type FolderRow } from './folderTree'

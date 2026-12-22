@@ -25,16 +25,21 @@ function fakeImage(options: {
   meta: ImageMeta | null
   developed?: Blob
 }) {
-  return Object.assign(() => Promise.resolve(options.file), {
+  return {
     source: { name: options.name },
-    meta: () => Promise.resolve(options.meta),
-    rawDevelopedFullSize: () =>
-      Promise.resolve(
-        options.developed
-          ? { blob: options.developed, width: 10, height: 10 }
-          : null,
-      ),
-  }) as unknown as GalleryImageModel
+    media: {
+      file: () => Promise.resolve(options.file),
+      meta: () => Promise.resolve(options.meta),
+      viewer: () => ({
+        rawDevelopedFullSize: () =>
+          Promise.resolve(
+            options.developed
+              ? { blob: options.developed, width: 10, height: 10 }
+              : null,
+          ),
+      }),
+    },
+  } as unknown as GalleryImageModel
 }
 
 beforeEach(() => clearStack())

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
 import { copyImageAsJpegToClipboard } from './copyImage'
 import type { ImageMeta } from './image-engine/types'
-import type { ImageModel } from './models/contracts'
+import type { GalleryImageModel } from './models/contracts'
 import { resolveRawExportBlob } from './rawExport'
 
 vi.mock('./rawExport', () => ({ resolveRawExportBlob: vi.fn() }))
@@ -17,10 +17,13 @@ const meta: ImageMeta = {
 }
 
 function fakeImage(file: Blob, imageMeta = meta) {
-  return Object.assign(() => Promise.resolve(file), {
+  return {
     source: { name: imageMeta.format === 'arw' ? 'photo.arw' : 'photo.jpg' },
-    meta: () => Promise.resolve(imageMeta),
-  }) as unknown as ImageModel
+    media: {
+      file: () => Promise.resolve(file),
+      meta: () => Promise.resolve(imageMeta),
+    },
+  } as unknown as GalleryImageModel
 }
 
 function stubClipboard(supportedMime = 'image/jpeg') {

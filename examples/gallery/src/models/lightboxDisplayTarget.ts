@@ -1,4 +1,13 @@
-import { action, atom, effect, peek, sleep, wrap } from '@reatom/core'
+import {
+  atom,
+  computed,
+  effect,
+  peek,
+  sleep,
+  withAbort,
+  withConnectHook,
+  wrap,
+} from '@reatom/core'
 
 import {
   longEdge,
@@ -7,7 +16,8 @@ import {
 } from '../image-engine/decodePolicy'
 import { resolveDisplayDimensions } from '../image-engine/orientation'
 import type { ExifData } from '../image-engine/types'
-import { lightboxZoom } from './lightboxState'
+import { lightboxSession, lightboxZoom } from './lightboxSession'
+import { lightboxImage } from './lightboxState'
 import { devicePixelRatio, panelLongEdge, viewportSize } from './viewport'
 
 const LIGHTBOX_HORIZONTAL_CHROME = 160
@@ -20,13 +30,6 @@ function computeLightboxFrameSize(
   viewportWidth: number,
   viewportHeight: number,
 ): { width: number; height: number } {
-  if (imageWidth <= 0 || imageHeight <= 0) {
-    return {
-      width: Math.max(1, viewportWidth),
-      height: Math.max(1, viewportHeight),
-    }
-  }
-
   const ratio = imageWidth / imageHeight
   let frameWidth = viewportWidth
   let frameHeight = frameWidth / ratio
@@ -68,17 +71,6 @@ export function computeDisplayTarget(
   }
 }
 
-export function resolveLightboxDisplayTargetForImage(
-  imageWidth: number,
-  imageHeight: number,
-  isCurrent: boolean,
-): ReturnType<typeof computeDisplayTarget> {
-  if (isCurrent) {
-    return computeDisplayTarget(imageWidth, imageHeight, lightboxZoom())
-  }
-  return computeDisplayTarget(imageWidth, imageHeight, 1)
-}
-
 export function resolveOrientedMetaDimensions(
   width: number,
   height: number,
@@ -113,37 +105,38 @@ export function shouldUpgradeSizedImage(
   return shouldUpgradeDecodeTarget(currentLongEdge, longEdge(nextTarget))
 }
 
-const debouncedDisplayTarget = atom<ReturnType<typeof computeDisplayTarget>>(
-  null,
-  'lightbox._debouncedDisplayTarget',
-)
+// Each image starts at its own fit size. Debounce only subsequent changes
+// while a decoder is actually subscribed to this target.
+const imageTarget = computed(() => {
+  if (!lightboxSession()) return null
+  const image = lightboxImage()!
+  const name = `lightbox#${image.source.relativePath}.displayTarget`
+  const immediate = computed(
+    () =>
+      computeDisplayTarget(
+        image.media.width(),
+        image.media.height(),
+        lightboxZoom(),
+      ),
+    `${name}._immediate`,
+  )
+  const settled = atom<ReturnType<typeof computeDisplayTarget>>(
+    null,
+    name,
+  ).extend(
+    withConnectHook((target) => {
+      effect(async () => {
+        const next = immediate()
+        if (peek(target) && next) await wrap(sleep(DISPLAY_TARGET_DEBOUNCE_MS))
+        target.set(next)
+      }, `${name}._debounce`)
+      return () => target.set(null)
+    }),
+  )
+  return { immediate, settled }
+}, 'lightbox.imageTarget').extend(withAbort())
 
-export const lightboxDebouncedDisplayTarget = debouncedDisplayTarget
-
-export const resetLightboxDisplayTargetDebouncer = action(() => {
-  debouncedDisplayTarget.set(null)
-}, 'lightbox.resetDisplayTargetDebouncer')
-
-export function createLightboxDisplayTargetDebouncer(
-  readImmediateTarget: () => ReturnType<typeof computeDisplayTarget>,
-  readImageKey: () => unknown = () => undefined,
-) {
-  let previousImageKey: unknown = undefined
-
-  const syncDebouncedDisplayTarget = effect(async () => {
-    const immediate = readImmediateTarget()
-    const imageKey = readImageKey()
-    const imageChanged = imageKey !== previousImageKey
-    previousImageKey = imageKey
-
-    if (imageChanged || peek(debouncedDisplayTarget) === null) {
-      debouncedDisplayTarget.set(immediate)
-    }
-
-    await wrap(sleep(DISPLAY_TARGET_DEBOUNCE_MS))
-
-    debouncedDisplayTarget.set(immediate)
-  }, 'lightbox._syncDebouncedDisplayTarget')
-
-  return () => syncDebouncedDisplayTarget.unsubscribe()
-}
+export const lightboxDisplayTarget = computed(() => {
+  const target = imageTarget()
+  return target ? (target.settled() ?? target.immediate()) : null
+}, 'lightbox.displayTarget')

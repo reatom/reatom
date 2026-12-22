@@ -3,6 +3,7 @@ import {
   computed,
   effect,
   isAbort,
+  reset,
   take,
   throwAbort,
   wrap,
@@ -10,19 +11,20 @@ import {
 
 import { yieldToBrowser } from '../yieldToBrowser'
 import type { GalleryImageModel } from './contracts'
-import { activeGalleryScope } from './galleryScope'
+import { galleryView } from './galleryScope'
 import { lightboxImage } from './lightboxState'
 
 const PREFETCH = 64
 
 export const bindBackgroundPreviewLoader = () => {
-  const failed = new WeakSet<GalleryImageModel>()
   const loader = effect(async () => {
-    const scope = activeGalleryScope()
-    if (!scope) return
+    const view = galleryView()
+    if (!view) return
+    const signal = abortVar.require().signal
+    const failed = new WeakSet<GalleryImageModel>()
     const nearby = computed(() => {
-      const { start, end } = scope.previewRange()
-      const images = scope.filteredImages()
+      const { start, end } = view.previewRange()
+      const images = view.filteredImages()
       const ordered = images.slice(start, end)
       // Warm the next rows in both directions before the far edges.
       for (let distance = 0; distance < PREFETCH; distance++) {
@@ -32,29 +34,29 @@ export const bindBackgroundPreviewLoader = () => {
         if (before) ordered.push(before)
       }
       return ordered
-    }, 'gallery.nearbyImages')
-    const eviction = effect(() => {
+    }, `${view.name}.nearbyImages`)
+    effect(() => {
       const keep = new Set(nearby())
       const current = lightboxImage()
       if (current) keep.add(current)
-      scope.trimCache(keep)
-    }, 'gallery.evictDistantImages')
-    abortVar.subscribe(() => eviction.unsubscribe())
+      view.trimCache(keep)
+    }, `${view.name}.evictDistantImages`)
     const demand = computed(() => {
       let first: GalleryImageModel | null = null
       for (const image of nearby()) {
         const priority = image.previewLoadPriority()
-        if (priority === 'high' && image.thumbnail.pending() > 0) return null
+        if (priority === 'high' && image.media.thumbnail.pending() > 0)
+          return null
         if (
           !first &&
           priority === 'off' &&
           !failed.has(image) &&
-          image.thumbnailLongEdge() === 0
+          image.media.thumbnailLongEdge() === 0
         )
           first = image
       }
       return first
-    }, 'gallery.previewDemand')
+    }, `${view.name}.previewDemand`)
     abortVar.subscribe(demand.subscribe())
     while (true) {
       abortVar.throwIfAborted()
@@ -67,11 +69,12 @@ export const bindBackgroundPreviewLoader = () => {
         ),
       )
 
+      const { thumbnail } = candidate.media
       candidate.previewLoadPriority.set('background')
       try {
         // A disconnected foreground subscriber may leave an aborted cached
         // request. Background admission owns a fresh attempt for that image.
-        await wrap(candidate.thumbnail.retry())
+        await wrap(thumbnail.retry())
       } catch (error) {
         if (!isAbort(error)) {
           failed.add(candidate)
@@ -80,14 +83,16 @@ export const bindBackgroundPreviewLoader = () => {
       } finally {
         if (candidate.previewLoadPriority() === 'background') {
           candidate.previewLoadPriority.set('off')
+          // A promoted request belongs to the foreground. Cancel only work
+          // this branch still owns, leaving a progressive preview intact.
+          if (signal.aborted) {
+            thumbnail.abort()
+            reset(thumbnail)
+          }
         }
       }
     }
   }, 'gallery._backgroundPreviewLoader')
 
   return () => loader.unsubscribe()
-}
-
-export function ensureGalleryImagePreviewHigh(image: GalleryImageModel) {
-  image.previewLoadPriority.set('high')
 }

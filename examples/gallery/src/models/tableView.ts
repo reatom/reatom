@@ -1,7 +1,6 @@
 import { action, atom, computed } from '@reatom/core'
 
-import { currentImages } from './collection'
-import { imageFilterCount } from './filters'
+import { visibleImages } from './collection'
 import { reatomImageAggregate } from './imageAggregate'
 import { tablePreviewWidth } from './view'
 
@@ -10,27 +9,21 @@ export const hiddenExifColumns = atom(
   'imageTable.hiddenExifColumns',
 )
 
-const exifColumnsByGroup = computed(
-  () =>
-    reatomImageAggregate(
-      currentImages(),
-      'imageTable.exifColumns',
-      (group) => {
-        const names = new Set<string>()
-        const filtering = imageFilterCount() > 0
-        for (const image of group) {
-          if (filtering && !image.visible()) continue
-          for (const name of image.exifKeys()) names.add(name)
-        }
-        return names
-      },
-      (left, right) => new Set([...left, ...right]),
-    ),
-  'imageTable.exifColumnsByGroup',
+const exifColumns = reatomImageAggregate(
+  visibleImages,
+  'imageTable.exifColumns',
+  (group) => {
+    const names = new Set<string>()
+    for (const image of group) {
+      for (const name of image.exifKeys()) names.add(name)
+    }
+    return names
+  },
+  (left, right) => new Set([...left, ...right]),
 )
 
 export const exifColumnNames = computed((previous: string[] = []) => {
-  const names = exifColumnsByGroup()()
+  const names = exifColumns()
   if (
     names.size === previous.length &&
     previous.every((name) => names.has(name))

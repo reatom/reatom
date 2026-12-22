@@ -5,7 +5,7 @@ import { mockFolderTree } from '../__fixtures__/mockData'
 import { loadGalleryState } from '../shared/testSetup'
 import { currentImages, resetGallerySession, selectImage } from './collection'
 import { inspectionExifRows } from './inspection'
-import { lightboxImage, lightboxOpen } from './lightboxState'
+import { lightboxImage } from './lightboxState'
 import { imageInfoPanelOpen } from './panels'
 
 test('full metadata is connected only while the details panel is open', () => {
@@ -15,10 +15,9 @@ test('full metadata is connected only while the details panel is open', () => {
     const image = currentImages()[0]!
     selectImage(image)
     const stop = inspectionExifRows.subscribe()
-    const connected = () => isConnected(image.meta.data)
+    const connected = () => isConnected(image.media.meta.data)
     expect(connected()).toBe(false)
-    lightboxImage.set(() => image)
-    lightboxOpen.setTrue()
+    lightboxImage.set(image)
     inspectionExifRows()
     expect(connected()).toBe(false)
     imageInfoPanelOpen.setTrue()

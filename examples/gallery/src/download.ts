@@ -24,7 +24,9 @@ function withJpegExtension(filename: string): string {
 async function prepareDownload(
   image: GalleryImageModel,
 ): Promise<{ blob: Blob; filename: string }> {
-  const [fileBlob, meta] = await wrap(Promise.all([image(), image.meta()]))
+  const [fileBlob, meta] = await wrap(
+    Promise.all([image.media.file(), image.media.meta()]),
+  )
 
   if (meta && isRawImageFormat(meta.format)) {
     const rawExportBlob = await wrap(

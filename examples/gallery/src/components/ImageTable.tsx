@@ -155,7 +155,7 @@ export const ImageTable = ({
               <th css={tableHeaderCellCss}>Modified</th>
               <th css={tableHeaderCellCss}>Format</th>
               <th css={tableHeaderCellCss}>EXIF thumb</th>
-              {reatomListMap(columns, ({ value: columnName }) => (
+              {reatomListMap(columns, (columnName) => (
                 <th css={tableHeaderCellCss} title={columnName}>
                   {columnName}
                 </th>

@@ -1,119 +1,42 @@
+import { createDecodeQueue, type DecodeJob } from './decodeQueue'
+
 export type ThumbnailSlotPriority = 'high' | 'background'
+type Priority = ThumbnailSlotPriority | (() => ThumbnailSlotPriority)
 
 export const maxParallelThumbnails = Math.max(
   2,
   (globalThis.navigator?.hardwareConcurrency ?? 4) * 2,
 )
 
-type ThumbnailSlotLease = {
-  start: () => void
-  release: () => void
-}
-
-type ThumbnailQueueEntry = {
-  priority: () => ThumbnailSlotPriority
-  grant: () => void
-  cancel: (error: Error) => void
-}
-
-const thumbnailQueue = new Set<ThumbnailQueueEntry>()
-// Fixed background reads (including sort metadata) cannot be promoted.
-// Keep them in FIFO order without rescanning the whole folder per grant.
-const foregroundCandidates = new Set<ThumbnailQueueEntry>()
-let activeThumbnailJobs = 0
-
-function createThumbnailAbortError(signal: AbortSignal): Error {
-  if (signal.reason instanceof Error) return signal.reason
-
-  const error = new Error(String(signal.reason ?? 'thumbnail request aborted'))
-  error.name = 'AbortError'
-  return error
-}
-
-function runNextThumbnailJob() {
-  while (activeThumbnailJobs < maxParallelThumbnails && thumbnailQueue.size) {
-    let entry = thumbnailQueue.values().next().value
-    for (const candidate of foregroundCandidates) {
-      if (candidate.priority() === 'high') {
-        entry = candidate
-        break
-      }
+// Only read live priorities at admission. Fixed background metadata requests
+// stay in the FIFO queue without being scanned on each grant.
+const candidates = new Set<DecodeJob<Priority>>()
+const thumbnails = createDecodeQueue<Priority>(
+  'Thumbnail',
+  maxParallelThumbnails,
+  (takeFirst) => {
+    for (const job of candidates) {
+      const { priority } = job
+      if (
+        priority === 'high' ||
+        (typeof priority === 'function' && priority() === 'high')
+      )
+        return job
     }
-    if (!entry || !thumbnailQueue.delete(entry)) continue
-
-    foregroundCandidates.delete(entry)
-    activeThumbnailJobs += 1
-    entry.grant()
-  }
-}
+    return takeFirst()
+  },
+)
 
 export function acquireThumbnailSlot(
   signal: AbortSignal,
-  priority: ThumbnailSlotPriority | (() => ThumbnailSlotPriority) = 'high',
-): Promise<ThumbnailSlotLease> {
-  return new Promise((resolve, reject) => {
-    if (signal.aborted) {
-      reject(createThumbnailAbortError(signal))
-      return
-    }
-
-    let granted = false
-    let started = false
-    let released = false
-
-    const release = () => {
-      if (!granted || released) return
-      released = true
-      signal.removeEventListener('abort', abort)
-      releaseThumbnailSlot()
-    }
-
-    const start = () => {
-      if (!granted || released) return
-      started = true
-    }
-
-    const cancel = (error: Error) => {
-      if (!thumbnailQueue.delete(entry)) return
-      foregroundCandidates.delete(entry)
-      signal.removeEventListener('abort', abort)
-      reject(error)
-    }
-
-    const entry: ThumbnailQueueEntry = {
-      priority: typeof priority === 'function' ? priority : () => priority,
-      grant: () => {
-        granted = true
-        resolve({ start, release })
-      },
-      cancel,
-    }
-
-    const abort = () => {
-      if (granted) {
-        if (!started) release()
-        return
-      }
-
-      entry.cancel(createThumbnailAbortError(signal))
-    }
-
-    signal.addEventListener('abort', abort, { once: true })
-    thumbnailQueue.add(entry)
-    if (priority !== 'background') foregroundCandidates.add(entry)
-    runNextThumbnailJob()
-  })
+  priority: Priority = 'high',
+) {
+  return thumbnails.acquire(
+    signal,
+    priority,
+    0,
+    priority === 'background' ? undefined : candidates,
+  )
 }
 
-function releaseThumbnailSlot() {
-  activeThumbnailJobs = Math.max(0, activeThumbnailJobs - 1)
-  runNextThumbnailJob()
-}
-
-export function shutdownThumbnailQueue(): void {
-  for (const entry of thumbnailQueue) {
-    const error = new Error('Thumbnail queue shut down')
-    error.name = 'AbortError'
-    entry.cancel(error)
-  }
-}
+export const shutdownThumbnailQueue = thumbnails.shutdown

@@ -1,90 +1,88 @@
-# Gallery route scope ownership
+# Gallery model lifetimes
 
-## Constraints and decision
+## Cached scan
 
-The user requires folder URLs to survive reload, unrelated folders to stay lazy,
-and A → B → A to retain the exact image models and completed thumbnails. The
-existing `reatomRoute` loader and `withCache()` own the lifetime; no additional
-route registry, model reference counting, LRU, or core runtime is introduced.
+The gallery route loader caches five entries for up to five minutes. Its
+synchronous prefix reads the location, root generation and recursion setting.
+Cache hits also run that prefix, so file IO and model creation start only after
+the first wrapped await. A new root gets a fresh generation even when its files
+have the same names.
 
-## Audit and rejected directions
+A scan owns one entry per visited directory. Paths are local to that scan.
+The scanner appends files within a directory and reuses its file array when
+only a child changes. The owner appends handles for the new tail and keeps
+the previous sorted projection while the file array stays unchanged.
+Reopening a root starts a new scan, even for an identical path. The sidebar
+can discover subdirectories without creating any image handles.
 
-The previous collection built models by walking the sidebar tree and kept module
-maps for image models, folder models, and foreground thumbnail subscriptions.
-`FolderImageTree` mounted the whole tree and hid rows outside the selection.
-Navigation disposed every model, while the route cache retained only file
-sources. Consequently a cache hit repeated file reads and thumbnail decoding.
+A completed recursive scan can serve descendant routes. A shallow view omits
+the children of its branch. When opening a parent, the scanner reuses complete
+child scans, lists the remaining directories, and drops missing branches.
+Parent scopes delegate file ownership to those children. Active, incoming and
+cached routes keep their owners alive transitively. The cache change hook
+cancels the expiry timer of each removed entry, including length evictions.
+An expired active scan stays alive until navigation leaves it.
 
-1. Keep descriptor caching: rejected because it cannot preserve model identity or
-   completed thumbnail artifacts.
-2. Share models globally by image ID: rejected because parents, descendants,
-   separate roots, and simultaneous Reatom contexts acquire overlapping ownership.
-3. Cache scans in the existing loader. A scope owns its model maps, source atom,
-   sorted tree, and filtered images. Several routes can select
-   different branches of one completed recursive scan. Each image model still
-   has exactly one owner.
+## Active branch
 
-The platform directory handles resolve deep links without traversing unrelated
-subtrees. Reatom atoms provide context-local state, actions provide explicit
-activation, and the existing cache provides five entries with five-minute expiry.
-These existing mechanisms replace the global registries and DOM masking.
+`galleryView` is a computed factory keyed by the active scan and selected
+branch. Each branch starts with its own preview range. The nested collection
+reads the latest scan batch and sorted arrays. The nested filter reads the
+search and filter inputs once per projection. Neither operation resets the
+viewport. A branch switch stops the old background loader and cancels work
+that still belongs to it.
 
-## Runtime and ownership
+The virtual grid and scrubber need indexed access. Each image handle carries
+its last slot in the active array. `visibleImages.position(image)` checks the
+object at that slot before returning it, so a filtered or replaced handle
+cannot select a different image. Only the active projection writes the slot.
 
-The loader reads route parameters, a per-context root-generation Symbol, the
-root handle, and recursion inputs synchronously. It yields through `wrap` before
-creating a scope or accessing the filesystem: cache key discovery executes this
-synchronous prefix speculatively even on hits.
+### Selection
 
-Before the pending route can evict a cache entry, the loader identifies reusable
-scans from the same root generation and retains them until activation or
-cancellation. Known sidebar handles avoid listing ancestors again. A completed recursive scan can
-supply any known descendant. The route stores its branch alongside the scope
-so history navigation restores the correct selection. A shallow view omits
-children from the branch and leaves the original scan intact. Switching branches
-keeps the active scope connected and leaves sidebar counts unchanged.
+File order during discovery assigns each handle to a group of up to 256
+images within one directory. A group owns a `reatomSet` of selected handles.
+Sorting preserves membership. A directory can be reused by its parent scan
+without sharing a selection group with a sibling. The active branch always
+contains complete groups, even when a search hides most members.
 
-When navigating up, completed recursive scans supply the initial branches of
-the parent. The scanner enumerates the parent and any unexplored directories,
-drops missing branches, and skips completed ones. The parent delegates image
-model creation to each retained child scope. Active and cached routes retain
-those owners transitively, so evicting a child's own route cannot dispose its
-images while the parent still needs them. A completed directory listing removes
-missing branches from the parent and invalidates their cached routes.
+`selectImage(image)` toggles membership. A mounted control reads
+`image.selected()`. Select all adds visible handles once per group. Clear
+empties the groups in the current branch, including hidden selections.
+The toolbar sums group sizes. With a partial selection and an active filter,
+it checks the cached selected handles against the visible slots. Commands
+that need the actual photos get them in display order. A count alone can
+skip indexing entirely for an empty or complete selection.
 
-A progressive scan publishes files only into its own scope. The sidebar receives
-separate directory-only snapshots, with counts and discovered branches retained.
-The connected visible collection owns foreground thumbnail subscriptions across
-route changes. A shared image keeps its subscription and priority while it stays
-in the visible range. Deactivation cancels unfinished work for inactive owners
-through each image's nonterminal lifecycle method. Completed file, metadata, and
-thumbnail state remain owned by the scope.
+One foreground subscription covers the viewport, current photo and preload
+neighbor. Its effect reads the underlying projection to avoid subscribing to
+its own connection hook. A shared handle keeps its demand across route changes.
 
-Deactivation releases decoded display images, full-resolution and RAW display
-URLs, and sized canvases. Returning to a retained scope reuses its exact image
-models and completed thumbnail artifacts when the requested representation is
-unchanged; thumbnail size or orientation changes can regenerate the thumbnail.
-Full-resolution lightbox decoding may run again after reactivation.
+## Media and viewer
 
-Active, incoming, and cached routes retain their scan owners. Cache change hooks compare scope identities across old and new maps.
-An inactive removed scope is disposed; an active evicted or expired scope stays
-pinned until navigation leaves it. Failed or aborted partial scans dispose their
-scope and never become completed cache entries. Explicit open, refresh, root
-replacement, and reset clear cache timers and advance the generation. Disposal is
-idempotent. Worker infrastructure is not shut down by another scope or context.
+Favorites, EXIF keys and media are lazy. Sorting by file metadata and
+filtering by size share a scan's lightweight file information reader. The
+area reader parses preview metadata. Both group concurrent requests in
+batches of up to 32. A slow batch publishes ready keys at most once per
+16 ms while waiting. Filters can show partial results. The sort waits for
+all requested keys in the directory before moving rows. Deactivation aborts
+pending work, and completed batches remain available on a return visit.
 
-The preloaded demo/test adapter installs the selected scope synchronously outside
-the speculative loader prefix. It uses the same scope factory and directory-only
-sidebar projection; injecting a whole fixture tree does not create sibling image
-models.
+When an image leaves the working set, the scan can keep its
+thumbnail in a byte-limited cache and release its media queries. Reopening
+the file transfers the preview back to the same handle. Scope deactivation
+cancels unfinished producers while retaining completed file and thumbnail data.
 
-## Verification
+`image.media.viewer()` creates display queries only for viewing, preloading or
+export. Disconnecting or deactivating the viewer aborts the requested queries,
+revokes object URLs and releases decoded images and canvases. The lightbox
+session owns zoom, pan, controls and playback. Navigation keeps that session
+open and replaces the photo-specific display target and copy operation.
+Closing the lightbox ends the session even when the same file reopens before
+the next render.
 
-Verified in gallery Vitest unit tests on 2026-10-31: warm route model/artifact
-identity and no repeated file/metadata/thumbnail work; selected-only preloaded
-model creation; distinct shallow/recursive/All membership; progressive immutable
-batches; canceled scan recovery; simultaneous contexts; length eviction; actual
-five-minute expiry; and active pinning after cache removal. Existing permission,
-picker cancellation, missing path, escaped deep link, and sidebar discovery races
-remain covered. Browser verification checks native directory enumeration, file
-reads, decoder calls, thumbnail blob URLs, history, reload, and ancestor expansion.
+## Regression coverage
+
+The route tests cover shared branches, progressive scans, aborted work,
+separate contexts, expiry and eviction. Preview and image tests check
+priority changes, late results, reconnection, and thumbnail reuse. Lightbox
+stories exercise native image decoding, zoom, navigation and filmstrip focus.

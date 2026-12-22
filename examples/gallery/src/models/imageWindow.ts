@@ -9,7 +9,7 @@ import {
 
 import { yieldToBrowser } from '../yieldToBrowser'
 import { visibleImages } from './collection'
-import { activeGalleryScope } from './galleryScope'
+import { galleryView } from './galleryScope'
 
 // One dense row can already contain 30 cards. Keep incremental scrolling
 // synchronous, but skip transient ranges that would mount several rows at once.
@@ -101,7 +101,7 @@ export function reatomImageWindow(table = false) {
     }, 'imageWindow.render')
     const demand = effect(() => {
       const { offset: start, items } = rows()
-      activeGalleryScope()?.previewRange.set({
+      galleryView()?.previewRange.set({
         start,
         end: start + items.length,
       })

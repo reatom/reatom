@@ -1,4 +1,4 @@
-import { selectedCount, viewMode, visibleIndexMap } from '../model'
+import { selectedCount, viewMode, visibleImages } from '../model'
 import { pack } from '../themeVars'
 
 export const BlueprintFooter = () => (
@@ -27,7 +27,7 @@ export const BlueprintFooter = () => (
     </span>
     <span>
       {() =>
-        `${String(visibleIndexMap().size).padStart(3, '0')} FRAMES / ${String(selectedCount()).padStart(3, '0')} SELECTED`
+        `${String(visibleImages().length).padStart(3, '0')} FRAMES / ${String(selectedCount()).padStart(3, '0')} SELECTED`
       }
     </span>
     <span>

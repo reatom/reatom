@@ -12,8 +12,8 @@ import {
   type FolderRow,
   folderTree,
   folderTreeIsAllSelected,
-  folderTreeSidebarVisible,
   folderTreeRoot,
+  folderTreeSidebarVisible,
   selectFolder,
 } from '../model'
 import { reatomList } from '../shared/reatomList'
@@ -225,8 +225,8 @@ const FolderTreeNode = ({ row, depth }: { row: FolderRow; depth: number }) => {
         const children = reatomList(row.children, `folderTree.${row.path}.rows`)
         return (
           <div>
-            {reatomListMap(children, ({ value }) => (
-              <FolderTreeNode row={value} depth={depth + 1} />
+            {reatomListMap(children, (child) => (
+              <FolderTreeNode row={child} depth={depth + 1} />
             ))}
           </div>
         )

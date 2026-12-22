@@ -33,7 +33,7 @@ test('EXIF updates reuse other groups and respect filtered images', () => {
     const enumerate = vi.fn((target: object) => Reflect.ownKeys(target))
     const stop = exifColumnNames.subscribe()
     try {
-      first.meta.data.set({
+      first.media.meta.data.set({
         ...meta,
         exif: new Proxy<Record<string, string>>(
           { Artist: 'Alice', Make: 'Fuji' },
@@ -43,7 +43,7 @@ test('EXIF updates reuse other groups and respect filtered images', () => {
       await wrap(Promise.resolve())
       expect(exifColumnNames()).toEqual(['Artist', 'Make'])
       enumerate.mockClear()
-      last.meta.data.set({ ...meta, exif: { Make: 'Nikon', Model: 'X' } })
+      last.media.meta.data.set({ ...meta, exif: { Make: 'Nikon', Model: 'X' } })
       await wrap(Promise.resolve())
       expect(exifColumnNames()).toEqual(['Artist', 'Make', 'Model'])
       expect(enumerate).not.toHaveBeenCalled()

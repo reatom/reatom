@@ -10,7 +10,8 @@ Adding another preview cache would duplicate image ownership. The chosen change
 keeps the existing decode policy as the owner: sizedImage returns its selected
 original image when the policy uses one, otherwise its canvas. The lightbox
 consumes that result without independently activating fullImage. Neighbor
-preloading waits for the selected image; hidden JPEG preload URLs use thumbnails.
+preloading waits for the selected image and connects directly to the same
+display query. The filmstrip already renders the thumbnail.
 
 Untransformed JPEG VideoFrames can use native createImageBitmap directly instead
 of copying RGBA pixels through JS. Rotated/mirrored frames retain the existing

@@ -1,5 +1,5 @@
 import { focusableCardAttrs } from '../a11y'
-import type { ImageModel } from '../model'
+import type { GalleryImageModel } from '../model'
 import { listPreviewHeight, listPreviewWidth, openLightbox } from '../model'
 import { FolderImageTree } from './FolderImageTree'
 import { galleryCardMotionCss } from './galleryMotion'
@@ -10,7 +10,7 @@ const ListImage = ({
   image,
   renderThumbnail,
 }: {
-  image: ImageModel
+  image: GalleryImageModel
   renderThumbnail: ThumbnailRenderer
 }) => {
   const openLabel = () => `Open ${image.source.name}`
@@ -18,7 +18,7 @@ const ListImage = ({
   return (
     <div
       {...focusableCardAttrs(openLabel, () => openLightbox(image))}
-      attr:data-selected={image.selected}
+      attr:data-selected={() => image.selected()}
       css:preview-width={() => `${listPreviewWidth()}px`}
       css:preview-height={() => `${listPreviewHeight()}px`}
       on:click={() => openLightbox(image)}
@@ -40,10 +40,9 @@ const ListImage = ({
         background-size: var(--surface-bg-size);
         cursor: pointer;
         @container (max-width: 440px) {
-          grid-template-columns: 26px min(var(--preview-width), 30cqi) minmax(
-              0,
-              1fr
-            ) 34px;
+          grid-template-columns:
+            26px min(var(--preview-width), 30cqi) minmax(0, 1fr)
+            34px;
           gap: 6px;
           padding: 8px 6px;
         }
@@ -111,10 +110,10 @@ const ListImage = ({
           {image.source.relativePath || image.source.path}
         </div>
         <div
-          title={image.display.summaryLabel}
+          title={image.media.display.summaryLabel}
           css="margin-top: 5px; font-size: 12px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"
         >
-          {image.display.summaryLabel}
+          {image.media.display.summaryLabel}
         </div>
       </div>
 

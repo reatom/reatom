@@ -1,14 +1,14 @@
-import type { LinkedListSource, LLNode } from '@reatom/core'
+import type { ViewAtom } from '@reatom/core'
 import { reatomListMap } from '@reatom/core'
 
 import { focusableRowAttrs } from '../a11y'
 import { formatExifDisplayValue } from '../image-engine/exifDisplay'
-import type { ImageModel } from '../model'
+import type { GalleryImageModel } from '../model'
 import {
   openLightbox,
   tablePreviewHeight,
   tablePreviewWidth,
-  visibleIndexMap,
+  visibleImages,
 } from '../model'
 import { ImageFavoriteButton, ImageSelectButton } from './ImageControls'
 import type { ThumbnailRenderer } from './thumbnailRenderer'
@@ -29,17 +29,17 @@ export const ImageTableRow = ({
   renderThumbnail,
   exifColumns,
 }: {
-  image: ImageModel
+  image: GalleryImageModel
   renderThumbnail: ThumbnailRenderer
-  exifColumns: LinkedListSource<LLNode<{ value: string }>>
+  exifColumns: ViewAtom<string>
 }) => {
   const openLabel = `Open ${image.source.name}`
 
   return (
     <tr
       {...focusableRowAttrs(openLabel, () => openLightbox(image))}
-      aria-rowindex={() => (visibleIndexMap().get(image) ?? 0) + 2}
-      attr:data-selected={image.selected}
+      aria-rowindex={() => (visibleImages.position(image) ?? 0) + 2}
+      attr:data-selected={() => image.selected()}
       css:preview-width={() => `${tablePreviewWidth()}px`}
       css:preview-height={() => `${tablePreviewHeight()}px`}
       on:click={() => openLightbox(image)}
@@ -114,18 +114,20 @@ export const ImageTableRow = ({
           </div>
         </div>
       </td>
-      <td css={tableCellCss}>{image.display.sizeLabel}</td>
-      <td css={tableCellCss}>{image.display.dimensionsLabel}</td>
-      <td css={tableCellCss}>{image.display.lastModifiedLabel}</td>
-      <td css={tableCellCss}>{() => image.meta.data()?.format ?? 'unknown'}</td>
+      <td css={tableCellCss}>{image.media.display.sizeLabel}</td>
+      <td css={tableCellCss}>{image.media.display.dimensionsLabel}</td>
+      <td css={tableCellCss}>{image.media.display.lastModifiedLabel}</td>
       <td css={tableCellCss}>
-        {() => (image.meta.data()?.hasExifThumbnail ? 'yes' : 'no')}
+        {() => image.media.meta.data()?.format ?? 'unknown'}
       </td>
-      {reatomListMap(exifColumns, ({ value: columnName }) => (
+      <td css={tableCellCss}>
+        {() => (image.media.meta.data()?.hasExifThumbnail ? 'yes' : 'no')}
+      </td>
+      {reatomListMap(exifColumns, (columnName) => (
         <td css={tableCellCss}>
           <div css="max-height: var(--preview-height); overflow: auto;">
             {() => {
-              const exif = image.meta.data()?.exif
+              const exif = image.media.meta.data()?.exif
               if (!exif) return ''
               const raw = exif[columnName] ?? ''
               return formatExifDisplayValue(columnName, raw, exif)

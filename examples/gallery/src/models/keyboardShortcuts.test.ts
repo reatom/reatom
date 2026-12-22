@@ -10,9 +10,11 @@ vi.hoisted(() => {
   }
 })
 
+import { createMockImage } from '../__fixtures__/mockData'
 import { keyboardActivate } from '../a11y'
+import { reatomGalleryImage } from './image'
 import { handleKeyboardShortcut } from './keyboardShortcuts'
-import { lightboxOpen } from './lightboxState'
+import { lightboxImage, lightboxOpen } from './lightboxState'
 import { themePack } from './preferences'
 import { slideshowPlaying } from './slideshow'
 
@@ -20,9 +22,6 @@ test.beforeEach(() => clearStack())
 
 test('Space after a handled row activation does not start the slideshow', () =>
   context.start(() => {
-    lightboxOpen.setFalse()
-    slideshowPlaying.setFalse()
-
     const row = {}
     const event = {
       key: ' ',
@@ -35,9 +34,9 @@ test('Space after a handled row activation does not start the slideshow', () =>
       stopPropagation: vi.fn(),
     }
 
-    keyboardActivate(() => lightboxOpen.setTrue())['on:keydown'](
-      event as unknown as KeyboardEvent,
-    )
+    keyboardActivate(() =>
+      lightboxImage.set(reatomGalleryImage(createMockImage())),
+    )['on:keydown'](event as unknown as KeyboardEvent)
     handleKeyboardShortcut(event as unknown as KeyboardEvent)
 
     expect(event.stopPropagation).toHaveBeenCalledTimes(1)
@@ -47,8 +46,7 @@ test('Space after a handled row activation does not start the slideshow', () =>
 
 test('document Space shortcut honors defaultPrevented', () =>
   context.start(() => {
-    lightboxOpen.setTrue()
-    slideshowPlaying.setFalse()
+    lightboxImage.set(reatomGalleryImage(createMockImage()))
 
     handleKeyboardShortcut({
       key: ' ',

@@ -95,7 +95,7 @@ function progressiveStory(mode: ViewMode): Story {
               const model = currentImages().find(
                 (image) => image.source.name === 'b.png',
               )!
-              model.thumbnail.data.set({
+              model.media.thumbnail.data.set({
                 url: canvas.toDataURL(),
                 width: 64,
                 height: 48,
@@ -240,8 +240,8 @@ export const TableKeepsExifControlsAndCells: Story = {
     viewMode.setTable()
     const setColumns = async (exif: Record<string, string>) => {
       const model = currentImages()[0]!
-      await wrap(model.meta())
-      model.meta.data.set({
+      await wrap(model.media.meta())
+      model.media.meta.data.set({
         width: 32,
         height: 24,
         format: 'png',

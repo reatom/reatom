@@ -1,8 +1,9 @@
 import { context, urlAtom } from '@reatom/core'
 import { expect } from 'vitest'
 
-import { resetGallerySession, visibleImages } from '../models/collection'
+import { visibleImages } from '../models/collection'
 import { searchQuery, toggleFilterType } from '../models/filters'
+import { resetGallerySession } from '../models/folderRoute'
 import { narrowSearch } from './narrowSearch'
 import { loadWebImages } from './webImages'
 

@@ -1,4 +1,4 @@
-import { atom, clearStack, context, peek, wrap } from '@reatom/core'
+import { atom, clearStack, context, peek, sleep, wrap } from '@reatom/core'
 import { expect, test, vi } from 'vitest'
 
 import type { ThumbnailResult } from './image-engine'
@@ -41,7 +41,7 @@ test('fullImage treats browser decode failures as unavailable image data', async
   await context.start(async () => {
     const image = reatomImage(makeJpegBlob(), 'broken-image')
 
-    await expect(image.fullImage()).resolves.toBeNull()
+    await expect(image.viewer()!.fullImage()).resolves.toBeNull()
   })
 })
 
@@ -87,7 +87,10 @@ test('full image decodes are serialized to avoid decoder cache pressure', async 
     // The lightbox decodes the opened image and the preloaded neighbor at
     // the same time.
     const [openedImage, preloadedImage] = await wrap(
-      Promise.all([opened.fullImage(), preloaded.fullImage()]),
+      Promise.all([
+        opened.viewer()!.fullImage(),
+        preloaded.viewer()!.fullImage(),
+      ]),
     )
 
     expect(maxInFlightDecodes).toBe(1)
@@ -123,7 +126,7 @@ test('fullImage keeps a loaded image when full-size decode fails under cache pre
   await context.start(async () => {
     const image = reatomImage(makeJpegBlob(), 'pressured-image')
 
-    await expect(image.fullImage()).resolves.not.toBeNull()
+    await expect(image.viewer()!.fullImage()).resolves.not.toBeNull()
   })
 })
 
@@ -319,9 +322,9 @@ test('sizedImage uses native decoding when image metadata is unavailable', async
       readSizedImageActive: () => true,
     })
 
-    const original = await wrap(image.sizedImage())
+    const original = await wrap(image.viewer()!.sizedImage())
     expect(original).toBeInstanceOf(NativeImage)
-    expect(original).toBe(image.fullImage.data())
+    expect(original).toBe(image.viewer()!.fullImage.data())
     image.dispose()
   })
 })
@@ -395,24 +398,27 @@ test('sizedImage upgrades monotonically and clears on deactivation', async () =>
       readBitmapDecodePriority: () => 'current',
     })
 
-    const firstCanvas = await wrap(image.sizedImage())
+    const viewer = image.viewer()!
+    const firstCanvas = await wrap(viewer.sizedImage())
     expect(firstCanvas).toBeTruthy()
     if (!firstCanvas) throw new Error('Expected the first sized canvas')
 
-    const firstLongEdge = peek(image.sizedImageLongEdge)
+    const firstLongEdge = peek(viewer.sizedImageLongEdge)
     expect(firstLongEdge).toBeGreaterThan(0)
 
     const decodeCount = createImageBitmapMock.mock.calls.length
     target.set({ width: 800, height: 600, zoom: 1 })
-    const reusedCanvas = await wrap(image.sizedImage())
+    const reusedCanvas = await wrap(viewer.sizedImage())
     expect(reusedCanvas).toBe(firstCanvas)
     expect(firstCanvas.width).toBeGreaterThan(0)
     expect(createImageBitmapMock).toHaveBeenCalledTimes(decodeCount)
 
     target.set({ width: 2400, height: 1600, zoom: 2 })
-    const upgradedCanvas = await wrap(image.sizedImage())
+    const upgradedCanvas = await wrap(viewer.sizedImage())
     expect(upgradedCanvas).toBeTruthy()
-    expect(peek(image.sizedImageLongEdge)).toBeGreaterThanOrEqual(firstLongEdge)
+    expect(peek(viewer.sizedImageLongEdge)).toBeGreaterThanOrEqual(
+      firstLongEdge,
+    )
 
     let finishOriginal!: () => void
     let originalStarted!: () => void
@@ -434,28 +440,29 @@ test('sizedImage upgrades monotonically and clears on deactivation', async () =>
       },
     )
     target.set({ width: 6000, height: 4000, zoom: 5 })
-    const originalRequest = image.sizedImage()
+    const originalRequest = viewer.sizedImage()
     await wrap(started)
-    expect(peek(image.sizedImageArtifact)).toBe(upgradedCanvas)
+    expect(peek(viewer.sizedImageArtifact)).toBe(upgradedCanvas)
     expect(upgradedCanvas!.width).toBeGreaterThan(0)
     finishOriginal()
-    expect(await wrap(originalRequest)).toBe(image.fullImage.data())
-    expect(peek(image.sizedImageArtifact)).toBeNull()
-    expect(image.fullImage.data()).toBeTruthy()
+    expect(await wrap(originalRequest)).toBe(viewer.fullImage.data())
+    expect(peek(viewer.sizedImageArtifact)).toBeNull()
+    expect(viewer.fullImage.data()).toBeTruthy()
 
     active.set(false)
-    expect(await wrap(image.sizedImage())).toBeNull()
+    expect(await wrap(viewer.sizedImage())).toBeNull()
     // clearSizedImage zeroes the previous canvas in place; lightbox must not
     // paint that wiped node from stale `.data()` (use artifact / size checks).
     expect(firstCanvas.width).toBe(0)
 
     active.set(true)
     target.set({ width: 1200, height: 800, zoom: 1 })
-    const returningCanvas = await wrap(image.sizedImage())
+    const returningCanvas = await wrap(viewer.sizedImage())
     expect(returningCanvas!.width).toBeGreaterThan(0)
     image.deactivate()
+    expect(image.viewer()).toBeNull()
     expect(returningCanvas!.width).toBe(0)
-    expect(peek(image.sizedImageArtifact)).toBeNull()
+    expect(peek(viewer.sizedImageArtifact)).toBeNull()
     image.dispose()
   })
 })
@@ -484,10 +491,13 @@ test('aborted full image keeps its decode slot until the browser settles', async
   await context.start(async () => {
     const first = reatomImage(makeJpegBlob(), 'cancelled-decode')
     const second = reatomImage(makeJpegBlob(), 'next-decode')
-    const cancelled = first.fullImage().catch(() => null)
+    const cancelled = first
+      .viewer()!
+      .fullImage()
+      .catch(() => null)
     await wrap(started)
-    first.fullImage.abort('navigation')
-    const next = second.fullImage()
+    first.viewer()!.fullImage.abort('navigation')
+    const next = second.viewer()!.fullImage()
     await wrap(new Promise((resolve) => setTimeout(resolve, 10)))
     const callsBeforeSettlement = calls
     finishFirst()
@@ -514,19 +524,42 @@ test('dispose revokes object URLs that were never replaced', async () => {
     await context.start(async () => {
       const image = reatomImage(makeJpegBlob(), 'leaky-urls')
 
-      const url = await wrap(image.fullImageUrl())
+      const viewer = image.viewer()!
+      const url = await wrap(viewer.fullImageUrl())
       expect(url).toBe('blob:full-image')
       expect(revokeObjectURL).not.toHaveBeenCalled()
 
       image.dispose()
+      expect(image.viewer()).toBeNull()
 
       expect(revokeObjectURL).toHaveBeenCalledWith('blob:full-image')
-      expect(image.fullImageUrl.data()).toBeUndefined()
+      expect(viewer.fullImageUrl.data()).toBeUndefined()
     })
   } finally {
     vi.restoreAllMocks()
   }
 })
+
+test('disconnecting the viewer revokes its display URL and a later connection gets a fresh viewer', () =>
+  context.start(async () => {
+    const revokeObjectURL = vi.fn()
+    vi.stubGlobal('URL', {
+      createObjectURL: () => 'blob:shown',
+      revokeObjectURL,
+    })
+    const image = reatomImage(makeJpegBlob(), 'viewer-reconnect')
+    const stop = image.viewer.subscribe()
+    const viewer = image.viewer()!
+    expect(await wrap(viewer.fullImageUrl())).toBe('blob:shown')
+    expect(image.viewer()).toBe(viewer)
+    stop()
+    await wrap(sleep())
+    expect(revokeObjectURL).toHaveBeenCalledExactlyOnceWith('blob:shown')
+    expect(image.viewer()).not.toBe(viewer)
+    expect(await wrap(image.viewer()!.fullImageUrl())).toBe('blob:shown')
+    image.dispose()
+    expect(revokeObjectURL).toHaveBeenCalledTimes(2)
+  }))
 
 test('sizedImage decodes again when the EXIF orientation preference changes', async () => {
   class FakeCanvas {
@@ -584,12 +617,12 @@ test('sizedImage decodes again when the EXIF orientation preference changes', as
         readIgnoreExifOrientation: () => ignoreOrientation(),
       })
 
-      const orientedCanvas = await wrap(image.sizedImage())
+      const orientedCanvas = await wrap(image.viewer()!.sizedImage())
       expect(orientedCanvas).toBeTruthy()
       const decodesBeforeToggle = createImageBitmapMock.mock.calls.length
 
       ignoreOrientation.set(true)
-      const ignoringCanvas = await wrap(image.sizedImage())
+      const ignoringCanvas = await wrap(image.viewer()!.sizedImage())
 
       expect(ignoringCanvas).toBeTruthy()
       expect(ignoringCanvas).not.toBe(orientedCanvas)
@@ -786,9 +819,11 @@ test('dispose aborts sized-image production and clears a canvas returned late', 
         readDisplayTarget: () => ({ width: 1200, height: 800, zoom: 1 }),
         readSizedImageActive: () => true,
       })
-      const result = image.sizedImage().catch(() => null)
+      const viewer = image.viewer()!
+      const result = viewer.sizedImage().catch(() => null)
       await wrap(loading)
       image.dispose()
+      expect(image.viewer()).toBeNull()
       expect(decodeSignal.aborted).toBe(true)
       const canvas = { width: 1200, height: 800 } as HTMLCanvasElement
       finish(canvas)
@@ -796,8 +831,8 @@ test('dispose aborts sized-image production and clears a canvas returned late', 
       await wrap(new Promise((resolve) => setTimeout(resolve, 0)))
       expect(canvas.width).toBe(0)
       expect(canvas.height).toBe(0)
-      expect(image.sizedImage.data()).toBeUndefined()
-      expect(image.sizedImageArtifact()).toBeNull()
+      expect(viewer.sizedImage.data()).toBeUndefined()
+      expect(viewer.sizedImageArtifact()).toBeNull()
     })
   } finally {
     vi.restoreAllMocks()
@@ -881,10 +916,12 @@ test('deactivate retains the exact thumbnail and metadata while releasing displa
         'warm-route',
       )
       expect(await wrap(image.thumbnail())).toBe(artifact)
-      expect(await wrap(image.fullImageUrl())).toBe('blob:display')
-      const display = await wrap(image.fullImage())
+      expect(await wrap(image.viewer()!.fullImageUrl())).toBe('blob:display')
+      const viewer = image.viewer()!
+      const display = await wrap(viewer.fullImage())
       expect(display?.src).toBe('blob:display')
       image.deactivate()
+      expect(image.viewer()).toBeNull()
       expect(display?.src).toBe('')
       expect(revokeObjectURL).toHaveBeenCalledExactlyOnceWith('blob:display')
       expect(revoke).not.toHaveBeenCalled()
@@ -894,7 +931,8 @@ test('deactivate retains the exact thumbnail and metadata while releasing displa
       expect(getFile).toHaveBeenCalledTimes(1)
       expect(parseMeta).toHaveBeenCalledTimes(1)
       expect(decode).toHaveBeenCalledTimes(1)
-      expect(await wrap(image.fullImageUrl())).toBe('blob:display')
+      expect(image.viewer()).not.toBe(viewer)
+      expect(await wrap(image.viewer()!.fullImageUrl())).toBe('blob:display')
       image.dispose()
       expect(revoke).toHaveBeenCalledExactlyOnceWith(artifact)
       image.dispose()
@@ -1047,16 +1085,19 @@ test('deactivation immediately clears a pending native image source before decod
   try {
     await context.start(async () => {
       const image = reatomImage(makeJpegBlob(), 'pending-native-source')
-      const pending = image.fullImage().catch(() => null)
+      const viewer = image.viewer()!
+      const pending = viewer.fullImage().catch(() => null)
       await wrap(loading)
       expect(candidates[0]!.src).not.toBe('')
       image.deactivate()
+      expect(image.viewer()).toBeNull()
       expect(candidates[0]!.src).toBe('')
       finish()
       await wrap(pending)
       await wrap(new Promise((resolve) => setTimeout(resolve, 0)))
-      expect(image.fullImage.data()).toBeUndefined()
+      expect(viewer.fullImage.data()).toBeUndefined()
       image.dispose()
+      expect(image.viewer()).toBeNull()
     })
   } finally {
     vi.restoreAllMocks()

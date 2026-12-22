@@ -1,17 +1,22 @@
 import {
   atom,
+  computed,
   effect,
   onEvent,
-  reatomBoolean,
   reatomMediaQuery,
-  sleep,
+  reatomTimer,
+  withConnectHook,
   withLocalStorage,
   wrap,
 } from '@reatom/core'
 
 import { navigateLightbox } from './lightboxNavigation'
+import { lightboxSession } from './lightboxSession'
 
-export const slideshowPlaying = reatomBoolean(false, 'slideshowPlaying')
+export const slideshowPlaying = computed(
+  () => lightboxSession()?.playing() ?? false,
+  'slideshow.playing',
+)
 export const slideshowInterval = atom(3000, 'slideshowInterval').extend(
   withLocalStorage('gallery.slideshowInterval'),
 )
@@ -19,51 +24,25 @@ export const slideshowInterval = atom(3000, 'slideshowInterval').extend(
 const prefersReducedMotion = reatomMediaQuery(
   '(prefers-reduced-motion: reduce)',
 )
+const slide = reatomTimer({ interval: 50, name: 'slideshow._slide' })
 
-export const slideshowProgressPercent = atom(0, 'slideshow._progressPercent')
-
-export const bindSlideshowAutoAdvance = () => {
-  const autoAdvance = effect(async () => {
-    if (prefersReducedMotion() && slideshowPlaying()) {
-      slideshowPlaying.setFalse()
-      slideshowProgressPercent.set(0)
-      return
-    }
-
-    while (slideshowPlaying()) {
-      const intervalMs = slideshowInterval()
-      const startedAt = Date.now()
-
-      slideshowProgressPercent.set(0)
-
-      while (Date.now() - startedAt < intervalMs) {
-        await wrap(sleep(50))
-
-        const elapsed = Date.now() - startedAt
-        slideshowProgressPercent.set(
-          Math.min((elapsed / intervalMs) * 100, 100),
-        )
-      }
-
-      if (!navigateLightbox(1)) {
-        slideshowPlaying.setFalse()
-      }
-    }
-
-    slideshowProgressPercent.set(0)
-  }, 'slideshow._autoAdvance')
-
-  return () => autoAdvance.unsubscribe()
-}
-
-export const bindSlideshowPauseOnPageHidden = () => {
-  const pauseOnHidden = effect(() => {
+export const slideshowProgressPercent = computed(
+  () => slide.progress() * 100,
+  'slideshow._progressPercent',
+).extend(
+  withConnectHook(() => {
     onEvent(document, 'visibilitychange', () => {
-      if (document.hidden) {
-        slideshowPlaying.setFalse()
-      }
+      if (document.hidden) lightboxSession()?.playing.setFalse()
     })
-  }, 'slideshow.pauseOnPageHidden')
-
-  return () => pauseOnHidden.unsubscribe()
-}
+    effect(async () => {
+      if (!slideshowPlaying()) return
+      if (!prefersReducedMotion()) {
+        const interval = slideshowInterval()
+        do {
+          await wrap(slide.start(interval))
+        } while (navigateLightbox(1))
+      }
+      lightboxSession()?.playing.setFalse()
+    }, 'slideshow._autoAdvance')
+  }),
+)

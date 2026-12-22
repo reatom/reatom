@@ -6,12 +6,12 @@ import {
   onEvent,
   peek,
   sleep,
-  wrap,
   withAbort,
+  wrap,
 } from '@reatom/core'
 
 import { quantizeThumbnailBucket } from '../image-engine/decodePolicy'
-import type { ImageModel } from './contracts'
+import type { GalleryImageModel } from './contracts'
 import { imageGrid } from './gridLayout'
 import { lightboxOpen } from './lightboxState'
 import { viewMode } from './view'
@@ -93,12 +93,7 @@ export const resolveLoupePlacement = (
 }
 
 export const loupeOpen = atom(false, 'loupe.open')
-// The image model is a callable atom, so it must be wrapped: `.set(fn)`
-// interprets functions as state updaters.
-export const loupeImage = atom<{ image: ImageModel } | null>(
-  null,
-  'loupe.image',
-)
+export const loupeImage = atom<GalleryImageModel | null>(null, 'loupe.image')
 export const loupePosition = atom<LoupePosition | null>(null, 'loupe.position')
 
 export const loupeDensityEnabled = computed(() => {
@@ -109,11 +104,6 @@ export const loupeDensityEnabled = computed(() => {
 export const loupeVisible = computed(
   () => loupeOpen() && loupeDensityEnabled() && !lightboxOpen(),
   'loupe.visible',
-)
-
-export const loupeImageId = computed(
-  () => loupeImage()?.image.id ?? null,
-  'loupe.imageId',
 )
 
 export const loupeThumbnailTarget = computed(
@@ -127,10 +117,10 @@ const readViewport = (): LoupeViewport => {
   return { width: window.innerWidth, height: window.innerHeight }
 }
 
-const openLoupe = (image: ImageModel, element: HTMLElement) => {
+const openLoupe = (image: GalleryImageModel, element: HTMLElement) => {
   const imageBox = resolveLoupeImageBox(
-    peek(image.width),
-    peek(image.height),
+    peek(image.media.width),
+    peek(image.media.height),
     LOUPE_IMAGE_BOX,
   )
   const loupeSize = {
@@ -146,7 +136,7 @@ const openLoupe = (image: ImageModel, element: HTMLElement) => {
     ),
     imageBox,
   })
-  loupeImage.set({ image })
+  loupeImage.set(image)
   loupeOpen.set(true)
 }
 
@@ -154,7 +144,7 @@ const openLoupe = (image: ImageModel, element: HTMLElement) => {
 const changeLoupe = action(
   async (
     next:
-      | { image: ImageModel; element: HTMLElement; immediate?: boolean }
+      | { image: GalleryImageModel; element: HTMLElement; immediate?: boolean }
       | { immediate?: boolean },
   ) => {
     if ('image' in next) {
@@ -180,7 +170,7 @@ const changeLoupe = action(
 
 export const showLoupe = action(
   (
-    image: ImageModel,
+    image: GalleryImageModel,
     element: HTMLElement,
     options: { immediate?: boolean } = {},
   ) => changeLoupe({ image, element, ...options }),

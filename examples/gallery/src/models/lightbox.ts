@@ -1,8 +1,10 @@
 import {
+  abortVar,
   action,
   atom,
   computed,
-  peek,
+  effect,
+  sleep,
   withAbort,
   withAsync,
   wrap,
@@ -11,51 +13,31 @@ import {
 import { isNativeActivationTarget } from '../a11y'
 import { copyImageAsJpegToClipboard } from '../copyImage'
 import { downloadPreparedGalleryImage } from '../download'
-import { visibleImages, visibleIndexMap } from './collection'
+import { visibleImages } from './collection'
 import type { GalleryImageModel } from './contracts'
+import { navigateLightbox } from './lightboxNavigation'
 import {
-  navigateLightbox,
-  primeLightboxPreload,
-  resetLightboxPan,
-} from './lightboxNavigation'
-import {
-  lightboxIsPanning,
+  lightboxSession,
   lightboxShowControlsFromPointer,
-} from './lightboxSession'
-import {
-  lightboxImage,
-  lightboxNavigationDirection,
-  lightboxOpen,
   lightboxZoom,
-} from './lightboxState'
+} from './lightboxSession'
+import { lightboxImage, lightboxNavigationDirection } from './lightboxState'
 import { imageInfoPanelOpen } from './panels'
-import { ensureGalleryImagePreviewHigh } from './previewLoad'
-import { slideshowPlaying } from './slideshow'
 
 export {
-  bindLightboxDisplayTargetDebouncer,
-  lightboxDisplayTarget,
-  lightboxFitDisplayTarget,
-  lightboxSizedImageWindow,
-  resetLightboxDisplayTargetDebouncer,
-} from './lightboxDisplay'
-export {
-  lightboxPreloadImageElement,
-  lightboxPreloadImageUrl,
+  bindLightboxPreload,
   lightboxScrubberMax,
   lightboxScrubberValue,
   navigateLightbox,
   openLightboxAtVisibleIndex,
-  resetLightboxPan,
+  selectLightboxImage,
 } from './lightboxNavigation'
+export { lightboxZoom } from './lightboxSession'
 export {
   keepLightboxView,
   lightboxImage,
   lightboxNavigationDirection,
   lightboxOpen,
-  lightboxPanX,
-  lightboxPanY,
-  lightboxZoom,
   showLightboxScrubber,
   wrapFolderNavigation,
 } from './lightboxState'
@@ -64,20 +46,21 @@ const zoomEpsilon = 1e-9
 
 const applyLightboxZoom = (nextZoom: number) => {
   const zoom = Math.abs(nextZoom - 1) < zoomEpsilon ? 1 : nextZoom
-  lightboxZoom.set(zoom)
-  if (zoom <= 1) {
-    lightboxIsPanning.set(false)
-    resetLightboxPan()
-  }
+  const session = lightboxSession()
+  if (!session) return
+  if (zoom <= 1) session.panStart.set(null)
+  session.view.set((view) =>
+    zoom <= 1 ? { zoom, x: 0, y: 0 } : { ...view, zoom },
+  )
 }
 
 export const lightboxZoomIn = action(
-  () => applyLightboxZoom(Math.min(peek(lightboxZoom) * 1.5, 10)),
+  () => applyLightboxZoom(Math.min(lightboxZoom() * 1.5, 10)),
   'lightbox.zoomIn',
 )
 
 export const lightboxZoomOut = action(
-  () => applyLightboxZoom(Math.max(peek(lightboxZoom) / 1.5, 0.1)),
+  () => applyLightboxZoom(Math.max(lightboxZoom() / 1.5, 0.1)),
   'lightbox.zoomOut',
 )
 
@@ -88,9 +71,10 @@ export const lightboxZoomReset = action(() => {
 export const lightboxCounter = computed(() => {
   const image = lightboxImage()
   if (!image) return ''
-  const map = visibleIndexMap()
-  const position = map.get(image) ?? -1
-  return position >= 0 ? `${position + 1} / ${map.size}` : ''
+  const position = visibleImages.position(image)
+  return position === undefined
+    ? ''
+    : `${position + 1} / ${visibleImages().length}`
 }, 'lightboxCounter')
 
 export const thumbnailWindow = computed(() => {
@@ -98,7 +82,7 @@ export const thumbnailWindow = computed(() => {
   if (!current) return []
 
   const images = visibleImages()
-  const currentIndex = visibleIndexMap().get(current)
+  const currentIndex = visibleImages.position(current)
   if (currentIndex === undefined) return []
 
   return images.slice(
@@ -108,27 +92,16 @@ export const thumbnailWindow = computed(() => {
 }, 'thumbnailWindow')
 
 export const openLightbox = action((model: GalleryImageModel) => {
-  ensureGalleryImagePreviewHigh(model)
-  lightboxImage.set(() => model)
+  lightboxImage.set(model)
   lightboxNavigationDirection.set(1)
-  lightboxZoom.set(1)
-  resetLightboxPan()
-  lightboxOpen.setTrue()
-  primeLightboxPreload()
 }, 'openLightbox')
 
 export const closeLightbox = action(() => {
-  lightboxOpen.setFalse()
-  lightboxZoom.set(1)
-  resetLightboxPan()
-  slideshowPlaying.setFalse()
+  lightboxImage.set(null)
+  // End the session even when the same image reopens before the next render.
+  lightboxSession()
   imageInfoPanelOpen.setFalse()
 }, 'closeLightbox')
-
-export const resetLightboxOnFolderChange = action(() => {
-  closeLightbox()
-  lightboxImage.set(null)
-}, 'lightbox.resetOnFolderChange')
 
 export const downloadLightboxImage = action(async () => {
   const image = lightboxImage()
@@ -151,38 +124,40 @@ const copySizes = {
 export const lightboxCopySizes = computed(() => {
   const image = lightboxImage()
   if (!image) return copySizes.none
-  const sum = image.width() + image.height()
+  const sum = image.media.width() + image.media.height()
   if (sum > 8000) return copySizes.both
   if (sum > 5000) return copySizes.fullHD
   return copySizes.none
 }, 'lightbox.copySizes')
 
-const copyImageTarget = atom<GalleryImageModel | null>(
-  null,
-  'lightbox.copyTarget',
-)
+export const lightboxCopy = computed(() => {
+  if (!lightboxSession()) return null
+  const image = lightboxImage()!
+  const name = `lightbox#${image.source.relativePath}.copy`
+  const expanded = atom(false, `${name}.expanded`)
+  const copy = action(async (maxLongEdge?: number) => {
+    try {
+      await wrap(copyImageAsJpegToClipboard(image, maxLongEdge))
+    } finally {
+      if (!abortVar.require().signal.aborted) lightboxShowControlsFromPointer()
+    }
+  }, name).extend(withAsync({ status: true }), withAbort('first-in-win'))
 
-export const copyLightboxImageAsJpeg = action(async (maxLongEdge?: number) => {
-  const image = lightboxImage()
-  if (!image) return
-  copyImageTarget.set(() => image)
+  abortVar.subscribe(() => copy.abort())
+  effect(async () => {
+    if (!copy.status().isFulfilled) return
+    await wrap(sleep(3000))
+    copy.status.reset()
+  }, `${name}.resetSuccess`)
 
-  try {
-    await wrap(copyImageAsJpegToClipboard(image, maxLongEdge))
-  } finally {
-    lightboxShowControlsFromPointer()
-  }
-}, 'lightbox.copyImageAsJpeg').extend(
-  withAsync({ status: true }),
-  withAbort('first-in-win'),
-)
+  return { copy, expanded }
+}, 'lightbox.copy').extend(withAbort())
 
 export const lightboxCopyState = computed(() => {
-  if (copyImageTarget() !== lightboxImage()) return 'idle'
-  const status = copyLightboxImageAsJpeg.status()
-  if (status.isPending) return 'pending'
-  if (status.isRejected) return 'error'
-  if (status.isFulfilled) return 'success'
+  const status = lightboxCopy()?.copy.status()
+  if (status?.isPending) return 'pending'
+  if (status?.isRejected) return 'error'
+  if (status?.isFulfilled) return 'success'
   return 'idle'
 }, 'lightbox.copyState')
 
@@ -232,7 +207,7 @@ export const handleLightboxKeyDown = action((event: KeyboardEvent) => {
       if (isNativeActivationTarget(event.target)) return
       event.preventDefault()
       event.stopPropagation()
-      slideshowPlaying.toggle()
+      lightboxSession()?.playing.toggle()
       break
     case 'f':
     case 'F':

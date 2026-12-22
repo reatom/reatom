@@ -1,13 +1,13 @@
 import { reatomListMap } from '@reatom/core'
 import type { JSX } from '@reatom/jsx'
 
-import { type ImageModel, visibleIndexMap } from '../model'
+import { type GalleryImageModel, visibleImages } from '../model'
 import { reatomImageWindow } from '../models/imageWindow'
 
 export const FolderImageTree = ({
   renderImage,
 }: {
-  renderImage: (image: ImageModel) => JSX.Element
+  renderImage: (image: GalleryImageModel) => JSX.Element
 }) => {
   const window = reatomImageWindow()
   const inset = () => `${window.stickyInset()}px`
@@ -34,7 +34,7 @@ export const FolderImageTree = ({
         }}
       >
         {reatomListMap(window.rows, (image) => {
-          const index = () => visibleIndexMap().get(image) ?? 0
+          const index = () => visibleImages.position(image) ?? 0
           return (
             <div
               data-image-slot="visible"

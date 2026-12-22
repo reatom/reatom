@@ -1,20 +1,22 @@
-import type { Computed } from '@reatom/core'
-import { action, atom, computed } from '@reatom/core'
-import type { FolderNode } from '../types'
+import { action, atom, type Computed, computed, peek } from '@reatom/core'
+
+import type { FolderNode, ImageFile } from '../types'
 import type { GalleryImageModel } from './contracts'
-import { imageFilterCount, sortField, sortOrder } from './filters'
-import { isGalleryImageModel, reatomGalleryImage } from './image'
+import {
+  filterSizeMax,
+  filterSizeMin,
+  filterTypes,
+  searchQuery,
+  sortField,
+  sortOrder,
+} from './filters'
+import { reatomGalleryImage } from './image'
 import { reatomImageAggregate } from './imageAggregate'
+import { reatomImageMetadata } from './imageMetadata'
 import { thumbnailCacheMB } from './preferences'
 import { createThumbnailCache } from './thumbnailCache'
 import { maxParallelThumbnails } from './thumbnailConcurrency'
 
-export type GalleryFolderModel = {
-  source: FolderNode
-  images: GalleryImageModel[]
-  children: GalleryFolderModel[]
-  sortedImages: Computed<GalleryImageModel[]>
-}
 export const galleryRootGeneration = atom(
   () => Symbol('gallery root'),
   'gallery.rootGeneration',
@@ -23,26 +25,23 @@ export const activeGalleryScope = atom<GalleryFolderScope | null>(
   null,
   'gallery.activeScope',
 )
+
 function reatomSortedImages(images: GalleryImageModel[], name: string) {
-  // Start all reads, but only invalidate the sort once every group settles.
-  // Keep the previous order while metadata arrives instead of moving rows
-  // (and their preview demand) on each individual file read.
-  const ready = computed(() => {
-    const dimensions = sortField() === 'dimensions'
-    return reatomImageAggregate(
-      images,
-      `${name}.ready`,
-      (group) => {
-        let settled = true
-        for (const image of group) {
-          const value = dimensions ? image.readArea() : image.readFileInfo()
-          if (value === undefined) settled = false
-        }
-        return settled
-      },
-      (a, b) => a && b,
-    )
-  }, `${name}.groups`)
+  // Start all reads, but move rows only after the last batch settles.
+  const ready = reatomImageAggregate(
+    () => images,
+    `${name}.ready`,
+    (group) => {
+      const byArea = sortField() === 'dimensions'
+      let settled = true
+      for (const image of group) {
+        const value = byArea ? image.readArea() : image.readFileInfo()
+        if (value === undefined) settled = false
+      }
+      return settled
+    },
+    (left, right) => left && right,
+  )
 
   return computed((previous = images) => {
     const field = sortField()
@@ -52,7 +51,7 @@ function reatomSortedImages(images: GalleryImageModel[], name: string) {
         (a, b) => direction * a.source.name.localeCompare(b.source.name),
       )
     }
-    if (!ready()()) return previous
+    if (!ready()) return previous
     const keyed = images.map((image) => {
       if (field === 'dimensions') return { image, key: image.readArea() ?? 0 }
       const info = image.readFileInfo()
@@ -88,7 +87,15 @@ export function reatomGalleryFolderScope(
   const source = atom<FolderNode | null>(null, `galleryScope.${key}.source`)
   const complete = atom(false, `galleryScope.${key}.complete`)
   const branch = atom<FolderNode | null>(null, `galleryScope.${key}.branch`)
-  const models = new Map<string, GalleryImageModel>()
+  const folders = new Map<
+    string,
+    {
+      files: ImageFile[]
+      images: GalleryImageModel[]
+      sorted: Computed<GalleryImageModel[]>
+    }
+  >()
+  const metadata = reatomImageMetadata(`galleryScope.${key}`)
   const previews = createThumbnailCache()
   const stopCacheLimit = thumbnailCacheMB.subscribe((mb) =>
     previews.setBudget(mb * 1024 ** 2),
@@ -102,84 +109,57 @@ export function reatomGalleryFolderScope(
       }
     }
   }, `galleryScope.${key}.trimCache`)
-  const folders = new Map<string, GalleryFolderModel>()
-  let enabled = true
+  const owner = {
+    metadata,
+    cache: previews,
+    onLoad: (image: GalleryImageModel) => resident.add(image),
+  }
   let disposed = false
-  function createFolder(folder: FolderNode): GalleryFolderModel {
-    // A cached child keeps ownership of its media and sorted image models.
+
+  function sortedImages(folder: FolderNode): Computed<GalleryImageModel[]> {
+    // A completed child scan keeps ownership when its parent is opened.
     for (const [path, child] of children) {
       if (folder.path === path || folder.path.startsWith(path + '/'))
-        return child.createFolder(folder)
+        return child.sortedImages(folder)
     }
     const previous = folders.get(folder.path)
-    if (previous?.source === folder) return previous
-    const images = folder.images.map((file) => {
-      let model = models.get(file.id)
-      if (!model) {
-        model = isGalleryImageModel(file)
-          ? file
-          : reatomGalleryImage(file, (image) => resident.add(image), previews)
-        models.set(file.id, model)
-      }
-      return model
-    })
-    const model = {
-      source: folder,
+    if (previous?.files === folder.images) return previous.sorted
+
+    // Within this scan files only append. Never mutate a published array.
+    const images = previous?.images.slice() ?? []
+    for (let i = images.length; i < folder.images.length; i++) {
+      // Each selection group stays within one directory across scan batches.
+      const group = i % 256 ? images[i - 1]!.selection : undefined
+      images.push(reatomGalleryImage(folder.images[i]!, owner, group))
+    }
+    const sorted = reatomSortedImages(
       images,
-      children: recursive ? folder.children.map(createFolder) : [],
-      sortedImages: reatomSortedImages(
-        images,
-        `galleryScope.${key}.${folder.path}.sorted`,
-      ),
-    }
-    folders.set(folder.path, model)
-    return model
+      `galleryScope.${key}.${folder.path}.sorted`,
+    )
+    folders.set(folder.path, { files: folder.images, images, sorted })
+    return sorted
   }
-  const modelTree = computed(() => {
-    const tree = branch() ?? source()
-    return tree ? createFolder(tree) : null
-  }, `galleryScope.${key}.tree`)
-  function collect(folder: GalleryFolderModel): GalleryImageModel[] {
-    return [...folder.sortedImages(), ...folder.children.flatMap(collect)]
-  }
-  const images = computed(() => {
-    const tree = modelTree()
-    return tree ? collect(tree) : []
-  }, `galleryScope.${key}.images`)
-  // Start a bounded batch while the view is still measuring its first rows.
-  const previewRange = atom(
-    { start: 0, end: maxParallelThumbnails * 2 },
-    `galleryScope.${key}.previewRange`,
-  )
-  const filteredImages = computed(
-    () =>
-      imageFilterCount()
-        ? images().filter((image) => image.visible())
-        : images(),
-    `galleryScope.${key}.filtered`,
-  )
+
   const deactivate = action(() => {
-    if (!enabled) return
-    enabled = false
-    for (const image of models.values()) {
-      image.previewLoadPriority.set('off')
-      image.deactivate()
-    }
+    if (!peek(metadata.active)) return
+    metadata.deactivate()
+    for (const image of resident) image.deactivate()
   }, `galleryScope.${key}.deactivate`)
   const activate = action(() => {
-    if (disposed || enabled) return
-    enabled = true
-    for (const image of models.values()) image.activate()
+    if (disposed || peek(metadata.active)) return
+    metadata.active.set(true)
+    for (const image of resident) image.activate()
   }, `galleryScope.${key}.activate`)
   const dispose = action(() => {
     if (disposed) return
     disposed = true
     deactivate()
-    for (const image of models.values()) image.dispose()
+    for (const folder of folders.values()) {
+      for (const image of folder.images) image.dispose()
+    }
     stopCacheLimit()
     previews.clear()
     resident.clear()
-    models.clear()
     folders.clear()
     branch.set(null)
     source.set(null)
@@ -187,16 +167,12 @@ export function reatomGalleryFolderScope(
   return {
     key,
     children,
-    createFolder,
+    sortedImages,
     recursive,
     generation,
     source,
     complete,
     branch,
-    modelTree,
-    images,
-    filteredImages,
-    previewRange,
     trimCache,
     activate,
     deactivate,
@@ -206,3 +182,73 @@ export function reatomGalleryFolderScope(
 export interface GalleryFolderScope extends ReturnType<
   typeof reatomGalleryFolderScope
 > {}
+
+// A cached scan can serve several routes. Each branch gets a fresh viewport,
+// while batches, sorting and filtering update the existing view in place.
+export const galleryView = computed(() => {
+  const scope = activeGalleryScope()
+  if (!scope) return null
+  const branch = scope.branch()
+  const name = `gallery.view#${scope.key}.${branch?.path ?? ''}`
+  const previewRange = atom(
+    { start: 0, end: maxParallelThumbnails * 2 },
+    `${name}._previewRange`,
+  )
+  const images = computed(() => {
+    const root = branch ?? scope.source()
+    if (!root) return []
+    if (!root.children.length) return scope.sortedImages(root)()
+    const result: GalleryImageModel[] = []
+    const visit = (folder: FolderNode) => {
+      for (const image of scope.sortedImages(folder)()) result.push(image)
+      for (const child of folder.children) visit(child)
+    }
+    visit(root)
+    return result
+  }, `${name}.images`)
+
+  const matchingNames = computed(() => {
+    const all = images()
+    const types = filterTypes()
+    const query = searchQuery().toLowerCase()
+    if (!query && !types.size) return all
+
+    return all.filter(({ source: { name } }) => {
+      if (query && !name.toLowerCase().includes(query)) return false
+      if (!types.size) return true
+      const dot = name.lastIndexOf('.')
+      const ext = dot < 0 ? '' : name.slice(dot + 1).toLowerCase()
+      return types.has(ext === 'jpeg' ? 'jpg' : ext)
+    })
+  }, `${name}.matchingNames`)
+
+  // File sizes arrive asynchronously. Only revisit groups with new data.
+  const matchingSizes = reatomImageAggregate(
+    matchingNames,
+    `${name}.matchingSizes`,
+    (group) => {
+      const min = filterSizeMin()
+      const max = filterSizeMax()
+      return group.filter((image) => {
+        const info = image.readFileInfo()
+        return !!info && info.size >= min && info.size <= max
+      })
+    },
+    (left, right) => left.concat(right),
+  )
+  const filteredImages = computed(
+    () =>
+      filterSizeMin() > 0 || filterSizeMax() < Infinity
+        ? matchingSizes()
+        : matchingNames(),
+    `${name}.filtered`,
+  )
+
+  return {
+    name,
+    images,
+    filteredImages,
+    previewRange,
+    trimCache: scope.trimCache,
+  }
+}, 'gallery.view')

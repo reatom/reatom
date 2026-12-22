@@ -65,8 +65,10 @@ export default mergeConfig(
           ],
           test: {
             name: 'storybook',
-            // One journey can decode four 54 MP originals. Individual UI
-            // milestones and responsiveness checks have tighter limits.
+            // A single story can decode four 54 MP originals. Keep browser
+            // journeys out of the fixture pool and bound simultaneous decodes.
+            sequence: { groupOrder: 1 },
+            maxWorkers: 2,
             testTimeout: 30_000,
             exclude: ['./src/**/*.test.ts'],
             browser: {

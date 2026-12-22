@@ -3,6 +3,7 @@ import {
   computed,
   context,
   createMemStorage,
+  isConnected,
   peek,
   withLocalStorage,
   wrap,
@@ -15,11 +16,17 @@ import type { ThumbnailResult } from '../image-engine'
 import * as imageEngine from '../image-engine'
 import * as media from '../reatomImage'
 import { loadGalleryState } from '../shared/testSetup'
-import { currentImages, resetGallerySession, visibleImages } from './collection'
-import { openFolder, resetOpenedFolder } from './folderOpen'
+import {
+  currentImages,
+  resetGallerySession,
+  selectImage,
+  visibleImages,
+} from './collection'
 import { sortField } from './filters'
-import { activeGalleryScope } from './galleryScope'
+import { openFolder, resetOpenedFolder } from './folderOpen'
+import { activeGalleryScope, galleryView } from './galleryScope'
 import { reatomGalleryImage } from './image'
+import { lightboxImage } from './lightboxState'
 import { thumbnailCacheMB } from './preferences'
 import { bindBackgroundPreviewLoader } from './previewLoad'
 import {
@@ -68,7 +75,7 @@ test('background loading advances past a failed image without activating every c
       try {
         await wrap(vi.advanceTimersByTimeAsync(20))
         expect(load).toHaveBeenCalledTimes(2)
-        expect(peek(images[1]!.thumbnailLongEdge)).toBeGreaterThan(0)
+        expect(peek(images[1]!.media.thumbnailLongEdge)).toBeGreaterThan(0)
         await wrap(vi.advanceTimersByTimeAsync(60_000))
         expect(load).toHaveBeenCalledTimes(2)
         expect(images.map((image) => image.previewLoadPriority())).toEqual([
@@ -143,7 +150,7 @@ test('background waits for visible work and stops on unmount', async () => {
         finishBackground(result)
         await wrap(vi.advanceTimersByTimeAsync(20))
         expect(images[0]!.previewLoadPriority()).toBe('off')
-        expect(images[1]!.thumbnailLongEdge()).toBe(0)
+        expect(images[1]!.media.thumbnailLongEdge()).toBe(0)
         expect(load).toHaveBeenCalledTimes(2)
       } finally {
         stop()
@@ -260,9 +267,9 @@ test('a large folder releases distant media but reuses thumbnails on scroll back
       })
       viewMode.setList()
       const first = currentImages()[0]!
-      first.selected.set(true)
+      selectImage(first)
       expect(create).not.toHaveBeenCalled()
-      const range = activeGalleryScope()!.previewRange
+      const range = galleryView()!.previewRange
       range.set({ start: 0, end: 10 })
       const stop = bindBackgroundPreviewLoader()
       try {
@@ -274,8 +281,8 @@ test('a large folder releases distant media but reuses thumbnails on scroll back
         await wrap(vi.advanceTimersByTimeAsync(5000))
         expect(load).toHaveBeenCalledTimes(74)
         expect(create).toHaveBeenCalledTimes(74)
-        const oldQuery = first.thumbnail
-        const preview = first.thumbnailArtifact()
+        const oldQuery = first.media.thumbnail
+        const preview = first.media.thumbnailArtifact()
         const read = vi.spyOn(first.source.fileHandle, 'getFile')
         range.set({ start: 1200, end: 1210 })
         await wrap(vi.advanceTimersByTimeAsync(5000))
@@ -294,15 +301,15 @@ test('a large folder releases distant media but reuses thumbnails on scroll back
         await wrap(vi.advanceTimersByTimeAsync(80))
         expect(currentImages()[0]).toBe(first)
         expect(first.selected()).toBe(true)
-        expect(first.thumbnail).not.toBe(oldQuery)
-        expect(first.display.thumbnail()).toBe(preview)
+        expect(first.media.thumbnail).not.toBe(oldQuery)
+        expect(first.media.display.thumbnail()).toBe(preview)
         // The grid reads orientation synchronously when the <img> reconnects.
-        expect(first.thumbnailMeta.data()?.format).toBe('jpeg')
-        expect(first.display.isRawPipeline()).toBe(false)
-        expect(first.display.sizeLabel()).toBe('1.0 KB')
+        expect(first.media.thumbnailMeta.data()?.format).toBe('jpeg')
+        expect(first.media.display.isRawPipeline()).toBe(false)
+        expect(first.media.display.sizeLabel()).toBe('1.0 KB')
         first.previewLoadPriority.set('high')
-        await wrap(first.thumbnail())
-        await wrap(first.thumbnailMeta())
+        await wrap(first.media.thumbnail())
+        await wrap(first.media.thumbnailMeta())
         expect(read).not.toHaveBeenCalled()
         expect(load).toHaveBeenCalledTimes(74 + 10 + 64 * 2)
 
@@ -310,7 +317,7 @@ test('a large folder releases distant media but reuses thumbnails on scroll back
         thumbnailCacheMB.set(0)
         await wrap(vi.advanceTimersByTimeAsync(0))
         expect(revoke).toHaveBeenCalledTimes(10 + 64 * 2)
-        expect(first.display.thumbnail()).toBe(preview)
+        expect(first.media.display.thumbnail()).toBe(preview)
         stop()
         const calls = load.mock.calls.length
         await wrap(vi.advanceTimersByTimeAsync(1000))
@@ -381,7 +388,7 @@ test('background revisits an unfinished foreground image after its demand disapp
         images[0]!.previewLoadPriority.set('off')
         finishBackground(artifact)
         await wrap(vi.advanceTimersByTimeAsync(40))
-        expect(images[0]!.thumbnailLongEdge()).toBeGreaterThan(0)
+        expect(images[0]!.media.thumbnailLongEdge()).toBeGreaterThan(0)
         expect(load).toHaveBeenCalledTimes(3)
       } finally {
         stop()
@@ -453,8 +460,8 @@ test('progressive scans decode multiple previews in parallel before enumeration 
         const first = visibleImages()[0]!
         finishes[0]!(artifact)
         await wrap(vi.advanceTimersByTimeAsync(0))
-        expect(first.thumbnail.data()?.url).toBe(artifact.url)
-        expect(visibleImages()[1]!.thumbnail.pending()).toBe(1)
+        expect(first.media.thumbnail.data()?.url).toBe(artifact.url)
+        expect(visibleImages()[1]!.media.thumbnail.pending()).toBe(1)
         expect(openFolder.pending()).toBe(1)
 
         resumeEnumeration()
@@ -462,7 +469,7 @@ test('progressive scans decode multiple previews in parallel before enumeration 
         await wrap(scan)
         expect(visibleImages()).toHaveLength(5)
         expect(visibleImages()[0]).toBe(first)
-        expect(first.thumbnail.data()?.url).toBe(artifact.url)
+        expect(first.media.thumbnail.data()?.url).toBe(artifact.url)
       } finally {
         resumeEnumeration()
         stop()
@@ -492,7 +499,10 @@ test('reading sort keys does not allocate the image pipeline', async () => {
   try {
     await context.start(async () => {
       const file = createMockImage({ name: 'photo.jpg', size: 8192 })
-      const image = reatomGalleryImage({ ...file, fileInfo: undefined }, create)
+      const image = reatomGalleryImage(
+        { ...file, fileInfo: undefined },
+        { onLoad: create },
+      )
       const info = computed(() => image.readFileInfo(), 'test.info')
       const area = computed(() => image.readArea(), 'test.area')
       const stopInfo = info.subscribe()
@@ -612,6 +622,57 @@ test('metadata sorting keeps the old order until all reads settle, including fai
       stop()
       resetGallerySession()
       vi.restoreAllMocks()
+    }
+  })
+})
+
+test('lightbox navigation releases offscreen demand and preserves the viewport', () => {
+  clearStack()
+  return context.start(async () => {
+    loadGalleryState({ tree: mockFolderTree })
+    const [row, first, second, third] = currentImages()
+    galleryView()!.previewRange.set({ start: 0, end: 1 })
+    const stop = visibleImages.subscribe()
+    const priorities = () =>
+      [row, first, second, third].map((image) => image!.previewLoadPriority())
+    try {
+      lightboxImage.set(first!)
+      await wrap(Promise.resolve())
+      expect(priorities()).toEqual(['high', 'high', 'high', 'off'])
+      lightboxImage.set(second!)
+      await wrap(Promise.resolve())
+      expect(priorities()).toEqual(['high', 'off', 'high', 'high'])
+      lightboxImage.set(null)
+      await wrap(Promise.resolve())
+      expect(priorities()).toEqual(['high', 'off', 'off', 'off'])
+
+      lightboxImage.set(first!)
+      await wrap(Promise.resolve())
+      stop()
+      await wrap(Promise.resolve())
+      expect(isConnected(visibleImages)).toBe(false)
+      expect(priorities()).toEqual(['off', 'off', 'off', 'off'])
+    } finally {
+      stop()
+      resetGallerySession()
+    }
+  })
+})
+
+test('first access and reallocation respect the current folder lifetime', () => {
+  clearStack()
+  context.start(() => {
+    loadGalleryState({ tree: mockFolderTree })
+    const scope = activeGalleryScope()!
+    const image = currentImages()[0]!
+    try {
+      scope.deactivate()
+      expect(image.media.viewer()).toBeNull()
+      scope.trimCache(new Set())
+      scope.activate()
+      expect(image.media.viewer()).not.toBeNull()
+    } finally {
+      resetGallerySession()
     }
   })
 })

@@ -1,30 +1,43 @@
-import { clearStack, context, isAbort, urlAtom, wrap } from '@reatom/core'
+import {
+  clearStack,
+  context,
+  isAbort,
+  isConnected,
+  urlAtom,
+  wrap,
+} from '@reatom/core'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
 import { createMockDirHandle } from '../__fixtures__/fixtureLoader'
-import { currentImages, visibleImages } from './collection'
-import * as imageEngine from '../image-engine'
-import * as imageModels from './image'
-import { bindBackgroundPreviewLoader } from './previewLoad'
-import { folderTreeRoot } from './folderTree'
-import { activeGalleryScope } from './galleryScope'
 import { mockFolderTree } from '../__fixtures__/mockData'
+import * as imageEngine from '../image-engine'
 import { loadGalleryState } from '../shared/testSetup'
-import { listPreviewWidth, viewMode } from './view'
-import { includeSubfolders, sortField, searchQuery } from './filters'
+import {
+  clearSelection,
+  currentImages,
+  selectedCount,
+  selectImage,
+  visibleImages,
+} from './collection'
+import { includeSubfolders, searchQuery, sortField } from './filters'
 import { currentFolder, folderTree, selectedFolderHandle } from './folder'
 import {
   openFolder,
+  pendingFolderRestore,
   resetOpenedFolder,
   restoreSelectedFolder,
-  pendingFolderRestore,
 } from './folderOpen'
 import {
   bindGalleryRoute,
   discoverFolderChildren,
-  galleryRoute,
   galleryLoader,
+  galleryRoute,
 } from './folderRoute'
+import { folderTreeRoot } from './folderTree'
+import { activeGalleryScope, galleryView } from './galleryScope'
+import * as imageModels from './image'
+import { bindBackgroundPreviewLoader } from './previewLoad'
+import { listPreviewWidth, viewMode } from './view'
 
 function directory(name: string, entries: FileSystemHandle[] = []) {
   return Object.assign(createMockDirHandle(name), {
@@ -182,6 +195,107 @@ test('a completed recursive scan serves descendants without emptying the grid or
     unbind()
   }))
 
+test('a new branch gets its own viewport while its scan and image handles stay warm', () =>
+  context.start(async () => {
+    location()
+    const unbind = bindGalleryRoute()
+    const child = directory('trip', [image('lake.jpg')])
+    await wrap(openFolder(directory('Root', [image('cover.jpg'), child])))
+    const scan = activeGalleryScope()
+    const parent = galleryView()!
+    const lake = currentImages()[1]!
+    parent.previewRange.set({ start: 1, end: 2 })
+    const cover = currentImages()[0]!
+    selectImage(cover)
+    selectImage(lake)
+    expect(selectedCount()).toBe(2)
+    searchQuery.set('lake')
+    expect(visibleImages()).toEqual([lake])
+    expect(galleryView()).toBe(parent)
+    searchQuery.set('')
+
+    galleryRoute.go({ folder: 'trip' })
+    await wrap(galleryLoader())
+    expect(activeGalleryScope()).toBe(scan)
+    const trip = galleryView()!
+    expect(trip).not.toBe(parent)
+    expect(trip.previewRange().start).toBe(0)
+    expect(visibleImages()[0]).toBe(lake)
+    expect(lake.selected()).toBe(true)
+    expect(selectedCount()).toBe(1)
+    clearSelection()
+    expect(lake.selected()).toBe(false)
+    expect(cover.selected()).toBe(true)
+
+    galleryRoute.go({})
+    await wrap(galleryLoader())
+    expect(galleryView()).not.toBe(parent)
+    expect(galleryView()!.previewRange().start).toBe(0)
+    expect(visibleImages()[1]).toBe(lake)
+    expect(selectedCount()).toBe(1)
+    resetOpenedFolder()
+    expect(galleryView()).toBeNull()
+    unbind()
+  }))
+
+test('changing branches cancels the previous background decode and releases its viewport', () =>
+  context.start(async () => {
+    location()
+    viewMode.setList()
+    const cover = image('cover.jpg')
+    const lake = image('lake.jpg')
+    for (const file of [cover, lake]) {
+      vi.mocked(file.getFile).mockResolvedValue(new File(['jpeg'], file.name))
+    }
+    const late = Promise.withResolvers<imageEngine.ThumbnailResult>()
+    const result = {
+      url: 'blob:lake',
+      width: 120,
+      height: 80,
+      source: 'generated',
+    } as const
+    const parse = vi
+      .spyOn(imageEngine, 'parseImagePreviewMeta')
+      .mockResolvedValue(null)
+    const decode = vi
+      .spyOn(imageEngine, 'loadThumbnailWithMeta')
+      .mockReturnValueOnce(late.promise)
+      .mockResolvedValue(result)
+    const release = vi
+      .spyOn(imageEngine, 'revokeThumbnail')
+      .mockImplementation(() => {})
+    const unbind = bindGalleryRoute()
+    await wrap(
+      openFolder(directory('Root', [cover, directory('trip', [lake])])),
+    )
+    const parent = galleryView()!
+    const stop = bindBackgroundPreviewLoader()
+    try {
+      await wrap(vi.waitFor(() => expect(decode).toHaveBeenCalledOnce()))
+      const signal = decode.mock.calls[0]![2]!.signal!
+      expect(isConnected(parent.previewRange)).toBe(true)
+      galleryRoute.go({ folder: 'trip' })
+      await wrap(galleryLoader())
+      await wrap(vi.waitFor(() => expect(decode).toHaveBeenCalledTimes(2)))
+      expect(isConnected(parent.previewRange)).toBe(false)
+      expect(signal.aborted).toBe(true)
+      const stale = { ...result, url: 'blob:cover' }
+      late.resolve(stale)
+      await wrap(vi.waitFor(() => expect(release).toHaveBeenCalledWith(stale)))
+      expect(currentImages()[0]!.media.thumbnailArtifact()).toBe(result)
+      stop()
+      expect(isConnected(galleryView()!.previewRange)).toBe(false)
+    } finally {
+      late.resolve(result)
+      stop()
+      resetOpenedFolder()
+      unbind()
+      parse.mockRestore()
+      decode.mockRestore()
+      release.mockRestore()
+    }
+  }))
+
 test('opening a parent keeps completed children visible while a new sibling scans', () =>
   context.start(async () => {
     const photos = directory('digital photo', [image('known.jpg')])
@@ -311,7 +425,7 @@ test('a shared foreground thumbnail stays high priority after navigating up', ()
     try {
       await wrap(restoreSelectedFolder())
       const original = currentImages()[0]!
-      await wrap(original.thumbnail())
+      await wrap(original.media.thumbnail())
       galleryRoute.go({})
       await wrap(galleryLoader())
       expect(currentImages()[0]).toBe(original)
@@ -321,7 +435,9 @@ test('a shared foreground thumbnail stays high priority after navigating up', ()
         vi.waitFor(() => expect(decode.mock.calls.length).toBeGreaterThan(1)),
       )
       await wrap(
-        vi.waitFor(wrap(() => expect(original.thumbnail.pending()).toBe(0))),
+        vi.waitFor(
+          wrap(() => expect(original.media.thumbnail.pending()).toBe(0)),
+        ),
       )
     } finally {
       stopBackground()
@@ -722,9 +838,9 @@ test('A to B to A reuses live scope models and completed thumbnails without IO',
     const unbind = bindGalleryRoute()
     const stopDemand = visibleImages.subscribe(() => {})
     await wrap(restoreSelectedFolder())
-    await wrap(currentImages()[0]!.thumbnail())
+    await wrap(currentImages()[0]!.media.thumbnail())
     const original = currentImages()[0]!
-    const artifact = original.thumbnail.data()
+    const artifact = original.media.thumbnail.data()
     const aReads = vi.mocked(aFile.getFile).mock.calls.length
     const aParses = meta.mock.calls.filter(([blob]) => blob === aBlob).length
     const aDecodes = thumbnail.mock.calls.filter(
@@ -735,7 +851,7 @@ test('A to B to A reuses live scope models and completed thumbnails without IO',
     await wrap(galleryLoader())
     const bModel = currentImages()[0]!
     const disposeB = vi.spyOn(bModel, 'dispose')
-    const stopOldPending = original.thumbnail.pending.subscribe(() => {})
+    const stopOldPending = original.media.thumbnail.pending.subscribe(() => {})
     sortField.set('size')
     searchQuery.set('b')
     listPreviewWidth.set(150)
@@ -766,8 +882,8 @@ test('A to B to A reuses live scope models and completed thumbnails without IO',
     expect(currentFolder()?.path).toBe('a')
     expect(currentImages().map((image) => image.source.name)).toEqual(['a.jpg'])
     expect(currentImages()[0]).toBe(original)
-    await wrap(original.thumbnail())
-    expect(original.thumbnail.data()).toBe(artifact)
+    await wrap(original.media.thumbnail())
+    expect(original.media.thumbnail.data()).toBe(artifact)
     expect(aFile.getFile).toHaveBeenCalledTimes(aReads)
     expect(meta.mock.calls.filter(([blob]) => blob === aBlob)).toHaveLength(
       aParses,
@@ -894,6 +1010,31 @@ test('resetting one simultaneous Reatom context leaves the other warm scope inta
   second.run(() => expect(disposeOther).toHaveBeenCalledOnce())
 })
 
+test('evicting a route releases its expiry timer together with the scan', async () => {
+  vi.useFakeTimers()
+  try {
+    await context.start(async () => {
+      const children = Array.from({ length: 8 }, (_, i) => directory(String(i)))
+      location('?folder=0')
+      selectedFolderHandle.set(directory('Root', children))
+      const unbind = bindGalleryRoute()
+      await wrap(restoreSelectedFolder())
+      for (const child of children.slice(1)) {
+        galleryRoute.go({ folder: child.name })
+        await wrap(galleryLoader())
+      }
+      expect(galleryLoader.cacheAtom().size).toBe(5)
+      expect(vi.getTimerCount()).toBe(5)
+      resetOpenedFolder()
+      await wrap(galleryLoader())
+      expect(vi.getTimerCount()).toBe(0)
+      unbind()
+    })
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
 test('five-minute expiry disposes inactive scopes while the active scope stays pinned', async () => {
   vi.useFakeTimers()
   try {
@@ -976,7 +1117,7 @@ test('an old pending observer cannot restart inactive scope IO and the cached mo
     const stopDemand = visibleImages.subscribe(() => {})
     await wrap(restoreSelectedFolder())
     const aModel = currentImages()[0]!
-    const stopOldObserver = aModel.thumbnail.pending.subscribe(() => {})
+    const stopOldObserver = aModel.media.thumbnail.pending.subscribe(() => {})
     await wrap(vi.waitFor(() => expect(release).toBeTypeOf('function')))
     galleryRoute.go({ folder: 'b' })
     await wrap(galleryLoader())
@@ -1000,8 +1141,8 @@ test('an old pending observer cannot restart inactive scope IO and the cached mo
     galleryRoute.go({ folder: 'a' })
     await wrap(galleryLoader())
     expect(currentImages()[0]).toBe(aModel)
-    await wrap(aModel.thumbnail())
-    expect(aModel.thumbnail.data()?.url).toBe('blob:a-resumed')
+    await wrap(aModel.media.thumbnail())
+    expect(aModel.media.thumbnail.data()?.url).toBe('blob:a-resumed')
     expect(aFile.getFile).toHaveBeenCalledOnce()
     expect(
       thumbnail.mock.calls.filter(([blob]) => blob === aBlob),

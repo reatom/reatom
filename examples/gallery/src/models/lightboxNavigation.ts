@@ -1,111 +1,47 @@
-import { action, computed } from '@reatom/core'
+import { action, computed, effect } from '@reatom/core'
 
-import {
-  findVisibleNeighbor,
-  visibleImages,
-  visibleIndexMap,
-} from './collection'
-import {
-  keepLightboxView,
-  lightboxImage,
-  lightboxNavigationDirection,
-  lightboxPanX,
-  lightboxPanY,
-  lightboxZoom,
-  wrapFolderNavigation,
-} from './lightboxState'
-import { lightboxSizedImageWindowIds } from './lightboxWindow'
-import { ensureGalleryImagePreviewHigh } from './previewLoad'
+import { lightboxPreloadTarget, visibleImages } from './collection'
+import type { GalleryImageModel } from './contracts'
+import { lightboxImage, lightboxNavigationDirection } from './lightboxState'
 
-export const resetLightboxPan = action(() => {
-  lightboxPanX.set(0)
-  lightboxPanY.set(0)
-}, 'lightbox.resetPan')
+// Warm the same display queries the next frame will consume. The filmstrip
+// already displays the thumbnail and sizedImage chooses canvas or original.
+export function bindLightboxPreload() {
+  const preload = effect(() => {
+    const current = lightboxImage()
+    if (!current || current.media.viewer()?.sizedImage.pending()) return
+    const media = lightboxPreloadTarget()?.media
+    if (!media) return
+    const viewer = media.viewer()
+    if (!viewer) return
+    viewer.sizedImage.data()
+    if (media.display.isRawPipeline()) viewer.rawEmbeddedPreviewImage.data()
+  }, 'lightbox.preload')
+  return () => preload.unsubscribe()
+}
 
-const resetLightboxViewAfterNavigation = action(() => {
-  if (keepLightboxView()) return
-  lightboxZoom.set(1)
-  resetLightboxPan()
-}, 'lightbox.resetViewAfterNavigation')
-
-const lightboxPreloadTarget = computed(() => {
-  const currentImage = lightboxImage()
-  if (!currentImage) return null
-
-  return findVisibleNeighbor(
-    currentImage,
-    lightboxNavigationDirection(),
-    wrapFolderNavigation(),
-  )
-}, 'lightbox.preloadTarget')
-
-export const lightboxPreloadImageUrl = computed(() => {
-  const preloadTarget = lightboxPreloadTarget()
-  if (!preloadTarget) return ''
-  return preloadTarget.display.preloadUrl()
-}, 'lightbox.preloadImageUrl')
-
-export const lightboxPreloadImageElement = computed(() => {
-  const current = lightboxImage()
-  if (!current || !lightboxSizedImageWindowIds().has(current.id)) return null
-  // Let the selected photo become sharp before speculative neighbor decoding
-  // competes for CPU and the bitmap budget.
-  if (current.sizedImage.pending() > 0) return null
-  const preloadTarget = lightboxPreloadTarget()
-  if (!preloadTarget) return null
-
-  preloadTarget.sizedImage.data()
-  const sizedCanvas = preloadTarget.sizedImageArtifact()
-  if (sizedCanvas && sizedCanvas.width > 0 && sizedCanvas.height > 0) {
-    return sizedCanvas
-  }
-
-  // sizedImage owns the decode policy, including warming fullImage when the
-  // original is appropriate. Do not start a second full-size decode here.
-  return null
-}, 'lightbox.preloadImageElement')
-
-const primeLightboxPreload = action(() => {
-  const preloadTarget = lightboxPreloadTarget()
-  if (preloadTarget) ensureGalleryImagePreviewHigh(preloadTarget)
-}, 'lightbox.primePreload')
-
-export { primeLightboxPreload }
+export const selectLightboxImage = action((image: GalleryImageModel) => {
+  if (visibleImages.position(image) === undefined) return false
+  lightboxImage.set(image)
+  return true
+}, 'lightbox.select')
 
 export const navigateLightbox = action((direction: 1 | -1) => {
-  const currentImage = lightboxImage()
-  if (!currentImage) return false
-
+  if (!lightboxImage()) return false
   lightboxNavigationDirection.set(direction)
-
-  const neighbor = findVisibleNeighbor(
-    currentImage,
-    direction,
-    wrapFolderNavigation(),
-  )
-  if (!neighbor) return false
-
-  ensureGalleryImagePreviewHigh(neighbor)
-  lightboxImage.set(() => neighbor)
-  resetLightboxViewAfterNavigation()
-  primeLightboxPreload()
-  return true
+  const neighbor = lightboxPreloadTarget()
+  return neighbor ? selectLightboxImage(neighbor) : false
 }, 'navigateLightbox')
 
 export const openLightboxAtVisibleIndex = action((index: number) => {
   const image = visibleImages()[index]
-  if (!image) return
-
-  ensureGalleryImagePreviewHigh(image)
-  lightboxImage.set(() => image)
-  resetLightboxViewAfterNavigation()
-  primeLightboxPreload()
+  if (image) selectLightboxImage(image)
 }, 'openLightboxAtVisibleIndex')
 
 export const lightboxScrubberValue = computed(() => {
   const image = lightboxImage()
   if (!image) return 0
-  return visibleIndexMap().get(image) ?? 0
+  return visibleImages.position(image) ?? 0
 }, 'lightbox.scrubberValue')
 
 export const lightboxScrubberMax = computed(

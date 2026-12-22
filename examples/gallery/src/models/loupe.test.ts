@@ -1,13 +1,13 @@
 import { atom, clearStack, context, wrap } from '@reatom/core'
 import { expect, test, vi } from 'vitest'
 
-import type { ImageModel } from './contracts'
+import type { GalleryImageModel } from './contracts'
 import {
+  bindLoupeDismiss,
+  hideLoupe,
   LOUPE_IMAGE_BOX,
   LOUPE_MARGIN,
   LOUPE_SHOW_DELAY_MS,
-  hideLoupe,
-  bindLoupeDismiss,
   loupeImage,
   loupeOpen,
   loupePosition,
@@ -34,7 +34,10 @@ const fakeCard = {
 } as unknown as HTMLElement
 
 const fakeImage = (id: string) =>
-  ({ id, width: atom(1600), height: atom(900) }) as unknown as ImageModel
+  ({
+    source: { id },
+    media: { width: atom(1600), height: atom(900) },
+  }) as unknown as GalleryImageModel
 
 test('fits the loupe image box to the photo aspect ratio', () => {
   expect(resolveLoupeImageBox(1600, 900, LOUPE_IMAGE_BOX)).toEqual({
@@ -101,7 +104,7 @@ test('hover opens after the show delay', async () => {
 
       await wrap(vi.advanceTimersByTimeAsync(1))
       expect(loupeOpen()).toBe(true)
-      expect(loupeImage()?.image.id).toBe('a')
+      expect(loupeImage()?.source.id).toBe('a')
       expect(loupePosition()?.placement).toBe('below')
     })
   } finally {
@@ -117,7 +120,7 @@ test('entering another card switches immediately while open', async () => {
       await wrap(vi.advanceTimersByTimeAsync(LOUPE_SHOW_DELAY_MS))
 
       showLoupe(fakeImage('b'), fakeCard)
-      expect(loupeImage()?.image.id).toBe('b')
+      expect(loupeImage()?.source.id).toBe('b')
     })
   } finally {
     vi.useRealTimers()
@@ -156,11 +159,11 @@ test('a pending hide is cancelled by entering another card', async () => {
       hideLoupe()
       showLoupe(fakeImage('b'), fakeCard)
       expect(loupeOpen()).toBe(true)
-      expect(loupeImage()?.image.id).toBe('b')
+      expect(loupeImage()?.source.id).toBe('b')
 
       await wrap(vi.advanceTimersByTimeAsync(500))
       expect(loupeOpen()).toBe(true)
-      expect(loupeImage()?.image.id).toBe('b')
+      expect(loupeImage()?.source.id).toBe('b')
     })
   } finally {
     vi.useRealTimers()

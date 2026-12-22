@@ -1,19 +1,19 @@
-import { atom, reatomBoolean, withLocalStorage } from '@reatom/core'
+import { atom, computed, reatomBoolean, withLocalStorage } from '@reatom/core'
 
 import type { GalleryImageModel } from './contracts'
 
-export const lightboxOpen = reatomBoolean(false, 'lightboxOpen')
 export const lightboxImage = atom<GalleryImageModel | null>(
   null,
   'lightboxImage',
+)
+export const lightboxOpen = computed(
+  () => lightboxImage() !== null,
+  'lightbox.open',
 )
 export const lightboxNavigationDirection = atom<1 | -1>(
   1,
   'lightbox.navigationDirection',
 )
-export const lightboxZoom = atom(1, 'lightboxZoom')
-export const lightboxPanX = atom(0, 'lightbox._panX')
-export const lightboxPanY = atom(0, 'lightbox._panY')
 export const wrapFolderNavigation = reatomBoolean(
   true,
   'lightbox.wrapFolderNavigation',

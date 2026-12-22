@@ -1,14 +1,14 @@
 import { ChoiceButton, IconButton } from '../design-system'
-import type { ImageModel } from '../model'
+import type { GalleryImageModel } from '../model'
 import { selectImage } from '../model'
-import { CheckIcon, CheckboxIcon, HeartIcon } from './Icons'
+import { CheckboxIcon, CheckIcon, HeartIcon } from './Icons'
 
 export const ImageSelectButton = ({
   image,
   css,
   slot,
 }: {
-  image: ImageModel
+  image: GalleryImageModel
   css?: string
   slot?: string
 }) => (
@@ -19,7 +19,7 @@ export const ImageSelectButton = ({
         ? `Deselect ${image.source.name}`
         : `Select ${image.source.name}`
     }
-    selected={image.selected}
+    selected={() => image.selected()}
     selection="checked"
     stopPropagation
     onClick={() => selectImage(image)}
@@ -35,7 +35,7 @@ export const ImageFavoriteButton = ({
   css,
   slot,
 }: {
-  image: ImageModel
+  image: GalleryImageModel
   css?: string
   slot?: string
 }) => (

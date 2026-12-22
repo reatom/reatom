@@ -2,7 +2,7 @@ import { computed } from '@reatom/core'
 
 import { focusableCardAttrs } from '../a11y'
 import { splitFileNameForTruncation } from '../imageFormat'
-import type { ImageModel } from '../model'
+import type { GalleryImageModel } from '../model'
 import {
   gridGap,
   hideLoupe,
@@ -38,7 +38,7 @@ export const GridImage = ({
   image,
   renderThumbnail,
 }: {
-  image: ImageModel
+  image: GalleryImageModel
   renderThumbnail: ThumbnailRenderer
 }) => {
   const imageName = image.source.name
@@ -49,7 +49,7 @@ export const GridImage = ({
   return (
     <div
       {...focusableCardAttrs(openLabel, () => openLightbox(image))}
-      attr:data-selected={image.selected}
+      attr:data-selected={() => image.selected()}
       attr:data-gap={gridGap}
       css={`
         position: relative;
@@ -213,7 +213,7 @@ export const GridImage = ({
             margin-top: 2px;
           `}
         >
-          {() => (showSizeLabel() ? image.display.sizeLabel() : '')}
+          {() => (showSizeLabel() ? image.media.display.sizeLabel() : '')}
         </div>
       </div>
     </div>

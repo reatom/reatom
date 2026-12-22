@@ -86,24 +86,24 @@ export const GridLoupe = () => (
   >
     <div data-loupe-body>
       {() => {
-        const current = loupeImage()?.image
+        const current = loupeImage()
         if (!current) return null
 
         return (
           <>
             <div data-loupe-image>
               {() => {
-                const thumbnail = current.thumbnail.data()
+                const thumbnail = current.media.thumbnail.data()
                 if (!thumbnail) return null
                 return (
                   <img
                     src={thumbnail.url}
                     alt=""
                     style:image-orientation={resolveImageOrientationStyle(
-                      current.thumbnailMeta.data()?.exif,
+                      current.media.thumbnailMeta.data()?.exif,
                       ignoreExifOrientation(),
                       thumbnail.orientationBaked ||
-                        current.display.isRawPipeline(),
+                        current.media.display.isRawPipeline(),
                     )}
                   />
                 )
@@ -112,7 +112,7 @@ export const GridLoupe = () => (
             <div data-loupe-name>{current.source.name}</div>
             <div data-loupe-meta>
               {() =>
-                `${current.display.dimensionsLabel()} · ${current.display.sizeLabel()}`
+                `${current.media.display.dimensionsLabel()} · ${current.media.display.sizeLabel()}`
               }
             </div>
           </>

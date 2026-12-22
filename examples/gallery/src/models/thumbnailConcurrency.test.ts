@@ -62,3 +62,25 @@ test('foreground admission skips cancelled jobs and stops at the first high prio
   active.forEach((lease) => lease.release())
   expect(reads).toBe(waiting.length)
 })
+
+test('background FIFO survives promotion and cancellation between grants', async () => {
+  const active = await Promise.all(
+    Array.from({ length: maxParallelThumbnails }, () =>
+      acquireThumbnailSlot(new AbortController().signal),
+    ),
+  )
+  const signal = new AbortController().signal
+  const cancel = new AbortController()
+  const first = acquireThumbnailSlot(signal, 'background')
+  const skipped = acquireThumbnailSlot(cancel.signal, 'background')
+  const last = acquireThumbnailSlot(signal, 'background')
+  active[0]!.release()
+  const lease = await first
+  const high = acquireThumbnailSlot(signal, 'high')
+  const appended = acquireThumbnailSlot(signal, 'background')
+  cancel.abort()
+  await expect(skipped).rejects.toMatchObject({ name: 'AbortError' })
+  lease.release()
+  for (const pending of [high, last, appended]) (await pending).release()
+  active.forEach((lease) => lease.release())
+})

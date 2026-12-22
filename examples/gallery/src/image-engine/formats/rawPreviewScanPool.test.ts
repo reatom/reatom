@@ -113,3 +113,38 @@ test('an already aborted request never creates a worker', async () => {
   ).rejects.toMatchObject({ name: 'AbortError' })
   expect(workers).toHaveLength(0)
 })
+
+test('cancellation and reuse preserve FIFO order while a scan is in flight', async () => {
+  vi.stubGlobal('Worker', class {})
+  const start = (length: number, signal?: AbortSignal) =>
+    scanRawPreviewRangesInWorker(new ArrayBuffer(length), signal)
+  const running = [start(1), start(2)]
+  const canceled = new AbortController()
+  const queued = start(3, canceled.signal)
+  const rejected = expect(queued).rejects.toMatchObject({ name: 'AbortError' })
+  running.push(start(4))
+  const worker = workers[0]!
+  const complete = () =>
+    worker.emit({ id: worker.requests.at(-1)!.id, ranges: [] })
+  if (workers.length === 1) complete()
+  canceled.abort()
+  await rejected
+  running.push(start(5))
+  complete()
+  expect(worker.requests.at(-1)!.buffer.byteLength).toBe(4)
+  running.push(start(6))
+  complete()
+  expect(worker.requests.at(-1)!.buffer.byteLength).toBe(5)
+  complete()
+  expect(worker.requests.at(-1)!.buffer.byteLength).toBe(6)
+  complete()
+  if (workers[1])
+    workers[1].emit({ id: workers[1].requests[0]!.id, ranges: [] })
+  await Promise.all(running)
+  const fresh = start(7)
+  const resumed = workers.find(
+    (w) => w.requests.at(-1)?.buffer.byteLength === 7,
+  )!
+  resumed.emit({ id: resumed.requests.at(-1)!.id, ranges: [] })
+  await expect(fresh).resolves.toEqual([])
+})

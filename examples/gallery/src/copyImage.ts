@@ -5,7 +5,7 @@ import {
   isRawImageFormat,
   type RawImageFormat,
 } from './image-engine/types'
-import type { ImageModel } from './models/contracts'
+import type { GalleryImageModel } from './models/contracts'
 import { resolveRawExportBlob } from './rawExport'
 
 const JPEG_MIME = 'image/jpeg'
@@ -25,7 +25,7 @@ function isRawImageMeta(meta: ImageMeta | null): meta is ImageMeta & {
 }
 
 function isOriginalJpegFile(
-  image: ImageModel,
+  image: GalleryImageModel,
   fileBlob: Blob,
   meta: ImageMeta | null,
 ): boolean {
@@ -74,10 +74,12 @@ function withMimeType(blob: Blob, type: string): Blob {
 }
 
 async function jpegBlobForClipboard(
-  image: ImageModel,
+  image: GalleryImageModel,
   maxLongEdge?: number,
 ): Promise<Blob> {
-  const [fileBlob, meta] = await wrap(Promise.all([image(), image.meta()]))
+  const [fileBlob, meta] = await wrap(
+    Promise.all([image.media.file(), image.media.meta()]),
+  )
 
   if (isOriginalJpegFile(image, fileBlob, meta)) {
     return maxLongEdge
@@ -106,7 +108,7 @@ async function jpegBlobForClipboard(
 }
 
 async function blobForClipboardWrite(
-  image: ImageModel,
+  image: GalleryImageModel,
   mime: string,
   maxLongEdge?: number,
 ): Promise<Blob> {
@@ -118,7 +120,7 @@ async function blobForClipboardWrite(
 }
 
 export async function copyImageAsJpegToClipboard(
-  image: ImageModel,
+  image: GalleryImageModel,
   maxLongEdge?: number,
 ) {
   const clipboard = navigator.clipboard

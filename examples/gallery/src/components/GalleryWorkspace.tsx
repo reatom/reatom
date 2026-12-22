@@ -4,10 +4,10 @@ import { formatImageCount } from '../imageFormat'
 import {
   bindBackgroundPreviewLoader,
   galleryContentMode,
-  openFolder,
   galleryRoute,
+  openFolder,
   themePack,
-  visibleIndexMap,
+  visibleImages,
 } from '../model'
 import { BreadcrumbNav } from './BreadcrumbNav'
 import { EmptyState } from './EmptyState'
@@ -20,6 +20,7 @@ import { SortPanel } from './SortPanel'
 export const GalleryWorkspace = () => (
   <div
     id="gallery-workspace"
+    ref={bindBackgroundPreviewLoader}
     style:margin-right={() =>
       shellEndInset(
         settingsPanelOpen(),
@@ -35,16 +36,6 @@ export const GalleryWorkspace = () => (
       display: flex;
     `}
   >
-    {() => {
-      if (galleryContentMode() !== 'gallery') return null
-
-      return (
-        <div
-          style={{ display: 'none' }}
-          ref={() => bindBackgroundPreviewLoader()}
-        />
-      )
-    }}
     {() => (galleryContentMode() !== 'empty' ? <FolderTree /> : null)}
 
     <div css="flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; container-type: inline-size;">
@@ -102,7 +93,7 @@ export const GalleryWorkspace = () => (
                   flex-shrink: 0;
                 `}
               >
-                {() => formatImageCount(visibleIndexMap().size) || '0 images'}
+                {() => formatImageCount(visibleImages().length) || '0 images'}
                 {() =>
                   openFolder.pending() > 0 ||
                   galleryRoute.loader.pending() > 0 ? (

@@ -6,8 +6,10 @@ import {
   bind,
   computed,
   peek,
+  reset,
   take,
   throwAbort,
+  withAbort,
   withAsyncData,
   withDisconnectHook,
   wrap,
@@ -121,8 +123,6 @@ async function decodeImageFromUrl(
   url: string,
   meta: ImageMeta | null,
   ignoreExifOrientation: boolean,
-  decodedImages: Map<string, HTMLImageElement>,
-  kind: string,
 ): Promise<HTMLImageElement | null> {
   const signal = abortVar.require().signal
   if (signal.aborted) throwAbort()
@@ -131,13 +131,10 @@ async function decodeImageFromUrl(
   decodeSlot.start()
   let image: HTMLImageElement | null = null
   const candidate = new Image()
-  const previous = decodedImages.get(kind)
-  if (previous && previous !== candidate) previous.src = ''
-  decodedImages.set(kind, candidate)
   const releaseSource = () => {
     candidate.src = ''
   }
-  signal.addEventListener('abort', releaseSource, { once: true })
+  abortVar.subscribe(releaseSource)
   try {
     candidate.decoding = 'async'
     candidate.src = url
@@ -154,11 +151,7 @@ async function decodeImageFromUrl(
       image = (await wrap(waitForImageLoad(candidate))) ? candidate : null
     }
   } finally {
-    signal.removeEventListener('abort', releaseSource)
-    if (!image || signal.aborted) {
-      releaseSource()
-      if (decodedImages.get(kind) === candidate) decodedImages.delete(kind)
-    }
+    if (!image || signal.aborted) releaseSource()
     decodeSlot.release()
   }
   if (!image) return null
@@ -217,60 +210,54 @@ async function resolveSizedImageSourceBlob(
   return developed?.blob ?? embeddedPreview
 }
 
+type Query = { abort(): void; reset(): void }
+
 export function reatomImage(
   source: FileSystemFileHandle | Blob,
   name: string,
   options?: ReatomImageOptions,
 ) {
-  const developRawEnabled = () => options?.readDevelopRaw?.() !== false
   const ignoreExifOrientation = () =>
     options?.readIgnoreExifOrientation?.() ?? false
 
-  const decodedImages = new Map<string, HTMLImageElement>()
+  const active = atom(true, `${name}.active`)
   let disposed = false
-  // Admission is deliberately non-reactive: toggling it must not invalidate
-  // completed immutable file/metadata queries or retained thumbnails.
-  let active = true
-  const interruptedProducers = new Set<string>()
-  const activeProducers = new Map<AbortController, string>()
-  const requestedProducers = new Set<string>()
-  const trackProducer = (name: string) => {
+  const interrupted = new Set<Query>()
+  const pending = new Map<AbortController, Query>()
+  const requested = new Set<Query>()
+  const trackProducer = (query: Query) => {
     if (disposed) throwAbort('image disposed')
-    if (!active) {
-      interruptedProducers.add(name)
+    // Completed file and preview queries survive a round trip through the cache.
+    if (!peek(active)) {
+      interrupted.add(query)
       throwAbort('image inactive')
     }
-    requestedProducers.add(name)
+    requested.add(query)
     const controller = abortVar.require()
-    activeProducers.set(controller, name)
+    pending.set(controller, query)
     return {
       [Symbol.dispose]() {
-        activeProducers.delete(controller)
+        pending.delete(controller)
       },
     }
   }
 
-  const file = computed(async () => {
-    using producer = trackProducer('file')
+  const file = computed(async (): Promise<Blob> => {
+    using _producer = trackProducer(file)
     if (source instanceof Blob) return source
     return await wrap(source.getFile())
   }, `${name}.file`).extend(withAsyncData())
 
   const cached = options?.initialThumbnail
-  let thumbnailFileInfo = cached?.fileInfo
-  const fileInfo = computed(async () => {
-    using producer = trackProducer('fileInfo')
-    if (cached) return cached.fileInfo
-    const blob = await wrap(file())
-    return getBlobFileInfo(blob, options?.filename ?? name)
-  }, `${name}.fileInfo`).extend(
-    withAsyncData({
-      initState: cached?.fileInfo ?? options?.initialFileInfo ?? null,
-    }),
-  )
+  const fileInfo = computed(() => {
+    const known = cached?.fileInfo ?? options?.initialFileInfo
+    if (known) return known
+    const blob = file.data()
+    return blob ? getBlobFileInfo(blob, options?.filename ?? name) : null
+  }, `${name}.fileInfo`)
 
-  const thumbnailMeta = computed(async () => {
-    using producer = trackProducer('thumbnailMeta')
+  const thumbnailMeta = computed(async (): Promise<ImageMeta | null> => {
+    using _producer = trackProducer(thumbnailMeta)
     if (cached) return cached.meta
     const blob = await wrap(file())
     return await wrap(
@@ -281,8 +268,8 @@ export function reatomImage(
     )
   }, `${name}.thumbnailMeta`).extend(withAsyncData({ initState: cached?.meta }))
 
-  const meta = computed(async () => {
-    using producer = trackProducer('meta')
+  const meta = computed(async (): Promise<ImageMeta | null> => {
+    using _producer = trackProducer(meta)
     const blob = await wrap(file())
     return await wrap(
       parseImageMeta(blob, {
@@ -304,39 +291,13 @@ export function reatomImage(
     cached?.ignoreOrientation ?? false,
     `${name}.thumbnail.ignoreOrientation`,
   )
-  const sizedImageLongEdge = atom(0, `${name}.sizedImage.longEdge`)
-  const sizedImageSourceKey = atom('', `${name}.sizedImage.sourceKey`)
-  const sizedImageArtifact = atom<HTMLCanvasElement | null>(
-    null,
-    `${name}.sizedImage.artifact`,
-  )
-
-  const clearSizedImage = () => {
-    const artifact = peek(sizedImageArtifact)
-    if (artifact) clearCanvasElement(artifact)
-    sizedImageArtifact.set(null)
-    sizedImageLongEdge.set(0)
-    sizedImageSourceKey.set('')
-  }
-
-  const objectUrls = new Set<string>()
-
-  const revokeObjectUrl = (url: string) => {
-    if (objectUrls.delete(url)) URL.revokeObjectURL(url)
-  }
-
-  const createTrackedObjectUrl = (blob: Blob) => {
-    const url = URL.createObjectURL(blob)
-    objectUrls.add(url)
-    abortVar.subscribe(() => revokeObjectUrl(url))
-    return url
-  }
-
   // A virtual row can leave the working set without losing its preview. Transfer
   // the URL before disposal, without retaining the file or embedded JPEG.
   const takeThumbnail = action((): CachedThumbnail | undefined => {
     const artifact = peek(thumbnailArtifact)
-    if (!artifact || !thumbnailFileInfo) return
+    if (!artifact) return
+    const info = peek(fileInfo)
+    if (!info) return
     const meta = cached ? cached.meta : peek(thumbnailMeta.data)
     thumbnailArtifact.set(null)
     return {
@@ -344,7 +305,7 @@ export function reatomImage(
       longEdge: peek(thumbnailLongEdge),
       ignoreOrientation: peek(thumbnailIgnoreOrientation),
       meta: meta ? { ...meta, embeddedPreview: undefined } : null,
-      fileInfo: thumbnailFileInfo,
+      fileInfo: info,
     }
   }, `${name}.takeThumbnail`)
 
@@ -372,8 +333,8 @@ export function reatomImage(
     return null
   }
 
-  const thumbnail = computed(async () => {
-    using producer = trackProducer('thumbnail')
+  const thumbnail = computed(async (): Promise<ThumbnailResult> => {
+    using _producer = trackProducer(thumbnail)
     // Dependency tracking only covers reads before the first await, so every
     // reactive input must be captured synchronously here. Otherwise a late
     // thumbnail-target upgrade (e.g. the grid getting measured after mount)
@@ -448,10 +409,6 @@ export function reatomImage(
         // first await. Start file IO only after measurement and queue admission.
         Promise.all([file(), thumbnailMeta()]),
       )
-      thumbnailFileInfo ??= getBlobFileInfo(
-        fileState,
-        options?.filename ?? name,
-      )
       // Monotonic decode size: never regenerate a smaller thumbnail than we
       // already produced; upgrades only go larger.
       const maxSize = Math.max(peek(thumbnailLongEdge), requestedMaxSize)
@@ -522,135 +479,206 @@ export function reatomImage(
     }
   }, `${name}.thumbnail`).extend(withAsyncData())
 
-  const embeddedPreviewUrl = computed(async () => {
-    using producer = trackProducer('embeddedPreviewUrl')
-    const [fileBlob, metaState] = await wrap(Promise.all([file(), meta()]))
-    if (!isRawImageMeta(metaState)) return null
+  // The grid needs file metadata and a thumbnail. Allocate the display queries
+  // only for a viewer, a preload, or an export, and release them as one unit.
+  const viewer = computed(() => {
+    if (!active()) return null
+    return reatomImageViewer(
+      { file, fileInfo, meta, thumbnailMeta },
+      name,
+      options,
+    )
+  }, `${name}.viewer`).extend(
+    withAbort(),
+    withDisconnectHook((target) => {
+      target.abort()
+      reset(target)
+    }),
+  )
 
-    const previewBlob =
-      metaState.embeddedPreview?.blob ??
+  function resetInterrupted(query: Query) {
+    query.reset()
+    const artifact = peek(thumbnailArtifact)
+    if (query === thumbnail && artifact) thumbnail.data.set(artifact)
+  }
+
+  const deactivate = action(() => {
+    if (!active()) return
+    active.set(false)
+    viewer()
+    // Snapshot before abort, which can finish a producer synchronously.
+    for (const query of pending.values()) interrupted.add(query)
+    for (const controller of pending.keys()) controller.abort('image inactive')
+    pending.clear()
+    for (const query of interrupted) resetInterrupted(query)
+  }, `${name}.deactivate`)
+
+  const activate = action(() => {
+    if (disposed || active()) return
+    active.set(true)
+    for (const query of interrupted) resetInterrupted(query)
+    interrupted.clear()
+  }, `${name}.activate`)
+
+  const dispose = action(() => {
+    if (disposed) return
+    disposed = true
+    deactivate()
+    clearThumbnail()
+    for (const query of requested) query.reset()
+  }, `${name}.dispose`)
+
+  return {
+    file,
+    fileInfo,
+    thumbnailMeta,
+    meta,
+    thumbnail,
+    viewer,
+    thumbnailArtifact,
+    thumbnailLongEdge,
+    takeThumbnail,
+    activate,
+    deactivate,
+    dispose,
+  }
+}
+
+export type ReatomImage = ReturnType<typeof reatomImage>
+
+function reatomImageViewer(
+  {
+    file,
+    fileInfo,
+    meta,
+    thumbnailMeta,
+  }: {
+    file(): Promise<Blob>
+    fileInfo(): ImageFileInfo | null
+    meta(): Promise<ImageMeta | null>
+    thumbnailMeta(): Promise<ImageMeta | null>
+  },
+  name: string,
+  options?: ReatomImageOptions,
+) {
+  const developRawEnabled = () => options?.readDevelopRaw?.() !== false
+  const ignoreExifOrientation = () =>
+    options?.readIgnoreExifOrientation?.() ?? false
+  const signal = abortVar.require().signal
+  const display = new Set<Query>()
+  function reatomDisplayQuery<T>(read: () => Promise<T>, name: string) {
+    const query = computed(async (): Promise<T> => {
+      if (signal.aborted) throwAbort('viewer closed')
+      display.add(query)
+      return read()
+    }, name).extend(withAsyncData())
+    return query
+  }
+
+  const sizedImageLongEdge = atom(0, `${name}.sizedImage.longEdge`)
+  const sizedImageSourceKey = atom('', `${name}.sizedImage.sourceKey`)
+  const sizedImageArtifact = atom<HTMLCanvasElement | null>(
+    null,
+    `${name}.sizedImage.artifact`,
+  )
+
+  const clearSizedImage = () => {
+    const artifact = peek(sizedImageArtifact)
+    if (artifact) clearCanvasElement(artifact)
+    sizedImageArtifact.set(null)
+    sizedImageLongEdge.set(0)
+    sizedImageSourceKey.set('')
+  }
+
+  const createTrackedObjectUrl = (blob: Blob) => {
+    const url = URL.createObjectURL(blob)
+    abortVar.subscribe(() => URL.revokeObjectURL(url))
+    return url
+  }
+
+  const rawEmbeddedPreviewImage = reatomDisplayQuery(async () => {
+    const ignoreOrientation = ignoreExifOrientation()
+    const preview = await wrap(thumbnailMeta())
+    if (!isRawImageMeta(preview)) return null
+
+    const [blob, details] = await wrap(Promise.all([file(), meta()]))
+    if (!isRawImageMeta(details)) return null
+    const embedded =
+      details.embeddedPreview?.blob ??
       (await wrap(
-        extractRawPreview(fileBlob, metaState.format, {
+        extractRawPreview(blob, details.format, {
           signal: abortVar.require().signal,
         }),
       ))
-    if (!previewBlob) return null
+    if (!embedded) return null
+    return decodeImageFromUrl(
+      createTrackedObjectUrl(embedded),
+      preview,
+      ignoreOrientation,
+    )
+  }, `${name}.rawEmbeddedPreviewImage`)
 
-    return createTrackedObjectUrl(previewBlob)
-  }, `${name}.embeddedPreviewUrl`).extend(withAsyncData())
-
-  const rawDeveloped = computed(async (): Promise<RawDevelopResult | null> => {
-    using producer = trackProducer('rawDeveloped')
-    if (!developRawEnabled()) return null
-
-    const ignoreOrientation = ignoreExifOrientation()
-    const maxDimension = peek(() => options?.readDevelopMaxDimension?.())
-    const [fileBlob, metaState] = await wrap(Promise.all([file(), meta()]))
-    if (!isRawImageMeta(metaState)) return null
-
-    return await wrap(
-      developRawToJpegBlob(fileBlob, {
-        exif: metaState.exif,
+  async function develop(
+    ignoreOrientation: boolean,
+    maxDimension?: number,
+  ): Promise<RawDevelopResult | null> {
+    const [blob, details] = await wrap(Promise.all([file(), meta()]))
+    if (!isRawImageMeta(details)) return null
+    return wrap(
+      developRawToJpegBlob(blob, {
+        exif: details.exif,
         ignoreOrientation,
         maxDimension,
-        sourceLongEdge: Math.max(metaState.width, metaState.height),
+        sourceLongEdge: Math.max(details.width, details.height),
         signal: abortVar.require().signal,
       }),
     )
-  }, `${name}.rawDeveloped`).extend(withAsyncData())
+  }
 
-  const rawDevelopedFullSize = computed(
-    async (): Promise<RawDevelopResult | null> => {
-      using producer = trackProducer('rawDevelopedFullSize')
-      if (!developRawEnabled()) return null
-
-      const ignoreOrientation = ignoreExifOrientation()
-      const [fileBlob, metaState] = await wrap(Promise.all([file(), meta()]))
-      if (!isRawImageMeta(metaState)) return null
-
-      return await wrap(
-        developRawToJpegBlob(fileBlob, {
-          exif: metaState.exif,
-          ignoreOrientation,
-          signal: abortVar.require().signal,
-        }),
-      )
-    },
-    `${name}.rawDevelopedFullSize`,
-  ).extend(withAsyncData())
-
-  const developedImageUrl = computed(async () => {
-    using producer = trackProducer('developedImageUrl')
-    const developed = await wrap(rawDeveloped())
-    if (!developed) return null
-    return createTrackedObjectUrl(developed.blob)
-  }, `${name}.developedImageUrl`).extend(withAsyncData())
-
-  const rawEmbeddedPreviewImage = computed(async () => {
-    using producer = trackProducer('rawEmbeddedPreviewImage')
-    const ignoreOrientation = ignoreExifOrientation()
-    const metaState = await wrap(thumbnailMeta())
-    if (!isRawImageMeta(metaState)) return null
-
-    const url = await wrap(embeddedPreviewUrl())
-    if (!url) return null
-
-    return decodeImageFromUrl(
-      url,
-      metaState,
-      ignoreOrientation,
-      decodedImages,
-      'rawEmbeddedPreviewImage',
-    )
-  }, `${name}.rawEmbeddedPreviewImage`).extend(withAsyncData())
-
-  const rawDevelopedImage = computed(async () => {
-    using producer = trackProducer('rawDevelopedImage')
+  const rawDevelopedFullSize = reatomDisplayQuery(async () => {
     if (!developRawEnabled()) return null
+    return develop(ignoreExifOrientation())
+  }, `${name}.rawDevelopedFullSize`)
 
-    const metaState = await wrap(thumbnailMeta())
-    if (!isRawImageMeta(metaState)) return null
-
-    const url = await wrap(developedImageUrl())
-    if (!url) return null
-
-    return decodeImageFromUrl(
-      url,
-      metaState,
-      true,
-      decodedImages,
-      'rawDevelopedImage',
+  const rawDevelopedImage = reatomDisplayQuery(async () => {
+    if (!developRawEnabled()) return null
+    const ignoreOrientation = ignoreExifOrientation()
+    const preview = await wrap(thumbnailMeta())
+    if (!isRawImageMeta(preview)) return null
+    const developed = await wrap(
+      develop(
+        ignoreOrientation,
+        peek(() => options?.readDevelopMaxDimension?.()),
+      ),
     )
-  }, `${name}.rawDevelopedImage`).extend(withAsyncData())
+    if (!developed) return null
+    return decodeImageFromUrl(
+      createTrackedObjectUrl(developed.blob),
+      preview,
+      true,
+    )
+  }, `${name}.rawDevelopedImage`)
 
-  const fullImageUrl = computed(async () => {
-    using producer = trackProducer('fullImageUrl')
+  const fullImageUrl = reatomDisplayQuery(async () => {
     const metaState = await wrap(thumbnailMeta())
     if (isRawImageMeta(metaState)) return null
 
     const blob = await wrap(file())
     return createTrackedObjectUrl(blob)
-  }, `${name}.fullUrl`).extend(withAsyncData())
+  }, `${name}.fullUrl`)
 
-  const fullImage = computed(async () => {
-    using producer = trackProducer('fullImage')
+  const fullImage = reatomDisplayQuery(async () => {
+    const ignoreOrientation = ignoreExifOrientation()
     const metaState = await wrap(thumbnailMeta())
     if (isRawImageMeta(metaState)) return null
 
     const url = await wrap(fullImageUrl())
     if (!url) return null
 
-    return decodeImageFromUrl(
-      url,
-      metaState,
-      ignoreExifOrientation(),
-      decodedImages,
-      'fullImage',
-    )
-  }, `${name}.fullImage`).extend(withAsyncData())
+    return decodeImageFromUrl(url, metaState, ignoreOrientation)
+  }, `${name}.fullImage`)
 
-  const sizedImage = computed(async () => {
-    using producer = trackProducer('sizedImage')
+  const sizedImage = reatomDisplayQuery(async () => {
     if (!options?.readDisplayTarget || !options.readSizedImageActive) {
       return null
     }
@@ -663,7 +691,7 @@ export function reatomImage(
     const displayTarget = options.readDisplayTarget()
     if (!displayTarget) return null
 
-    const fileInfoState = fileInfo.data()
+    const fileInfoState = fileInfo()
     const heicSupported = options.readHeicDecodeSupported?.() ?? null
     const ignoreOrientation = ignoreExifOrientation()
     const developRaw = developRawEnabled()
@@ -791,96 +819,24 @@ export function reatomImage(
     } finally {
       bitmapSlot.release()
     }
-  }, `${name}.sizedImage`).extend(
-    withAsyncData(),
-    withDisconnectHook(clearSizedImage),
-  )
+  }, `${name}.sizedImage`)
 
-  const retainedQueries = { file, fileInfo, thumbnailMeta, meta, thumbnail }
-  const displayQueries = {
-    sizedImage,
-    embeddedPreviewUrl,
-    developedImageUrl,
-    fullImageUrl,
-    rawEmbeddedPreviewImage,
-    rawDevelopedImage,
-    fullImage,
-    rawDeveloped,
-    rawDevelopedFullSize,
-  }
-
-  const deactivate = action(() => {
-    active = false
-    // Snapshot before abort: abort callbacks may finish a producer synchronously.
-    const pending = new Set(activeProducers.values())
-    for (const name of pending) interruptedProducers.add(name)
-    for (const controller of activeProducers.keys())
-      controller.abort('image inactive')
-    activeProducers.clear()
-    for (const [key, query] of Object.entries(retainedQueries)) {
-      if (pending.has(key)) {
-        query.reset()
-        if (key === 'thumbnail' && peek(thumbnailArtifact)) {
-          thumbnail.data.set(peek(thumbnailArtifact)!)
-        }
-      }
+  abortVar.subscribe(() => {
+    for (const query of display) {
+      query.abort()
+      query.reset()
     }
     clearSizedImage()
-    for (const image of decodedImages.values()) image.src = ''
-    decodedImages.clear()
-    for (const url of [...objectUrls]) revokeObjectUrl(url)
-    for (const [key, query] of Object.entries(displayQueries)) {
-      if (requestedProducers.has(key)) query.reset()
-    }
-  }, `${name}.deactivate`)
+  })
 
-  const activate = action(() => {
-    if (disposed || active) return
-    active = true
-    const queries = { ...retainedQueries, ...displayQueries }
-    const interrupted = [...interruptedProducers]
-    interruptedProducers.clear()
-    for (const key of interrupted) {
-      queries[key as keyof typeof queries].reset()
-      if (key === 'thumbnail' && peek(thumbnailArtifact)) {
-        thumbnail.data.set(peek(thumbnailArtifact)!)
-      }
-    }
-  }, `${name}.activate`)
-
-  const dispose = action(() => {
-    if (disposed) return
-    disposed = true
-    deactivate()
-    clearThumbnail()
-    for (const [key, query] of Object.entries(retainedQueries)) {
-      if (requestedProducers.has(key)) query.reset()
-    }
-  }, `${name}.dispose`)
-
-  return file.extend(() => ({
-    fileInfo,
-    thumbnailMeta,
-    meta,
-    thumbnail,
-    embeddedPreviewUrl,
-    rawDeveloped,
-    rawDevelopedFullSize,
-    developedImageUrl,
-    rawEmbeddedPreviewImage,
-    rawDevelopedImage,
-    fullImageUrl,
-    fullImage,
+  return {
     sizedImage,
     sizedImageLongEdge,
     sizedImageArtifact,
-    thumbnailArtifact,
-    thumbnailLongEdge,
-    takeThumbnail,
-    activate,
-    deactivate,
-    dispose,
-  }))
+    fullImageUrl,
+    fullImage,
+    rawEmbeddedPreviewImage,
+    rawDevelopedImage,
+    rawDevelopedFullSize,
+  }
 }
-
-export type ReatomImage = ReturnType<typeof reatomImage>

@@ -3,10 +3,10 @@ import { action, effect, onEvent } from '@reatom/core'
 import { isNativeActivationTarget } from '../a11y'
 import { clearSelection, selectAllImages, selectedImages } from './collection'
 import { closeLightbox, lightboxOpen, navigateLightbox } from './lightbox'
+import { lightboxSession } from './lightboxSession'
 import { hideLoupe, loupeOpen } from './loupe'
 import { filterPanelOpen, settingsPanelOpen } from './panels'
 import { cycleThemePack, toggleResolvedThemeMode } from './preferences'
-import { slideshowPlaying } from './slideshow'
 import {
   cycleGridColumnPreset,
   decreaseGridColumns,
@@ -65,7 +65,7 @@ export const handleKeyboardShortcut = action((event: KeyboardEvent) => {
       if (event.defaultPrevented) return
       if (isNativeActivationTarget(event.target)) return
       event.preventDefault()
-      slideshowPlaying.toggle()
+      lightboxSession()?.playing.toggle()
       return
     }
   }

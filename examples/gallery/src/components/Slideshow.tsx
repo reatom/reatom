@@ -1,8 +1,7 @@
 import { ChoiceButton, IconButton } from '../design-system'
 import { registerGlassSurface } from '../glassSurfaces'
 import {
-  bindSlideshowAutoAdvance,
-  bindSlideshowPauseOnPageHidden,
+  lightboxSession,
   slideshowInterval,
   slideshowPlaying,
   slideshowProgressPercent,
@@ -33,17 +32,7 @@ export const Slideshow = ({ onControlPress }: SlideshowProps = {}) => {
   return (
     <div
       id="slideshow-controls"
-      ref={(element) => {
-        const stopAdvance = bindSlideshowAutoAdvance()
-        const stopVisibility = bindSlideshowPauseOnPageHidden()
-        const stopGlass = registerGlassSurface('viewer')(element)
-
-        return () => {
-          stopAdvance()
-          stopVisibility()
-          stopGlass()
-        }
-      }}
+      ref={registerGlassSurface('viewer')}
       css={`
         ${lightboxChromeCss}
         position: absolute;
@@ -80,7 +69,7 @@ export const Slideshow = ({ onControlPress }: SlideshowProps = {}) => {
           slideshowPlaying() ? 'Pause slideshow' : 'Play slideshow'
         }
         selected={slideshowPlaying}
-        onClick={slideshowPlaying.toggle}
+        onClick={() => lightboxSession()?.playing.toggle()}
         css="width: 32px; height: 32px;"
       >
         {() => (slideshowPlaying() ? <PauseIcon /> : <PlayIcon />)}

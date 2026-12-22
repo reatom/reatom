@@ -3,7 +3,6 @@ import {
   action,
   addCallHook,
   atom,
-  effect,
   isAbort,
   peek,
   reatomRoute,
@@ -23,13 +22,13 @@ import {
   folderTree,
   preloadedFolderTree,
 } from './folder'
-import { resetLightboxOnFolderChange } from './lightbox'
 import {
   activeGalleryScope,
+  type GalleryFolderScope,
   galleryRootGeneration,
   reatomGalleryFolderScope,
-  type GalleryFolderScope,
 } from './galleryScope'
+import { closeLightbox } from './lightbox'
 
 type FolderRouteData = {
   scope: GalleryFolderScope
@@ -66,6 +65,23 @@ function shell(handle: FileSystemDirectoryHandle, path: string): FolderNode {
   }
 }
 
+async function listChildFolders(folder: FolderNode) {
+  const children: FolderNode[] = []
+  const iterator = folder.handle.values()
+  while (true) {
+    const { value: entry, done } = await wrap(iterator.next())
+    if (done) return children
+    if (entry.kind === 'directory') {
+      children.push(
+        shell(
+          entry as FileSystemDirectoryHandle,
+          folder.path ? `${folder.path}/${entry.name}` : entry.name,
+        ),
+      )
+    }
+  }
+}
+
 /** Resolve ancestors directly; only list their immediate directory names. */
 async function resolveFolder(root: FileSystemDirectoryHandle, path: string) {
   const tree = shell(root, '')
@@ -73,19 +89,7 @@ async function resolveFolder(root: FileSystemDirectoryHandle, path: string) {
   for (const name of path.split('/').filter(Boolean)) {
     const handle = await wrap(selected.handle.getDirectoryHandle(name))
     const childPath = selected.path ? `${selected.path}/${name}` : name
-    const iterator = selected.handle.values()
-    while (true) {
-      const { value: entry, done } = await wrap(iterator.next())
-      if (done) break
-      if (entry.kind === 'directory') {
-        selected.children.push(
-          shell(
-            entry as FileSystemDirectoryHandle,
-            selected.path ? `${selected.path}/${entry.name}` : entry.name,
-          ),
-        )
-      }
-    }
+    selected.children = await wrap(listChildFolders(selected))
     selected.childrenLoaded = true
     let child = selected.children.find((child) => child.path === childPath)
     if (!child) {
@@ -97,62 +101,62 @@ async function resolveFolder(root: FileSystemDirectoryHandle, path: string) {
   return { tree, selected }
 }
 
-/**
- * Merge directory knowledge, never image files, across independently scoped
- * scans.
- */
-function mergeDirectoryMetadata(
-  previous: FolderNode,
+function childImageCount(children: FolderNode[]) {
+  return children.reduce((count, child) => count + child.imageCount, 0)
+}
+
+/** Project a scan onto the sidebar, preserving independent directory discovery. */
+function directoryTree(
   incoming: FolderNode,
+  previous?: FolderNode,
+  snapshot?: FolderNode | null,
 ): FolderNode {
-  const children = incoming.children.map((child) => {
-    const known = previous.children.find(
-      (existing) => existing.path === child.path,
-    )
-    return known ? mergeDirectoryMetadata(known, child) : child
+  if (previous && incoming === snapshot) return previous
+  const loaded = incoming.loaded !== false
+  const childrenLoaded = incoming.childrenLoaded ?? loaded
+  const known = previous?.children.length
+    ? new Map(previous.children.map((child) => [child.path, child]))
+    : undefined
+  const children = incoming.children.map((child, index) => {
+    const prior = known?.get(child.path)
+    if (!childrenLoaded) known?.delete(child.path)
+    return directoryTree(child, prior, snapshot?.children[index])
   })
-  if (!incoming.childrenLoaded) {
-    const seen = new Set(children.map((child) => child.path))
-    children.push(...previous.children.filter((child) => !seen.has(child.path)))
-  }
-  const ownCount = (node: FolderNode) =>
-    Math.max(
-      0,
-      node.imageCount -
-        node.children.reduce((count, child) => count + child.imageCount, 0),
-    )
+  if (!childrenLoaded && known)
+    for (const child of known.values()) children.push(child)
+  // A directory-only snapshot can have a count without any image records.
+  const counted = !loaded && previous ? previous : incoming
+  const ownCount = Math.max(
+    0,
+    counted.imageCount - childImageCount(counted.children),
+  )
   return {
     ...incoming,
     images: [],
-    loaded: incoming.loaded !== false || previous.loaded !== false,
-    childrenLoaded: incoming.childrenLoaded || previous.childrenLoaded,
+    loaded: loaded || previous?.loaded === true,
+    childrenLoaded: childrenLoaded || previous?.childrenLoaded === true,
     children,
-    imageCount:
-      ownCount(incoming.loaded === false ? previous : incoming) +
-      children.reduce((count, child) => count + child.imageCount, 0),
+    imageCount: ownCount + childImageCount(children),
   }
 }
 
-function replaceBranch(
+function updateFolder(
   tree: FolderNode,
-  selectedPath: string,
-  branch: FolderNode,
+  path: string,
+  update: (folder: FolderNode) => FolderNode,
 ): FolderNode {
-  if (tree.path === selectedPath) return mergeDirectoryMetadata(tree, branch)
-  const children = tree.children.map((child) =>
-    selectedPath === child.path || selectedPath.startsWith(`${child.path}/`)
-      ? replaceBranch(child, selectedPath, branch)
-      : child,
+  if (tree.path === path) return update(tree)
+  const index = tree.children.findIndex(
+    (child) => child.path === path || path.startsWith(child.path + '/'),
   )
+  if (index < 0) return tree
+  const child = tree.children[index]!
+  const next = updateFolder(child, path, update)
+  if (child === next) return tree
   return {
     ...tree,
-    children,
-    imageCount:
-      Math.max(
-        0,
-        tree.imageCount -
-          tree.children.reduce((count, child) => count + child.imageCount, 0),
-      ) + children.reduce((count, child) => count + child.imageCount, 0),
+    children: tree.children.with(index, next),
+    imageCount: tree.imageCount - child.imageCount + next.imageCount,
   }
 }
 
@@ -166,15 +170,6 @@ function scopeKey(location: FolderLocation, recursive: boolean) {
     location.all === '1',
     recursive,
   ])
-}
-function directoryTree(tree: FolderNode): FolderNode {
-  return {
-    ...tree,
-    loaded: tree.loaded !== false,
-    childrenLoaded: tree.childrenLoaded ?? tree.loaded !== false,
-    images: [],
-    children: tree.children.map(directoryTree),
-  }
 }
 function findFolder(tree: FolderNode, path: string): FolderNode | undefined {
   if (tree.path === path) return tree
@@ -194,7 +189,7 @@ const beginScope = action((key: string, generation: symbol) => {
   const previous = desiredScope()
   desiredScope.set({ key, generation })
   if (previous?.key !== key || previous.generation !== generation)
-    resetLightboxOnFolderChange()
+    closeLightbox()
 }, 'gallery.beginScope')
 
 const activateScope = action(
@@ -271,7 +266,7 @@ function seedParent(selected: FolderNode, generation: symbol) {
       {
         ...shell(folder.handle, folder.path),
         children: branches,
-        imageCount: branches.reduce((sum, child) => sum + child.imageCount, 0),
+        imageCount: childImageCount(branches),
       },
     ]
   }
@@ -365,11 +360,11 @@ export const galleryRoute = reatomRoute({
             }
         selected = resolved.selected
         const sidebar = peek(folderTree)
-        const incoming = directoryTree(resolved.tree)
         folderTree.set(
-          sidebar?.handle === incoming.handle
-            ? mergeDirectoryMetadata(sidebar, incoming)
-            : incoming,
+          directoryTree(
+            resolved.tree,
+            sidebar?.handle === resolved.tree.handle ? sidebar : undefined,
+          ),
         )
       }
       const reuse = plan?.reuse
@@ -388,8 +383,11 @@ export const galleryRoute = reatomRoute({
       const signal = abortVar.require().signal
       const publish = action(({ tree }: { tree: FolderNode }) => {
         if (signal.aborted || activeGalleryScope() !== scope) return
+        const snapshot = scope.source()
         scope.source.set(recursive ? tree : { ...tree, children: [] })
-        const next = replaceBranch(folderTree()!, path, directoryTree(tree))
+        const next = updateFolder(folderTree()!, path, (previous) =>
+          directoryTree(tree, previous, snapshot),
+        )
         folderTree.set(next)
         const selectedBranch = findFolder(next, path) ?? next
         currentFolder.set(location.all === '1' ? null : selectedBranch)
@@ -474,16 +472,18 @@ function reconcileScannedChildren(
   for (const [key, record] of galleryLoader.cacheAtom()) {
     const path = record.value?.path
     if (!path || (tree.path && !path.startsWith(tree.path + '/'))) continue
-    if (!findFolder(tree, path)) {
-      clearTimeout(record.clearTimeoutId)
-      galleryLoader.cacheAtom.delete(key)
-    }
+    if (!findFolder(tree, path)) galleryLoader.cacheAtom.delete(key)
   }
   releaseOwners(removed)
 }
 
 galleryLoader.cacheAtom.extend(
-  withChangeHook((_, previous) => releaseOwners(cachedScopes(previous))),
+  withChangeHook((next, previous) => {
+    if (!previous) return
+    for (const [key, record] of previous)
+      if (!next.has(key)) clearTimeout(record.clearTimeoutId)
+    releaseOwners(cachedScopes(previous))
+  }),
 )
 incomingOwners.extend(
   withChangeHook((_, previous) => {
@@ -495,8 +495,6 @@ activeGalleryScope.extend(
 )
 addCallHook(galleryLoader.onFulfill, ({ payload }) => {
   if (!payload && !authorizedFolderHandle() && !preloadedFolderTree()) {
-    for (const record of galleryLoader.cacheAtom().values())
-      clearTimeout(record.clearTimeoutId)
     galleryLoader.cacheAtom.clear()
     return
   }
@@ -518,13 +516,11 @@ export const resetGallerySession = action(() => {
   discoverFolderChildren.abort()
   desiredScope.set(null)
   incomingOwners.set(null)
-  resetLightboxOnFolderChange()
+  closeLightbox()
   const previous = activeGalleryScope()
   activeGalleryScope.set(null)
   previous?.deactivate()
   galleryRootGeneration.set(Symbol('gallery root'))
-  for (const record of galleryLoader.cacheAtom().values())
-    clearTimeout(record.clearTimeoutId)
   galleryLoader.cacheAtom.clear()
 }, 'gallery.resetSession')
 
@@ -557,51 +553,27 @@ export const selectFolder = action(
   'gallery.selectFolder',
 )
 
-export const bindGalleryRoute = () => {
-  const binding = effect(() => galleryRoute.loader.data(), 'gallery.bindRoute')
-  return () => binding.unsubscribe()
-}
+export const bindGalleryRoute = () => galleryRoute.loader.data.subscribe()
 
 /** Expanding a shell lists directories only, without creating any image models. */
 export const discoverFolderChildren = action(async (node: FolderNode) => {
   const root = authorizedFolderHandle()
   if (!root || node.childrenLoaded) return
-  const children: FolderNode[] = []
-  const iterator = node.handle.values()
-  while (true) {
-    const { value: entry, done } = await wrap(iterator.next())
-    if (done) break
-    if (entry.kind === 'directory') {
-      children.push(
-        shell(
-          entry as FileSystemDirectoryHandle,
-          node.path ? `${node.path}/${entry.name}` : entry.name,
-        ),
-      )
-    }
-  }
+  const children = await wrap(listChildFolders(node))
   if (authorizedFolderHandle() !== root) return
-  function update(tree: FolderNode): FolderNode {
-    if (tree.path === node.path) {
+  const tree = folderTree()
+  if (!tree) return
+  folderTree.set(
+    updateFolder(tree, node.path, (folder) => {
       // Navigation can replace a shell while its listing is in flight.
       // Keep any completed scan and preserve known descendants by path.
-      if (tree.childrenLoaded) return tree
-      const known = new Map(tree.children.map((child) => [child.path, child]))
+      if (folder.childrenLoaded) return folder
+      const known = new Map(folder.children.map((child) => [child.path, child]))
       return {
-        ...tree,
+        ...folder,
         children: children.map((child) => known.get(child.path) ?? child),
         childrenLoaded: true,
       }
-    }
-    const nextChildren = tree.children.map((child) =>
-      node.path === child.path || node.path.startsWith(child.path + '/')
-        ? update(child)
-        : child,
-    )
-    return nextChildren.every((child, index) => child === tree.children[index])
-      ? tree
-      : { ...tree, children: nextChildren }
-  }
-  const tree = folderTree()
-  if (tree) folderTree.set(update(tree))
+    }),
+  )
 }, 'gallery.discoverFolderChildren').extend(withAsync(), withAbort('manual'))

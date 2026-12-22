@@ -72,7 +72,7 @@ export const ImageTableFilters = () => {
         >
           No EXIF columns found yet
         </span>
-        {reatomListMap(columns, ({ value: columnName }) => (
+        {reatomListMap(columns, (columnName) => (
           <label
             css={`
               display: inline-flex;

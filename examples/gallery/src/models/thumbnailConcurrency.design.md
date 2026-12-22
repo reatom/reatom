@@ -1,25 +1,29 @@
-# Thumbnail admission
+# Decoder admission
 
-The gallery has one production caller of `acquireThumbnailSlot`, in `reatomImage`.
-Its priority used to be captured when enqueued, so promoting an image could leave
-it behind background jobs. File and preview metadata reads also began before
-priority, measurement, and queue admission.
+The three queues share [one lease implementation](./decodeQueue.ts). Each pending
+job is its own abort listener and its own key in an insertion-ordered Set.
+Cancelling a queued request removes the job immediately. A grant reserves
+capacity before the caller resumes, so aborting before `start()` returns it.
+Once the caller starts native work, only `release()` can return that capacity.
+Shutdown cancels waiters and leaves running decodes alone.
 
-Constraints: preserve dependency tracking for thumbnail options, preserve active
-native decoder leases, and avoid restarting active decodes to promote queued work.
+The browser's decoder limits apply across gallery contexts. Each caller passes
+its Reatom abort signal into the shared queue. Closing one gallery cancels its
+own work and leaves the other gallery's leases intact.
 
-Three directions were considered: keeping static priority leaves the race;
-subscribing each queued job to priority requires a separate cleanup protocol;
-sampling a bound priority reader when the existing native queue admits a job
-updates ordering without new observers or interrupting active work. The last
-option is implemented. String priorities remain supported for ordinary callers.
-Ties preserve FIFO order. Canceled entries are removed before readers run.
-`bind` retains the image's Reatom context when native completion releases a lease.
+- [Thumbnails](./thumbnailConcurrency.ts) sample priority at admission. A bound
+  reader keeps the image's Reatom context when native completion releases a
+  slot. Fixed background metadata reads skip the foreground candidates Set.
+  The FIFO iterator advances across grants so each metadata read can take the
+  next slot without revisiting the deleted prefix.
+- [Originals](./imageDecodeConcurrency.ts) decode one at a time in FIFO order.
+- [Sized bitmaps](./bitmapDecodeLane.ts) admit up to two jobs totalling 32 MP.
+  One pass chooses the oldest fitting request at the highest priority. New
+  current-image demand cancels queued zoom upgrades and preloads.
 
-The queue uses an insertion-ordered Set and stops reading priorities at the
-first foreground job. Reatom owns demand and cancellation. Thumbnail option dependencies are captured
-synchronously, while immutable-source queries start only after admission. Demand
-is rechecked before starting a lease because it can disappear while queued.
-
-Verified on 2026-10-27 with gallery Vitest tests: queue promotion, promotion after
-an external timer releases a lease, deferred file IO, and late artifact disposal.
+The [thumbnail](./thumbnailConcurrency.test.ts),
+[original](./imageDecodeConcurrency.test.ts) and
+[bitmap](./bitmapDecodeLane.test.ts) tests cover ordering, cancellation, and
+capacity. The [image tests](../reatomImage.test.ts) cover priority promotion
+after an external timer releases a lease, deferred file IO, and late artifact
+disposal.

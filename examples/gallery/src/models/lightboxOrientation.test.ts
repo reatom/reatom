@@ -2,8 +2,8 @@ import { clearStack, context, wrap } from '@reatom/core'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
 import { createMockImage } from '../__fixtures__/mockData'
-import * as imageEngine from '../image-engine'
 import type { ImageMeta } from '../image-engine'
+import * as imageEngine from '../image-engine'
 import { reatomGalleryImage } from './image'
 import { lightboxDisplayOrientationStyle } from './lightboxSession'
 import { lightboxImage } from './lightboxState'
@@ -34,14 +34,14 @@ test('lightbox uses preview orientation while full EXIF is still loading', () =>
     )
     const image = reatomGalleryImage(createMockImage({ name: 'portrait.jpg' }))
     ignoreExifOrientation.set(false)
-    await wrap(image.thumbnailMeta())
-    const fullMeta = image.meta()
-    lightboxImage.set(() => image)
+    await wrap(image.media.thumbnailMeta())
+    const fullMeta = image.media.meta()
+    lightboxImage.set(image)
 
     // rawDevelopedImage.data is initially undefined, not a decoded artifact.
     expect(lightboxDisplayOrientationStyle()).toBe('from-image')
-    expect(image.width()).toBe(1200)
-    expect(image.height()).toBe(1800)
+    expect(image.media.width()).toBe(1200)
+    expect(image.media.height()).toBe(1800)
 
     finishMeta({ ...previewMeta, exif: { Orientation: '6', Make: 'Camera' } })
     await wrap(fullMeta)
@@ -60,12 +60,15 @@ test('non-RAW preview orientation does not activate full EXIF parsing', () =>
     const fullMeta = vi.spyOn(imageEngine, 'parseImageMeta')
     const image = reatomGalleryImage(createMockImage({ name: 'portrait.jpg' }))
     ignoreExifOrientation.set(false)
-    await wrap(image.thumbnailMeta())
-    lightboxImage.set(() => image)
+    await wrap(image.media.thumbnailMeta())
+    lightboxImage.set(image)
 
     expect(lightboxDisplayOrientationStyle()).toBe('from-image')
     await wrap(
-      Promise.all([image.rawDevelopedImage(), image.rawEmbeddedPreviewImage()]),
+      Promise.all([
+        image.media.viewer()!.rawDevelopedImage(),
+        image.media.viewer()!.rawEmbeddedPreviewImage(),
+      ]),
     )
     expect(fullMeta).not.toHaveBeenCalled()
     expect(lightboxDisplayOrientationStyle()).toBe('from-image')

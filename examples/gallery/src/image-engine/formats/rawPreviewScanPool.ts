@@ -6,14 +6,12 @@ import type {
 import RawPreviewScanWorker from './rawPreviewScan.worker?worker'
 
 type RawPreviewScanJob = {
+  worker?: Worker
+  id: number
   cleanup: () => void
   buffer: ArrayBuffer
   resolve: (ranges: RawPreviewScanRange[]) => void
   reject: (error: Error) => void
-}
-
-type ActiveRawPreviewScanJob = RawPreviewScanJob & {
-  id: number
 }
 
 const MAX_RAW_PREVIEW_SCAN_WORKERS = Math.max(
@@ -21,9 +19,10 @@ const MAX_RAW_PREVIEW_SCAN_WORKERS = Math.max(
   Math.min(2, (globalThis.navigator?.hardwareConcurrency ?? 4) - 2),
 )
 
-const pendingJobs: RawPreviewScanJob[] = []
+const pendingJobs = new Set<RawPreviewScanJob>()
+let queue: SetIterator<RawPreviewScanJob> | undefined
 const idleWorkers: Worker[] = []
-const activeJobsByWorker = new Map<Worker, ActiveRawPreviewScanJob>()
+const activeJobsByWorker = new Map<Worker, RawPreviewScanJob>()
 
 let workerCount = 0
 let nextRequestId = 1
@@ -47,20 +46,19 @@ export function scanRawPreviewRangesInWorker(
 
   return new Promise((resolve, reject) => {
     const job: RawPreviewScanJob = {
+      id: nextRequestId++,
       buffer,
       resolve,
       reject,
       cleanup: () => signal?.removeEventListener('abort', abort),
     }
     const abort = () => {
-      const index = pendingJobs.indexOf(job)
-      if (index >= 0) pendingJobs.splice(index, 1)
-      for (const [worker, active] of activeJobsByWorker) {
-        if (active.resolve !== job.resolve) continue
+      const { worker } = job
+      if (worker && activeJobsByWorker.get(worker) === job) {
         activeJobsByWorker.delete(worker)
         terminateRawPreviewScanWorker(worker)
-        break
-      }
+      } else if (!pendingJobs.delete(job)) return
+      if (!pendingJobs.size) queue = undefined
       job.cleanup()
       reject(
         signal?.reason ??
@@ -69,22 +67,22 @@ export function scanRawPreviewRangesInWorker(
       scheduleRawPreviewScanJobs()
     }
     signal?.addEventListener('abort', abort, { once: true })
-    pendingJobs.push(job)
+    pendingJobs.add(job)
     scheduleRawPreviewScanJobs()
   })
 }
 
 function scheduleRawPreviewScanJobs(): void {
-  while (pendingJobs.length > 0) {
+  while (pendingJobs.size) {
     const worker = takeRawPreviewScanWorker()
     if (!worker) return
 
-    const job = pendingJobs.shift()
-    if (!job) return
-
-    const id = nextRequestId++
-    const request: RawPreviewScanRequest = { id, buffer: job.buffer }
-    activeJobsByWorker.set(worker, { ...job, id })
+    const job = (queue ??= pendingJobs.values()).next().value!
+    pendingJobs.delete(job)
+    if (!pendingJobs.size) queue = undefined
+    job.worker = worker
+    const request: RawPreviewScanRequest = { id: job.id, buffer: job.buffer }
+    activeJobsByWorker.set(worker, job)
 
     try {
       worker.postMessage(request, [job.buffer])
@@ -169,11 +167,12 @@ function terminateRawPreviewScanWorker(worker: Worker): void {
 const shutdownError = new Error('Raw preview scan pool shut down')
 
 export function shutdownRawPreviewScanPool(): void {
-  while (pendingJobs.length > 0) {
-    const job = pendingJobs.shift()
-    job?.cleanup()
-    job?.reject(shutdownError)
+  for (const job of pendingJobs) {
+    job.cleanup()
+    job.reject(shutdownError)
   }
+  pendingJobs.clear()
+  queue = undefined
 
   for (const worker of [...idleWorkers]) {
     terminateRawPreviewScanWorker(worker)

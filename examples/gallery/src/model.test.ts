@@ -5,8 +5,6 @@ import { createMockDirHandle } from './__fixtures__/fixtureLoader'
 import { createMockImage, mockFolderTree } from './__fixtures__/mockData'
 import {
   activeGalleryScope,
-  selectFolder,
-  galleryRoute,
   clearSelection,
   closeLightbox,
   currentFolder,
@@ -17,12 +15,12 @@ import {
   folderTree,
   folderTreeRoot,
   galleryContentMode,
+  galleryRoute,
   includeSubfolders,
   keepLightboxView,
   lightboxImage,
   lightboxOpen,
-  lightboxPanX,
-  lightboxPanY,
+  lightboxSession,
   lightboxZoom,
   navigateLightbox,
   openFolder,
@@ -33,14 +31,15 @@ import {
   searchQuery,
   selectAllImages,
   selectedCount,
+  selectFolder,
   selectImage,
   slideshowPlaying,
   sortField,
   sortOrder,
-  visibleIndexMap,
+  visibleImages,
   wrapFolderNavigation,
 } from './model'
-import { lightboxSizedImageWindowIds } from './models/lightboxWindow'
+import { lightboxSizedImageWindow } from './models/lightboxWindow'
 import { loadGalleryState } from './shared/testSetup'
 import type { FolderNode, ImageFile } from './types'
 
@@ -95,7 +94,7 @@ test('imagesList sorts each folder by size ascending', () =>
     sortField.set('size')
     sortOrder.set('asc')
     const images = currentImages()
-    const sizes = images.map((i) => i.fileInfo.data()?.size)
+    const sizes = images.map((i) => i.readFileInfo()?.size)
     const expectedSizes = collectTreeImages(
       mockFolderTree,
       (left, right) => (left.fileInfo?.size ?? 0) - (right.fileInfo?.size ?? 0),
@@ -109,7 +108,7 @@ test('imagesList sorts each folder by size descending', () =>
     sortField.set('size')
     sortOrder.set('desc')
     const images = currentImages()
-    const sizes = images.map((i) => i.fileInfo.data()?.size)
+    const sizes = images.map((i) => i.readFileInfo()?.size)
     const expectedSizes = collectTreeImages(
       mockFolderTree,
       (left, right) => (right.fileInfo?.size ?? 0) - (left.fileInfo?.size ?? 0),
@@ -123,7 +122,7 @@ test('imagesList sorts each folder by date ascending', () =>
     sortField.set('date')
     sortOrder.set('asc')
     const images = currentImages()
-    const dates = images.map((i) => i.fileInfo.data()?.lastModified)
+    const dates = images.map((i) => i.readFileInfo()?.lastModified)
     const expectedDates = collectTreeImages(
       mockFolderTree,
       (left, right) =>
@@ -139,7 +138,7 @@ test('imagesList sorts each folder by type', () =>
     sortField.set('type')
     sortOrder.set('asc')
     const images = currentImages()
-    const types = images.map((i) => i.fileInfo.data()?.type)
+    const types = images.map((i) => i.readFileInfo()?.type)
     const expectedTypes = collectTreeImages(mockFolderTree, (left, right) =>
       (left.fileInfo?.type ?? '').localeCompare(right.fileInfo?.type ?? ''),
     ).map((image) => image.fileInfo?.type)
@@ -152,7 +151,7 @@ test('imagesList sorts by dimensions', () =>
     sortField.set('dimensions')
     sortOrder.set('asc')
     const images = currentImages()
-    const areas = images.map((i) => i.width() * i.height())
+    const areas = images.map((i) => i.media.width() * i.media.height())
     expect(areas).toEqual([...areas].sort((a, b) => a - b))
   }))
 
@@ -161,64 +160,57 @@ test('dimension reads do not start full image pipelines', () =>
     const image = reatomGalleryImage(
       createMockImage({ name: 'dimensions.jpg', type: 'image/jpeg' }),
     )
-    const rawDevelopPending = image.rawDeveloped.pending()
-    const sizedImagePending = image.sizedImage.pending()
-    const fullImagePending = image.fullImage.pending()
-
-    image.width()
-    image.height()
-
-    expect(image.rawDeveloped.pending()).toBe(rawDevelopPending)
-    expect(image.sizedImage.pending()).toBe(sizedImagePending)
-    expect(image.fullImage.pending()).toBe(fullImagePending)
+    const viewer = vi.spyOn(image.media, 'viewer')
+    image.media.width()
+    image.media.height()
+    image.media.display.thumbnail()
+    expect(viewer).not.toHaveBeenCalled()
   }))
 
-test('visibleIndexMap filters by type', () =>
+test('visibleImages filters by type', () =>
   context.start(() => {
     loadGalleryState({ tree: mockFolderTree })
     filterTypes.set(new Set(['jpg']))
-    const map = visibleIndexMap()
-    expect([...map.keys()].every((i) => i.source.name.endsWith('.jpg'))).toBe(
-      true,
-    )
-    expect(map.size).toBeLessThan(mockFolderTree.imageCount)
+    const visible = visibleImages()
+    expect(visible.every((i) => i.source.name.endsWith('.jpg'))).toBe(true)
+    expect(visible.length).toBeLessThan(mockFolderTree.imageCount)
   }))
 
-test('visibleIndexMap filters by search query', () =>
+test('visibleImages filters by search query', () =>
   context.start(() => {
     loadGalleryState({ tree: mockFolderTree })
     searchQuery.set('Quarterly')
-    const map = visibleIndexMap()
-    expect(map.size).toBe(1)
-    expect([...map.keys()][0]?.source.name).toBe('Quarterly report.png')
+    const visible = visibleImages()
+    expect(visible.length).toBe(1)
+    expect(visible[0]?.source.name).toBe('Quarterly report.png')
   }))
 
-test('visibleIndexMap filters by size range', () =>
+test('visibleImages filters by size range', () =>
   context.start(() => {
     loadGalleryState({ tree: mockFolderTree })
     filterSizeMin.set(5000)
     filterSizeMax.set(10000)
-    const map = visibleIndexMap()
+    const visible = visibleImages()
     expect(
-      [...map.keys()].every((i) => {
-        const size = i.fileInfo.data()?.size
+      visible.every((i) => {
+        const size = i.readFileInfo()?.size
         return size !== undefined && size >= 5000 && size <= 10000
       }),
     ).toBe(true)
   }))
 
-test('visibleIndexMap respects includeSubfolders', async () =>
+test('visibleImages respects includeSubfolders', async () =>
   context.start(async () => {
     loadGalleryState({
       tree: mockFolderTree,
       currentFolderNode: mockFolderTree,
     })
     includeSubfolders.setTrue()
-    const withSub = visibleIndexMap().size
+    const withSub = visibleImages().length
     includeSubfolders.setFalse()
     await wrap(galleryRoute.loader())
     expect(withSub).toBe(mockFolderTree.imageCount)
-    expect(visibleIndexMap().size).toBe(mockFolderTree.images.length)
+    expect(visibleImages().length).toBe(mockFolderTree.images.length)
   }))
 
 test('imagesList is scoped to the selected folder', async () =>
@@ -369,7 +361,7 @@ test.each(['reset', 'replace'] as const)(
 test('selectImage toggles selection', () =>
   context.start(() => {
     loadGalleryState({ tree: mockFolderTree })
-    const model = [...visibleIndexMap().keys()][0]
+    const model = visibleImages()[0]
     expect(model).toBeDefined()
     selectImage(model!)
     expect(model!.selected()).toBe(true)
@@ -381,7 +373,7 @@ test('selectAllImages selects all visible', () =>
   context.start(() => {
     loadGalleryState({ tree: mockFolderTree })
     selectAllImages()
-    const visibleCount = visibleIndexMap().size
+    const visibleCount = visibleImages().length
     expect(selectedCount()).toBe(visibleCount)
   }))
 
@@ -396,7 +388,7 @@ test('clearSelection clears all', () =>
 test('openLightbox sets image and opens', () =>
   context.start(() => {
     loadGalleryState({ tree: mockFolderTree })
-    const visible = [...visibleIndexMap().keys()]
+    const visible = visibleImages()
     const target = visible[2]!
     openLightbox(target)
     expect(lightboxImage()).toBe(target)
@@ -405,21 +397,21 @@ test('openLightbox sets image and opens', () =>
 test('sized image window follows closing and reopening the lightbox', async () => {
   await context.start(async () => {
     loadGalleryState({ tree: mockFolderTree })
-    const visible = [...visibleIndexMap().keys()]
+    const visible = visibleImages()
 
     openLightbox(visible[0]!)
-    const stopFirstSync = lightboxSizedImageWindowIds.subscribe(() => {})
+    const stopFirstSync = lightboxSizedImageWindow.subscribe(() => {})
     await wrap(Promise.resolve())
-    expect(lightboxSizedImageWindowIds().has(visible[0]!.id)).toBe(true)
+    expect(lightboxSizedImageWindow().has(visible[0]!)).toBe(true)
     stopFirstSync()
 
     closeLightbox()
-    expect(lightboxSizedImageWindowIds().size).toBe(0)
+    expect(lightboxSizedImageWindow().size).toBe(0)
     const lastVisible = visible.at(-1)!
     openLightbox(lastVisible)
-    const stopSecondSync = lightboxSizedImageWindowIds.subscribe(() => {})
+    const stopSecondSync = lightboxSizedImageWindow.subscribe(() => {})
     await wrap(Promise.resolve())
-    expect(lightboxSizedImageWindowIds().has(lastVisible.id)).toBe(true)
+    expect(lightboxSizedImageWindow().has(lastVisible)).toBe(true)
     stopSecondSync()
   })
 })
@@ -427,24 +419,26 @@ test('sized image window follows closing and reopening the lightbox', async () =
 test('closeLightbox resets preview state', () =>
   context.start(() => {
     loadGalleryState({ tree: mockFolderTree })
-    const visible = [...visibleIndexMap().keys()]
+    const visible = visibleImages()
     openLightbox(visible[0]!)
-    lightboxZoom.set(4)
-    lightboxPanX.set(16)
-    lightboxPanY.set(-12)
-    slideshowPlaying.setTrue()
+    const session = lightboxSession()!
+    session.view.set({ zoom: 4, x: 16, y: -12 })
+    session.playing.setTrue()
     closeLightbox()
     expect(lightboxOpen()).toBe(false)
     expect(slideshowPlaying()).toBe(false)
     expect(lightboxZoom()).toBe(1)
-    expect(lightboxPanX()).toBe(0)
-    expect(lightboxPanY()).toBe(0)
+    expect(lightboxImage()).toBeNull()
+    expect(lightboxSession()).toBeNull()
+    openLightbox(visible[0]!)
+    expect(lightboxSession()).not.toBe(session)
+    expect(lightboxSession()!.view()).toEqual({ zoom: 1, x: 0, y: 0 })
   }))
 
 test('navigateLightbox wraps around', () =>
   context.start(() => {
     loadGalleryState({ tree: mockFolderTree })
-    const visible = [...visibleIndexMap().keys()]
+    const visible = visibleImages()
     openLightbox(visible[0]!)
     navigateLightbox(-1)
     expect(lightboxImage()).toBe(visible[visible.length - 1])
@@ -456,7 +450,7 @@ test('navigateLightbox stops at folder ends when wrap is disabled', () =>
   context.start(() => {
     loadGalleryState({ tree: mockFolderTree })
     wrapFolderNavigation.setFalse()
-    const visible = [...visibleIndexMap().keys()]
+    const visible = visibleImages()
     openLightbox(visible[0]!)
     navigateLightbox(-1)
     expect(lightboxImage()).toBe(visible[0])
@@ -466,7 +460,7 @@ test('navigateLightbox skips filtered images', () =>
   context.start(() => {
     loadGalleryState({ tree: mockFolderTree })
     searchQuery.set('photo')
-    const visible = [...visibleIndexMap().keys()]
+    const visible = visibleImages()
     openLightbox(visible[0]!)
     navigateLightbox(1)
     expect(lightboxImage()).toBe(visible[1])
@@ -477,22 +471,20 @@ test('navigateLightbox keeps zoom and pan when keep view is enabled', () =>
   context.start(() => {
     loadGalleryState({ tree: mockFolderTree })
     keepLightboxView.setTrue()
-    const visible = [...visibleIndexMap().keys()]
+    const visible = visibleImages()
     openLightbox(visible[0]!)
-    lightboxZoom.set(3)
-    lightboxPanX.set(24)
-    lightboxPanY.set(-8)
+    const view = { zoom: 3, x: 24, y: -8 }
+    lightboxSession()!.view.set(view)
     navigateLightbox(1)
     expect(lightboxImage()).toBe(visible[1])
     expect(lightboxZoom()).toBe(3)
-    expect(lightboxPanX()).toBe(24)
-    expect(lightboxPanY()).toBe(-8)
+    expect(lightboxSession()!.view()).toEqual(view)
   }))
 
 test('favorite.toggle adds and removes', () =>
   context.start(() => {
     loadGalleryState({ tree: mockFolderTree })
-    const model = [...visibleIndexMap().keys()][0]
+    const model = visibleImages()[0]
     expect(model).toBeDefined()
     model!.favorite.toggle()
     expect(model!.favorite()).toBe(true)
@@ -510,7 +502,7 @@ test('resetOpenedFolder unloads the gallery', () =>
   context.start(() => {
     loadGalleryState({ tree: mockFolderTree })
     pendingFolderRestore.set(createMockDirHandle('pending'))
-    const firstImage = [...visibleIndexMap().keys()][0]
+    const firstImage = visibleImages()[0]
     expect(firstImage).toBeDefined()
     openLightbox(firstImage!)
     expect(lightboxOpen()).toBe(true)
@@ -524,7 +516,7 @@ test('resetOpenedFolder unloads the gallery', () =>
     expect(lightboxOpen()).toBe(false)
     expect(lightboxImage()).toBeNull()
     expect(galleryContentMode()).toBe('empty')
-    expect(visibleIndexMap().size).toBe(0)
+    expect(visibleImages().length).toBe(0)
   }))
 
 test('folder counts reuse the sorted rows and new siblings preserve expansion', () =>

@@ -74,14 +74,18 @@ export async function scanDirectoryRecursive(
 
   // Published arrays must stay immutable; unchanged branches keep their models.
   function snapshot(folder: FolderNode): FolderNode {
-    if (!dirtyFolders.has(folder)) return snapshots.get(folder) ?? folder
+    const previous = snapshots.get(folder)
+    if (!dirtyFolders.delete(folder)) return previous ?? folder
     const next = {
       ...folder,
-      images: [...folder.images],
+      // Files are append-only. A descendant can change the count on its own.
+      images:
+        previous?.images.length === folder.images.length
+          ? previous.images
+          : [...folder.images],
       children: folder.children.map(snapshot),
     }
     snapshots.set(folder, next)
-    dirtyFolders.delete(folder)
     return next
   }
 

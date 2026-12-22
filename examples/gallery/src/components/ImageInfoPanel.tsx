@@ -70,19 +70,19 @@ export const ImageInfoPanel = () => (
       />
       <InfoRow
         label="Size"
-        value={() => inspectedImage()?.display.sizeLabel() ?? ''}
+        value={() => inspectedImage()?.media.display.sizeLabel() ?? ''}
       />
       <InfoRow
         label="Dimensions"
-        value={() => inspectedImage()?.display.dimensionsLabel() ?? ''}
+        value={() => inspectedImage()?.media.display.dimensionsLabel() ?? ''}
       />
       <InfoRow
         label="Type"
-        value={() => inspectedImage()?.display.typeLabel() ?? ''}
+        value={() => inspectedImage()?.media.display.typeLabel() ?? ''}
       />
       <InfoRow
         label="Modified"
-        value={() => inspectedImage()?.display.lastModifiedLabel() ?? ''}
+        value={() => inspectedImage()?.media.display.lastModifiedLabel() ?? ''}
       />
       <InfoRow
         label="Format"
@@ -90,10 +90,10 @@ export const ImageInfoPanel = () => (
           const image = inspectedImage()
           if (!image) return ''
 
-          const imageFormat = image.meta.data()?.format
+          const imageFormat = image.media.meta.data()?.format
           if (imageFormat) return imageFormat.toUpperCase()
 
-          return image.meta.pending() ? 'Loading…' : 'Unavailable'
+          return image.media.meta.pending() ? 'Loading…' : 'Unavailable'
         }}
       />
       <InfoRow
@@ -102,8 +102,9 @@ export const ImageInfoPanel = () => (
           const image = inspectedImage()
           if (!image) return ''
 
-          const meta = image.meta.data()
-          if (!meta) return image.meta.pending() ? 'Loading…' : 'Unavailable'
+          const meta = image.media.meta.data()
+          if (!meta)
+            return image.media.meta.pending() ? 'Loading…' : 'Unavailable'
 
           return meta.hasExifThumbnail ? 'Yes' : 'No'
         }}

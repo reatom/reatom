@@ -1,23 +1,19 @@
-import { atom, effect, sleep, wrap } from '@reatom/core'
-
 import { IconButton } from '../design-system'
 import {
-  copyLightboxImageAsJpeg,
+  lightboxCopy,
   lightboxCopySizes,
   lightboxCopyState,
   lightboxImage,
-  lightboxOpen,
   lightboxShowControlsFromPointer,
 } from '../model'
 import { CheckIcon, CopyJpegIcon } from './Icons'
 
 export const CopyImageButton = () => {
-  const expanded = atom(false, 'lightbox.copyResolutionExpanded')
   const touchOptionsVisible = !window.matchMedia('(hover: hover)').matches
   const hasOptions = () => lightboxCopySizes().length > 0
   const disabled = () =>
-    copyLightboxImageAsJpeg.pending() > 0 ||
-    (lightboxImage()?.thumbnailMeta.pending() ?? 0) > 0
+    lightboxCopyState() === 'pending' ||
+    (lightboxImage()?.media.thumbnailMeta.pending() ?? 0) > 0
   const label = () => {
     const state = lightboxCopyState()
     if (state === 'pending') return 'Copying image…'
@@ -26,16 +22,20 @@ export const CopyImageButton = () => {
     return 'Copy as JPEG'
   }
   const copy = (maxLongEdge?: number) => {
-    void copyLightboxImageAsJpeg(maxLongEdge).catch(() => {})
+    void lightboxCopy()
+      ?.copy(maxLongEdge)
+      .catch(() => {})
   }
   let trigger: HTMLButtonElement
 
   return (
     <div
-      aria-busy={() => copyLightboxImageAsJpeg.pending() > 0}
-      attr:data-copy-options-open={() => hasOptions() && expanded()}
+      aria-busy={() => lightboxCopyState() === 'pending'}
+      attr:data-copy-options-open={() =>
+        hasOptions() && lightboxCopy()?.expanded()
+      }
       on:mousedown={(event: MouseEvent) => event.stopPropagation()}
-      on:mouseenter={() => expanded.set(true)}
+      on:mouseenter={() => lightboxCopy()?.expanded.set(true)}
       on:mouseleave={(
         event: MouseEvent & { currentTarget: HTMLDivElement },
       ) => {
@@ -44,38 +44,25 @@ export const CopyImageButton = () => {
           !focused?.matches(':focus-visible') ||
           !event.currentTarget.contains(focused)
         ) {
-          expanded.set(false)
+          lightboxCopy()?.expanded.set(false)
         }
       }}
-      on:focusin={() => expanded.set(true)}
+      on:focusin={() => lightboxCopy()?.expanded.set(true)}
       on:focusout={(event: FocusEvent & { currentTarget: HTMLDivElement }) => {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
-          expanded.set(false)
+          lightboxCopy()?.expanded.set(false)
         }
       }}
       on:keydown={(event: KeyboardEvent) => {
-        if (event.key === 'Escape' && hasOptions() && expanded()) {
+        if (
+          event.key === 'Escape' &&
+          hasOptions() &&
+          lightboxCopy()?.expanded()
+        ) {
           event.preventDefault()
           event.stopPropagation()
           trigger.focus({ preventScroll: true })
-          expanded.set(false)
-        }
-      }}
-      ref={() => {
-        const reset = effect(() => {
-          lightboxImage()
-          lightboxOpen()
-          expanded.set(false)
-          copyLightboxImageAsJpeg.status.reset()
-        }, 'lightbox.resetCopyResolution')
-        const resetSuccess = effect(async () => {
-          if (lightboxCopyState() !== 'success') return
-          await wrap(sleep(3000))
-          copyLightboxImageAsJpeg.status.reset()
-        }, 'lightbox.resetCopySuccess')
-        return () => {
-          reset.unsubscribe()
-          resetSuccess.unsubscribe()
+          lightboxCopy()?.expanded.set(false)
         }
       }}
       css="position: relative; display: flex; align-items: center;"
@@ -164,7 +151,9 @@ export const CopyImageButton = () => {
         role="group"
         aria-label="Copy resized image"
         style:display={() =>
-          hasOptions() && (expanded() || touchOptionsVisible) ? 'flex' : 'none'
+          hasOptions() && (lightboxCopy()?.expanded() || touchOptionsVisible)
+            ? 'flex'
+            : 'none'
         }
         css={`
           position: absolute;

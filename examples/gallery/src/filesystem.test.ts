@@ -23,10 +23,15 @@ test('fast enumeration starts a preview immediately and bounds later render batc
   })
   const root = Object.assign(createMockDirHandle('Root'), {
     values: async function* () {
-      for (let index = 0; index < 70; index++) {
+      for (let index = 0; index < 65; index++) {
         visited++
         yield createMockImage({ name: `image-${index}.jpg` }).fileHandle
       }
+      yield Object.assign(createMockDirHandle('Child'), {
+        values: async function* () {
+          yield createMockImage({ name: 'child.jpg' }).fileHandle
+        },
+      })
     },
   })
   const scan = action(
@@ -57,6 +62,10 @@ test('fast enumeration starts a preview immediately and bounds later render batc
     await wrap(vi.waitFor(() => expect(frames).toHaveLength(1)))
     expect(visited).toBe(65)
     frames.shift()!(0)
-    expect((await wrap(result)).tree.images).toHaveLength(70)
+    const { tree } = await wrap(result)
+    expect(tree.imageCount).toBe(66)
+    // The child's first image should not invalidate the parent's sorted files.
+    expect(tree.images).toBe(batches[1]!.images)
+    expect(batches[1]!.children).toHaveLength(0)
   })
 })
