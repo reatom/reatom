@@ -93,6 +93,16 @@ let atomReads = (): Scenario => {
   }
 }
 
+let objectReads = (): Scenario => {
+  let entry = atom({ value: 1 }, 'entry')
+  return {
+    name: 'object reads x10000',
+    run() {
+      for (let n = 0; n < 10_000; n++) sink += entry().value
+    },
+  }
+}
+
 let actionCalls = (): Scenario => {
   let entry = atom(0, 'entry')
   let add = action((x: number, y: number) => entry.set(x + y), 'add')
@@ -134,6 +144,7 @@ for (let create of [
   dynamicDeps,
   unsubscribedReads,
   atomReads,
+  objectReads,
   actionCalls,
   lifecycle,
 ]) {

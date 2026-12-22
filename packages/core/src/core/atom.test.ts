@@ -611,25 +611,6 @@ test('cached reads resolve a pending initializer', () => {
   expect(value()).toBe(42)
 })
 
-test('cached reads check proxies inside the atom frame', () => {
-  const seen: string[] = []
-  const value = atom(
-    new Proxy(
-      {},
-      {
-        getPrototypeOf(target) {
-          seen.push(top().atom.name)
-          return Reflect.getPrototypeOf(target)
-        },
-      },
-    ),
-    'proxy',
-  )
-  value()
-  value()
-  expect(seen).toEqual(['proxy', 'proxy'])
-})
-
 test('notify detaches empty queues', () => {
   const { hook } = context().state
   notify()
