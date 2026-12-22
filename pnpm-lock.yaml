@@ -174,6 +174,9 @@ overrides:
   gallery>@reatom/jsx: workspace:*
   lens-calculator>@reatom/core: workspace:*
   lens-calculator>@reatom/jsx: workspace:*
+  stockroom>@reatom/core: workspace:*
+  stockroom>@reatom/jsx: workspace:*
+  stockroom>@reatom/sync: workspace:*
   winamp>@reatom/core: workspace:*
   winamp>@reatom/jsx: workspace:*
 
@@ -626,6 +629,28 @@ importers:
       vite:
         specifier: ^8.4.5
         version: 8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.44.1)(tsx@4.23.16)(yaml@2.9.1)
+
+  examples/stockroom:
+    dependencies:
+      '@reatom/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@reatom/jsx':
+        specifier: workspace:*
+        version: link:../../packages/jsx
+      '@reatom/sync':
+        specifier: workspace:*
+        version: link:../../packages/sync
+    devDependencies:
+      '@types/node':
+        specifier: ^24.0.0
+        version: 24.19.2
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
+      vite:
+        specifier: ^8.4.5
+        version: 8.4.5(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.44.1)(tsx@4.23.16)(yaml@2.9.1)
 
   examples/tanstack-start-ssr:
     dependencies:
@@ -9882,7 +9907,7 @@ snapshots:
 
   '@types/concat-stream@2.0.3':
     dependencies:
-      '@types/node': 26.6.12
+      '@types/node': 24.19.2
 
   '@types/debug@4.1.12':
     dependencies:
@@ -9962,11 +9987,11 @@ snapshots:
 
   '@types/sax@1.2.7':
     dependencies:
-      '@types/node': 26.6.12
+      '@types/node': 24.19.2
 
   '@types/set-cookie-parser@2.4.10':
     dependencies:
-      '@types/node': 26.6.12
+      '@types/node': 24.19.2
 
   '@types/stats.js@0.17.4': {}
 
@@ -9993,7 +10018,7 @@ snapshots:
 
   '@types/ws@8.18.2':
     dependencies:
-      '@types/node': 26.6.12
+      '@types/node': 24.19.2
 
   '@typescript-eslint/eslint-plugin@8.77.0(@typescript-eslint/parser@8.77.0(@typescript/typescript6@6.0.2)(eslint@10.17.0(jiti@2.7.0)))(@typescript/typescript6@6.0.2)(eslint@10.17.0(jiti@2.7.0))':
     dependencies:
@@ -11815,7 +11840,7 @@ snapshots:
 
   jest-worker@27.5.1:
     dependencies:
-      '@types/node': 26.6.12
+      '@types/node': 24.19.2
       merge-stream: 2.0.0
       supports-color: 8.1.1
 
@@ -14367,6 +14392,23 @@ snapshots:
       source-map: 0.7.6
       stack-trace: 1.0.0-pre2
       vite: 8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.44.1)(tsx@4.23.16)(yaml@2.9.1)
+
+  vite@8.4.5(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.44.1)(tsx@4.23.16)(yaml@2.9.1):
+    dependencies:
+      lightningcss: 1.33.0
+      picomatch: 4.0.7
+      postcss: 8.5.35
+      rolldown: 1.5.1
+      tinyglobby: 0.2.17
+    optionalDependencies:
+      '@types/node': 24.19.2
+      esbuild: 0.28.2
+      fsevents: 2.3.3
+      jiti: 2.7.0
+      napi-windows-process-start-time: 0.1.0
+      terser: 5.44.1
+      tsx: 4.23.16
+      yaml: 2.9.1
 
   vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.44.1)(tsx@4.23.16)(yaml@2.9.1):
     dependencies:

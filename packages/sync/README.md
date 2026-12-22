@@ -13,7 +13,7 @@ const items = atom<Item[]>([], 'items')
 
 const add = action((name: string, count: number) => {
   const added = recorded('today', () => new Date().toLocaleDateString('sv'))
-  const id = uid()
+  const id = uid('item')
   items.set((list) => [...list, { id, name, count, added }])
   return id
 }, 'add')
@@ -56,7 +56,7 @@ writeRecord(record)
 - A client keeps the state the server confirmed (`base`) and its own commands that wait (`pending`). It shows `base` with `pending` run on top. Nothing is rolled back.
 - The server runs each command once, on its own state, and answers with its revision. It sends the state only when the client's expectation is wrong. The client sends a digest of that expectation.
 - A command that throws on the server is refused alone. The commands after it still run.
-- One exchange runs at a time. A command names no number: a request says after which command it continues, so a lost answer, a repeated request and two clients with one journal are all recognised by the same rule.
+- One exchange runs at a time. A request says after which command it continues, so a lost answer, a repeated request and two clients with one journal are all recognised by the same rule.
 
 ## API
 
@@ -66,16 +66,24 @@ writeRecord(record)
 | `connect(shared, transport)`                             | The client. Returns the `sync` action with `pending()`, `error()` and `stop()`.   |
 | `receive(shared, record, request, { allow?, onError? })` | The server, as a pure function: record and request in, record and answer out.     |
 | `recorded(name, read)`                                   | A value from the surroundings, read once on the device and sent with the command. |
-| `uid()`                                                  | A new id that is the same in every run of the command.                            |
+| `uid(name)`                                              | A new id that is the same in every run of the command.                            |
 | `Refusal`                                                | Throw it when a rule forbids the call. The user may read its message.             |
+
+`stock.journal().pending` lists what the server did not confirm, also while the client is offline. `sync.pending()` counts only running exchanges.
 
 ## Rules for a shared action
 
 1. It is synchronous. Do asynchronous work in an ordinary action, then call the shared one with the result.
-2. Everything it reads is an argument, a shared atom, `uid()` or `recorded()`. `check: true` finds the rest during development.
-3. It checks that its target is still there, and throws a `Refusal` when it is not.
-4. When the intent depends on what the person saw, record that: `recorded('seen', () => item.count)`, then compare it with the current value. Call `recorded` before any branch.
-5. Arguments and inputs come from the browser. A date or an id is a claim, not a fact.
+2. Everything it reads is an argument, a shared atom, `uid()` or `recorded()`. `check: true` finds most of the rest during development: it runs each call twice, the second time with the global `Date` a year ahead.
+3. It checks first and writes after. A `Refusal` on the device restores the shared atoms, but hooks still hear both changes, and local atoms keep theirs.
+4. When the intent depends on what the person saw, record that and compare: `recorded('seen', () => item.count) !== item.count`. This also covers a result: record the target the device found.
+5. `recorded` stands before any branch, and one name holds one value in the whole command. A run that misses a value is refused.
+6. A thing that appears only in some branch gets its own `uid` name. Otherwise the server can give the id of a row to a footer.
+7. Arguments, ids and recorded values come from the browser. A date is a claim, not a fact. Check types in the action or in `allow`.
+
+## Undo, import and restore
+
+A write outside a shared action throws, because the server would never hear of it. Give such a change an action of its own that carries what it needs, and let it refuse when the state moved on.
 
 ## Persistence
 
@@ -90,6 +98,9 @@ Each running client needs its own key. When two clients share a journal, the sec
 ## Limits
 
 - One shared state is one text. Every exchange parses, runs and writes all of it.
-- Shared atoms must survive the codec. With JSON, a `Map` or a `Date` does not.
-- Commands from an action the server does not know are not lost: the exchange fails until the server knows it or the client calls `discard()`.
+- Shared atoms must survive the codec. With JSON, a `Map` or a `Date` does not, and an `undefined` field disappears.
+- A command with an action the server does not know is not lost: the exchange fails until the server knows it, or until `discard()`.
+- The server keeps one small entry per client and never drops it. Dropping one is safe: a client with nothing to send goes on, another one asks for `discard()`.
+- `drifted` is a hint. A lost answer loses it, and it says nothing when the client was behind.
 - All copies end with the same state. That does not mean everybody's intent survived: the later of two renames wins.
+- Hooks and effects do not run in a replay, but synchronous middleware such as `withTap` does.
