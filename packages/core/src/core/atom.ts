@@ -213,6 +213,12 @@ export interface Frame<
 
   'var#abort': undefined | ReatomAbortController
 
+  /**
+   * @internal The same object as `atom.__reatom`. Hot paths read it from here,
+   *   as a property lookup on a function is much slower than on a plain object.
+   */
+  readonly meta: AtomMeta
+
   /** Reference to the atom itself */
   readonly atom: AtomLike<State, Params, Payload>
 
@@ -478,7 +484,7 @@ export function _getFrame<State, Params extends any[], Payload>(
 
 /** @private write A frame to the atom meta cache and, if needed, the store */
 export function _setFrame(frame: Frame): void {
-  let meta = frame.atom.__reatom
+  let { meta } = frame
   if (context.count === 1) {
     meta._frame = frame
   } else {
@@ -503,6 +509,7 @@ export function _copy(frame: Frame) {
     error: frame.error,
     state: frame.state,
     'var#abort': undefined,
+    meta: frame.meta,
     atom: frame.atom,
     pubs,
     subs: frame.subs,
@@ -527,27 +534,31 @@ export function _mark(frame: Frame) {
   for (let i = 0; i < frame.subs.length; i++) {
     let sub = frame.subs[i]!
 
-    if ('__reatom' in sub) {
+    let meta = (sub as AtomLike).__reatom as undefined | AtomMeta
+
+    if (meta !== undefined) {
       let subFrame = (
-        context.count === 1 ? sub.__reatom._frame : _getFrame(sub, frame.root)
+        context.count === 1
+          ? meta._frame
+          : _getFrame(sub as AtomLike, frame.root)
       )!
 
-      if (sub.__reatom.processing > 0) {
+      if (meta.processing > 0) {
         if (subFrame.subs.length > 0) {
           _enqueue(() => {
-            _copy(_getFrame(sub, frame.root)!)
+            _copy(_getFrame(sub as AtomLike, frame.root)!)
           }, 'compute')
-          sub.__reatom.processing++
+          meta.processing++
         }
       }
 
       if (subFrame.pubs[0] !== null) {
         _mark(_copy(subFrame))
-      } else if (sub.__reatom.processing > 0) {
+      } else if (meta.processing > 0) {
         _mark(subFrame)
       }
     } else {
-      _enqueue(sub, 'compute')
+      _enqueue(sub as Fn, 'compute')
     }
   }
 }
@@ -579,16 +590,13 @@ function markComputingReaders(changedAtom: AtomLike) {
   for (let i = STACK.length - 2; i >= 0; i--) {
     let activeFrame = STACK[i]!
 
-    if (
-      activeFrame.atom.__reatom.reactive &&
-      activeFrame.atom.__reatom.processing === 0
-    ) {
+    if (activeFrame.meta.reactive && activeFrame.meta.processing === 0) {
       break
     }
-    if (!activeFrame.atom.__reatom.linking) continue
+    if (!activeFrame.meta.linking) continue
 
     if (frameDependsOn(activeFrame, changedAtom, new Set())) {
-      activeFrame.atom.__reatom.processing++
+      activeFrame.meta.processing++
     }
   }
 }
@@ -599,8 +607,8 @@ function link(frame: Frame) {
   for (let i = 1; i < pubs.length; i++) {
     let pub = pubs[i]!
     if (pub.subs.push(atom) === 1) {
-      if (pub.atom.__reatom.onConnect !== undefined) {
-        _enqueue(pub.atom.__reatom.onConnect, 'effect')
+      if (pub.meta.onConnect !== undefined) {
+        _enqueue(pub.meta.onConnect, 'effect')
       }
       link(pub)
     }
@@ -625,8 +633,8 @@ function unlink(sub: AtomLike, oldPubs: Frame['pubs']) {
     if (idx === pub.subs.length - 1) {
       pub.subs.pop()
       if (pub.subs.length === 0) {
-        if (pub.atom.__reatom.onConnect !== undefined) {
-          _enqueue(pub.atom.__reatom.onConnect.abort, 'effect')
+        if (pub.meta.onConnect !== undefined) {
+          _enqueue(pub.meta.onConnect.abort, 'effect')
         }
         unlink(pub.atom, pub.pubs)
       }
@@ -682,6 +690,7 @@ export let _trackAction = (target: Action, parentFrame: Frame): Frame => {
       error: null,
       state: [],
       'var#abort': undefined,
+      meta: target.__reatom,
       atom: target,
       pubs: [parentFrame.root.frame],
       subs: [],
@@ -691,7 +700,7 @@ export let _trackAction = (target: Action, parentFrame: Frame): Frame => {
     _setFrame(targetFrame)
   }
 
-  if (parentFrame.atom.__reatom.linking) parentFrame.pubs.push(targetFrame)
+  if (parentFrame.meta.linking) parentFrame.pubs.push(targetFrame)
 
   return targetFrame
 }
@@ -760,8 +769,8 @@ function subscribe(this: AtomLike, userCb?: Fn, errorCb?: Fn) {
   }
 
   if (frame!.subs.push(listener) === 1) {
-    if (frame!.atom.__reatom.onConnect !== undefined) {
-      _enqueue(frame!.atom.__reatom.onConnect, 'effect')
+    if (frame!.meta.onConnect !== undefined) {
+      _enqueue(frame!.meta.onConnect, 'effect')
     }
     relink(frame!, [null])
   }
@@ -785,8 +794,8 @@ function subscribe(this: AtomLike, userCb?: Fn, errorCb?: Fn) {
     if (frame.subs.length === 0) {
       STACK.push(parentFrame.root.frame)
       try {
-        if (frame.atom.__reatom.onConnect !== undefined) {
-          _enqueue(frame.atom.__reatom.onConnect.abort, 'effect')
+        if (frame.meta.onConnect !== undefined) {
+          _enqueue(frame.meta.onConnect.abort, 'effect')
         }
         unlink(this, _getFrame(this, parentFrame.root)!.pubs)
       } finally {
@@ -841,21 +850,16 @@ export function _isPubsChanged(
   let hasCycleDep = false
 
   pubLoop: for (let i = from; i < pubs.length; i++) {
-    let { error: pubError, state: pubState, atom: pubAtom } = pubs[i]!
+    let { error: pubError, state: pubState, atom: pubAtom, meta } = pubs[i]!
     let pubFreshState = pubState
     let pubFreshError = pubError
 
     // try to reduce extra atom calls
     let pubFreshFrame = (
-      context.count === 1
-        ? pubAtom.__reatom._frame
-        : _getFrame(pubAtom, frame.root)
+      context.count === 1 ? meta._frame : _getFrame(pubAtom, frame.root)
     )!
 
-    if (
-      pubFreshFrame.atom.__reatom.processing > 0 &&
-      Object.is(pubFreshFrame.state, pubState)
-    ) {
+    if (meta.processing > 0 && Object.is(pubFreshFrame.state, pubState)) {
       // Cycle. Cache self last state, do not fall to recompute on pub old state
       hasCycleDep = true
       frame.pubs.push(pubs[i]!)
@@ -873,9 +877,7 @@ export function _isPubsChanged(
         pubFreshError = error as Frame['error']
       }
       pubFreshFrame = (
-        context.count === 1
-          ? pubAtom.__reatom._frame
-          : _getFrame(pubAtom, frame.root)
+        context.count === 1 ? meta._frame : _getFrame(pubAtom, frame.root)
       )!
       pubFreshError = pubFreshFrame.error
     }
@@ -897,12 +899,12 @@ export function _isPubsChanged(
         // try to reduce extra atom calls
         let pubFreshFrameJ = (
           context.count === 1
-            ? pubFrameJ.atom.__reatom._frame
+            ? pubFrameJ.meta._frame
             : _getFrame(pubFrameJ.atom, frame.root)
         )!
 
         if (
-          pubFreshFrameJ.atom.__reatom.processing > 0 &&
+          pubFrameJ.meta.processing > 0 &&
           Object.is(pubFreshFrameJ.state, pubFrameJ.state)
         ) {
           // Cycle. Cache self last state, do not fall to recompute on pub old state
@@ -927,11 +929,11 @@ export function _isPubsChanged(
   return false
 }
 
-/** The hurt of atom internal logic */
-export function computedMiddleware(next: Fn, ...args: any[]) {
+/** The hurt of atom internal logic. `args === null` means a read. */
+function _computedImpl(next: Fn, args: null | any[]) {
   let frame = STACK[STACK.length - 1]!
 
-  let push = args.length > 0
+  let push = args !== null
   let { state, pubs } = frame
   let dirty = pubs[0] === null
   let dependent = pubs.length !== 1
@@ -952,11 +954,11 @@ export function computedMiddleware(next: Fn, ...args: any[]) {
 
       frame.pubs = [null]
       try {
-        frame.atom.__reatom.linking = true
+        frame.meta.linking = true
         frame.state = newState = next(newState)
         frame.error = null
       } finally {
-        frame.atom.__reatom.linking = false
+        frame.meta.linking = false
         frame.pubs[0] ??= frame.root.frame
         // TODO
         // Object.freeze(frame.pubs)
@@ -971,7 +973,7 @@ export function computedMiddleware(next: Fn, ...args: any[]) {
     if (push) {
       push = false
 
-      let update = args[0]
+      let update = args![0]
 
       newState = frame.state =
         typeof update === 'function' ? update(newState) : update
@@ -987,11 +989,12 @@ export function computedMiddleware(next: Fn, ...args: any[]) {
   return newState
 }
 
-/**
- * Kernel middleware of actions, the non-reactive counterpart of
- * `computedMiddleware`
- */
-export function actionMiddleware(next: Fn, ...params: any[]) {
+/** Kernel middleware of atoms, compared by reference to place extensions */
+export function computedMiddleware(next: Fn, ...args: any[]) {
+  return _computedImpl(next, args.length > 0 ? args : null)
+}
+
+function _actionImpl(next: Fn, params: any[]) {
   let frame = STACK[STACK.length - 1]!
 
   frame.pubs = [STACK[STACK.length - 2]!]
@@ -999,6 +1002,14 @@ export function actionMiddleware(next: Fn, ...params: any[]) {
   _enqueue(() => (frame.state = []), 'cleanup')
 
   return (frame.state = [...frame.state, { params, payload: next(...params) }])
+}
+
+/**
+ * Kernel middleware of actions, the non-reactive counterpart of
+ * `computedMiddleware`
+ */
+export function actionMiddleware(next: Fn, ...params: any[]) {
+  return _actionImpl(next, params)
 }
 
 /** @internal recompile the middleware chain after middlewares change */
@@ -1014,14 +1025,14 @@ export let _recompile = (target: AtomLike) => {
 /**
  * @private The Shared body of `cacheMiddleware`. When `direct` is true, `next`
  *   is the user function (`middlewares[0]`) and is invoked through
- *   `computedMiddleware` / `actionMiddleware` without the bound pipeline,
- *   keeping the hot path monomorphic. `args === null` means a read.
+ *   `_computedImpl` / `_actionImpl` without the bound pipeline and argument
+ *   spreading, keeping the hot path monomorphic. `args === null` means a read.
  */
 export function _cacheImpl(next: Fn, args: null | any[], direct: boolean): any {
   let topFrame = STACK[STACK.length - 2]!
   let frame = STACK[STACK.length - 1]!
   let target = frame.atom
-  let meta = target.__reatom
+  let { meta } = frame
   let { reactive } = meta
   let push = !reactive || args !== null
 
@@ -1049,10 +1060,9 @@ export function _cacheImpl(next: Fn, args: null | any[], direct: boolean): any {
         }
         isInit = false
         frame.state = direct
-          ? (reactive ? computedMiddleware : actionMiddleware)(
-              next,
-              ...(args ?? []),
-            )
+          ? reactive
+            ? _computedImpl(next, args)
+            : _actionImpl(next, args!)
           : args === null
             ? next()
             : next.apply(null, args)
@@ -1064,7 +1074,7 @@ export function _cacheImpl(next: Fn, args: null | any[], direct: boolean): any {
 
       frame.pubs[0] ??= topFrame.root.frame
 
-      if (!push && topFrame.atom.__reatom.linking) {
+      if (!push && topFrame.meta.linking) {
         topFrame.pubs.push(frame)
       }
 
@@ -1091,7 +1101,7 @@ export function _cacheImpl(next: Fn, args: null | any[], direct: boolean): any {
             frame.pubs[0] = null
             dirty = true
 
-            if (topFrame.atom.__reatom.linking) {
+            if (topFrame.meta.linking) {
               topFrame.pubs.pop()
             }
 
@@ -1102,7 +1112,7 @@ export function _cacheImpl(next: Fn, args: null | any[], direct: boolean): any {
 
       break
     }
-  } else if (topFrame.atom.__reatom.linking) {
+  } else if (topFrame.meta.linking) {
     topFrame.pubs.push(frame)
   }
 
@@ -1220,7 +1230,6 @@ export let createAtom: {
 
   let target = castAtom<Atom<State>>(
     function (): State {
-      let meta = target.__reatom
       let { reactive } = meta
       if (reactive && !setParamsSlot.current && arguments.length) {
         throw new ReatomError(
@@ -1254,6 +1263,7 @@ export let createAtom: {
           error: null,
           state: setup.initState as State,
           'var#abort': undefined,
+          meta,
           atom: target,
           pubs: [null],
           subs: [],
@@ -1266,6 +1276,17 @@ export let createAtom: {
         }
 
         _setFrame(frame)
+      } else if (
+        !write &&
+        meta.pipeline === null &&
+        frame.pubs[0] !== null &&
+        (frame.pubs.length === 1 || frame.subs.length !== 0)
+      ) {
+        // A read of an actual value, the same as the last branch of
+        // `_cacheImpl`, but without touching the stack.
+        if (topFrame.meta.linking) topFrame.pubs.push(frame)
+        if (frame.error != null) throw frame.error
+        return frame.state
       }
 
       try {
@@ -1287,7 +1308,7 @@ export let createAtom: {
           )
         }
 
-        return reactive ? state : state.at(-1)!.payload
+        return reactive ? state : state[state.length - 1]!.payload
       } finally {
         STACK.pop()
       }
@@ -1302,6 +1323,8 @@ export let createAtom: {
     },
     setup.writable ?? true,
   )
+
+  let meta = target.__reatom
 
   if (name) {
     Object.defineProperty(target, 'name', {
@@ -1443,6 +1466,7 @@ export let context = _createGlobal('context', (): ContextAtom => {
         frame: undefined as any,
       } satisfies RootState,
       'var#abort': undefined,
+      meta: result.__reatom,
       atom: result as any,
       pubs: [null],
       subs: [],

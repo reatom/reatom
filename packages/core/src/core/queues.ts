@@ -1,5 +1,5 @@
 import type { Fn } from '../utils'
-import { context } from './'
+import { context, top } from './'
 import { _createGlobal } from './globalStore'
 
 export type QueueKind = 'hook' | 'compute' | 'cleanup' | 'effect'
@@ -18,7 +18,8 @@ export type QueueKind = 'hook' | 'compute' | 'cleanup' | 'effect'
  *   'cleanup', or 'effect')
  */
 export let _enqueue = (fn: Fn, queue: QueueKind): void => {
-  let { state } = context()
+  // The same as `context().state`
+  let { state } = top().root.frame
 
   state.pushQueue(fn, queue)
 
@@ -105,10 +106,10 @@ export let notify = () => {
     }
   }
 
-  state.hook = []
-  state.compute = []
-  state.cleanup = []
-  state.effect = []
+  if (iHook !== 0) state.hook = []
+  if (iCompute !== 0) state.compute = []
+  if (iCleanup !== 0) state.cleanup = []
+  if (iEffect !== 0) state.effect = []
 
   state.scheduled = false
 }
