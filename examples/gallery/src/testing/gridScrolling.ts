@@ -46,6 +46,9 @@ export function createScrollingActor(context: StoryContext) {
   const port = () => outer.querySelector('table')?.parentElement ?? outer
   const cards = () =>
     Array.from(outer.querySelectorAll<HTMLElement>('[data-selected]'))
+  // Table rows carry the label. Cards name the button inside them.
+  const label = (item: HTMLElement) =>
+    (item.querySelector('[data-card-open]') ?? item).getAttribute('aria-label')
   const offset = (item: HTMLElement) =>
     item.getBoundingClientRect().top -
     outer.getBoundingClientRect().top -
@@ -61,9 +64,7 @@ export function createScrollingActor(context: StoryContext) {
     )
   }
   function checkAnchor() {
-    const item = cards().find(
-      (card) => card.getAttribute('aria-label') === anchor,
-    )
+    const item = cards().find((card) => label(card) === anchor)
     expect(item).toBeDefined()
     expect(Math.abs(offset(item!) - position)).toBeLessThan(2)
   }
@@ -132,9 +133,7 @@ export function createScrollingActor(context: StoryContext) {
         () => {
           const mounted = cards()
           expect(mounted.length).toBeGreaterThanOrEqual(minimum)
-          const image = mounted.find(
-            (card) => card.getAttribute('aria-label') === `Open ${file}`,
-          )
+          const image = mounted.find((card) => label(card) === `Open ${file}`)
           expect(image?.querySelector('img')?.naturalWidth).toBeGreaterThan(0)
         },
         { timeout: 5000 },
@@ -152,7 +151,7 @@ export function createScrollingActor(context: StoryContext) {
       const item = cards().find(
         (card) => offset(card) + card.getBoundingClientRect().height > 0,
       )!
-      anchor = item.getAttribute('aria-label')!
+      anchor = label(item)!
       position = offset(item)
     },
     async resizeGridAndKeepPhotoInPlace(

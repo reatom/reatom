@@ -8,16 +8,13 @@ import {
   withMemo,
 } from '@reatom/core'
 
+import { compareFolders } from '../filesystem'
 import { formatImageCount } from '../imageFormat'
 import type { FolderNode } from '../types'
 import { currentFolder, folderTree } from './folder'
 import { discoverFolderChildren, selectFolder } from './folderRoute'
 import { galleryRootGeneration } from './galleryScope'
 
-const names = new Intl.Collator(undefined, {
-  numeric: true,
-  sensitivity: 'base',
-})
 const selectedPath = computed(
   () => currentFolder()?.path,
   'folderTree.selectedPath',
@@ -73,9 +70,7 @@ function reatomFolderRow(
         (key) =>
           rows.get(key) ?? reatomFolderRow(() => byPath().get(key), depth + 1),
       )
-      .sort((a, b) =>
-        names.compare(nodes.get(a.path)!.name, nodes.get(b.path)!.name),
-      )
+      .sort((a, b) => compareFolders(nodes.get(a.path)!, nodes.get(b.path)!))
   }, `${id}.children`)
 
   const name = computed(() => node().name, `${id}.name`)

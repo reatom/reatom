@@ -69,3 +69,48 @@ test('fast enumeration starts a preview immediately and bounds later render batc
     expect(batches[1]!.children).toHaveLength(0)
   })
 })
+
+test('folders scan in natural name order at every level', () => {
+  const frames: FrameRequestCallback[] = []
+  vi.spyOn(performance, 'now').mockReturnValue(0)
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) =>
+    frames.push(callback),
+  )
+  const directory = (name: string, children: FileSystemHandle[] = []) =>
+    Object.assign(createMockDirHandle(name), {
+      values: async function* () {
+        yield* children
+        yield createMockImage({ name: `${name}.jpg` }).fileHandle
+      },
+    })
+  const root = directory('Root', [
+    directory('zinc'),
+    directory('Album 10'),
+    directory('Album 2', [directory('b'), directory('A')]),
+  ])
+  const scan = action(() => scanDirectoryRecursive(root), 'test.scan').extend(
+    withAbort(),
+  )
+  const names = (folder: FolderNode): string[] => [
+    ...folder.images.map((image) => image.name),
+    ...folder.children.flatMap(names),
+  ]
+
+  return context.start(async () => {
+    const result = scan()
+    // The first image publishes the only batch, which waits for two frames.
+    for (let frame = 0; frame < 2; frame++) {
+      await wrap(vi.waitFor(() => expect(frames).toHaveLength(1)))
+      frames.shift()!(0)
+    }
+    const { tree } = await wrap(result)
+    expect(names(tree)).toEqual([
+      'Root.jpg',
+      'Album 2.jpg',
+      'A.jpg',
+      'b.jpg',
+      'Album 10.jpg',
+      'zinc.jpg',
+    ])
+  })
+})
