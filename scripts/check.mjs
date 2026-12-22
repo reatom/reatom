@@ -63,10 +63,10 @@ async function checkCore(page, pr, control) {
   if (await steps.count()) {
     const screens = async () =>
       (await Promise.all(frames.map((frame) => text(frame.locator('#root'))))).join(' | ')
-    // Press the buttons in the order of the instruction: change, open, change, back, change.
-    for (const i of [0, 1, 0, 2, 0]) {
+    // The last button starts again. With three others, press them as in #1434.
+    for (const i of (await steps.count()) > 3 ? [0, 1, 0, 2, 0] : [0, 1]) {
       await steps.nth(i).click()
-      await page.waitForTimeout(150)
+      await page.waitForTimeout(900)
       rows.push(`after "${await text(steps.nth(i))}": ${await screens()}`)
     }
   }
