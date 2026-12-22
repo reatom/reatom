@@ -27,6 +27,14 @@ To try this locally, run `pnpm build` and `pnpm preview`. The development server
 
 Keyboard shortcuts include Space for play and pause, the left and right arrows for track navigation, M for mute, / for search, and Ctrl or Command + O for the ADD menu.
 
+## Metal controls
+
+Play pivots and stays slightly depressed during playback. Previous and Next rock outward, Pause has a short stroke, and Stop has a heavier return. Try holding a key to hear the press and release separately. Reduced motion keeps the contact shadows and disables key travel and pointer lighting.
+
+The display shows the current value while you adjust volume, track position, or an EQ band. The grips tick quietly at intervals, with a deeper click at 0 dB. The sounds follow player volume and mute. Switch **MISC → Control sounds** off to silence the controls independently. The player remembers this setting.
+
+The [control sounds](src/metal/controls.wav) use recordings from Josh W. Comeau’s [Button Sounds](https://buttons.joshwcomeau.com/) under the [MIT license](src/metal/controls.LICENSE). The mix layers `sd-metallic`, `sd-clicky`, `low-thumps`, `camera-latch`, `hi75-knob`, and `kvm-switch` with short synthesized resonances. [The sound player](src/metal/sounds.ts) varies the take and playback speed and routes the effects around the music EQ and spectrum analyser. The recordings are bundled for offline use.
+
 ## Demo tracks
 
 - **Composition** opens with a square-wave hook in D major. The bass and arpeggios fill the gaps in the melody, a nod to “Composition beats configuration.”

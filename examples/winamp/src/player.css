@@ -61,6 +61,7 @@ main {
 }
 
 .player {
+  --contact: inset 0 4px 9px 3px #0e0a0999;
   position: absolute;
   inset: 0;
   width: 1280px;
@@ -101,6 +102,11 @@ header button {
   width: 38px;
   height: 50px;
   border-radius: 12px;
+}
+
+header button:active,
+button.mute:active {
+  box-shadow: var(--contact);
 }
 
 header button:first-child {
@@ -173,6 +179,20 @@ canvas {
     monospace;
   color: #e8ffff;
   text-shadow: 0 0 5px #bdefff6b;
+}
+
+.readout strong {
+  margin-left: auto;
+  color: #ffcd84;
+  font:
+    bold 36px/1 Menlo,
+    monospace;
+  white-space: pre;
+}
+
+.readout strong:empty,
+.readout strong:not(:empty) ~ span {
+  display: none;
 }
 
 .readout span:last-child {
@@ -436,8 +456,45 @@ input[type='range']:focus-visible {
   );
 }
 
+.keys .previous {
+  --contact: inset 13px 5px 16px 5px #0e0a09c9;
+}
+
+.keys .next {
+  --contact: inset -13px 5px 16px 5px #0e0a09c9;
+}
+
+.keys .play {
+  --contact: inset 0 -12px 17px 7px #0e0a09c9;
+}
+
+.keys .pause {
+  --contact: inset 0 4px 11px 6px #0e0a09aa;
+}
+
+.keys .stop {
+  --contact: inset 0 8px 18px 10px #0e0a09d9;
+}
+
 .player:not([data-metal]) .keys button:active {
-  box-shadow: inset 0 8px 18px 8px #0e0a09c9;
+  box-shadow: var(--contact);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .keys [aria-pressed]::after,
+  .eq-options [aria-pressed]::after,
+  .mute::after {
+    transition: box-shadow 110ms ease-out;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .player .keys button:active,
+  .player .eq-options > :active,
+  .player .playlist-actions button:active {
+    box-shadow: var(--contact);
+    transform: none;
+  }
 }
 
 .equalizer {

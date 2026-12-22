@@ -161,3 +161,73 @@ test('a failed precache leaves online playback available', async (t) => {
   await player.getByText('Offline setup failed').waitFor()
   await play(player)
 })
+
+test('metal controls pair press and release offline and respect the sound settings', async (t) => {
+  const { context, server, url } = await serve(t, '/')
+  const first = await context.newPage()
+  await first.goto(url)
+  await first.waitForFunction(() => navigator.serviceWorker.controller)
+  await first.close()
+  await server.close()
+  await context.setOffline(true)
+
+  const page = await context.newPage()
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.addInitScript(() => {
+    // Observe the decoded offline sprite and leave real playback intact.
+    window.strokes = []
+    const decode = AudioContext.prototype.decodeAudioData
+    AudioContext.prototype.decodeAudioData = async function (...args) {
+      const buffer = await decode.apply(this, args)
+      window.decoded = true
+      return buffer
+    }
+    const start = AudioBufferSourceNode.prototype.start
+    AudioBufferSourceNode.prototype.start = function (when, offset, duration) {
+      window.strokes.push({ when, offset, duration })
+      return start.call(this, when, offset, duration)
+    }
+  })
+  const strokes = () => page.evaluate(() => window.strokes.splice(0))
+  await page.goto(url)
+  await page.waitForFunction(() => window.decoded)
+  const stop = page.getByRole('button', { name: 'Stop', exact: true })
+  await stop.hover()
+  await page.mouse.down()
+  const [down] = await strokes()
+  await page.mouse.move(0, 0)
+  await page.mouse.up()
+  const releases = await strokes()
+  assert.equal(releases.length, 1)
+  assert.ok(Math.abs(releases[0].offset - down.offset - down.duration) < 1e-6)
+  assert.ok(releases[0].when > down.when)
+
+  await stop.press('Enter')
+  assert.equal((await strokes()).length, 2)
+  await page.keyboard.press('ArrowRight')
+  assert.equal((await strokes()).length, 2)
+  await page.keyboard.press('m')
+  await strokes()
+  await stop.click()
+  assert.equal((await strokes()).length, 0)
+  await page.keyboard.press('m')
+  const preamp = page.getByRole('slider', { name: 'PREAMP' })
+  await preamp.press('ArrowUp')
+  assert.equal(
+    await page.locator('.readout strong').textContent(),
+    'PREAMP  0.5 dB',
+  )
+  await preamp.press('ArrowDown')
+  assert.equal((await strokes()).length, 1)
+
+  const misc = page.getByRole('button', { name: 'Playlist options' })
+  const sounds = page.getByRole('button', { name: 'Control sounds' })
+  await misc.click()
+  await sounds.click()
+  await page.reload()
+  await page.waitForFunction(() => window.decoded)
+  await misc.click()
+  assert.equal(await sounds.getAttribute('aria-pressed'), 'false')
+  await stop.click()
+  assert.equal((await strokes()).length, 0)
+})

@@ -15,6 +15,7 @@ import {
 
 import { createAudioGraph } from './audioGraph'
 import { demoTracks, renderDemo } from './demo'
+import type { ControlSound } from './metal/sounds'
 import {
   type FolderTrack,
   isAudioFileName,
@@ -65,6 +66,9 @@ export const repeatMode = reatomEnum(
 export const volume = atom(0.75, 'volume').extend(
   withLocalStorage('winamp.volume'),
 )
+export const controlSounds = atom(true, 'controlSounds').extend(
+  withLocalStorage('winamp.controlSounds'),
+)
 const lastVolume = atom(0.75, 'lastVolume')
 export const isPlaying = atom(false, 'isPlaying')
 export const position = atom(0, 'position')
@@ -95,6 +99,10 @@ export function formatClock(seconds: number) {
 let audio: HTMLAudioElement
 let graph: ReturnType<typeof createAudioGraph>
 let loaded: Track | null = null
+
+export function pressControl(sound: ControlSound) {
+  return graph.sounds.press(sound)
+}
 
 function releaseTrack() {
   audio.pause()
@@ -256,6 +264,7 @@ export function bindAudioElement(element: HTMLAudioElement) {
   graph = createAudioGraph(element)
   const sync = effect(() => {
     element.volume = volume()
+    graph.sounds.sync(volume(), controlSounds())
     const track = currentTrack()
     if (loaded && loaded !== track) releaseTrack()
   }, 'syncMedia')
