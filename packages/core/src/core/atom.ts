@@ -1339,7 +1339,8 @@ export let createAtom: {
           )
         }
 
-        return reactive ? state : state[state.length - 1]!.payload
+        // Middleware may return an action history with its own at method.
+        return reactive ? state : state.at(-1)!.payload
       } finally {
         STACK.pop()
       }

@@ -84,3 +84,18 @@ action(() => 123).extend(
         next(...params),
   ),
 )
+
+test('action reads the last payload through middleware history.at', () => {
+  const run = action(() => 1, 'run').extend(
+    withMiddleware(
+      () => (next) => {
+        const history = next()
+        history.at = () => ({ params: [], payload: 2 })
+        return history
+      },
+      'read',
+    ),
+  )
+
+  expect(run()).toBe(2)
+})
