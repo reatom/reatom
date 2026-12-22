@@ -1,0 +1,12 @@
+{
+  "name": "reatom-previews",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "stackblitz": {
+    "installDependencies": false,
+    "startCommand": "npm start"
+  }
+}
