@@ -145,3 +145,17 @@ test('a late helper keeps the name from the creation of the query', () => {
   expect(query.reset.name).toBe('lazyRename.reset')
   expect(query.data.reset.name).toBe('lazyRename.data.reset')
 })
+
+test('an extension can assign a helper and remove itself', () => {
+  const query = action(async () => 1, 'lazyOneShot')
+  addGlobalExtension((target) => {
+    if (target.name === 'lazyOneShot.retry') {
+      Object.assign(query, { retry: target })
+      EXTENSIONS.pop()
+    }
+    return target
+  })
+
+  expect(query.extend(withAsyncData()).retry.name).toBe('lazyOneShot.retry')
+  expect(EXTENSIONS).toHaveLength(0)
+})

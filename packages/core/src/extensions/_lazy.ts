@@ -18,7 +18,11 @@ export let lazy = <T extends AtomLike>(create: () => T): (() => T) => {
 
   return () => {
     if (helper === undefined) {
-      let hidden = EXTENSIONS.length === 0 ? undefined : EXTENSIONS.splice(0)
+      // A locked registry can not be restored, so leave it as it is
+      let hidden =
+        EXTENSIONS.length !== 0 && Object.isExtensible(EXTENSIONS)
+          ? EXTENSIONS.splice(0)
+          : undefined
       try {
         helper = create()
       } finally {
@@ -45,7 +49,9 @@ export let withLazy =
     }
 
     for (let key in helpers) {
+      // The same rule as in `extend`
       if (key in target) {
+        if ((target as AtomLike & Rec)[key] === helpers[key]()) continue
         throw new ReatomError(
           `extension can not override existing methods: ${key}`,
         )
