@@ -6,10 +6,16 @@
   const own = window.name === 'own-folder'
   const native = window.showDirectoryPicker?.bind(window)
 
-  const scenes = {
-    Coast: { hue: 200, count: 16 },
-    Mountains: { hue: 260, count: 16 },
-    Dunes: { hue: 28, count: 16 },
+  const album = (name) =>
+    Array.from({ length: 16 }, (_, i) => `${name} ${String(i + 1).padStart(2, '0')}.jpg`)
+  // A pull request can define its own folder: { name, albums: { album: { hue, files } } }
+  const sample = parent.sampleFolder ?? {
+    name: 'Sample photos',
+    albums: {
+      Coast: { hue: 200, files: album('Coast') },
+      Mountains: { hue: 260, files: album('Mountains') },
+      Dunes: { hue: 28, files: album('Dunes') },
+    },
   }
 
   function random(seed) {
@@ -55,16 +61,13 @@
 
   async function sampleFolder() {
     const root = await navigator.storage.getDirectory()
-    const folder = await root.getDirectoryHandle('Sample photos', { create: true })
+    const folder = await root.getDirectoryHandle(sample.name, { create: true })
     let seed = 1
-    for (const [name, { hue, count }] of Object.entries(scenes)) {
-      const album = await folder.getDirectoryHandle(name, { create: true })
-      for (let i = 1; i <= count; i++) {
+    for (const [name, { hue, files }] of Object.entries(sample.albums)) {
+      const directory = await folder.getDirectoryHandle(name, { create: true })
+      for (const fileName of files) {
         const blobSeed = seed++ * 7919
-        const file = await album.getFileHandle(
-          `${name} ${String(i).padStart(2, '0')}.jpg`,
-          { create: true },
-        )
+        const file = await directory.getFileHandle(fileName, { create: true })
         if ((await file.getFile()).size > 0) continue
         const stream = await file.createWritable()
         await stream.write(await photo(hue, blobSeed))

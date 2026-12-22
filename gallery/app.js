@@ -13,6 +13,7 @@ async function start() {
   if (!/^\d+$/.test(pr ?? '')) throw new Error('Add ?pr=<number> to the address')
   const { default: config } = await import(new URL(`prs/${pr}.js`, import.meta.url).href)
   document.title = `Gallery preview of #${pr}`
+  window.sampleFolder = config.sample
 
   const atoms = h('span', { id: 'atoms' })
   const buttons = config.builds.map((build) =>
@@ -33,6 +34,13 @@ async function start() {
     frame.src = `builds/${build.commit}/preview.html`
   }
   own.onchange = () => open(current)
+  if (config.fact) {
+    // Reads one fact from the page of the gallery, which is on the same site.
+    setInterval(() => {
+      const text = config.fact(frame.contentDocument)
+      if (atoms.textContent !== text) atoms.textContent = text
+    }, 500)
+  }
 
   addEventListener('message', ({ origin, source, data }) => {
     if (origin !== location.origin || source !== frame.contentWindow) return

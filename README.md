@@ -34,7 +34,9 @@ CI publishes a commit only when it changes a package. For other base commits,
 `scripts/build-gallery.sh` from a clean clone with the lockfile of that commit.
 `preview.html` in each build is its `index.html` with one more script,
 `gallery/sample-folder.js`. That script puts generated photos behind "Open folder"
-and counts atoms. The code of the pull request is not changed.
+and counts atoms. The code of the pull request is not changed. A file in
+`gallery/prs` can also set `sample`, its own folder of photos, and `fact`, one line
+that is read from the page of the gallery.
 
 ## Check
 

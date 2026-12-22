@@ -50,13 +50,16 @@ export default {
         }),
     },
     {
-      name: 'Create a query with a logger or telemetry registered: no gain',
+      name: 'Create a query with a global extension registered: no gain',
       check: (core) =>
         created(() => {
           const extension = (target) => target
           core.EXTENSIONS.push(extension)
-          query(core)
-          core.EXTENSIONS.splice(core.EXTENSIONS.indexOf(extension), 1)
+          try {
+            query(core)
+          } finally {
+            core.EXTENSIONS.splice(core.EXTENSIONS.indexOf(extension), 1)
+          }
         }),
     },
     {
@@ -67,6 +70,6 @@ export default {
     },
   ],
   notes: [
-    'The first four rows count all atoms and actions of one withAsyncData() query, with the query and its data. If a global extension exists, such as a logger, the query creates all helpers immediately, and there is no gain.',
+    'The first four rows count all atoms and actions of one withAsyncData() query, with the query and its data. A logger and telemetry are global extensions. If one is registered, the query creates all helpers immediately, and there is no gain. The page registers an empty extension.',
   ],
 }

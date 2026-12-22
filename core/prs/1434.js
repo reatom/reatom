@@ -34,8 +34,8 @@ function app({ atom, clearStack, context }, { React, createRoot, reatomReact }, 
   return {
     steps: {
       'Change atom A': () => frame.run(() => atoms.A.set(`A${++count}`)),
-      'Open tab B (stays pending)': () => startTransition(() => setTab('B')),
-      'Go back to tab A': () => setTab('A'),
+      'Open tab B (stays pending)': () => startTransition(() => setTab?.('B')),
+      'Go back to tab A': () => setTab?.('A'),
     },
     screen: () => element.querySelector('output')?.textContent,
     stop: () => root.unmount(),

@@ -28,11 +28,12 @@ const read = (isAsync) => async ({ atom, reatomPersist }) => {
   theme()
   await pause()
   const days = Math.round((stored.to - Date.now()) / DAY)
-  const ok = writes === 0 && days === 1
+  const loaded = theme() === 'dark'
+  const ok = loaded && writes === 0 && days === 1
   return {
     value: `${writes} ${writes === 1 ? 'write' : 'writes'}, expires in ${days} ${days === 1 ? 'day' : 'days'}`,
     ok,
-    text: ok ? 'right' : 'the read was written back',
+    text: ok ? 'right' : loaded ? 'the read was written back' : 'the value was not read',
   }
 }
 
