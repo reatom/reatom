@@ -62,14 +62,19 @@ export interface AssignerExt<
  * @template Target - The base atom or action type
  * @template Extensions - Array of extension results to merge with the target
  */
-export type Merge<
-  Target extends AtomLike,
-  Extensions extends Array<any>,
-> = Extensions extends []
+export type Merge<Target, Extensions extends Array<any>> = Extensions extends []
   ? Target
   : Extensions extends [infer E, ...infer Rest extends Array<any>]
     ? Merge<E extends AtomLike ? E : Target & E, Rest>
     : never
+
+/**
+ * {@link Ext} without the constraint of the target. The `this` type of
+ * {@link ActionMembers} has no call signature, so it does not satisfy it.
+ */
+interface Extension<Target, Result> {
+  (target: Target): Result
+}
 
 /**
  * Method signature for the extend functionality on atoms and actions.
@@ -79,17 +84,17 @@ export type Merge<
  *
  * @template This - The atom or action type being extended
  */
-export interface Extend<This extends AtomLike> {
-  /* prettier-ignore */ <T1>(extension1: Ext<This, T1>): Merge<This, [T1]>
-  /* prettier-ignore */ <T1, T2>(extension1: Ext<This, T1>, extension2: Ext<Merge<This, [T1]>, T2>): Merge<This, [T1, T2]>
-  /* prettier-ignore */ <T1, T2, T3>(extension1: Ext<This, T1>, extension2: Ext<Merge<This, [T1]>, T2>, extension3: Ext<Merge<This, [T1, T2]>, T3>): Merge<This, [T1, T2, T3]>
-  /* prettier-ignore */ <T1, T2, T3, T4>(extension1: Ext<This, T1>, extension2: Ext<Merge<This, [T1]>, T2>, extension3: Ext<Merge<This, [T1, T2]>, T3>, extension4: Ext<Merge<This, [T1, T2, T3]>, T4>): Merge<This, [T1, T2, T3, T4]>
-  /* prettier-ignore */ <T1, T2, T3, T4, T5>(extension1: Ext<This, T1>, extension2: Ext<Merge<This, [T1]>, T2>, extension3: Ext<Merge<This, [T1, T2]>, T3>, extension4: Ext<Merge<This, [T1, T2, T3]>, T4>, extension5: Ext<Merge<This, [T1, T2, T3, T4]>, T5>): Merge<This, [T1, T2, T3, T4, T5]>
-  /* prettier-ignore */ <T1, T2, T3, T4, T5, T6>(extension1: Ext<This, T1>, extension2: Ext<Merge<This, [T1]>, T2>, extension3: Ext<Merge<This, [T1, T2]>, T3>, extension4: Ext<Merge<This, [T1, T2, T3]>, T4>, extension5: Ext<Merge<This, [T1, T2, T3, T4]>, T5>, extension6: Ext<Merge<This, [T1, T2, T3, T4, T5]>, T6>): Merge<This, [T1, T2, T3, T4, T5, T6]>
-  /* prettier-ignore */ <T1, T2, T3, T4, T5, T6, T7>(extension1: Ext<This, T1>, extension2: Ext<Merge<This, [T1]>, T2>, extension3: Ext<Merge<This, [T1, T2]>, T3>, extension4: Ext<Merge<This, [T1, T2, T3]>, T4>, extension5: Ext<Merge<This, [T1, T2, T3, T4]>, T5>, extension6: Ext<Merge<This, [T1, T2, T3, T4, T5]>, T6>, extension7: Ext<Merge<This, [T1, T2, T3, T4, T5, T6]>, T7>): Merge<This, [T1, T2, T3, T4, T5, T6, T7]>
-  /* prettier-ignore */ <T1, T2, T3, T4, T5, T6, T7, T8>(extension1: Ext<This, T1>, extension2: Ext<Merge<This, [T1]>, T2>, extension3: Ext<Merge<This, [T1, T2]>, T3>, extension4: Ext<Merge<This, [T1, T2, T3]>, T4>, extension5: Ext<Merge<This, [T1, T2, T3, T4]>, T5>, extension6: Ext<Merge<This, [T1, T2, T3, T4, T5]>, T6>, extension7: Ext<Merge<This, [T1, T2, T3, T4, T5, T6]>, T7>, extension8: Ext<Merge<This, [T1, T2, T3, T4, T5, T6, T7]>, T8>): Merge<This, [T1, T2, T3, T4, T5, T6, T7, T8]>
-  /* prettier-ignore */ <T1, T2, T3, T4, T5, T6, T7, T8, T9>(extension1: Ext<This, T1>, extension2: Ext<Merge<This, [T1]>, T2>, extension3: Ext<Merge<This, [T1, T2]>, T3>, extension4: Ext<Merge<This, [T1, T2, T3]>, T4>, extension5: Ext<Merge<This, [T1, T2, T3, T4]>, T5>, extension6: Ext<Merge<This, [T1, T2, T3, T4, T5]>, T6>, extension7: Ext<Merge<This, [T1, T2, T3, T4, T5, T6]>, T7>, extension8: Ext<Merge<This, [T1, T2, T3, T4, T5, T6, T7]>, T8>, extension9: Ext<Merge<This, [T1, T2, T3, T4, T5, T6, T7, T8]>, T9>): Merge<This, [T1, T2, T3, T4, T5, T6, T7, T8, T9]>
-  /* prettier-ignore */ <T1, T2, T3, T4, T5, T6, T7, T8, T9, T10>(extension1: Ext<This, T1>, extension2: Ext<Merge<This, [T1]>, T2>, extension3: Ext<Merge<This, [T1, T2]>, T3>, extension4: Ext<Merge<This, [T1, T2, T3]>, T4>, extension5: Ext<Merge<This, [T1, T2, T3, T4]>, T5>, extension6: Ext<Merge<This, [T1, T2, T3, T4, T5]>, T6>, extension7: Ext<Merge<This, [T1, T2, T3, T4, T5, T6]>, T7>, extension8: Ext<Merge<This, [T1, T2, T3, T4, T5, T6, T7]>, T8>, extension9: Ext<Merge<This, [T1, T2, T3, T4, T5, T6, T7, T8]>, T9>, extension10: Ext<Merge<This, [T1, T2, T3, T4, T5, T6, T7, T8, T9]>, T10>): Merge<This, [T1, T2, T3, T4, T5, T6, T7, T8, T9, T10]>
+export interface Extend<This> {
+  /* prettier-ignore */ <T1>(extension1: Extension<This, T1>): Merge<This, [T1]>
+  /* prettier-ignore */ <T1, T2>(extension1: Extension<This, T1>, extension2: Extension<Merge<This, [T1]>, T2>): Merge<This, [T1, T2]>
+  /* prettier-ignore */ <T1, T2, T3>(extension1: Extension<This, T1>, extension2: Extension<Merge<This, [T1]>, T2>, extension3: Extension<Merge<This, [T1, T2]>, T3>): Merge<This, [T1, T2, T3]>
+  /* prettier-ignore */ <T1, T2, T3, T4>(extension1: Extension<This, T1>, extension2: Extension<Merge<This, [T1]>, T2>, extension3: Extension<Merge<This, [T1, T2]>, T3>, extension4: Extension<Merge<This, [T1, T2, T3]>, T4>): Merge<This, [T1, T2, T3, T4]>
+  /* prettier-ignore */ <T1, T2, T3, T4, T5>(extension1: Extension<This, T1>, extension2: Extension<Merge<This, [T1]>, T2>, extension3: Extension<Merge<This, [T1, T2]>, T3>, extension4: Extension<Merge<This, [T1, T2, T3]>, T4>, extension5: Extension<Merge<This, [T1, T2, T3, T4]>, T5>): Merge<This, [T1, T2, T3, T4, T5]>
+  /* prettier-ignore */ <T1, T2, T3, T4, T5, T6>(extension1: Extension<This, T1>, extension2: Extension<Merge<This, [T1]>, T2>, extension3: Extension<Merge<This, [T1, T2]>, T3>, extension4: Extension<Merge<This, [T1, T2, T3]>, T4>, extension5: Extension<Merge<This, [T1, T2, T3, T4]>, T5>, extension6: Extension<Merge<This, [T1, T2, T3, T4, T5]>, T6>): Merge<This, [T1, T2, T3, T4, T5, T6]>
+  /* prettier-ignore */ <T1, T2, T3, T4, T5, T6, T7>(extension1: Extension<This, T1>, extension2: Extension<Merge<This, [T1]>, T2>, extension3: Extension<Merge<This, [T1, T2]>, T3>, extension4: Extension<Merge<This, [T1, T2, T3]>, T4>, extension5: Extension<Merge<This, [T1, T2, T3, T4]>, T5>, extension6: Extension<Merge<This, [T1, T2, T3, T4, T5]>, T6>, extension7: Extension<Merge<This, [T1, T2, T3, T4, T5, T6]>, T7>): Merge<This, [T1, T2, T3, T4, T5, T6, T7]>
+  /* prettier-ignore */ <T1, T2, T3, T4, T5, T6, T7, T8>(extension1: Extension<This, T1>, extension2: Extension<Merge<This, [T1]>, T2>, extension3: Extension<Merge<This, [T1, T2]>, T3>, extension4: Extension<Merge<This, [T1, T2, T3]>, T4>, extension5: Extension<Merge<This, [T1, T2, T3, T4]>, T5>, extension6: Extension<Merge<This, [T1, T2, T3, T4, T5]>, T6>, extension7: Extension<Merge<This, [T1, T2, T3, T4, T5, T6]>, T7>, extension8: Extension<Merge<This, [T1, T2, T3, T4, T5, T6, T7]>, T8>): Merge<This, [T1, T2, T3, T4, T5, T6, T7, T8]>
+  /* prettier-ignore */ <T1, T2, T3, T4, T5, T6, T7, T8, T9>(extension1: Extension<This, T1>, extension2: Extension<Merge<This, [T1]>, T2>, extension3: Extension<Merge<This, [T1, T2]>, T3>, extension4: Extension<Merge<This, [T1, T2, T3]>, T4>, extension5: Extension<Merge<This, [T1, T2, T3, T4]>, T5>, extension6: Extension<Merge<This, [T1, T2, T3, T4, T5]>, T6>, extension7: Extension<Merge<This, [T1, T2, T3, T4, T5, T6]>, T7>, extension8: Extension<Merge<This, [T1, T2, T3, T4, T5, T6, T7]>, T8>, extension9: Extension<Merge<This, [T1, T2, T3, T4, T5, T6, T7, T8]>, T9>): Merge<This, [T1, T2, T3, T4, T5, T6, T7, T8, T9]>
+  /* prettier-ignore */ <T1, T2, T3, T4, T5, T6, T7, T8, T9, T10>(extension1: Extension<This, T1>, extension2: Extension<Merge<This, [T1]>, T2>, extension3: Extension<Merge<This, [T1, T2]>, T3>, extension4: Extension<Merge<This, [T1, T2, T3]>, T4>, extension5: Extension<Merge<This, [T1, T2, T3, T4]>, T5>, extension6: Extension<Merge<This, [T1, T2, T3, T4, T5]>, T6>, extension7: Extension<Merge<This, [T1, T2, T3, T4, T5, T6]>, T7>, extension8: Extension<Merge<This, [T1, T2, T3, T4, T5, T6, T7]>, T8>, extension9: Extension<Merge<This, [T1, T2, T3, T4, T5, T6, T7, T8]>, T9>, extension10: Extension<Merge<This, [T1, T2, T3, T4, T5, T6, T7, T8, T9]>, T10>): Merge<This, [T1, T2, T3, T4, T5, T6, T7, T8, T9, T10]>
   <T extends Array<Ext<AtomLike, AtomLike | Rec>>>(
     ...extensions: T
   ): {

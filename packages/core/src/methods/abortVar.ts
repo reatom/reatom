@@ -82,7 +82,7 @@ export class AbortVariable extends Variable<
       cb: (...params: Params) => Payload,
       ...params: Params
     ) => Payload extends Promise<infer Result>
-      ? ControlledPromise<Result>
+      ? Payload & ControlledPromise<Result>
       : Payload
   >
 
