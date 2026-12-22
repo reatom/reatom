@@ -1,20 +1,31 @@
 import { v1001 } from '../builds.js'
 
-/** Atoms and actions that exist on the target. A getter has not created its own yet. */
-function created(target) {
-  return Object.values(Object.getOwnPropertyDescriptors(target)).filter(
-    ({ value }) => typeof value === 'function' && '__reatom' in value,
-  ).length
-}
-
 const query = ({ action, withAsyncData }) =>
   action(async () => 1, 'query').extend(withAsyncData())
-const helpers = (target) => created(target) + created(target.data)
+
+/**
+ * Counts the atoms and actions that `run` creates. Both builds define the `name` of
+ * each new one exactly once, and nothing else in this frame does that meanwhile.
+ */
+async function created(run) {
+  const { defineProperty } = Object
+  let count = 0
+  Object.defineProperty = (target, key, descriptor) => {
+    if (key === 'name' && typeof target === 'function') count++
+    return defineProperty(target, key, descriptor)
+  }
+  try {
+    await run()
+  } finally {
+    Object.defineProperty = defineProperty
+  }
+  return { value: count }
+}
 
 export default {
   title: 'Async queries create their helpers on demand',
   summary:
-    'Each helper holds about 1 kB. A page cannot measure the memory of one query in every browser, so this page counts the helpers. The table with the bytes is in the artifact.',
+    'Each helper holds about 1 kB. A page cannot measure the memory of one query in every browser, so this page counts the atoms and actions. The table with the bytes is in the artifact.',
   artifact: 'https://github.com/reatom/reatom/pull/1435/artifacts/1',
   builds: [
     { label: 'Before', ...v1001['4d324083'] },
@@ -28,32 +39,25 @@ export default {
     },
   ],
   scenarios: [
-    { name: 'Helpers of a new query', check: (core) => ({ value: helpers(query(core)) }) },
+    { name: 'Create a query', check: (core) => created(() => query(core)) },
+    { name: 'Create a query and call it once', check: (core) => created(() => query(core)()) },
     {
-      name: 'The same after the first call',
-      async check(core) {
-        const target = query(core)
-        await target()
-        return { value: helpers(target) }
-      },
+      name: 'Create a query and read retry and params',
+      check: (core) =>
+        created(() => {
+          const { retry, params } = query(core)
+          return void [retry, params]
+        }),
     },
     {
-      name: 'The same after a read of retry and params',
-      check(core) {
-        const target = query(core)
-        void [target.retry, target.params]
-        return { value: helpers(target) }
-      },
-    },
-    {
-      name: 'With a logger or telemetry registered: no gain',
-      check(core) {
-        const extension = (target) => target
-        core.EXTENSIONS.push(extension)
-        const target = query(core)
-        core.EXTENSIONS.splice(core.EXTENSIONS.indexOf(extension), 1)
-        return { value: helpers(target) }
-      },
+      name: 'Create a query with a logger or telemetry registered: no gain',
+      check: (core) =>
+        created(() => {
+          const extension = (target) => target
+          core.EXTENSIONS.push(extension)
+          query(core)
+          core.EXTENSIONS.splice(core.EXTENSIONS.indexOf(extension), 1)
+        }),
     },
     {
       name: 'Time to create a query',
@@ -63,6 +67,6 @@ export default {
     },
   ],
   notes: [
-    'The first four rows count the helper atoms and actions that exist on a withAsyncData() query and on its data. If a global extension exists, such as a logger, the query creates all helpers immediately, and there is no gain.',
+    'The first four rows count all atoms and actions of one withAsyncData() query, with the query and its data. If a global extension exists, such as a logger, the query creates all helpers immediately, and there is no gain.',
   ],
 }
