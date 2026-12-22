@@ -239,6 +239,12 @@ export interface Frame<
   /** The root frame state with all meta information */
   readonly root: RootState
 
+  /**
+   * @internal `checkClock.time` of the last dependencies check. Frames of an
+   *   earlier library copy do not have it.
+   */
+  checked?: number
+
   [key: `var#${string}`]: unknown
 }
 
@@ -424,6 +430,16 @@ let setParamsSlot = _createGlobal('setParamsSlot', () => ({
   current: null as null | unknown[],
 }))
 
+/**
+ * Lets the kernel check a shared dependency of unsubscribed computeds once, not
+ * once per path, which is exponential in the depth of the graph.
+ *
+ * A check is reused only while `time` stands still. Each read moves it by
+ * `step`, which is 0 only for a read made by the check itself, and any user
+ * code moves it too, so nothing can change between the check and its reuse.
+ */
+let checkClock = _createGlobal('checkClock', () => ({ step: 1, time: 1 }))
+
 let anonymousAtomNames = _createGlobal('anonymousAtomNames', () => ({
   enabled: false,
 }))
@@ -508,6 +524,7 @@ export function _copy(frame: Frame) {
     subs: frame.subs,
     run,
     root: frame.root,
+    checked: 0,
   }
 
   _setFrame(frame)
@@ -687,6 +704,7 @@ export let _trackAction = (target: Action, parentFrame: Frame): Frame => {
       subs: [],
       run,
       root: parentFrame.root,
+      checked: 0,
     }
     _setFrame(targetFrame)
   }
@@ -858,20 +876,28 @@ export function _isPubsChanged(
     ) {
       // Cycle. Cache self last state, do not fall to recompute on pub old state
       hasCycleDep = true
+      checkClock.time++
       frame.pubs.push(pubs[i]!)
       continue
     } else if (
       pubFreshFrame.pubs.length === 1 ||
-      (pubFreshFrame.pubs[0] !== null && pubFreshFrame.subs.length !== 0)
+      (pubFreshFrame.pubs[0] !== null &&
+        (pubFreshFrame.subs.length !== 0 ||
+          pubFreshFrame.checked === checkClock.time))
     ) {
       pubFreshState = pubFreshFrame.state
       pubFreshError = pubFreshFrame.error
     } else {
+      // custom middlewares and other library copies may run user code
+      let step = (checkClock.step = +!(
+        pubAtom.__reatom.pipeline === null && pubFreshFrame.checked! >= 0
+      ))
       try {
         pubFreshState = pubAtom()
       } catch (error) {
         pubFreshError = error as Frame['error']
       }
+      checkClock.time += step
       pubFreshFrame = (
         context.count === 1
           ? pubAtom.__reatom._frame
@@ -957,6 +983,7 @@ export function computedMiddleware(next: Fn, ...args: any[]) {
         frame.error = null
       } finally {
         frame.atom.__reatom.linking = false
+        checkClock.time++
         frame.pubs[0] ??= frame.root.frame
         // TODO
         // Object.freeze(frame.pubs)
@@ -1018,6 +1045,10 @@ export let _recompile = (target: AtomLike) => {
  *   keeping the hot path monomorphic. `args === null` means a read.
  */
 export function _cacheImpl(next: Fn, args: null | any[], direct: boolean): any {
+  // before anything that may run user code, like a trap of a proxied state
+  let time = (checkClock.time += checkClock.step)
+  checkClock.step = 1
+
   let topFrame = STACK[STACK.length - 2]!
   let frame = STACK[STACK.length - 1]!
   let target = frame.atom
@@ -1063,6 +1094,7 @@ export function _cacheImpl(next: Fn, args: null | any[], direct: boolean): any {
       }
 
       frame.pubs[0] ??= topFrame.root.frame
+      if (time === checkClock.time) frame.checked = time
 
       if (!push && topFrame.atom.__reatom.linking) {
         topFrame.pubs.push(frame)
@@ -1259,6 +1291,7 @@ export let createAtom: {
           subs: [],
           run,
           root: topFrame.root,
+          checked: 0,
         }
 
         if (typeof frame.state === 'function') {
