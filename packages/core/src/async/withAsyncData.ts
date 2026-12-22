@@ -1,8 +1,9 @@
 import type { Action, Atom, AtomLike } from '../core'
 import { action, createAtom } from '../core'
 import type { AbortExt } from '../extensions'
-import { withAbort, withCallHook } from '../extensions'
+import { withCallHook } from '../extensions'
 import { lazy, withLazy } from '../extensions/_lazy'
+import { setupAbort } from '../extensions/withAbort'
 import { getCalls, reset } from '../methods'
 import { identity, noop } from '../utils'
 import type { AsyncExt, AsyncOptions } from './withAsync'
@@ -273,10 +274,8 @@ export function withAsyncData(
     let asyncTarget = target.extend(
       () => ({ data }),
       withLazy({ reset: asyncDataReset }),
-      (target) => {
-        let ext = withAbort()(target)
-        return withLazy({ abort: () => ext.abort })(target)
-      },
+      (target) =>
+        withLazy({ abort: setupAbort(target, 'last-in-win') })(target),
       withAsync(asyncOptions),
     )
 

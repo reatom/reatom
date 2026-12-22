@@ -1,4 +1,4 @@
-import type { Action, AssignerExt, Frame } from '../core'
+import type { Action, AssignerExt, AtomLike, Frame } from '../core'
 import { _enqueue, _read, action, top, withMiddleware } from '../core'
 import { memoKey, ReatomAbortController } from '../methods'
 import { abortVar } from '../methods'
@@ -17,6 +17,184 @@ let abortControllers = (
   reason: string,
 ) =>
   activeControllers.splice(0).forEach((controller) => controller.abort(reason))
+
+/**
+ * Adds abort handling to the target and returns its `abort` action, which is
+ * not created yet. Internal, see {@link withAbort}.
+ */
+export let setupAbort = (
+  target: AtomLike,
+  strategy: 'last-in-win' | 'first-in-win' | 'finally' | 'manual',
+): (() => AbortExt['abort']) => {
+  let recomputed = new WeakSet<Frame>()
+
+  let getAbortState = () =>
+    memoKey('withAbort', () => ({
+      activeControllers: new Array<AbortController>(),
+      lastFirstInWin: null as null | ReatomAbortController,
+    }))
+
+  let withAbort = (next: Fn, ...params: any[]) => {
+    let frame = top()
+    let prevFrame = _getPrevFrame(frame)
+    let prevController = prevFrame && abortVar.first(prevFrame)
+    let prevState = frame.state
+    let state = prevState
+
+    let abortState = getAbortState()
+    let activeControllers = abortState.activeControllers
+
+    if (strategy === 'first-in-win' && activeControllers.length > 0) {
+      throwAbort('first-in-win processing')
+    }
+
+    let thisController = abortVar.set(
+      new ReatomAbortController(`${target.name}.withAbort`),
+    )
+    let subscriptions = 0
+    thisController[onAbortSubscriptionChange] = (delta) => {
+      subscriptions += delta
+      if (subscriptions === 0) removeItem(activeControllers, thisController)
+    }
+
+    let computationError: unknown
+    let hasError = false
+
+    if (target.__reatom.reactive) recomputed.delete(frame)
+
+    if (
+      prevController &&
+      strategy === 'last-in-win' &&
+      !target.__reatom.reactive
+    ) {
+      abortControllers(activeControllers, 'concurrent')
+    }
+
+    try {
+      state = next(...params)
+    } catch (error) {
+      computationError = error
+      hasError = true
+    }
+
+    if (
+      prevController &&
+      strategy === 'last-in-win' &&
+      target.__reatom.reactive &&
+      !recomputed.has(frame)
+    ) {
+      // may be just reading, no computed recall
+      // TODO try
+      // if (state !== prevState) throw 42
+      abortVar.set(prevController)
+      if (hasError) throw computationError
+      return state
+    }
+
+    if (hasError) throw computationError
+
+    activeControllers.push(thisController)
+
+    if (strategy === 'first-in-win') {
+      abortState.lastFirstInWin = thisController
+    }
+
+    let maybePromise = target.__reatom.reactive ? state : state.at(-1)?.payload
+
+    if (maybePromise instanceof Promise) {
+      let aborted = false
+      let wrappedPromise: Promise<any>
+      wrappedPromise = new Promise(async (res, rej) => {
+        let abortSubscription
+        try {
+          abortSubscription = abortVar.subscribe((error) => {
+            maybePromise.catch(noop)
+            wrappedPromise?.catch(noop)
+            rej(error)
+          })
+          let value = await maybePromise
+
+          if (subscriptions === 0) removeItem(activeControllers, thisController)
+
+          throwIfAborted(abortSubscription.controller)
+          abortSubscription.unsubscribe()
+          res(value)
+        } catch (error) {
+          if (subscriptions === 0) removeItem(activeControllers, thisController)
+
+          if (isAbort(error)) {
+            aborted = true
+            wrappedPromise?.catch(noop)
+          }
+          abortSubscription?.unsubscribe()
+          rej(error)
+        }
+
+        if (strategy === 'finally') {
+          queueMicrotask(() => thisController.abort('finally'))
+        }
+      })
+      if (aborted) wrappedPromise.catch(noop)
+
+      if (target.__reatom.reactive) {
+        state = wrappedPromise
+      } else {
+        state.at(-1)!.payload = wrappedPromise
+      }
+    } else if (subscriptions === 0) {
+      _enqueue(() => {
+        if (subscriptions === 0) removeItem(activeControllers, thisController)
+      }, 'effect')
+    }
+
+    return state
+  }
+
+  if (target.__reatom.reactive) {
+    withMiddleware(
+      () =>
+        (next: Fn, ...args: any[]) => {
+          let frame = top()
+          let prevFrame = _getPrevFrame(frame)
+          let prevController = prevFrame && abortVar.first(prevFrame)
+
+          if (strategy === 'last-in-win' && prevController) {
+            abortControllers(getAbortState().activeControllers, 'concurrent')
+          }
+
+          recomputed.add(frame)
+          return next(...args)
+        },
+      'computed',
+    )(target)
+  }
+
+  withMiddleware(() => withAbort)(target)
+
+  let { name } = target
+  let abort = lazy(() =>
+    action((reason?: any) => {
+      let targetFrame = _read(target)
+      let abortState = targetFrame?.run(getAbortState)
+      let activeControllers = abortState?.activeControllers
+
+      if (!activeControllers || activeControllers.length === 0) {
+        if (strategy === 'first-in-win') {
+          if (abortState?.lastFirstInWin)
+            activeControllers = [abortState.lastFirstInWin]
+        } else if (targetFrame?.['var#abort']) {
+          activeControllers = [targetFrame['var#abort']]
+        }
+      }
+
+      if (activeControllers) {
+        abortControllers(activeControllers, reason || 'abort')
+      }
+    }, `${name}._abort`),
+  )
+
+  return abort
+}
 
 /**
  * Extension to add abort handling to actions and computed atoms.
@@ -70,182 +248,4 @@ export let withAbort =
     strategy:
       'last-in-win' | 'first-in-win' | 'finally' | 'manual' = 'last-in-win',
   ): AssignerExt<AbortExt> =>
-  (target) => {
-    let recomputed = new WeakSet<Frame>()
-
-    let getAbortState = () =>
-      memoKey('withAbort', () => ({
-        activeControllers: new Array<AbortController>(),
-        lastFirstInWin: null as null | ReatomAbortController,
-      }))
-
-    let withAbort = (next: Fn, ...params: any[]) => {
-      let frame = top()
-      let prevFrame = _getPrevFrame(frame)
-      let prevController = prevFrame && abortVar.first(prevFrame)
-      let prevState = frame.state
-      let state = prevState
-
-      let abortState = getAbortState()
-      let activeControllers = abortState.activeControllers
-
-      if (strategy === 'first-in-win' && activeControllers.length > 0) {
-        throwAbort('first-in-win processing')
-      }
-
-      let thisController = abortVar.set(
-        new ReatomAbortController(`${target.name}.withAbort`),
-      )
-      let subscriptions = 0
-      thisController[onAbortSubscriptionChange] = (delta) => {
-        subscriptions += delta
-        if (subscriptions === 0) removeItem(activeControllers, thisController)
-      }
-
-      let computationError: unknown
-      let hasError = false
-
-      if (target.__reatom.reactive) recomputed.delete(frame)
-
-      if (
-        prevController &&
-        strategy === 'last-in-win' &&
-        !target.__reatom.reactive
-      ) {
-        abortControllers(activeControllers, 'concurrent')
-      }
-
-      try {
-        state = next(...params)
-      } catch (error) {
-        computationError = error
-        hasError = true
-      }
-
-      if (
-        prevController &&
-        strategy === 'last-in-win' &&
-        target.__reatom.reactive &&
-        !recomputed.has(frame)
-      ) {
-        // may be just reading, no computed recall
-        // TODO try
-        // if (state !== prevState) throw 42
-        abortVar.set(prevController)
-        if (hasError) throw computationError
-        return state
-      }
-
-      if (hasError) throw computationError
-
-      activeControllers.push(thisController)
-
-      if (strategy === 'first-in-win') {
-        abortState.lastFirstInWin = thisController
-      }
-
-      let maybePromise = target.__reatom.reactive
-        ? state
-        : state.at(-1)?.payload
-
-      if (maybePromise instanceof Promise) {
-        let aborted = false
-        let wrappedPromise: Promise<any>
-        wrappedPromise = new Promise(async (res, rej) => {
-          let abortSubscription
-          try {
-            abortSubscription = abortVar.subscribe((error) => {
-              maybePromise.catch(noop)
-              wrappedPromise?.catch(noop)
-              rej(error)
-            })
-            let value = await maybePromise
-
-            if (subscriptions === 0)
-              removeItem(activeControllers, thisController)
-
-            throwIfAborted(abortSubscription.controller)
-            abortSubscription.unsubscribe()
-            res(value)
-          } catch (error) {
-            if (subscriptions === 0)
-              removeItem(activeControllers, thisController)
-
-            if (isAbort(error)) {
-              aborted = true
-              wrappedPromise?.catch(noop)
-            }
-            abortSubscription?.unsubscribe()
-            rej(error)
-          }
-
-          if (strategy === 'finally') {
-            queueMicrotask(() => thisController.abort('finally'))
-          }
-        })
-        if (aborted) wrappedPromise.catch(noop)
-
-        if (target.__reatom.reactive) {
-          state = wrappedPromise
-        } else {
-          state.at(-1)!.payload = wrappedPromise
-        }
-      } else if (subscriptions === 0) {
-        _enqueue(() => {
-          if (subscriptions === 0) removeItem(activeControllers, thisController)
-        }, 'effect')
-      }
-
-      return state
-    }
-
-    if (target.__reatom.reactive) {
-      withMiddleware(
-        () =>
-          (next: Fn, ...args: any[]) => {
-            let frame = top()
-            let prevFrame = _getPrevFrame(frame)
-            let prevController = prevFrame && abortVar.first(prevFrame)
-
-            if (strategy === 'last-in-win' && prevController) {
-              abortControllers(getAbortState().activeControllers, 'concurrent')
-            }
-
-            recomputed.add(frame)
-            return next(...args)
-          },
-        'computed',
-      )(target)
-    }
-
-    withMiddleware(() => withAbort)(target)
-
-    let { name } = target
-    let abort = lazy(() =>
-      action((reason?: any) => {
-        let targetFrame = _read(target)
-        let abortState = targetFrame?.run(getAbortState)
-        let activeControllers = abortState?.activeControllers
-
-        if (!activeControllers || activeControllers.length === 0) {
-          if (strategy === 'first-in-win') {
-            if (abortState?.lastFirstInWin)
-              activeControllers = [abortState.lastFirstInWin]
-          } else if (targetFrame?.['var#abort']) {
-            activeControllers = [targetFrame['var#abort']]
-          }
-        }
-
-        if (activeControllers) {
-          abortControllers(activeControllers, reason || 'abort')
-        }
-      }, `${name}._abort`),
-    )
-
-    return {
-      // `extend` reads it right away, only `withAsyncData` postpones it
-      get abort() {
-        return abort()
-      },
-    }
-  }
+  (target) => ({ abort: setupAbort(target, strategy)() })
