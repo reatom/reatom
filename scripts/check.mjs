@@ -78,11 +78,19 @@ async function checkGallery(page, pr) {
   const app = await visit(page, `/gallery/index.html?pr=${pr}`)
   const rows = []
   const buttons = app.locator('#bar button')
+  let ok = true
   await buttons.first().waitFor()
   for (let i = 0; i < (await buttons.count()); i++) {
     const button = buttons.nth(i)
     await button.click()
-    const gallery = app.frameLocator('#gallery')
+    // Wait for the selected build. The previous one stays on screen for a moment.
+    const commit = (await text(button)).split(' ').at(-1)
+    let gallery
+    for (let wait = 0; !gallery && wait < 150; wait++) {
+      await page.waitForTimeout(200)
+      gallery = page.frames().find((frame) => frame.url().includes(`/builds/${commit}`))
+    }
+    if (!gallery) throw new Error(`The build ${commit} did not open`)
     const photos = gallery.locator('img[src^="blob:"]')
     const open = gallery.getByRole('button', { name: /open folder/i }).first()
     // The second build restores the folder that the first one opened.
@@ -92,10 +100,11 @@ async function checkGallery(page, pr) {
     await photos.nth(5).waitFor({ timeout: 60_000 })
     await page.waitForTimeout(1500)
     const loaded = await photos.evaluateAll((all) => all.filter((img) => img.naturalWidth > 0).length)
+    ok &&= loaded > 5
     rows.push(`${await text(button)}: ${loaded} photos on screen. ${await text(app.locator('#atoms'))}`)
     await page.screenshot({ path: join(shots, `gallery-${pr}-${i}.png`) })
   }
-  return { rows, ok: true }
+  return { rows, ok }
 }
 
 let failed = false
