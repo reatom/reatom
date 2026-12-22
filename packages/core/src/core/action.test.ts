@@ -1,4 +1,4 @@
-import { catalog, expect, subscribe, test } from 'test'
+import { catalog, expect, subscribe, test, vi } from 'test'
 
 import { getStackTrace } from '../methods'
 import type { Frame } from './'
@@ -60,6 +60,115 @@ test('no args', () => {
     { params: [], payload: 1 },
     { params: [], payload: 2 },
   ])
+})
+
+test('a subscriber receives each action call once in call order', () => {
+  const parity = action((n: number) => n % 2, 'parity')
+  const sub = subscribe(parity)
+
+  parity(1)
+  parity(3)
+  parity(3)
+  notify()
+
+  expect(sub.mock.calls).toEqual([
+    [1, [1]],
+    [1, [3]],
+    [1, [3]],
+  ])
+})
+
+test('a call made during the notification reaches every subscriber once', () => {
+  const act = action((n: number) => n, 'act')
+  const first: number[] = []
+  act.subscribe((n) => {
+    first.push(n)
+    if (n === 1) act(3)
+  })
+  const second = subscribe(act)
+
+  act(1)
+  act(2)
+  notify()
+
+  expect(first).toEqual([1, 2, 3])
+  expect(second.mock.calls).toEqual([
+    [1, [1]],
+    [2, [2]],
+    [3, [3]],
+  ])
+})
+
+test('a failed call is not delivered and does not repeat other calls', () => {
+  const act = action((n: number) => {
+    if (n === 2) throw new Error('fail')
+    return n
+  }, 'act')
+  const sub = subscribe(act)
+
+  act(1)
+  expect(() => act(2)).toThrow('fail')
+  act(3)
+  notify()
+
+  expect(sub.mock.calls).toEqual([
+    [1, [1]],
+    [3, [3]],
+  ])
+})
+
+test('a throwing callback does not cancel the next calls', () => {
+  const act = action((n: number) => n, 'act')
+  const seen: number[] = []
+  act.subscribe((n) => {
+    seen.push(n)
+    if (n === 1) throw new Error('callback')
+  })
+  const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const consoleLog = vi.spyOn(console, 'log').mockImplementation(() => {})
+
+  try {
+    act(1)
+    act(2)
+    notify()
+    expect(consoleError).toHaveBeenCalledTimes(1)
+  } finally {
+    consoleError.mockRestore()
+    consoleLog.mockRestore()
+  }
+
+  expect(seen).toEqual([1, 2])
+})
+
+test('a new subscriber does not receive the calls before it', () => {
+  const act = action((n: number) => n, 'act')
+  const removed = subscribe(act)
+
+  act(1)
+  removed.unsubscribe()
+  const sub = subscribe(act)
+  act(2)
+  notify()
+
+  expect(removed).not.toHaveBeenCalled()
+  expect(sub.mock.calls).toEqual([[2, [2]]])
+})
+
+test('unsubscribe in a callback cancels the rest of the batch', () => {
+  const act = action((n: number) => n, 'act')
+  const live = subscribe(act)
+  const seen: number[] = []
+  const unsubscribe = act.subscribe((n) => {
+    seen.push(n)
+    unsubscribe()
+  })
+
+  act(1)
+  act(2)
+  notify()
+
+  expect(seen).toEqual([1])
+  expect(live).toHaveBeenCalledTimes(2)
 })
 
 test('subscribe', () => {

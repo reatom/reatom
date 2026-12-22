@@ -163,6 +163,49 @@ test('update propagation for atom with listener', () => {
   expect(_read(catalog.offset)!.subs.length).toBe(2)
 })
 
+test('unsubscribe cancels a queued update with a live sibling', () => {
+  const count = atom(0, 'count')
+  const removed = subscribe(count)
+  const live = subscribe(count)
+
+  count.set(1)
+  removed.unsubscribe()
+  notify()
+
+  expect(live.mock.calls).toEqual([[0], [1]])
+  expect(removed.mock.calls).toEqual([[0]])
+})
+
+test('unsubscribe during delivery cancels a pending callback', () => {
+  const count = atom(0, 'count')
+  count.subscribe((value) => {
+    if (value === 1) removed.unsubscribe()
+  })
+  const removed = subscribe(count)
+
+  count.set(1)
+  notify()
+  expect(removed.mock.calls).toEqual([[0]])
+})
+
+test('unsubscribe during delivery cancels a pending error callback', () => {
+  const count = atom(0, 'count')
+  const checked = computed(() => {
+    if (count() === 1) throw new Error('fail')
+    return count()
+  }, 'checked')
+  const removedError = vi.fn()
+  let unsubscribe = () => {}
+  const liveError = vi.fn(() => unsubscribe())
+  checked.subscribe(() => {}, liveError)
+  unsubscribe = checked.subscribe(() => {}, removedError)
+
+  count.set(1)
+  notify()
+  expect(liveError).toHaveBeenCalledTimes(1)
+  expect(removedError).not.toHaveBeenCalled()
+})
+
 test('conditional deps duplication', () => {
   const fn = subscribe(
     computed(() => catalog.preview(), 'conditionalDeps.testEffect'),

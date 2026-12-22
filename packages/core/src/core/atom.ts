@@ -724,35 +724,41 @@ function subscribe(this: AtomLike, userCb?: Fn, errorCb?: Fn) {
   // after an error delivery an equal recovered state must not be skipped
   let errored = initError !== undefined
 
+  let active = true
+
   let listener = () => {
-    if (frame.subs.length === 0) return
+    if (!active) return
 
     try {
       // the `this()` call is required for invalidation
       let changed = isActionSubscription || !Object.is(frame.state, this())
       if ((changed || errored) && userCb) {
         errored = false
+        let prevFrame = frame
         let frameSnapshot = (frame = _getFrame(this, parentFrame.root)!)
         let state = frame.state
 
-        _enqueue(() => {
-          if (frameSnapshot === frame) {
-            if (isActionSubscription) {
-              ;(state as ActionState).forEach(({ payload, params }) =>
-                frame.run(userCb, payload, params),
-              )
-            } else {
-              frame.run(userCb, state)
-            }
-          }
-        }, 'effect')
+        if (isActionSubscription) {
+          // each call runs the listener, so skip the calls of the previous run
+          ;(state as ActionState)
+            .slice(prevFrame.state.length)
+            .forEach(({ payload, params }) =>
+              _enqueue(() => {
+                if (active) frame.run(userCb, payload, params)
+              }, 'effect'),
+            )
+        } else {
+          _enqueue(() => {
+            if (active && frameSnapshot === frame) frame.run(userCb, state)
+          }, 'effect')
+        }
       }
     } catch (error) {
       if (!errorCb) throw error
       errored = true
       let frameSnapshot = (frame = _getFrame(this, parentFrame.root)!)
       _enqueue(() => {
-        if (frameSnapshot === frame) {
+        if (active && frameSnapshot === frame) {
           frame.run(errorCb, error)
         }
       }, 'effect')
@@ -775,6 +781,9 @@ function subscribe(this: AtomLike, userCb?: Fn, errorCb?: Fn) {
   // One closure that runs in the root frame itself, instead of a closure
   // wrapped by `bind`.
   return () => {
+    // cancels the updates that are already queued
+    active = false
+
     let idx = frame.subs.lastIndexOf(listener)
 
     if (idx === -1) return
