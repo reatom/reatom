@@ -22,9 +22,15 @@ const sandbox = base.includes('stackblitz.com')
 async function visit(page, path) {
   if (!sandbox) {
     await page.goto(base + path)
+    // The public host shows its own page first. A visitor has to click it too.
+    const pass = page.getByText('Open the page', { exact: true })
+    if (await pass.count()) {
+      await pass.click()
+      await page.locator('#bar button, #results').first().waitFor()
+    }
     return page.mainFrame()
   }
-  const address = `${base}?embed=1&view=preview&hideExplorer=1&hideNavigation=1&initialPath=${encodeURIComponent(path)}`
+  const address = `${base}?view=preview&initialPath=${encodeURIComponent(path)}`
   for (let attempt = 1; attempt <= 4; attempt++) {
     await page.goto(address)
     // The first import of a commit can hang, and a reload helps.
@@ -108,9 +114,9 @@ async function checkPage(name) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } })
   const page = await context.newPage()
   const problems = []
-  // The sandbox around the preview logs problems of its own.
+  // The page of the host before or around the preview logs problems of its own.
   const report = (text, url) =>
-    !(sandbox && /^https:\/\/([\w-]+\.)*(stackblitz|staticblitz|w-credentialless-staticblitz)\.com\//.test(url)) &&
+    !/^https:\/\/([\w-]+\.)*(stackblitz\.com|staticblitz\.com|w-credentialless-staticblitz\.com|ethicalads\.io)\//.test(url) &&
     problems.push(`${text} ${url}`)
   page.on('console', (message) => {
     if (['error', 'warning'].includes(message.type())) report(`${message.type()}: ${message.text()}`, message.location().url)
