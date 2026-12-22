@@ -149,8 +149,8 @@ test('an online launch repairs a deleted cache before going offline', async (t) 
   await player.getByText('Offline setup failed').waitFor()
 })
 
-test('a failed precache leaves online playback available', async (t) => {
-  const { context, url, outDir } = await serve(t, '/')
+test('a failed precache allows playback and retries when MISC reopens', async (t) => {
+  const { context, url, outDir, config } = await serve(t, '/')
   await rm(join(outDir, 'icon-512.png'))
   const fallback = await fetch(url + 'icon-512.png')
   assert.equal(fallback.status, 200)
@@ -160,6 +160,12 @@ test('a failed precache leaves online playback available', async (t) => {
   await player.getByRole('button', { name: 'Playlist options' }).click()
   await player.getByText('Offline setup failed').waitFor()
   await play(player)
+
+  await build(config)
+  await player.getByRole('button', { name: 'Playlist options' }).click()
+  await player.getByText('Ready offline', { exact: true }).waitFor()
+  await player.waitForFunction(() => navigator.serviceWorker.controller)
+  assert.equal(await player.locator('audio').evaluate((el) => el.paused), false)
 })
 
 test('metal controls pair press and release offline and respect the sound settings', async (t) => {

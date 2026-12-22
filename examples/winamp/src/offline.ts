@@ -1,4 +1,5 @@
 import {
+  abortVar,
   action,
   computed,
   noop,
@@ -51,8 +52,12 @@ export const offlineStatus = import.meta.env.PROD
         : 'Ready offline'
     }, 'offlineStatus').extend(
       withConnectHook(() => {
-        if (worker.active() && !checkCache.pending())
-          void checkCache().catch(noop)
+        if (worker.register.pending() || checkCache.pending()) return
+        if (worker.active()) void checkCache().catch(noop)
+        else if (worker.register.error()) {
+          // Registration and update listeners must outlive the menu.
+          void abortVar.spawn(startOffline).catch(noop)
+        }
       }),
     )
   : null
