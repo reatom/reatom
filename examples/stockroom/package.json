@@ -12,7 +12,7 @@
   "dependencies": {
     "@reatom/core": "1001.3.0",
     "@reatom/jsx": "1001.3.0",
-    "@reatom/sync": "https://pkg.pr.new/reatom/reatom/@reatom/sync@HEAD"
+    "@reatom/sync": "https://pkg.pr.new/reatom/reatom/@reatom/sync@fae4b16"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
