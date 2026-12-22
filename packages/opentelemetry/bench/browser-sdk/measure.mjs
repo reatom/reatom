@@ -237,7 +237,7 @@ const report = {
     'Coverage-matched RUM is not byte-for-byte semantic equivalence: defaults, session policy, URL handling, delivery/retry and metadata differ.',
     'No React adapters, Zone.js or replay packages included.',
     'Faro default factories may retain default modules even when explicit instrumentation/meta options are supplied.',
-    'Current GitHub main of OTel Browser has unreleased API/lifecycle changes; measurements use npm SDK 0.6.0 and instrumentation 0.9.0.',
+    `Measurements use npm SDK ${pkg.dependencies['@opentelemetry/browser-sdk']} and instrumentation ${pkg.dependencies['@opentelemetry/browser-instrumentation']}.`,
     'Package bytesInOutput are esbuild raw-code contribution estimates; compressed package contributions are not additive.',
   ], results,
 };

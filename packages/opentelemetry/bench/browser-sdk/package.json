@@ -13,15 +13,15 @@
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
-    "@grafana/faro-transport-otlp-http": "2.13.0",
-    "@grafana/faro-web-sdk": "2.13.0",
-    "@grafana/faro-web-tracing": "2.13.0",
-    "@opentelemetry/api": "1.9.1",
+    "@grafana/faro-transport-otlp-http": "2.18.0",
+    "@grafana/faro-web-sdk": "2.18.0",
+    "@grafana/faro-web-tracing": "2.18.0",
+    "@opentelemetry/api": "1.10.0",
     "@opentelemetry/api-logs": "0.223.0",
-    "@opentelemetry/browser-instrumentation": "0.9.0",
-    "@opentelemetry/browser-sdk": "0.6.0",
+    "@opentelemetry/browser-instrumentation": "0.15.0",
+    "@opentelemetry/browser-sdk": "0.11.0",
     "esbuild": "0.28.2",
-    "idb-keyval": "6.2.4",
+    "idb-keyval": "6.3.0",
     "web-vitals": "6.2.3"
   },
   "private": true

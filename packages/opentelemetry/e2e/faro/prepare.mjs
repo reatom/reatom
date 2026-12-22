@@ -21,10 +21,16 @@ const { build } = await import(
 )
 const output = join(here, 'prepared/apps')
 await mkdir(output, { recursive: true })
+const { dependencies } = JSON.parse(
+  await readFile(join(deps, 'package.json'), 'utf8'),
+)
 const manifest = {
   inputs: {},
   outputs: {},
-  versions: { faro: '2.13.0', esbuild: '0.25.12' },
+  versions: {
+    faro: dependencies['@grafana/faro-web-sdk'],
+    esbuild: dependencies.esbuild,
+  },
 }
 for (const name of ['native', 'reatom', 'browser']) {
   const result = await build({

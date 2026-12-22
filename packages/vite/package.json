@@ -49,7 +49,7 @@
   },
   "dependencies": {
     "@typescript/typescript6": "^6.0.2",
-    "magic-string": "^1.4.3"
+    "magic-string": "^1.5.2"
   },
   "devDependencies": {
     "@reatom/core": "workspace:^",

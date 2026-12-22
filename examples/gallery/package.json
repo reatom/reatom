@@ -25,17 +25,17 @@
     "build-storybook": "storybook build"
   },
   "devDependencies": {
-    "@storybook/addon-a11y": "^10.6.2",
-    "@storybook/addon-vitest": "^10.6.2",
-    "@storybook/html": "^10.6.2",
-    "@storybook/html-vite": "^10.6.2",
+    "@storybook/addon-a11y": "^11.1.0",
+    "@storybook/addon-vitest": "^11.1.0",
+    "@storybook/html": "^11.1.0",
+    "@storybook/html-vite": "^11.1.0",
     "@testing-library/dom": "^10.4.2",
     "@vitest/browser-playwright": "^5.1.2",
     "kahraman": "catalog:",
-    "playwright": "^1.66.0",
-    "storybook": "^10.6.2",
-    "typescript": "^7.0.2",
-    "vite": "^8.4.2",
+    "playwright": "^1.66.1",
+    "storybook": "^11.1.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
     "vitest": "^5.1.2"
   },
   "dependencies": {
