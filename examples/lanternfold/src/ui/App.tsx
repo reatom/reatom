@@ -1,0 +1,130 @@
+/** @jsxImportSource @reatom/jsx */
+import { effect, peek, wrap } from '@reatom/core'
+
+import { levels } from '../levels/index.ts'
+import {
+  finish,
+  game,
+  moonPhase,
+  peeking,
+  play,
+  restart,
+  screen,
+  sound,
+} from '../model.ts'
+import { play as sounds, setKey, setSound, wakeSound } from '../sound.ts'
+import { Stage } from '../view/stage.ts'
+import { Hand } from './Hand.tsx'
+import { Hud } from './Hud.tsx'
+import { Lanterns } from './Lanterns.tsx'
+import { Title } from './Title.tsx'
+
+const run = (canvas: HTMLCanvasElement) => {
+  const stage = new Stage(canvas, {
+    onNotch: (_, value) => sounds.notch(value),
+    onSnap: (_, joined) => (joined ? sounds.joined() : sounds.snap()),
+    onNo: () => sounds.no(),
+    onPet: () => sounds.hello(),
+  })
+  Object.assign(window, { lanternfold: { stage, game, screen, levels }, __model: { play, restart } })
+
+  let height = 0
+  const load = effect(() => {
+    const current = game()
+    setKey(current.level.key)
+    // The stage reads the poses. They must not load the level again.
+    peek(() => stage.load(current))
+  }, 'stage.load')
+  const listen = effect(() => {
+    const step = game().step()
+    if (!step) return
+    const { center } = game().graph().spots[step.edge.to]!
+    height = center[1]
+    sounds.step(height)
+  }, 'stage.step')
+  const events = effect(() => {
+    const { won, found, pressed } = game()
+    if (won()) {
+      stage.robot.joy()
+      sounds.win()
+      finish(game())
+    } else if (found().length) sounds.spark()
+    else if (pressed().length) sounds.plate()
+  }, 'stage.events')
+  const view = effect(() => {
+    stage.peekTo = peeking() ? 1 : 0
+    stage.moon = moonPhase()
+    setSound(sound())
+  }, 'stage.view')
+
+  let last = performance.now()
+  let id = 0
+  const frame = wrap((now: number) => {
+    const dt = Math.min(0.05, Math.max(0.001, (now - last) / 1000))
+    last = now
+    stage.update(dt)
+    stage.render()
+    id = requestAnimationFrame(frame)
+  })
+  id = requestAnimationFrame(frame)
+  const resize = new ResizeObserver(wrap(() => stage.resize()))
+  resize.observe(canvas)
+
+  return () => {
+    cancelAnimationFrame(id)
+    resize.disconnect()
+    for (const e of [load, listen, events, view]) e.unsubscribe()
+    stage.dispose()
+  }
+}
+
+export const App = () => (
+  <main
+    on:pointerdown={() => wakeSound()}
+    on:contextmenu={(event: Event) => event.preventDefault()}
+    data-screen={screen}
+    css={`
+      position: fixed;
+      inset: 0;
+      overflow: hidden;
+      color: #fff8e6;
+      background: #2c2b5e;
+      font-family:
+        ui-rounded, 'SF Pro Rounded', 'Nunito', 'Varela Round', system-ui,
+        sans-serif;
+      font-weight: 600;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+      -webkit-tap-highlight-color: transparent;
+      overscroll-behavior: none;
+      canvas {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        touch-action: none;
+        display: block;
+      }
+      :where(button) {
+        font: inherit;
+        color: inherit;
+        border: 0;
+        background: none;
+        padding: 0;
+        cursor: pointer;
+        touch-action: manipulation;
+      }
+      button:focus-visible {
+        outline: 3px solid #ffe07a;
+        outline-offset: 3px;
+      }
+    `}
+  >
+    <canvas ref={run} />
+    {() => screen() === 'play' && <Hud game={game()} />}
+    {() => screen() === 'play' && <Hand game={game()} />}
+    {() => screen() === 'title' && <Title />}
+    {() => screen() === 'map' && <Lanterns />}
+  </main>
+)
