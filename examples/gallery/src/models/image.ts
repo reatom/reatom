@@ -245,15 +245,16 @@ function reatomGalleryMedia(
     readHeicDecodeSupported: heicDecodeSupported,
   })
 
-  const width = computed(() => dimensions().width, `${name}.width`)
+  // Views read these cheap projections directly. An atom for each of them would
+  // cost more memory than the values it caches.
+  const width = () => dimensions().width
+  const height = () => dimensions().height
 
-  const height = computed(() => dimensions().height, `${name}.height`)
-
-  const isRawPipeline = computed(() => {
+  const isRawPipeline = () => {
     const preview = imageModel.thumbnailMeta.data()
     if (preview === undefined) return false
     return isRawImageFormat((preview ?? imageModel.meta.data())?.format)
-  }, `${name}.display.isRawPipeline`)
+  }
 
   // Views keep their <img> across demand changes: a remounted element restarts
   // lazy loading and decoding of the same blob URL, which flashes every tile
@@ -266,32 +267,28 @@ function reatomGalleryMedia(
     `${name}.display.thumbnail`,
   )
 
-  const sizeLabel = computed(() => {
+  const sizeLabel = () => {
     const fileInfo = imageModel.fileInfo()
     return fileInfo === null ? 'Size pending' : formatBytes(fileInfo.size)
-  }, `${name}.display.sizeLabel`)
+  }
 
-  const typeLabel = computed(() => {
+  const typeLabel = () => {
     const fileInfo = imageModel.fileInfo()
     return fileInfo === null ? 'Type pending' : fileInfo.type || 'Unknown'
-  }, `${name}.display.typeLabel`)
+  }
 
-  const lastModifiedLabel = computed(() => {
+  const lastModifiedLabel = () => {
     const fileInfo = imageModel.fileInfo()
     return fileInfo === null
       ? 'Modified pending'
       : formatDate(fileInfo.lastModified)
-  }, `${name}.display.lastModifiedLabel`)
+  }
 
-  const dimensionsLabel = computed(
-    () => formatDimensions(width(), height(), 'Dimensions pending'),
-    `${name}.display.dimensionsLabel`,
-  )
+  const dimensionsLabel = () =>
+    formatDimensions(width(), height(), 'Dimensions pending')
 
-  const summaryLabel = computed(
-    () => `${sizeLabel()} | ${dimensionsLabel()} | ${lastModifiedLabel()}`,
-    `${name}.display.summaryLabel`,
-  )
+  const summaryLabel = () =>
+    `${sizeLabel()} | ${dimensionsLabel()} | ${lastModifiedLabel()}`
 
   return {
     ...imageModel,
