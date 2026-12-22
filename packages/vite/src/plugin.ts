@@ -1,4 +1,4 @@
-import type { Plugin } from 'vite'
+import type { Plugin, ViteDevServer } from 'vite'
 
 import { isTransformTarget, transformReatomModule } from './transform.ts'
 
@@ -55,11 +55,16 @@ const matchesPattern = (
 export const reatom = (options: ReatomViteOptions = {}): Plugin => {
   const routes = options.routes !== false
   const jsx = options.jsx !== false
+  const injected = new Map<string, { routes: boolean; jsx: boolean }>()
+  let server: ViteDevServer | undefined
 
   return {
     name: '@reatom/vite',
     apply: 'serve',
     enforce: 'pre',
+    configureServer(devServer) {
+      server = devServer
+    },
     transform(code, id) {
       if (!isTransformTarget(id)) return null
       if (!matchesPattern(id, options.include, true)) return null
@@ -71,6 +76,19 @@ export const reatom = (options: ReatomViteOptions = {}): Plugin => {
         jsx,
         filename,
       })
+
+      const key = `${this.environment?.name}:${id}`
+      const previous = injected.get(key)
+      injected.set(key, { routes: !!result?.routes, jsx: !!result?.jsx })
+      if (
+        (previous?.routes && !result?.routes) ||
+        (previous?.jsx && !result?.jsx)
+      ) {
+        // The new code has no injected part that could remove the old one.
+        const hot =
+          this.environment?.mode === 'dev' ? this.environment.hot : server?.ws
+        hot?.send({ type: 'full-reload' })
+      }
 
       if (!result) return null
 

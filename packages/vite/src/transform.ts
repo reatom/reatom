@@ -142,31 +142,41 @@ const buildMountPreamble = (): string =>
 const ${MOUNT_TRACK} = (result) => (${MOUNT_LIST}.push(result), result);
 `
 
-const buildHotFooter = (routes: boolean, jsx: boolean): string => {
-  const disposeBody: string[] = []
+// Vite calls `dispose` only for a module that accepts updates, so the next
+// evaluation of a module removes what the previous one has left.
+const buildHotHeader = (routes: boolean, jsx: boolean): string => {
+  let body = ''
 
   if (routes) {
-    disposeBody.push(`
-    for (const route of ${ROUTE_LIST}) {
-      const parent = route.parent;
-      if (parent?.routes) delete parent.routes[route.name];
-      if (parent !== ${URL_ATOM}) delete ${URL_ATOM}.routes[route.name];
-      if (parent && "outlet" in parent) ${RETRY}(parent.outlet);
-    }
-    ${ROUTE_LIST}.length = 0;`)
+    // Old children stay on an old parent of the same module. Importers render
+    // that tree until they are updated, so emptying it would blank the page.
+    body += `
+  const stale = import.meta.hot.data.routes ?? [];
+  import.meta.hot.data.routes = ${ROUTE_LIST};
+  for (const { name, parent } of stale) {
+    delete ${URL_ATOM}.routes[name];
+    if (!stale.includes(parent)) delete parent.routes[name];
+    if (parent !== ${URL_ATOM} && ${URL_ATOM}.routes[parent.name] === parent) ${RETRY}(parent.outlet);
+  }
+  // React takes a route with a capital name for a component and accepts the
+  // update of its module, so importers would keep the old route.
+  if (stale.some(({ name }) => /^[A-Z]/.test(name))) import.meta.hot.invalidate();`
   }
 
   if (jsx) {
-    disposeBody.push(`
-    for (const mounted of ${MOUNT_LIST}) mounted.unmount();
-    ${MOUNT_LIST}.length = 0;`)
+    body += `
+  for (const mounted of import.meta.hot.data.mounts ?? []) mounted.unmount();
+  import.meta.hot.data.mounts = ${MOUNT_LIST};`
   }
 
-  return `
-if (import.meta.hot) {
-  import.meta.hot.dispose(() => {${disposeBody.join('')}
-  });
-  import.meta.hot.accept();
+  // Importers can hold the old routes, so a module with routes accepts nothing.
+  if (!routes) {
+    body += `
+  import.meta.hot.accept();`
+  }
+
+  return `if (import.meta.hot) {${body}
+  import.meta.hot.prune(() => globalThis.location?.reload());
 }
 `
 }
@@ -224,8 +234,9 @@ export const transformReatomModule = (
   if (injectRoutes) preamble += buildRoutePreamble()
   if (injectJsx) preamble += buildMountPreamble()
 
+  preamble += buildHotHeader(injectRoutes, injectJsx)
+
   magicString.prepend(preamble)
-  magicString.append(buildHotFooter(injectRoutes, injectJsx))
 
   return {
     code: magicString.toString(),

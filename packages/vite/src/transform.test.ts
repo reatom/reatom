@@ -1,5 +1,6 @@
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 
+import { reatom } from './plugin.ts'
 import { transformReatomModule } from './transform.ts'
 
 describe('transformReatomModule', () => {
@@ -23,15 +24,13 @@ export const homeRoute = layoutRoute.reatomRoute('')
     expect(result!.code).toContain(
       "__REATOM_VITE_trackRoute(layoutRoute.reatomRoute(''))",
     )
-    expect(result!.code).toContain('import.meta.hot.dispose')
-    expect(result!.code).toContain('import.meta.hot.accept()')
+    expect(result!.code).toContain('import.meta.hot.prune(')
+    expect(result!.code).not.toContain('import.meta.hot.accept')
     expect(result!.code).toContain(
       'retryComputed as __REATOM_VITE_retryComputed',
     )
-    expect(result!.code).toContain('delete parent.routes[route.name]')
-    expect(result!.code).toContain(
-      'delete __REATOM_VITE_urlAtom.routes[route.name]',
-    )
+    expect(result!.code).toContain('delete parent.routes[name]')
+    expect(result!.code).toContain('delete __REATOM_VITE_urlAtom.routes[name]')
     expect(result!.code).toContain(
       'if (route.parent && "outlet" in route.parent) __REATOM_VITE_retryComputed(route.parent.outlet)',
     )
@@ -51,6 +50,7 @@ const { unmount } = mount(document.getElementById('app')!, <App />)
     expect(result!.routes).toBe(false)
     expect(result!.code).toContain('__REATOM_VITE_trackMount(mount(')
     expect(result!.code).toContain('mounted.unmount()')
+    expect(result!.code).toContain('import.meta.hot.accept()')
     expect(result!.code).not.toContain('@reatom/core')
   })
 
@@ -69,6 +69,9 @@ mount(document.body, <div />)
     expect(result!.jsx).toBe(true)
     expect(result!.code).toContain('__REATOM_VITE_trackRoute(reatomRoute({')
     expect(result!.code).toContain('__REATOM_VITE_trackMount(mount(')
+    // importers evaluate it again, so the old tree must go without `dispose`
+    expect(result!.code).toContain('mounted.unmount()')
+    expect(result!.code).not.toContain('import.meta.hot.accept')
   })
 
   test('skips modules that already define import.meta.hot', () => {
@@ -115,4 +118,30 @@ mountApp(document.body, <div />)
     expect(result).not.toBeNull()
     expect(result!.code).toContain('__REATOM_VITE_trackMount(mountApp(')
   })
+})
+
+test('the plugin reloads the page when a module loses its mount or its routes', () => {
+  const send = vi.fn()
+  const { transform } = reatom() as unknown as {
+    transform: (this: unknown, code: string, id: string) => unknown
+  }
+  const save = (code: string, name = 'client') =>
+    transform.call(
+      { environment: { mode: 'dev', name, hot: { send } } },
+      code,
+      '/src/app.tsx',
+    )
+  const mountCode = `import { mount } from '@reatom/jsx'\nmount(document.body, <div />)\n`
+  const routeCode = `import { reatomRoute } from '@reatom/core'\nreatomRoute('x')\n`
+
+  save(mountCode + routeCode)
+  save('export {}', 'ssr')
+  expect(send).toBeCalledTimes(0)
+
+  save(routeCode)
+  expect(send).toBeCalledTimes(1)
+
+  save('export {}')
+  expect(send).toBeCalledTimes(2)
+  expect(send).toHaveBeenLastCalledWith({ type: 'full-reload' })
 })

@@ -40,6 +40,8 @@ const appSource = `
 import { layoutRoute } from './routes.ts'
 
 export const renderApp = () => layoutRoute.render()
+
+if (import.meta.hot) import.meta.hot.accept()
 `
 
 const packageRoot = fileURLToPath(new URL('..', import.meta.url))
@@ -63,16 +65,22 @@ const start = async (plugins: PluginOption[]) => {
     root,
     configFile: false,
     plugins,
-    server: { middlewareMode: true },
+    server: { middlewareMode: true, watch: null },
     logLevel: 'silent',
   })
   runner = createServerModuleRunner(server.environments.ssr)
   await openChildUrl()
 }
 
+// A real watcher can report the files of the fixture late and reload the page.
+const edit = async (file: string, code: string) => {
+  await writeFile(join(root, file), code)
+  server.watcher.emit('change', join(root, file))
+}
+
 const editRoutes = async () => {
   const before = evaluations.routesEvaluations ?? 0
-  await writeFile(join(root, 'routes.ts'), `${routesSource}\n// edited\n`)
+  await edit('routes.ts', `${routesSource}\n// edited\n`)
   await vi.waitFor(
     async () => {
       expect(evaluations.routesEvaluations).toBeGreaterThan(before)
@@ -116,5 +124,299 @@ describe('route HMR through a real Vite dev server', () => {
 
     const app: App = await runner.import('/app.ts')
     expect(app.renderApp()).toBe('layout[child]')
+  })
+})
+
+// The root accepts updates, like a component module in React or a module with
+// `mount()` in `@reatom/jsx`, so a full reload is visible as a second `boots`.
+describe('route HMR with an accepting importer', () => {
+  type Page = {
+    boots: number
+    render: () => unknown
+    draft: { value: string }
+    registered: () => string[]
+    link?: () => string
+  }
+  const page = globalThis as typeof globalThis & { page?: Page }
+
+  const layoutCode = (title: string) => `
+export const layoutRoute = reatomRoute({
+  layout: true,
+  render: ({ outlet }) => \`${title}[\${outlet().join(',')}]\`,
+}, 'layoutRoute')
+`
+  const childCode = (text: string) => `
+export const childRoute = layoutRoute.reatomRoute({
+  path: 'child',
+  render: () => '${text}',
+}, 'childRoute')
+`
+  const middleCode = `
+export const middleRoute = layoutRoute.reatomRoute({
+  layout: true,
+  render: ({ outlet }) => \`middle[\${outlet().join(',')}]\`,
+}, 'middleRoute')
+`
+  const importCore = `import { reatomRoute } from '@reatom/core'\n`
+  const importLayout = `import { layoutRoute } from './layout.ts'\n`
+
+  const write = (file: string, code: string) =>
+    writeFile(join(root, file), code)
+
+  const startPage = async (
+    files: Record<string, string>,
+    layout: string,
+    plugins: PluginOption[] = [],
+  ) => {
+    for (const file in files) await write(file, files[file]!)
+    await write('state.ts', `export const draft = { value: '' }`)
+    await write(
+      'app.ts',
+      `import { layoutRoute } from '${layout}'
+${Object.keys(files)
+  .filter((file) => `./${file}` !== layout)
+  .map((file) => `import './${file}'`)
+  .join('\n')}
+import { draft } from './state.ts'
+globalThis.page.render = () => layoutRoute.render()
+globalThis.page.draft = draft
+if (import.meta.hot) import.meta.hot.accept()`,
+    )
+    await write(
+      'main.ts',
+      `import { urlAtom } from '@reatom/core'
+import './app.ts'
+urlAtom.sync.set(() => () => {})
+urlAtom.set(new URL('http://localhost/child'))
+globalThis.page.boots++
+globalThis.page.registered = () =>
+  Object.keys(urlAtom.routes).map((name) => name.split('#')[0])`,
+    )
+    await start([reatom({ include: [root] }), ...plugins])
+    await runner.import('/main.ts')
+    page.page!.draft.value = 'typed'
+  }
+
+  const expectPage = async (
+    content: string,
+    registered: string[],
+    reloads = 0,
+  ) => {
+    await vi.waitFor(() => expect(page.page!.render()).toBe(content), {
+      timeout: 3000,
+    })
+    expect(page.page!.registered().sort()).toEqual(registered)
+    expect(page.page!.boots).toBe(1 + reloads)
+    expect(page.page!.draft.value).toBe(reloads ? '' : 'typed')
+  }
+
+  const all = ['childRoute', 'layoutRoute']
+
+  beforeEach(async () => {
+    root = await mkdtemp(join(packageRoot, '.hmr-fixture-'))
+    page.page = {
+      boots: 0,
+      render: () => null,
+      draft: { value: '' },
+      registered: () => [],
+    }
+  })
+
+  afterEach(async () => {
+    await runner?.close()
+    await server?.close()
+    await rm(root, { recursive: true, force: true })
+    delete page.page
+  })
+
+  test('shows each edit of a routes module without a reload or old routes', async () => {
+    const code = (title: string, text: string) =>
+      importCore + layoutCode(title) + childCode(text)
+    await startPage({ 'routes.ts': code('one', 'a') }, './routes.ts')
+    await expectPage('one[a]', all)
+
+    await edit('routes.ts', code('one', 'b'))
+    await expectPage('one[b]', all)
+
+    await edit('routes.ts', code('two', 'b'))
+    await expectPage('two[b]', all)
+  })
+
+  test('keeps the page during a syntax error and updates it after the repair', async () => {
+    const code = (text: string) =>
+      importCore + layoutCode('one') + childCode(text)
+    await startPage({ 'routes.ts': code('a') }, './routes.ts')
+
+    const failed = vi.spyOn(runner.hmrClient!.logger, 'error')
+    await edit('routes.ts', `${code('b')}\nconst = ;`)
+    await vi.waitFor(() => expect(failed).toHaveBeenCalled(), { timeout: 3000 })
+    await expectPage('one[a]', all)
+
+    await edit('routes.ts', code('c'))
+    await expectPage('one[c]', all)
+  })
+
+  test('updates a child module and reloads when its routes are deleted', async () => {
+    await startPage(
+      {
+        'layout.ts': importCore + layoutCode('one'),
+        'child.ts': importLayout + childCode('a'),
+      },
+      './layout.ts',
+    )
+
+    await edit('child.ts', importLayout + childCode('b'))
+    await expectPage('one[b]', all)
+
+    await edit('child.ts', 'export {}')
+    await expectPage('one[]', ['layoutRoute'], 1)
+  })
+
+  test('shows the repair of a module that threw after it had created a route', async () => {
+    const code = (text: string) =>
+      importCore + layoutCode('one') + childCode(text)
+    await startPage({ 'routes.ts': code('a') }, './routes.ts')
+
+    const failed = vi.spyOn(runner.hmrClient!.logger, 'error')
+    await edit('routes.ts', `${code('b')}\nthrow new Error('oops')`)
+    await vi.waitFor(() => expect(failed).toHaveBeenCalled(), { timeout: 3000 })
+    expect(page.page!.render()).toBe('one[a]')
+
+    await edit('routes.ts', code('c'))
+    await expectPage('one[c]', all)
+  })
+
+  test('updates three levels of routes when the root layout is edited', async () => {
+    await startPage(
+      {
+        'layout.ts': importCore + layoutCode('one'),
+        'middle.ts': importLayout + middleCode,
+        'child.ts': `import { middleRoute } from './middle.ts'
+${childCode('a').replace('layoutRoute', 'middleRoute')}`,
+      },
+      './layout.ts',
+    )
+    const three = ['childRoute', 'layoutRoute', 'middleRoute']
+    await expectPage('one[middle[a]]', three)
+
+    for (const title of ['two', 'three', 'four']) {
+      await edit('layout.ts', importCore + layoutCode(title))
+      await expectPage(`${title}[middle[a]]`, three)
+    }
+  })
+
+  test('follows a changed path in modules that link to the route', async () => {
+    const link = `import { childRoute } from './child.ts'
+globalThis.page.link = () => childRoute.path()
+if (import.meta.hot) import.meta.hot.accept()`
+    await startPage(
+      {
+        'layout.ts': importCore + layoutCode('one'),
+        'child.ts': importLayout + childCode('a'),
+        'link.ts': link,
+      },
+      './layout.ts',
+    )
+    expect(page.page!.link!()).toBe('/child')
+
+    await edit(
+      'child.ts',
+      importLayout + childCode('a').replace("path: 'child'", "path: 'account'"),
+    )
+    await vi.waitFor(() => expect(page.page!.link!()).toBe('/account'))
+    expect(page.page!.boots).toBe(1)
+  })
+
+  test('forgets the routes of a module that lost them and got its own HMR code', async () => {
+    await startPage(
+      {
+        'layout.ts': importCore + layoutCode('one'),
+        'child.ts': importLayout + childCode('a'),
+      },
+      './layout.ts',
+    )
+
+    await edit(
+      'child.ts',
+      'export {}; if (import.meta.hot) import.meta.hot.accept()',
+    )
+    await expectPage('one[]', ['layoutRoute'], 1)
+
+    await edit('child.ts', importLayout + childCode('b'))
+    await expectPage('one[b]', all, 1)
+  })
+
+  test('forgets a deleted child after its root layout was edited', async () => {
+    const importMiddle = `import { middleRoute } from './middle.ts'\n`
+    await startPage(
+      {
+        'layout.ts': importCore + layoutCode('one'),
+        'middle.ts': importLayout + middleCode,
+        'child.ts':
+          importMiddle + childCode('a').replace('layoutRoute', 'middleRoute'),
+      },
+      './layout.ts',
+    )
+
+    await edit('layout.ts', importCore + layoutCode('two'))
+    await expectPage('two[middle[a]]', [
+      'childRoute',
+      'layoutRoute',
+      'middleRoute',
+    ])
+
+    await edit('child.ts', `import './middle.ts'`)
+    await expectPage('two[middle[]]', ['layoutRoute', 'middleRoute'], 1)
+  })
+
+  test('updates importers of a module that lost its last route', async () => {
+    const withoutRoutes = (label: string) =>
+      `export const layoutRoute = { render: () => '${label}' }`
+    await startPage(
+      { 'routes.ts': importCore + layoutCode('one') },
+      './routes.ts',
+    )
+
+    await edit('routes.ts', withoutRoutes('a'))
+    await expectPage('a', [], 1)
+  })
+
+  test('updates importers when React accepts the update of a routes module', async () => {
+    const code = (title: string) =>
+      importCore +
+      layoutCode(title).replace("'layoutRoute'", "'LayoutRoute'") +
+      childCode('a')
+    // React does this for a module where each export looks like a component
+    const acceptLikeReact: PluginOption = {
+      name: 'accept-like-react',
+      transform: (source, id) =>
+        id.endsWith('/routes.ts')
+          ? `${source}\nif (import.meta.hot) import.meta.hot.accept()`
+          : null,
+    }
+    await startPage({ 'routes.ts': code('one') }, './routes.ts', [
+      acceptLikeReact,
+    ])
+
+    for (const title of ['two', 'three']) {
+      await edit('routes.ts', code(title))
+      await expectPage(`${title}[a]`, ['LayoutRoute', 'childRoute'])
+    }
+  })
+
+  test('moves the children of other modules to an edited layout', async () => {
+    await startPage(
+      {
+        'layout.ts': importCore + layoutCode('one'),
+        'child.ts': importLayout + childCode('a'),
+      },
+      './layout.ts',
+    )
+
+    await edit('layout.ts', importCore + layoutCode('two'))
+    await expectPage('two[a]', all)
+
+    await edit('layout.ts', importCore + layoutCode('three'))
+    await expectPage('three[a]', all)
   })
 })
