@@ -865,90 +865,79 @@ export let addGlobalExtension = (extension: Ext) => {
   __GLOBAL_ATOMS.forEach(extension)
 }
 
-/** This MUTATES frame.pubs */
+/**
+ * This MUTATES `target`: refreshes its elements from the `from` index. It may
+ * be the same list as `pubs`, as `_copy` gives each frame its own one.
+ */
 export function _isPubsChanged(
   frame: Frame,
   pubs: Frame['pubs'],
   from: number,
+  target = frame.pubs,
 ) {
   let hasCycleDep = false
 
-  pubLoop: for (let i = from; i < pubs.length; i++) {
-    let { error: pubError, state: pubState, atom: pubAtom } = pubs[i]!
-    let meta = getMeta(pubs[i]!)
-    let pubFreshState = pubState
-    let pubFreshError = pubError
-
+  for (let i = from; i < pubs.length; i++) {
+    let pub = pubs[i]!
+    let meta = getMeta(pub)
     // try to reduce extra atom calls
-    let pubFreshFrame = (
-      singleContext ? meta._frame : _getFrame(pubAtom, frame.root)
+    let freshFrame = (
+      singleContext ? meta._frame : _getFrame(pub.atom, frame.root)
     )!
+    let freshState = freshFrame.state
 
-    if (meta.processing > 0 && Object.is(pubFreshFrame.state, pubState)) {
+    if (meta.processing > 0 && Object.is(freshState, pub.state)) {
       // Cycle. Cache self last state, do not fall to recompute on pub old state
       hasCycleDep = true
-      frame.pubs.push(pubs[i]!)
+      target[i] = pub
       continue
-    } else if (
-      pubFreshFrame.pubs.length === 1 ||
-      (pubFreshFrame.pubs[0] !== null && pubFreshFrame.subs.length !== 0)
-    ) {
-      pubFreshState = pubFreshFrame.state
-      pubFreshError = pubFreshFrame.error
-    } else {
-      try {
-        pubFreshState = pubAtom()
-      } catch (error) {
-        pubFreshError = error as Frame['error']
-      }
-      pubFreshFrame = (
-        singleContext ? meta._frame : _getFrame(pubAtom, frame.root)
-      )!
-      pubFreshError = pubFreshFrame.error
     }
 
     if (
-      !Object.is(pubState, pubFreshState) ||
-      !Object.is(pubError, pubFreshError)
+      freshFrame.pubs.length !== 1 &&
+      (freshFrame.pubs[0] === null || freshFrame.subs.length === 0)
     ) {
-      if (hasCycleDep) {
-        // Defer recomputation: a cycle dep holds a stale value that would
-        // produce a wrong intermediate result. Track the fresh dep and let
-        // the outer computation resolve the cycle first.
-        frame.pubs.push(pubFreshFrame)
-        continue
+      try {
+        // a middleware may return not the same value as in the frame
+        freshState = pub.atom()
+      } catch {
+        freshState = pub.state
       }
-      for (let j = i + 1; j < pubs.length; j++) {
-        let pubFrameJ = pubs[j]!
+      freshFrame = (
+        singleContext ? meta._frame : _getFrame(pub.atom, frame.root)
+      )!
+    }
 
-        // try to reduce extra atom calls
-        let pubFreshFrameJ = (
-          singleContext
-            ? getMeta(pubFrameJ)._frame
-            : _getFrame(pubFrameJ.atom, frame.root)
-        )!
+    if (
+      !hasCycleDep &&
+      (!Object.is(pub.state, freshState) ||
+        !Object.is(pub.error, freshFrame.error))
+    ) {
+      for (let j = i + 1; j < pubs.length; j++) {
+        let nextPub = pubs[j]!
+        let nextMeta = getMeta(nextPub)
 
         if (
-          getMeta(pubFrameJ).processing > 0 &&
-          Object.is(pubFreshFrameJ.state, pubFrameJ.state)
+          nextMeta.processing > 0 &&
+          Object.is(_getFrame(nextPub.atom, frame.root)!.state, nextPub.state)
         ) {
-          // Cycle. Cache self last state, do not fall to recompute on pub old state
+          // Defer recomputation: a cycle dep holds a stale value that would
+          // produce a wrong intermediate result. Track the fresh dep and let
+          // the outer computation resolve the cycle first.
           hasCycleDep = true
-          frame.pubs.push(pubFreshFrame)
-          continue pubLoop
+          break
         }
       }
 
-      if (from === 1) {
-        frame.pubs = [null]
-      } else {
-        frame.pubs.length = from
-      }
+      if (!hasCycleDep) {
+        if (from !== 1) frame.pubs.length = from
+        else if (target !== pubs) frame.pubs = [null]
 
-      return true
+        return true
+      }
     }
 
-    frame.pubs.push(pubFreshFrame)
+    target[i] = freshFrame
   }
 
   return false
@@ -970,7 +959,10 @@ function _computedImpl(next: Fn, args: null | any[]) {
   let invalid =
     computed &&
     (dirty || (dependent && !subscribed)) &&
-    (!dependent || ((frame.pubs = [null]), _isPubsChanged(frame, pubs, 1)))
+    (!dependent ||
+      // hide the list, a dependency may subscribe to this atom during the check
+      ((frame.pubs = [null]), _isPubsChanged(frame, pubs, 1, pubs)) ||
+      ((frame.pubs = pubs), false))
 
   // the second loop may come from push to emptyComputed
   while (push || invalid) {
