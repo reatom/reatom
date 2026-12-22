@@ -2,7 +2,7 @@ import type { AbortExt } from '../extensions'
 import type { ReatomAbortController } from '../methods'
 import { type Fn, isAbort, type Rec, type Unsubscribe } from '../utils'
 import type { Action, ActionState, Ext } from './'
-import { _enqueue, type Extend, extend, isAction, notify } from './'
+import { _enqueue, type Extend, extend, notify } from './'
 import { _createGlobal, ensureReatomGlobal, VERSION } from './globalStore'
 
 /*
@@ -611,17 +611,13 @@ function frameDependsOn(
 function markComputingReaders(changedAtom: AtomLike) {
   for (let i = STACK.length - 2; i >= 0; i--) {
     let activeFrame = STACK[i]!
+    let meta = getMeta(activeFrame)
 
-    if (
-      getMeta(activeFrame).reactive &&
-      getMeta(activeFrame).processing === 0
-    ) {
-      break
-    }
-    if (!getMeta(activeFrame).linking) continue
+    if (meta.reactive && meta.processing === 0) break
+    if (!meta.linking) continue
 
     if (frameDependsOn(activeFrame, changedAtom, new Set())) {
-      getMeta(activeFrame).processing++
+      meta.processing++
     }
   }
 }
@@ -631,13 +627,14 @@ function link(frame: Frame) {
 
   for (let i = 1; i < pubs.length; i++) {
     let pub = pubs[i]!
-    if (pub.subs.push(atom) === 1) {
-      if (getMeta(pub).onConnect !== undefined) {
-        _enqueue(getMeta(pub).onConnect!, 'effect')
-      }
-      link(pub)
-    }
+    if (pub.subs.push(atom) === 1) connect(pub)
   }
+}
+
+function connect(frame: Frame) {
+  let { onConnect } = getMeta(frame)
+  if (onConnect !== undefined) _enqueue(onConnect, 'effect')
+  link(frame)
 }
 
 // The algorithm might look sub-optimal and have extra "complexity",
@@ -654,23 +651,16 @@ function unlink(sub: AtomLike, oldPubs: Frame['pubs']) {
     if (subs[subs.length - 1] === sub) {
       subs.pop()
       if (subs.length === 0) {
-        if (getMeta(pub).onConnect !== undefined) {
-          _enqueue(getMeta(pub).onConnect!.abort, 'effect')
-        }
+        let { onConnect } = getMeta(pub)
+        if (onConnect !== undefined) _enqueue(onConnect.abort, 'effect')
         unlink(pub.atom, pub.pubs)
       }
     } else {
       let idx = subs.lastIndexOf(sub)
       if (idx === -1) continue
 
-      // Search the suitable element (not effect) from the end to reduce the shift (`splice`) complexity.
-      let shiftIdx = subs.findLastIndex((el) => el !== sub)
-
-      if (shiftIdx === -1) {
-        shiftIdx = idx
-      }
-      subs[idx] = subs[shiftIdx]!
-      subs.splice(shiftIdx, 1)
+      // The last element is not `sub` here, so move it to avoid a shift.
+      subs[idx] = subs.pop()!
     }
   }
 }
@@ -730,27 +720,28 @@ export let _trackAction = (target: Action, parentFrame: Frame): Frame => {
 }
 
 function subscribe(this: AtomLike, userCb?: Fn, errorCb?: Fn) {
-  let isActionSubscription = isAction(this)
+  let isActionSubscription = !this.__reatom.reactive
 
   let parentFrame = top()
 
   // initiate the target frame
   let initError: unknown
+  // call root to prevent reactive tracking
+  STACK.push(parentFrame.root.frame)
   try {
-    // call root to prevent reactive tracking
-    parentFrame.root.frame.run(() => {
-      if (isActionSubscription) {
-        _trackAction(this as Action, parentFrame)
-      } else {
-        this()
-      }
-    })
+    if (isActionSubscription) {
+      _trackAction(this as Action, parentFrame)
+    } else {
+      this()
+    }
   } catch (error) {
     if (errorCb) {
       initError = error
     } else if (!(error instanceof Promise) && !isAbort(error)) {
       throw error
     }
+  } finally {
+    STACK.pop()
   }
 
   let frame = _getFrame(this, parentFrame.root)!
@@ -792,12 +783,7 @@ function subscribe(this: AtomLike, userCb?: Fn, errorCb?: Fn) {
     }
   }
 
-  if (frame!.subs.push(listener) === 1) {
-    if (getMeta(frame).onConnect !== undefined) {
-      _enqueue(getMeta(frame).onConnect!, 'effect')
-    }
-    relink(frame!, [null])
-  }
+  if (frame.subs.push(listener) === 1) connect(frame)
 
   if (initError !== undefined) {
     frame.run(errorCb!, initError)
@@ -818,9 +804,8 @@ function subscribe(this: AtomLike, userCb?: Fn, errorCb?: Fn) {
     if (frame.subs.length === 0) {
       STACK.push(parentFrame.root.frame)
       try {
-        if (getMeta(frame).onConnect !== undefined) {
-          _enqueue(getMeta(frame).onConnect!.abort, 'effect')
-        }
+        let { onConnect } = getMeta(frame)
+        if (onConnect !== undefined) _enqueue(onConnect.abort, 'effect')
         unlink(this, _getFrame(this, parentFrame.root)!.pubs)
       } finally {
         STACK.pop()
