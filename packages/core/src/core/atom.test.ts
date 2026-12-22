@@ -576,3 +576,30 @@ test('mock atom intercepts set', () => {
   counter.set(2)
   expect(counter()).toBe(2)
 })
+
+test('frames of an earlier library copy without `meta`', () => {
+  const legacy = <T>(frame: T): T => {
+    delete (frame as { meta?: unknown }).meta
+    return frame
+  }
+
+  context.start(() => {
+    legacy(top())
+    const source = atom(1, 'source')
+    const double = computed(() => source() * 2, 'double')
+    const track = vi.fn()
+
+    source()
+    legacy(_read(source))
+    const unsubscribe = double.subscribe(track)
+    legacy(_read(source))
+    legacy(_read(double))
+
+    source.set(5)
+    notify()
+    expect(track.mock.calls).toEqual([[2], [10]])
+
+    unsubscribe()
+    expect(isConnected(source)).toBe(false)
+  })
+})

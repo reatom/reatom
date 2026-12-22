@@ -14,6 +14,7 @@ All kernel / cross-library benches live in this folder. Run from
 | `pnpm run bench_computed`       | `bench_computed.ts`   | Cross-library deep-computed comparison       |
 | `pnpm run bench_computed:mem`   | same + `--expose-gc`  | + GC-aware run                               |
 | `pnpm run bench_dynamic`        | `bench_dynamic.ts`    | Cross-library dynamic dependency comparison  |
+| `bun compile` (see below)       | `bench_aot.ts`        | Reatom-only kernel bench compiled to native  |
 
 Env filters shared by the A/B harnesses:
 
@@ -137,6 +138,44 @@ bench/bench_profile.ts`.
 pnpm run bench_profile
 node --cpu-prof --import=tsx bench/bench_profile.ts
 ```
+
+---
+
+## `bench_aot.ts`
+
+Reatom-only kernel scenarios without dependencies, so the same file runs
+under a JIT and as an ahead-of-time compiled executable (Bun 1.5+).
+
+```bash
+bun compile bench/bench_aot.ts --explain --outfile /tmp/bench-aot
+bun compile bench/bench_aot.ts --no-aot --outfile /tmp/bench-jit
+/tmp/bench-aot && /tmp/bench-jit
+BUN_OPTIONS=--cpu-prof /tmp/bench-aot # a profile with function names
+```
+
+Compare builds interleaved, several rounds each: single runs drift by 10%+.
+
+What the compiler can't optimize in the kernel, so hot paths avoid it:
+
+- property lookups on functions: use `getMeta(frame)` or a closure instead of
+  `atom.__reatom`
+- values read from `globalThis`: start with a local literal and take the shared
+  one only if it exists (`STACK`, `setParamsSlot`)
+- rest / spread between kernel functions: pass `args` as an array or `null`
+
+### Last results
+
+Apple M4 Pro, Bun 1.5.0, median ms of 7 interleaved rounds (2026-12-22).
+
+| Scenario                  | AoT before | AoT now | JIT before | JIT now |
+| ------------------------- | ---------: | ------: | ---------: | ------: |
+| diamond update x1000      |      1.253 |   0.864 |      1.009 |   0.831 |
+| fan-out 1-100 x100        |      1.888 |   1.471 |      1.495 |   1.386 |
+| dynamic deps x1000        |      0.326 |   0.243 |      0.278 |   0.228 |
+| unsubscribed reads x10000 |      1.749 |   1.279 |      1.591 |   1.326 |
+| atom reads x10000         |      0.248 |   0.073 |      0.131 |   0.055 |
+| action calls x1000        |      0.188 |   0.141 |      0.180 |   0.144 |
+| create+sub+unsub x500     |      0.187 |   0.160 |      0.221 |   0.189 |
 
 ---
 
