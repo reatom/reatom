@@ -299,10 +299,8 @@ export function reatomImage(
     cached?.artifact ?? null,
     `${name}.thumbnail.artifact`,
   )
-  const thumbnailIgnoreOrientation = atom(
-    cached?.ignoreOrientation ?? false,
-    `${name}.thumbnail.ignoreOrientation`,
-  )
+  // Only the producer compares it, so it does not need to be reactive.
+  let thumbnailIgnoreOrientation = cached?.ignoreOrientation ?? false
   // A virtual row can leave the working set without losing its preview. Transfer
   // the URL before disposal, without retaining the file or embedded JPEG.
   const takeThumbnail = action((): CachedThumbnail | undefined => {
@@ -315,7 +313,7 @@ export function reatomImage(
     return {
       artifact,
       longEdge: peek(thumbnailLongEdge),
-      ignoreOrientation: peek(thumbnailIgnoreOrientation),
+      ignoreOrientation: thumbnailIgnoreOrientation,
       meta: meta ? { ...meta, embeddedPreview: undefined } : null,
       fileInfo: info,
     }
@@ -326,7 +324,7 @@ export function reatomImage(
     if (artifact) revokeThumbnail(artifact)
     thumbnailArtifact.set(null)
     thumbnailLongEdge.set(0)
-    thumbnailIgnoreOrientation.set(false)
+    thumbnailIgnoreOrientation = false
   }
 
   const readReusableThumbnail = (
@@ -338,7 +336,7 @@ export function reatomImage(
       existing !== null &&
       requestedMaxSize > 0 &&
       peek(thumbnailLongEdge) >= requestedMaxSize &&
-      peek(thumbnailIgnoreOrientation) === ignoreOrientation
+      thumbnailIgnoreOrientation === ignoreOrientation
     ) {
       return existing
     }
@@ -441,14 +439,14 @@ export function reatomImage(
           const previewSize = Math.max(preview.width, preview.height)
           if (
             previous &&
-            peek(thumbnailIgnoreOrientation) === ignoreOrientation &&
+            thumbnailIgnoreOrientation === ignoreOrientation &&
             peek(thumbnailLongEdge) >= previewSize
           ) {
             revokeThumbnail(preview)
             return
           }
           thumbnailArtifact.set(preview)
-          thumbnailIgnoreOrientation.set(ignoreOrientation)
+          thumbnailIgnoreOrientation = ignoreOrientation
           thumbnailLongEdge.set(previewSize)
           thumbnail.data.set(preview)
           if (previous) revokeThumbnail(previous)
@@ -479,7 +477,7 @@ export function reatomImage(
         revokeThumbnail(previousThumbnail)
       }
       thumbnailArtifact.set(thumbnailResult)
-      thumbnailIgnoreOrientation.set(ignoreOrientation)
+      thumbnailIgnoreOrientation = ignoreOrientation
       if (maxSize > peek(thumbnailLongEdge)) {
         thumbnailLongEdge.set(maxSize)
       }
