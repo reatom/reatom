@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, subscribe, test, vi } from 'test'
 
 import { wrap } from '..'
-import { action, atom, notify } from '../core'
+import { action, atom, notify, withParams } from '../core'
 import { withComputed } from '../extensions'
 import { MAX_SAFE_TIMEOUT, noop, random, sleep } from '../utils'
 import {
@@ -312,26 +312,116 @@ describe('async', () => {
     expect(target()).toBe('stored')
   })
 
-  test.fails(
-    'async storage without subscribe does not write a hydrated value back',
-    async () => {
-      const set = vi.fn()
-      const withAsyncPersist = reatomPersist<string>({
-        name: 'hydrateWriteBackStorage',
-        get: () => Promise.resolve(createRecord('stored')),
-        set,
-      })
+  test('async storage without subscribe does not write a hydrated value back', async () => {
+    const set = vi.fn()
+    const withAsyncPersist = reatomPersist<string>({
+      name: 'hydrateWriteBackStorage',
+      get: () => Promise.resolve(createRecord('stored')),
+      set,
+    })
 
-      const target = atom('initial', 'hydrateWriteBackAtom').extend(
-        withAsyncPersist('hydrate-write-back-key'),
+    const target = atom('initial', 'hydrateWriteBackAtom').extend(
+      withAsyncPersist('hydrate-write-back-key'),
+    )
+
+    expect(target()).toBe('initial')
+    await wrap(sleep())
+    expect(target()).toBe('stored')
+    expect(set).not.toHaveBeenCalled()
+  })
+})
+
+describe('subscribe false', () => {
+  const setup = (record: PersistRecord<any>, isAsync = false) => {
+    const set = vi.fn()
+    const withPersist = reatomPersist<any>({
+      name: 'subscribeFalseStorage',
+      get: () => (isAsync ? Promise.resolve(record) : record),
+      set,
+      subscribe: () => noop,
+    })
+    return {
+      withPersist,
+      written: () => set.mock.calls.map(([, record]) => record.data),
+    }
+  }
+
+  const modes = [
+    ['sync', false],
+    ['async', true],
+  ] as const
+
+  test.each(modes)('%s hydration does not write back', async (_, isAsync) => {
+    const plain = setup(createRecord('stored'), isAsync)
+    const plainAtom = atom('initial').extend(
+      plain.withPersist({ key: 'key', subscribe: false }),
+    )
+    const migrated = setup(createRecord('old'), isAsync)
+    const migratedAtom = atom('initial').extend(
+      migrated.withPersist({
+        key: 'key',
+        subscribe: false,
+        version: 1,
+        migration: () => 'migrated',
+      }),
+    )
+
+    plainAtom()
+    migratedAtom()
+    await wrap(sleep())
+
+    expect(plainAtom()).toBe('stored')
+    expect(migratedAtom()).toBe('migrated')
+    expect(plain.written()).toEqual([])
+    expect(migrated.written()).toEqual([])
+  })
+
+  test.each(modes)(
+    '%s hydration writes a state that differs from the record',
+    async (_, isAsync) => {
+      const { withPersist, written } = setup(createRecord(500), isAsync)
+      const target = atom(1).extend(
+        withComputed((state) => Math.min(state, 10)),
+        withPersist({ key: 'key', subscribe: false }),
       )
 
-      expect(target()).toBe('initial')
+      target()
       await wrap(sleep())
-      expect(target()).toBe('stored')
-      expect(set).not.toHaveBeenCalled()
+
+      expect(target()).toBe(10)
+      expect(written()).toEqual([10])
     },
   )
+
+  test('hydration does not write back a record equal to the state it replaces', async () => {
+    const { withPersist, written } = setup(createRecord(0), true)
+    const target = atom<number | null>(null).extend(
+      withParams((update: number | ((state: number) => number)) =>
+        typeof update === 'function'
+          ? (state: number | null) => update(state ?? 0)
+          : update,
+      ),
+      withPersist({ key: 'key', subscribe: false }),
+    )
+
+    target()
+    await wrap(sleep())
+
+    expect(target()).toBe(0)
+    expect(written()).toEqual([])
+  })
+
+  test('writes the initial state when it replaces the stored one on the first access', () => {
+    const { withPersist, written } = setup(createRecord('stored'))
+    const target = atom('initial').extend(
+      withPersist({ key: 'key', subscribe: false }),
+    )
+
+    target.set('initial')
+
+    expect(target()).toBe('initial')
+    expect(written()).toEqual(['initial'])
+  })
 })
 
 describe('should not skip double update', () => {

@@ -401,6 +401,23 @@ export const reatomPersist = <Snapshot = unknown, Options extends Rec = {}>(
 
           target.extend(withMiddleware(() => withProactivePersist))
         } else {
+          // The state to compare a change with, set only during an update. A
+          // hydration moves it to the hydrated state, which the storage already
+          // has, so a read is not written back, but a change on top of it is.
+          let persistedState: AtomState<Target> | undefined
+
+          let notHydrated = {} as AtomState<Target>
+
+          let hydrate = (
+            persistRecord: PersistRecord<Snapshot> | null,
+            state: AtomState<Target>,
+          ): AtomState<Target> => {
+            let newState = fromPersistRecord(persistRecord, notHydrated)
+            // the record is absent, expired or has an incompatible version
+            if (newState === notHydrated) return state
+            return (persistedState = newState)
+          }
+
           target.extend(
             withInit(function withInitPersist(state) {
               let persistRecord = storageAtom().get(getOptions)
@@ -414,7 +431,7 @@ export const reatomPersist = <Snapshot = unknown, Options extends Rec = {}>(
                       Object.is(peek(target), state)
                     ) {
                       _set(target, (current: AtomState<Target>) =>
-                        fromPersistRecord(resolved, current),
+                        hydrate(resolved, current),
                       )
                     }
                   }),
@@ -422,17 +439,22 @@ export const reatomPersist = <Snapshot = unknown, Options extends Rec = {}>(
                 )
                 return state
               }
-              return fromPersistRecord(persistRecord, state)
+              return hydrate(persistRecord, state)
             }),
             withMiddleware(
               () =>
                 function withPersistSync(next, ...params) {
-                  let { state } = top()
-                  let newState = next(...params)
-                  if (!Object.is(state, newState)) {
-                    storageAtom().set(getOptions, toPersistRecord(newState))
+                  let previous = persistedState
+                  persistedState = top().state
+                  try {
+                    let newState = next(...params)
+                    if (!Object.is(persistedState, newState)) {
+                      storageAtom().set(getOptions, toPersistRecord(newState))
+                    }
+                    return newState
+                  } finally {
+                    persistedState = previous
                   }
-                  return newState
                 },
             ),
           )
