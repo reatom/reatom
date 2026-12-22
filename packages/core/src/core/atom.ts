@@ -460,6 +460,11 @@ if (reatomRuntime.stackFrames === undefined) {
  */
 let getMeta = (frame: Frame): AtomMeta => frame.meta ?? frame.atom.__reatom
 
+// Only the module that creates context can enter single-context mode.
+// Each additional copy calls the shared context.start() at module load,
+// which also disables the fast path in the original copy.
+let singleContext = false
+
 /* A simple "push‐run‐pop" callstack management */
 export function run<I extends any[], O>(
   this: Frame,
@@ -476,20 +481,20 @@ export function run<I extends any[], O>(
 
 /**
  * @private Reads The frame of the atom for the passed root. While only the
- *   default context exists (`context.count === 1`) frames live exclusively on
- *   the atom meta and the store WeakMap is bypassed entirely. Once a second
- *   context is started the store becomes the source of truth; frames written
- *   during the fast mode are lazily backfilled from the meta cache.
+ *   default context exists (`singleContext`) frames live exclusively on the
+ *   atom meta and the store WeakMap is bypassed entirely. Once a second context
+ *   is started the store becomes the source of truth; frames written during the
+ *   fast mode are lazily backfilled from the meta cache.
  *
- *   Hot code paths inline the `context.count === 1 ? meta._frame :
- *   _getFrame(...)` check to avoid the function call in the common case.
+ *   Hot code paths inline the `singleContext ? meta._frame : _getFrame(...)`
+ *   check to avoid the function call in the common case.
  */
 export function _getFrame<State, Params extends any[], Payload>(
   target: AtomLike<State, Params, Payload>,
   root: RootState,
 ): undefined | Frame<State, Params, Payload> {
   let meta = target.__reatom
-  if (context.count === 1) return meta._frame as Frame<State, Params, Payload>
+  if (singleContext) return meta._frame as Frame<State, Params, Payload>
 
   let frame = root.store.get(target)
   // In case a new context was started, while the old one still used
@@ -504,7 +509,7 @@ export function _getFrame<State, Params extends any[], Payload>(
 /** @private write A frame to the atom meta cache and, if needed, the store */
 export function _setFrame(frame: Frame): void {
   let meta = getMeta(frame)
-  if (context.count === 1) {
+  if (singleContext) {
     meta._frame = frame
   } else {
     // a frame written during the fast mode exists only in the meta cache -
@@ -557,9 +562,7 @@ export function _mark(frame: Frame) {
 
     if (meta !== undefined) {
       let subFrame = (
-        context.count === 1
-          ? meta._frame
-          : _getFrame(sub as AtomLike, frame.root)
+        singleContext ? meta._frame : _getFrame(sub as AtomLike, frame.root)
       )!
 
       if (meta.processing > 0) {
@@ -879,7 +882,7 @@ export function _isPubsChanged(
 
     // try to reduce extra atom calls
     let pubFreshFrame = (
-      context.count === 1 ? meta._frame : _getFrame(pubAtom, frame.root)
+      singleContext ? meta._frame : _getFrame(pubAtom, frame.root)
     )!
 
     if (meta.processing > 0 && Object.is(pubFreshFrame.state, pubState)) {
@@ -900,7 +903,7 @@ export function _isPubsChanged(
         pubFreshError = error as Frame['error']
       }
       pubFreshFrame = (
-        context.count === 1 ? meta._frame : _getFrame(pubAtom, frame.root)
+        singleContext ? meta._frame : _getFrame(pubAtom, frame.root)
       )!
       pubFreshError = pubFreshFrame.error
     }
@@ -921,7 +924,7 @@ export function _isPubsChanged(
 
         // try to reduce extra atom calls
         let pubFreshFrameJ = (
-          context.count === 1
+          singleContext
             ? getMeta(pubFrameJ)._frame
             : _getFrame(pubFrameJ.atom, frame.root)
         )!
@@ -1275,7 +1278,7 @@ export let createAtom: {
 
       let topFrame = top()
       let frame = (
-        context.count === 1 ? meta._frame : _getFrame(target, topFrame.root)
+        singleContext ? meta._frame : _getFrame(target, topFrame.root)
       ) as undefined | Frame<State>
 
       if (frame === undefined) {
@@ -1467,7 +1470,7 @@ export let context = _createGlobal('context', (): ContextAtom => {
   result.count = 0
 
   result.start = (cb = top) => {
-    result.count++
+    singleContext = ++result.count === 1
 
     let frame: RootFrame = {
       error: null,
