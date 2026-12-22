@@ -1162,7 +1162,8 @@ function atomToJSON(this: AtomLike): unknown {
 // `subscribe` stay per atom: they are commonly passed around detached.
 let castAtom = <T extends AtomLike>(
   target: Fn,
-  meta: Pick<AtomMeta, 'reactive' | 'middlewares'>,
+  reactive: boolean,
+  middlewares: Fn[],
   writable = false,
 ): T => {
   let atom = target as any
@@ -1178,8 +1179,8 @@ let castAtom = <T extends AtomLike>(
     : undefined
   atom.subscribe = subscribe.bind(atom as T)
   atom.__reatom = {
-    reactive: meta.reactive,
-    middlewares: meta.middlewares,
+    reactive,
+    middlewares,
     pipeline: null,
     writable,
     processing: 0,
@@ -1209,9 +1210,7 @@ export let _set = (target: AtomLike, ...params: any[]) => {
 }
 
 export class AtomInitState {
-  constructor(public initState: Fn) {
-    this.initState = initState
-  }
+  constructor(public initState: Fn) {}
 }
 
 export let createAtom: {
@@ -1253,22 +1252,20 @@ export let createAtom: {
   let target = castAtom<Atom<State>>(
     function (): State {
       let { reactive } = meta
-      if (reactive && !setParamsSlot.current && arguments.length) {
+      let args = setParamsSlot.current
+      if (!reactive) {
+        // Only actions need an argument list. Keep arguments from escaping
+        // so the engine can skip materializing it for atom reads.
+        args = []
+        for (let i = 0; i < arguments.length; i++) args.push(arguments[i])
+      } else if (!args && arguments.length) {
         throw new ReatomError(
           `Can't call atom "${name}" with arguments, use .set instead`,
         )
       }
-      let args = setParamsSlot.current
-      if (!reactive) {
-        // Keep `arguments` from escaping so zero-argument atom reads can
-        // avoid materializing it. Only actions need a forwarded argument list.
-        args = []
-        for (let i = 0; i < arguments.length; i++) args.push(arguments[i])
-      }
-      let write = args != undefined
       setParamsSlot.current = null
 
-      if (write && !meta.writable) {
+      if (args !== null && !meta.writable) {
         throw new ReatomError("Computed can't accept parameters")
       }
 
@@ -1299,15 +1296,14 @@ export let createAtom: {
 
         _setFrame(frame)
       } else if (
-        !write &&
+        args === null &&
         meta.pipeline === null &&
         frame.pubs[0] !== null &&
         (frame.pubs.length === 1 || frame.subs.length !== 0) &&
         // Objects may still require initialization. Keep the instanceof
         // check inside the stack frame in case a proxy traps it.
-        (frame.state === null ||
-          (typeof frame.state !== 'object' &&
-            typeof frame.state !== 'function'))
+        typeof frame.state !== 'object' &&
+        typeof frame.state !== 'function'
       ) {
         // A read of an actual value, the same as the last branch of
         // `_cacheImpl`, but without touching the stack.
@@ -1321,13 +1317,9 @@ export let createAtom: {
 
         let state
         if (meta.pipeline === null) {
-          state = _cacheImpl(
-            meta.middlewares[0]!,
-            write ? (args as any[]) : null,
-            true,
-          )
-        } else if (!write) state = meta.pipeline()
-        else if (args!.length === 1) state = meta.pipeline(args![0])
+          state = _cacheImpl(meta.middlewares[0]!, args, true)
+        } else if (args === null) state = meta.pipeline()
+        else if (args.length === 1) state = meta.pipeline(args[0])
         else {
           state = meta.pipeline.apply(
             null,
@@ -1341,14 +1333,12 @@ export let createAtom: {
         STACK.pop()
       }
     },
-    {
-      reactive: setup.reactive ?? true,
-      middlewares: [
-        setup.computed ?? identity,
-        setup.reactive === false ? actionMiddleware : computedMiddleware,
-        cacheMiddleware,
-      ],
-    },
+    setup.reactive ?? true,
+    [
+      setup.computed ?? identity,
+      setup.reactive === false ? actionMiddleware : computedMiddleware,
+      cacheMiddleware,
+    ],
     setup.writable ?? true,
   )
 
@@ -1357,13 +1347,12 @@ export let createAtom: {
   if (name) {
     Object.defineProperty(target, 'name', {
       value: name,
-      configurable: true,
     })
   }
 
   if (setup.middlewares) {
     // @ts-expect-error
-    target.__reatom.middlewares = setup.middlewares
+    meta.middlewares = setup.middlewares
     _recompile(target)
   }
 
@@ -1458,10 +1447,8 @@ export let context = _createGlobal('context', (): ContextAtom => {
     function context() {
       return top().root.frame
     },
-    {
-      reactive: false,
-      middlewares: [identity],
-    },
+    false,
+    [identity],
   )
 
   result.count = 0
@@ -1505,7 +1492,7 @@ export let context = _createGlobal('context', (): ContextAtom => {
     // @ts-expect-error
     frame.root = frame.state
     frame.state.frame = frame
-    frame.state.notify = bind(notify, frame)
+    frame.state.notify = frame.run.bind(frame, notify)
 
     return frame.run(cb)
   }
