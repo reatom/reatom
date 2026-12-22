@@ -23,12 +23,12 @@ export const homeRoute = layoutRoute.reatomRoute('')
     expect(result!.code).toContain(
       "__REATOM_VITE_trackRoute(layoutRoute.reatomRoute(''))",
     )
-    expect(result!.code).toContain('import.meta.hot.dispose')
-    expect(result!.code).toContain('import.meta.hot.accept()')
+    expect(result!.code).toContain('import.meta.hot.prune(')
+    expect(result!.code).toContain('import.meta.hot.accept((next) =>')
     expect(result!.code).toContain(
       'retryComputed as __REATOM_VITE_retryComputed',
     )
-    expect(result!.code).toContain('delete parent.routes[route.name]')
+    expect(result!.code).toContain('delete route.parent.routes[route.name]')
     expect(result!.code).toContain(
       'delete __REATOM_VITE_urlAtom.routes[route.name]',
     )
@@ -51,6 +51,7 @@ const { unmount } = mount(document.getElementById('app')!, <App />)
     expect(result!.routes).toBe(false)
     expect(result!.code).toContain('__REATOM_VITE_trackMount(mount(')
     expect(result!.code).toContain('mounted.unmount()')
+    expect(result!.code).toContain('import.meta.hot.accept()')
     expect(result!.code).not.toContain('@reatom/core')
   })
 

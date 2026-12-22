@@ -55,6 +55,7 @@ const matchesPattern = (
 export const reatom = (options: ReatomViteOptions = {}): Plugin => {
   const routes = options.routes !== false
   const jsx = options.jsx !== false
+  const routeModules = new Set<string>()
 
   return {
     name: '@reatom/vite',
@@ -70,9 +71,11 @@ export const reatom = (options: ReatomViteOptions = {}): Plugin => {
         routes,
         jsx,
         filename,
+        hadRoutes: routeModules.has(id),
       })
 
       if (!result) return null
+      if (result.routes) routeModules.add(id)
 
       return {
         code: result.code,

@@ -1,10 +1,14 @@
 import MagicString from 'magic-string'
 import ts from '@typescript/typescript6'
 
+import { getHeldExports, type HeldExports } from './heldExports.ts'
+
 export type TransformOptions = {
   routes?: boolean
   jsx?: boolean
   filename?: string
+  /** An earlier version of the module had routes, and they need a cleanup. */
+  hadRoutes?: boolean
 }
 
 export type TransformResult = {
@@ -20,6 +24,9 @@ const MOUNT_TRACK = '__REATOM_VITE_trackMount'
 const MOUNT_LIST = '__REATOM_VITE_mounts'
 const RETRY = '__REATOM_VITE_retryComputed'
 const URL_ATOM = '__REATOM_VITE_urlAtom'
+const ROUTE_STATE = '__REATOM_VITE_routeState'
+const ROUTE_UNREGISTER = '__REATOM_VITE_unregisterStaleRoutes'
+const ROUTE_REFRESH = '__REATOM_VITE_refreshParents'
 
 const JS_EXT = /\.[cm]?[jt]sx?$/
 
@@ -127,6 +134,11 @@ const wrapCallsWithStarts = (
   }
 }
 
+// Routes are tracked per evaluation in `hot.data`, not in `dispose`: a module can
+// be evaluated by its importer first, and its own update then only reuses it.
+//
+// A stale parent keeps its stale children: importers render that old tree until
+// they are updated, so emptying it would blank the page and drop its state.
 const buildRoutePreamble = (): string =>
   `import { retryComputed as ${RETRY}, urlAtom as ${URL_ATOM} } from '@reatom/core';
 const ${ROUTE_LIST} = [];
@@ -135,6 +147,24 @@ const ${ROUTE_TRACK} = (route) => {
   if (route.parent && "outlet" in route.parent) ${RETRY}(route.parent.outlet);
   return route;
 };
+const ${ROUTE_STATE} = import.meta.hot && (import.meta.hot.data.reatomRoutes ??= { current: [], stale: new Set() });
+const ${ROUTE_UNREGISTER} = (current) => {
+  const { stale } = ${ROUTE_STATE};
+  for (const route of ${ROUTE_STATE}.current) stale.add(route);
+  ${ROUTE_STATE}.current = current;
+  for (const route of stale) {
+    delete ${URL_ATOM}.routes[route.name];
+    if (!stale.has(route.parent)) delete route.parent.routes[route.name];
+  }
+};
+const ${ROUTE_REFRESH} = () => {
+  const { stale } = ${ROUTE_STATE};
+  ${ROUTE_STATE}.stale = new Set();
+  for (const { parent } of stale) {
+    if (parent !== ${URL_ATOM} && ${URL_ATOM}.routes[parent.name] === parent) ${RETRY}(parent.outlet);
+  }
+  return stale;
+};
 `
 
 const buildMountPreamble = (): string =>
@@ -142,38 +172,89 @@ const buildMountPreamble = (): string =>
 const ${MOUNT_TRACK} = (result) => (${MOUNT_LIST}.push(result), result);
 `
 
-const buildHotFooter = (routes: boolean, jsx: boolean): string => {
-  const disposeBody: string[] = []
-
-  if (routes) {
-    disposeBody.push(`
-    for (const route of ${ROUTE_LIST}) {
-      const parent = route.parent;
-      if (parent?.routes) delete parent.routes[route.name];
-      if (parent !== ${URL_ATOM}) delete ${URL_ATOM}.routes[route.name];
-      if (parent && "outlet" in parent) ${RETRY}(parent.outlet);
-    }
-    ${ROUTE_LIST}.length = 0;`)
-  }
+// Goes before the code of the module: if that code throws, the next update still
+// needs these callbacks.
+const buildHotHandlers = (
+  routes: boolean,
+  jsx: boolean,
+  held: HeldExports,
+): string => {
+  let body = ''
 
   if (jsx) {
-    disposeBody.push(`
+    body += `
+  import.meta.hot.dispose(() => {
     for (const mounted of ${MOUNT_LIST}) mounted.unmount();
-    ${MOUNT_LIST}.length = 0;`)
+    ${MOUNT_LIST}.length = 0;
+  });`
   }
 
-  return `
-if (import.meta.hot) {
-  import.meta.hot.dispose(() => {${disposeBody.join('')}
+  if (routes) {
+    // A module with `mount()` renders its new routes itself.
+    const isRootHeld =
+      jsx || held === 'none'
+        ? 'false'
+        : held === 'any'
+          ? 'true'
+          : 'typeof globalThis.$RefreshReg$ !== "function"'
+
+    body += `
+  ${ROUTE_STATE}.unregister = ${ROUTE_UNREGISTER};
+  ${ROUTE_UNREGISTER}(${ROUTE_LIST});
+  import.meta.hot.prune(() => {
+    ${ROUTE_UNREGISTER}([]);
+    ${ROUTE_REFRESH}();
   });
-  import.meta.hot.accept();
+  import.meta.hot.accept((next) => {
+    if (!next) return;
+    const stale = ${ROUTE_REFRESH}();
+    const isHeld = (route) =>
+      (${isRootHeld} && route.parent === ${URL_ATOM}) ||
+      Object.values(route.routes).some((child) => !stale.has(child));
+    if ([...stale].some(isHeld)) {
+      import.meta.hot.invalidate("importers hold the previous routes");
+    }
+  });`
+  } else {
+    body += `
+  import.meta.hot.accept();`
+  }
+
+  return `if (import.meta.hot) {${body}
 }
 `
+}
+
+/**
+ * Without routes nothing else is injected, so that the module accepts updates
+ * exactly as its own code says.
+ */
+const cleanLostRoutes = (code: string): TransformResult => {
+  const magicString = new MagicString(code)
+  magicString.prepend(
+    'if (import.meta.hot) import.meta.hot.data.reatomRoutes?.unregister([]);\n',
+  )
+  return {
+    code: magicString.toString(),
+    map: magicString.generateMap({ hires: true }),
+    routes: false,
+    jsx: false,
+  }
 }
 
 export const transformReatomModule = (
   code: string,
   options: TransformOptions = {},
+): TransformResult | null => {
+  const result = injectHotUpdates(code, options)
+  if (result?.routes || !options.hadRoutes) return result
+  // `code` of a module with `mount()` keeps its own injected part
+  return { ...cleanLostRoutes(result?.code ?? code), jsx: !!result?.jsx }
+}
+
+const injectHotUpdates = (
+  code: string,
+  options: TransformOptions,
 ): TransformResult | null => {
   const enableRoutes = options.routes !== false
   const enableJsx = options.jsx !== false
@@ -224,8 +305,13 @@ export const transformReatomModule = (
   if (injectRoutes) preamble += buildRoutePreamble()
   if (injectJsx) preamble += buildMountPreamble()
 
+  preamble += buildHotHandlers(
+    injectRoutes,
+    injectJsx,
+    injectRoutes ? getHeldExports(sourceFile, isReatomRouteCall) : 'none',
+  )
+
   magicString.prepend(preamble)
-  magicString.append(buildHotFooter(injectRoutes, injectJsx))
 
   return {
     code: magicString.toString(),

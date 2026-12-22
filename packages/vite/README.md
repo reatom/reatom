@@ -21,7 +21,7 @@ export default defineConfig({
 
 In development the plugin:
 
-1. **Routes** — tracks `reatomRoute(...)` / `parent.reatomRoute(...)` calls; on hot dispose removes the old child from `parent.routes` / `urlAtom.routes` and `retryComputed(parent.outlet)`, then retries the parent outlet again after each new route is registered (plain `routes` objects do not invalidate `outlet` on their own).
+1. **Routes** — tracks `reatomRoute(...)` / `parent.reatomRoute(...)` calls. After an edit it removes the old routes from `parent.routes` / `urlAtom.routes` and retries the parent outlet (plain `routes` objects do not invalidate `outlet` on their own). If other modules import a root route from the edited module, or added children to its routes, they are updated too. Vite reloads the page if such an import reaches an entry module that does not accept updates. An edit with a syntax error keeps the current page, except in a module that calls `mount()`.
 2. **JSX** — tracks `mount(...)` from `@reatom/jsx`, then on hot dispose calls `unmount()` so the re-executed module can mount a fresh tree.
 
 Modules that already contain `import.meta.hot` are left untouched so manual HMR keeps working.
