@@ -90,10 +90,12 @@ export const ImageInfoPanel = () => (
           const image = inspectedImage()
           if (!image) return ''
 
-          const imageFormat = image.media.meta.data()?.format
+          const imageFormat = image.media.details().meta.data()?.format
           if (imageFormat) return imageFormat.toUpperCase()
 
-          return image.media.meta.pending() ? 'Loading…' : 'Unavailable'
+          return image.media.details().meta.pending()
+            ? 'Loading…'
+            : 'Unavailable'
         }}
       />
       <InfoRow
@@ -102,9 +104,11 @@ export const ImageInfoPanel = () => (
           const image = inspectedImage()
           if (!image) return ''
 
-          const meta = image.media.meta.data()
+          const meta = image.media.details().meta.data()
           if (!meta)
-            return image.media.meta.pending() ? 'Loading…' : 'Unavailable'
+            return image.media.details().meta.pending()
+              ? 'Loading…'
+              : 'Unavailable'
 
           return meta.hasExifThumbnail ? 'Yes' : 'No'
         }}

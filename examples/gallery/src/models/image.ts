@@ -8,7 +8,6 @@ import {
   reatomBoolean,
   reatomSet,
   type SetAtom,
-  withChangeHook,
   withLocalStorage,
 } from '@reatom/core'
 
@@ -117,11 +116,6 @@ class GalleryImage {
         this.name,
         this.owner?.cache?.take(this.source),
       )
-      this.#pipeline.meta.data.extend(
-        withChangeHook((meta) => {
-          if (meta?.exif) this.exifKeys.set(Object.keys(meta.exif))
-        }),
-      )
       if (this.#state === 'disposed') this.#pipeline.dispose()
       else {
         this.owner?.onLoad(this)
@@ -153,7 +147,7 @@ class GalleryImage {
       peek(this.previewLoadPriority) === 'background' ||
       isConnected(media.thumbnail.data) ||
       isConnected(media.display.thumbnail) ||
-      isConnected(media.meta.data) ||
+      isConnected(media.details) ||
       isConnected(media.viewer)
     )
       return false
@@ -229,6 +223,9 @@ function reatomGalleryMedia(
     filename: imageSource.name,
     initialFileInfo: imageSource.fileInfo,
     initialThumbnail,
+    onMetaChange: (meta) => {
+      if (meta?.exif) image.exifKeys.set(Object.keys(meta.exif))
+    },
     readIgnoreExifOrientation: ignoreExifOrientation,
     readDevelopRaw: developRawFullSize,
     previewLoadPriority,
@@ -253,7 +250,9 @@ function reatomGalleryMedia(
   const isRawPipeline = () => {
     const preview = imageModel.thumbnailMeta.data()
     if (preview === undefined) return false
-    return isRawImageFormat((preview ?? imageModel.meta.data())?.format)
+    return isRawImageFormat(
+      (preview ?? imageModel.details().meta.data())?.format,
+    )
   }
 
   // Views keep their <img> across demand changes: a remounted element restarts

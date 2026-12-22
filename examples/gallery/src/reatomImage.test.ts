@@ -1103,3 +1103,46 @@ test('deactivation immediately clears a pending native image source before decod
     vi.restoreAllMocks()
   }
 })
+
+test('details keep one metadata query, which deactivation aborts and activation resumes', async () => {
+  const signals: AbortSignal[] = []
+  const details = { width: 6, height: 4, exif: { Make: 'Fuji' } }
+  const parse = vi
+    .spyOn(imageEngine, 'parseImageMeta')
+    .mockImplementation((_blob, options) => {
+      signals.push(options!.signal!)
+      return signals.length === 1
+        ? new Promise(() => {})
+        : Promise.resolve(details as unknown as imageEngine.ImageMeta)
+    })
+  try {
+    await context.start(async () => {
+      const onMetaChange = vi.fn()
+      const image = reatomImage(makeJpegBlob(), 'details', { onMetaChange })
+      const { meta } = image.details()
+      const stop = image.details.subscribe()
+      const aborted = meta().catch((error: Error) => error.name)
+      await wrap(vi.waitFor(() => expect(parse).toHaveBeenCalledTimes(1)))
+
+      image.deactivate()
+      expect(signals[0]!.aborted).toBe(true)
+      expect(await wrap(aborted)).toBe('AbortError')
+      expect(image.details().meta).toBe(meta)
+
+      image.activate()
+      expect(await wrap(image.details().meta())).toBe(details)
+      expect(onMetaChange).toHaveBeenCalledWith(details, undefined)
+      stop()
+      // A new observer finds the completed query, not a new one.
+      image.details.subscribe()()
+      expect(image.details().meta).toBe(meta)
+      expect(meta.data()).toBe(details)
+      expect(parse).toHaveBeenCalledTimes(2)
+
+      image.dispose()
+      expect(image.details().meta).toBe(meta)
+    })
+  } finally {
+    vi.restoreAllMocks()
+  }
+})
