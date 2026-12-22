@@ -1,13 +1,18 @@
 ---
 name: reatom-api-design
-description: Designs, debugs, and replaces helpers, extensions, and public APIs in Reatom packages and apps through a structured brainstorm — usage audit, mental trace of the tool, Zen-list scoring, divergent directions, a step back to host-native mechanisms, verification, and a minimal typed tool. Use when adding or reworking a library method or utility, when an app helper looks like a workaround, when call sites need refs, combiners, or escape hatches, when choosing between a new runtime feature and a platform mechanism, or when writing a design log.
+description: Design new Reatom primitives, extensions and public APIs or simplify existing helpers. Use for API exploration, composition and ownership decisions, async counterexamples, design logs and migration of approved designs. Start from ideal application code and test the smallest contract that supports it.
 ---
 
 # Reatom API design
 
-Use this skill before adding a helper and again after its first migration. Run the tool in your head against real call sites, find where it fights the host platform or the Zen list, and replace it with the smallest tool that lets users write native code.
+Optimize the code people write repeatedly. Extra library complexity can be worth paying once when it removes repeated work, enforces an important invariant and can be tested centrally. Name the cost to users who never opt in. Keep domain decisions visible to the application.
 
-Most examples follow a hypothetical global `hotkeys` registry from audit to replacement. The rest use real Reatom APIs. For API facts load the `reatom` skill, plus `reatom-jsx` or `reatom-async` for those packages. To review the finished code, use `reatom-review`.
+Choose the mode that matches the request. Use only the steps that can change the decision.
+
+- **Discovery** for a new capability or an unsettled contract. Write the ideal usage, question the problem, compose existing primitives, try to break the design and simplify. A design-only request ends with a recommendation, evidence and open questions. Keep experiments isolated.
+- **Engineering** for implementing or migrating an agreed contract. Audit real usage, specify observable behavior, implement, verify, measure relevant costs and migrate within scope. Reopen Discovery if a real use case contradicts the contract.
+
+For API facts consult the `reatom` skill and relevant `reatom-async` or `reatom-jsx` references. Check the target version before relying on implementation details. Use `reatom-review` for a requested code review.
 
 ## Zen rubric
 
@@ -20,11 +25,11 @@ Reatom builds its public API by six rules (handbook, History page):
 - **Easy to use, hard to misuse**
 - **Hardest solved, rest resolved**
 
-Score a tool by asking each rule as a question and citing evidence:
+Use these questions to identify concrete trade-offs. Cite the call site or observation that matters.
 
 | Rule                                  | Ask                                                                     | Fails when                                                                           |
 | ------------------------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| Primitives outperform frameworks      | Does a library or platform primitive already do this?                   | The tool owns lifecycle, wraps user code, or rebuilds a host mechanism               |
+| Primitives outperform frameworks      | Does a library or platform primitive already do this?                   | The tool recreates a lifecycle that a host primitive already manages                 |
 | Composition beats configuration       | Does it compose with existing APIs as they are?                         | Call sites need a combiner (`mergeRefs`, `composeHandlers`) or a growing options bag |
 | Explicit specifics, implicit generics | Is what differs per call site written plainly, and what repeats hidden? | The specific part goes into a config call while the plumbing repeats at every site   |
 | Compatibility worth complexity        | Does native code from DevTools, docs, or another codebase drop in?      | Users translate native code into the helper's dialect                                |
@@ -33,48 +38,101 @@ Score a tool by asking each rule as a question and citing evidence:
 
 The most common failure inverts the third rule: the specific part (the key, the delay, the condition) disappears into a config call, and the generic part (cleanup, context, cancellation) is copied to every call site.
 
-## Workflow
+### Three additional design heuristics
 
-Copy this checklist and track it:
+Use these alongside the six handbook rules. They are working heuristics for this skill.
 
+- **The best abstraction makes the problem disappear.** Which requirement vanishes if the same computation can run where each value already lives?
+- **Extend what already exists.** What object already represents this operation at precisely the lifetime the user needs?
+- **Make the fastest correct path the easiest one.** Which waits, subscriptions and allocations can disappear without weakening correctness? Which mistakes can the library prevent by construction?
+
+## Discovery
+
+### Dream API first
+
+Write the smallest application code you would want to read if the library could already support it. Temporarily set implementation limits aside. Keep the author's explicit constraints. Start with their example when available. For a large feature also write a demanding use case with real dependencies, nesting or concurrent calls. Label imagined APIs as proposals.
+
+Before choosing an implementation, explain the observable result, who owns each effect, and what the caller should never have to coordinate. Preserve this example as a test of every revision. If a candidate adds ceremony, identify the guarantee it buys.
+
+### Question the problem
+
+Separate the user's goal from their suggested mechanism and your own assumptions. Remove one assumption at a time. Try solving the problem with no new API. For example, when a client and server can both apply a debit from the same starting state and validated arguments, sending the command can eliminate atom replication. Different starting states still require a recovery story.
+
+Draw the boundary early. **Core** holds the smallest useful behavior and its correctness guarantees. **Extensions** can build on that contract independently. **Non-goals** stay outside this design. Test one plausible extension on paper before adding hooks for it. In the debit example, safe refusal handling belongs in the core. Server push can be separate. Offline conflict resolution can stay out of scope.
+
+### Compose independent choices
+
+Look for dimensions hiding inside competing modes. Ask whether ordinary language features and existing Reatom primitives already express every meaningful combination. Reject combinations that break an invariant and explain why.
+
+For example, consider a **proposed** shared action that starts local work and one server request. An action already represents all calls in a context. Its returned promise already represents one invocation. Put aggregate state on the former and per-call operations on the latter.
+
+```ts
+const call = save(draft)
 ```
-API design:
-- [ ] 1. Frame: author constraints ranked, call sites split by kind
-- [ ] 2. Audit: real call sites counted per API member
-- [ ] 3. Trace: the current tool debugged mentally
-- [ ] 4. Score: rubric findings with evidence
-- [ ] 5. Diverge: three or more directions, call site first, the leader deep-dived
-- [ ] 6. Step back: host mechanisms for the same data flow listed
-- [ ] 7. Verify: claims checked through the real code path, costs measured
-- [ ] 8. Decide: the author rules where a constraint is ambiguous
-- [ ] 9. Compile: the minimal tool built to the rules below
-- [ ] 10. Ship: losers deleted, call sites migrated, app verified, log updated
-```
 
-```mermaid
-flowchart TD
-  frame["1. Frame"] --> audit["2. Audit call sites"]
-  audit --> trace["3. Trace the tool"]
-  trace --> score["4. Score on the Zen list"]
-  score --> diverge["5. Diverge and deep-dive"]
-  diverge -->|"leaning recorded"| score
-  diverge --> stepBack["6. Step back to host mechanisms"]
-  stepBack --> verify["7. Verify and measure"]
-  verify --> decide["8. Author decides"]
-  decide --> compile["9. Compile the minimal tool"]
-  compile --> ship["10. Ship and log"]
-  ship -->|"migration shows a new skew"| audit
-```
+| What this caller needs | Choose one continuation                      |
+| ---------------------- | -------------------------------------------- |
+| Neither result         | Continue immediately                         |
+| Local result           | `await wrap(call)`                           |
+| Server result          | `await wrap(call.sync)`                      |
+| Both results           | `await wrap(Promise.all([call, call.sync]))` |
 
-The brainstorm is the loop between steps 4 and 5. Each round ends with a **Leaning** in the design log, and a later round marks it superseded. Do step 6 at least once per design, and immediately when every direction rebuilds the same mechanism or the leader keeps collecting open decisions.
+This gives four behaviors without a mode enum or an extra invocation. In this proposal `save.sync.pending()` counts outstanding server calls. It cannot identify which one finished. Read `.sync` on the original promise before wrapping it. Verify the final promise after middleware replacement. Define how ignored rejections, cancellation and late failures are handled. Use `Promise.allSettled` when both outcomes are required even on failure.
 
-## Frame and audit
+Apply the same reasoning to a plain atom, a row reference or a native event. Prefer an extension when the object's meaning and lifetime survive. Choose a separate object when ownership differs or extending it would violate its existing contract.
 
-Frame:
+### Find the smallest sufficient mechanism
 
-- Copy the author's constraints verbatim and rank them. They break ties later.
-- Split call sites by the job they do and route each kind to the mechanism built for it before designing anything. Of 14 `hotkeys.register` calls, 5 close dialogs on Escape and 2 submit forms on Enter. A modal `<dialog>` already closes on Escape, and a `<form>` with a submit button already submits on Enter in a text field, so only the 7 global shortcuts stay in scope. In core Reatom, derived state goes to `computed`, queries to `computed` + `withAsyncData`, commands to `action` + `withAsync`, and external push to `reatomObservable` or `onEvent`. A call site of another kind leaves the tool's scope instead of shaping its API.
-- Decide where the fix lives: app code, a library helper, or the library runtime. A local fix that leaves the next user with the same problem is a rejected option, not a shortcut.
+Compare genuinely different approaches when a trade-off remains. Follow each from the application code down to the actual operations, ownership, failure behavior and cost. Stop when one satisfies the constraints and survives the difficult example. Keep the strongest objection to the preferred approach.
+
+Consider a hypothetical global hotkey registry. Users want a shortcut that works while a palette is connected and disappears when it disconnects. Explicit removal, a registry keyed by component and a wrapper component all recreate listener cleanup. Reatom's `onEvent` already removes a listener when its abort scope ends. First check whether the browser handles the shortcut itself.
+
+| Mechanism                       | Fit                                                            |
+| ------------------------------- | -------------------------------------------------------------- |
+| Modal `<dialog>`                | Escape closes it and fires `close`                             |
+| `<form>` implicit submission    | Enter in a text field submits                                  |
+| `accesskey`                     | Per element, with a browser-defined modifier; hard to discover |
+| `onEvent(window, 'keydown', …)` | Global shortcuts with abort-scoped cleanup and Reatom context  |
+
+1. Name the direction the data flows: within one unit, parent to children, children to parent, or external source to state. Keyboard shortcuts flow from an external source to state.
+2. Compare the relevant mechanisms for that direction, including platform and language features, plus the library's own props, hooks, extensions, and internal walks. In core Reatom that includes `withConnectHook` for lazy lifecycle, `variable` for values scoped to a call tree, `abortVar` for cancellation, and `.extend` for grouping.
+3. Ask whether the problem exists without the edge case. Debouncing a filter over 200 local items is unnecessary, because filtering them in a `computed` is cheap. Only the remote search needs a delay, and that is `await wrap(sleep(300))` inside its async computed.
+4. Compare a JavaScript reimplementation with the host mechanism on timing windows, SSR and first paint, scope changes, per-instance work, and deleted code. Name the argument that decides.
+5. Measure performance before arguing it. "One shared listener beats one per feature" needs a profile at real sizes; when the difference is invisible, drop it as an argument.
+
+Search ladder, cheapest first. Stop at the first rung that holds:
+
+1. **Nothing.** The real scope does not need a tool.
+2. **Ownership.** Move the code to the module that owns the state or markup.
+3. **Host mechanism.** The platform or language already does it.
+4. **Existing library feature.** A prop, hook, extension, or internal walk already does it.
+5. **Thin helper.** Names, conditions, and types over rung 3 or 4.
+6. **New runtime feature.** Describe the new guarantee, its misuse cases and the unresolved semantics.
+
+The hotkey registry sat at rung 6: a runtime with its own lifecycle. After the step back, the Escape and Enter call sites dropped to rung 3, lifecycle and context went to rung 4 (`onEvent` inside a connect hook), and the only new code is a rung 5 factory, `reatomHotkey()`, that turns a key combo into a Reatom action. Consumers use `take`, `getCalls`, and hooks they already know.
+
+### Counterexample-driven design
+
+Try to invalidate the leading design before adding features to it. Pick the most consequential failure the ordinary example hides. For a large design, try different perspectives such as a product author composing helpers, a scheduler reordering continuations and a caller combining unrelated extensions. When independent review is requested, give reviewers the public contract and a realistic task without disclosing the expected failure.
+
+- Put the operation behind an ordinary helper, then nest it inside another instance. Count external effects. Identify the owner of dispatch, cancellation, rollback and each returned value.
+- For concurrency, use controlled promises and fresh Reatom contexts. Reverse completions, fail after local success, cancel during a wait and let a stale continuation resume. Trace **reads as well as writes**, including values captured before an await.
+- Try plausible extension orders. Check for replaced promises, lost properties, type widening and stale hooks. For a trust boundary, identify the authoritative state and test the invariant with invalid inputs.
+- Run the smallest executable reproduction that distinguishes the designs when feasible. Record the expected result, observed result and mechanism. Label simulations and untested assumptions explicitly.
+
+**Control experiment.** Repeat the failing example without the new abstraction, keeping inputs and timing equivalent. If the failure remains, identify what the new API promised before assigning responsibility. If the design introduces the failure or promises to prevent it, fix the contract or implementation. Otherwise show how application code expresses the dependency. If the same plumbing recurs across callers, reconsider ownership.
+
+For example, a pricing action reads a discount of 0, awaits a tariff, then writes a quote. A concurrent coupon action sets the discount to 20 during the wait. The quote is 100 instead of 80 even though the discount was written first. This also happens with plain actions. Await coupon application before starting the dependent read. A queue that orders only final writes cannot repair a stale read.
+
+After each counterexample, remove any API surface the fix made unnecessary. For design-only work, stop once the application example, guarantees, limits and remaining decisions are clear.
+
+## Engineering
+
+### Frame and audit
+
+- Preserve explicit author constraints and distinguish them from assumptions. State the observable contract, default behavior, failure semantics and compatibility promises before implementation.
+- Split call sites by the job they do and route each kind to the mechanism that fits it. Of 14 `hotkeys.register` calls, 5 close dialogs on Escape and 2 submit forms on Enter. A modal `<dialog>` already closes on Escape, and a `<form>` with a submit button already submits on Enter in a text field, so only the 7 global shortcuts stay in scope. In core Reatom, derived state goes to `computed`, queries to `computed` + `withAsyncData`, commands to `action` + `withAsync`, and external push to `reatomObservable` or `onEvent`. A call site of another kind leaves the tool's scope instead of shaping its API.
+- Decide where the fix lives: app code, a library helper, or the library runtime. Generalize when the same responsibility recurs across callers or a shared guarantee requires it.
 
 Audit usage per API member, not per helper:
 
@@ -82,13 +140,13 @@ Audit usage per API member, not per helper:
 rg --only-matching --no-filename --no-line-number '\bhotkeys\.\w+' src | sort | uniq -c | sort -rn
 ```
 
-- The skew is the finding. `register` 14, `unregister` 3, `scope` 0: the designed scoping feature is unused, and 11 registrations are never removed.
+- Treat skew as a lead. Fourteen registrations and three explicit removals warrant checking whether an enclosing scope disposes of the rest. Counts alone cannot prove a leak.
 - Record the shapes the tool forces (a `wrap` around every handler, a growing options bag) and the leftovers it cannot remove.
-- Treat the first implementation as a probe: migrate the real call sites, then audit. A design made before the audit optimizes the path users do not take. When a subagent designs the tool, hand it the audit table and the rubric, not only the goal.
+- Try one representative migration and one difficult case before rolling out a new pattern. Revisit the contract if either needs an escape hatch.
 
-## Mentally debug the tool
+### Mentally debug the tool
 
-Step through one real call site the way a debugger would, from the call to what the host executes. Fill in one sheet per tool:
+Trace a representative call to what the host actually executes. Use relevant prompts from this sheet.
 
 ```markdown
 - Tool: name and signature
@@ -120,59 +178,21 @@ Rules for the sheet:
 
 - Expand all the way to what the host runs. Lifecycle, ordering, and context bugs exist only there.
 - For a core extension or factory, the lifecycle line covers `.extend` order and key collisions, which hooks fire (connect, change, call), whether the unit is lazy (`computed`) or eager (`effect`), and what aborts its async work.
-- Every "silence" is a finding against "easy to use, hard to misuse".
-- Mark each line checked or assumed. Only checked lines support conclusions.
+- Investigate silent failures. Distinguish deliberate no-ops from violated guarantees.
+- Mark observations as verified or assumed. Tie meaningful rubric findings to a concrete call site or trace.
 
-Then score the tool on the rubric. For each failed rule, write one paragraph with evidence from the audit or the sheet. A failure without a call site or a sheet line is an opinion: find the evidence or drop it. For the registry: lifecycle and context are left to call sites ("hardest solved"), two failures are silent ("hard to misuse"), and every call site repeats `wrap` and `unregister` ("explicit specifics, implicit generics").
+### Verify and decide
 
-## Find a better tool
-
-Diverge:
-
-- Write at least three directions. Include one that adds nothing (does the problem exist at this scope?), one that fixes ownership in app code instead of the API, and one that reuses a mechanism the library already has.
-- Write each direction in this order: the call site users write, its exact desugaring, a runtime sketch over existing code paths, costs, and the rubric score.
-- Deep-dive the leader: semantics (source, timing, reactivity, precedence, absence, `null`), the runtime sketch, the misuse story, and the open decisions (scope changes, writers outside the tool, cost, explicit or implicit).
-- Prefer a structural guarantee to a warning. `onEvent` inside an abort scope has no `unregister` to forget: the scope that added the listener removes it.
-- Start explicit. Make it implicit later if the audit or a DEBUG warning shows the explicit form is pure boilerplate.
-- Treat author proposals as candidates. Desugar each into an existing direction, list costs with concrete counterexamples, and look for an improved form. Sugar is allowed only as an exact desugaring of a primitive.
-- Keep every rejected option with a one-line reason, so it does not come back under a new name.
-
-Step back by asking what all directions have in common. Every hotkey direction (an `unregister` per call site, a registry keyed by component, a wrapper component) rebuilt listener lifecycle, and the library already had it: `onEvent` drops its listener when its abort scope ends. The host mechanisms for keyboard input:
-
-| Mechanism                       | Fit                                                            |
-| ------------------------------- | -------------------------------------------------------------- |
-| Modal `<dialog>`                | Escape closes it and fires `close`                             |
-| `<form>` implicit submission    | Enter in a text field submits                                  |
-| `accesskey`                     | Per element, with a browser-defined modifier; hard to discover |
-| `onEvent(window, 'keydown', …)` | Global shortcuts with abort-scoped cleanup and Reatom context  |
-
-1. Name the direction the data flows: within one unit, parent to children, children to parent, or external source to state. Keyboard shortcuts flow from an external source to state.
-2. Table every host mechanism for that direction with its fit, as above: platform and language features, plus the library's own props, hooks, extensions, and internal walks. In core Reatom that includes `withConnectHook` for lazy lifecycle, `variable` for values scoped to a call tree, `abortVar` for cancellation, and `.extend` for grouping.
-3. Ask whether the problem exists without the edge case. Debouncing a filter over 200 local items is unnecessary, because filtering them in a `computed` is cheap. Only the remote search needs a delay, and that is `await wrap(sleep(300))` inside its async computed.
-4. Compare a JavaScript reimplementation with the host mechanism on timing windows, SSR and first paint, scope changes, per-instance work, and deleted code. Name the argument that decides.
-5. Measure performance before arguing it. "One shared listener beats one per feature" needs a profile at real sizes; when the difference is invisible, drop it as an argument.
-
-Search ladder, cheapest first. Stop at the first rung that holds:
-
-1. **Nothing.** The real scope does not need a tool.
-2. **Ownership.** Move the code to the module that owns the state or markup.
-3. **Host mechanism.** The platform or language already does it.
-4. **Existing library feature.** A prop, hook, extension, or internal walk already does it.
-5. **Thin helper.** Names, conditions, and types over rung 3 or 4.
-6. **New runtime feature.** Only with full semantics, a misuse story, and the open decisions written out.
-
-The hotkey registry sat at rung 6: a runtime with its own lifecycle. After the step back, the Escape and Enter call sites dropped to rung 3, lifecycle and context went to rung 4 (`onEvent` inside a connect hook), and the only new code is a rung 5 factory, `reatomHotkey()`, that turns a key combo into a Reatom action. Consumers use `take`, `getCalls`, and hooks they already know.
-
-## Verify and decide
-
+- Identify what can fail at definition time, what the type system can reject and what needs runtime validation. For each safety claim, name the invariant and a test that would catch a violation.
+- Follow the critical path. Distinguish waits required by data dependencies from incidental serialization. Check whether independent work can overlap and whether the unused feature costs anything.
 - Check the tool through the code path the library uses: dispatch real events at `window` and let the connect hook deliver them. Consumers of the tool can then be tested by calling the action directly.
-- Record the environment of each check, a dated support matrix for platform features, what unsupported environments do, and each gotcha with its consequence and workaround.
+- Record relevant versions and environment. For platform-dependent claims, date the evidence and explain fallback behavior.
 - For benchmarks, record the size, the number of runs, the statistic, and the engine.
-- Check that each type test fails on the mistake it claims to catch. Put `@ts-expect-error` on `reatomHotkey('mod+kk')`, so the test breaks if the type ever accepts the typo.
+- Check that each type test fails on the mistake it claims to catch. For a signature accepting arbitrary strings, test a malformed shortcut at runtime. Use `@ts-expect-error` for a statically invalid argument such as `reatomHotkey(42)`.
 
 When the choice turns on how to read a constraint, present the evidence and both readings and let the author rule. Do not reinterpret a constraint silently. Under a "no global listeners" rule, is one `onEvent(window, 'keydown', …)` per feature, removed on disconnect, a global listener? Both readings are defensible, so the author decides.
 
-## Compile the tool
+### Implement the tool
 
 1. **Produce a primitive, not a protocol.** The best output is a unit the library already knows how to consume: an atom, an action, a computed. Then every general method works on it (`take`, `effect`, `getCalls`, `withCallHook`, `ifChanged`, logs, tests), and the tool needs no `register` / `subscribe` / callback API of its own. `reatomHotkey('mod+k')` is an action, so waiting for a shortcut is `await wrap(take(paletteHotkey))`, and nothing about hotkeys has to be learned on the consumer side.
 2. **Emit values, don't wrap code.** When the product is a plain value (a URL, a name, a props object), return it for native code instead of taking the user's code as an argument. `route.path(params)` returns a string for a native `href`: middle-click, copy link, and keyboard navigation keep working, and `urlAtom` still intercepts the click for SPA navigation.
@@ -186,64 +206,41 @@ When the choice turns on how to read a constraint, present the evidence and both
 10. **Stay deletable.** A helper that fills a platform gap should mirror the platform signature, so the native call can replace it by a rename: a `withResolvers()` helper returns `{ promise, resolve, reject }`, like `Promise.withResolvers()`.
 11. **Follow Reatom naming.** Use `reatom*` when the product is a model of atoms and actions (`reatomClassName` returns a computed, `reatomHotkey` an action), `with*` for extensions, and a plain name when the product is a value (`css` returns a string). Group related methods on the returned object, as `reatomBoolean` and `reatomRoute` do, instead of exporting siblings.
 
-Bad: the key is the only specific part, yet every call site repeats `wrap`, cleanup, and options.
+### Worked example: autosave
+
+Imagine an editor whose author wants `draft.extend(withAutosave(save))`. Test the meaning of “saved” before designing that extension. A user edits the draft again while the first write is pending. Clearing a dirty flag on every successful response would hide the second edit.
+
+Start with ordinary Reatom primitives. This model assumes one writer, one save in flight and a server that stores the supplied text unchanged.
 
 ```ts
-hotkeys.register(
-  'mod+k',
-  wrap(() => paletteOpen.setTrue()),
-)
-hotkeys.register(
-  'mod+shift+p',
-  wrap(() => paletteOpen.setTrue()),
-  { preventDefault: true },
-)
-```
+import { action, atom, computed, withAsync, wrap } from '@reatom/core'
 
-Good: the combo is the only specific thing at the call site. The shortcut is an ordinary action, so the consumer waits for it with generic sampling, and the loop stops when `paletteOpen` disconnects.
+export function reatomDraft(
+  initial: string,
+  persist: (text: string) => Promise<void>,
+) {
+  const draft = atom(initial, 'editor.draft')
+  const saved = atom(initial, 'editor.saved')
+  const dirty = computed(() => draft() !== saved(), 'editor.dirty')
+  const save = action(async () => {
+    const snapshot = draft()
+    await wrap(persist(snapshot))
+    saved.set(snapshot)
+  }, 'editor.save').extend(withAsync())
 
-```ts
-const paletteHotkey = reatomHotkey('mod+k')
-
-export const paletteOpen = reatomBoolean(false, 'paletteOpen').extend(
-  withConnectHook(async (target) => {
-    while (true) {
-      await wrap(take(paletteHotkey))
-      target.setTrue()
-    }
-  }),
-)
-```
-
-The factory hides the plumbing behind the same primitives. The keyboard listener lives only while someone is subscribed to or taking the action:
-
-```ts
-export const reatomHotkey = (combo: string, name = `hotkey#${combo}`) => {
-  const matchesCombo = parseHotkey(combo)
-
-  return action((event: KeyboardEvent) => {
-    event.preventDefault()
-    return event
-  }, name).extend(
-    withConnectHook((target) => {
-      onEvent(window, 'keydown', (event) => {
-        if (matchesCombo(event)) target(event)
-      })
-    }),
-    () => ({ label: formatHotkey(combo) }),
-  )
+  return { draft, dirty, save }
 }
 ```
 
-The listener calls the action synchronously, so `event.preventDefault()` inside the action runs while the event is still being dispatched. Because the tool is an action, a different consumer can read it in a different way: `getCalls(paletteHotkey)` inside a computed, `withCallHook` for analytics, or a consumer test that calls `paletteHotkey(event)` directly.
+Hold the write of A open, edit to B, then acknowledge A. Expect `dirty()` to stay true. On failure the previous saved text survives. No extension was needed to express this invariant.
 
-## Ship
+Now allow concurrent saves. If B commits before A, what is the server's final value? Ignoring an old response can protect the UI while leaving stale data on the server. Decide whether to serialize writes or use revision checks. Only then factor out recurring scheduling, flush and cancellation behavior. Keep the product's definition of a successful save explicit.
 
-- Delete the superseded tool completely if it was never published: source, tests, exports, docs, and skill references. If it was published, deprecate it with a mechanical migration.
-- Migrate every call site, then rerun the audit query. `hotkeys.` should count zero.
-- Verify the affected screens in the running app, not only in unit tests.
-- Log bugs found along the way. Fix them only when they are in scope.
-- Update the canonical docs in `skills/<skill>/REFERENCE.md` and the skill's implementation defaults.
+## Migration and delivery
+
+- Migrate the requested call sites, rerun the usage audit and verify the affected behavior in the host app or package. Explain remaining uses and any unverified paths.
+- Retire obsolete internal code within scope. Preserve compatibility for published APIs and document migration when changing them.
+- Update the relevant public documentation. Keep unrelated fixes separate.
 
 ## Smells
 
@@ -264,68 +261,11 @@ The listener calls the action synchronously, so `event.preventDefault()` inside 
 
 ## Design log
 
-Keep the brainstorm next to the code it changes, for example `packages/<package>/logs/<topic>.md`. The trail of rejected options is the point: it stops later rounds from re-proposing them and shows reviewers why the winner won.
+When a log is requested or the decision needs a lasting record, keep it near the affected code. Use only relevant sections. For a small choice a worked example and a short rationale can suffice.
 
-```markdown
-# <Topic>
-
-<Where it started (link the chat or issue). What is implemented right now; update this every round.>
-
-## Problem
-
-<Real call sites, counts, what the current tool emits.>
-
-## Constraints
-
-1. <Author rule, verbatim, highest priority first>
-
-## Current tool
-
-<API, desugaring, usage table, leftovers it cannot fix, alternatives rejected while designing it.>
-
-## Why it fails
-
-<One paragraph per failed Zen rule, with evidence.>
-
-## Directions
-
-### 1. <Name>
-
-<Call site, desugaring, runtime sketch, costs.>
-
-**Leaning:** <choice and reason>
-
-## <Leader> in detail
-
-### Semantics
-
-### Runtime sketch
-
-### Misuse
-
-### Open decisions
-
-## Step back
-
-<Host mechanisms table, cost comparison, measurements, verified behavior, gotchas.>
-
-## Decision
-
-## Implementation
-
-<What changed while implementing, and which test caught it.>
-
-## Status
-
-- Shipped:
-- Removed:
-- Migrated and verified in:
-- Open bugs:
-- Follow-ups:
-```
-
-- Write plain declarative sentences with concrete counts and outputs.
-- Every behavioral claim names how it was checked (engine and version, test name) or says it is assumed.
-- Date every support claim.
-- Draw diagrams in Mermaid.
-- Mark a superseded round in place ("Superseded by the next section.") instead of deleting it.
+- **Goal and ideal usage.** Include a normal case, a difficult case and the author's constraints.
+- **Boundary.** Separate core guarantees, optional extensions and non-goals.
+- **Decision.** Explain why the chosen primitive fits. Record meaningful alternatives and the evidence that ruled them out.
+- **Counterexample.** Show the failing sequence, control experiment, owner of the fix and remaining risks.
+- **Status.** Distinguish shipped behavior, proposals, simulated checks and open questions. Include migration and verification details when implemented.
+- **Revisions.** Mark superseded decisions and explain what changed the conclusion.
