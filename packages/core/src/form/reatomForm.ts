@@ -35,7 +35,7 @@ import type {
   ValidationlessFieldSetAtom,
 } from './reatomFieldSet'
 import { reatomFieldSet } from './reatomFieldSet'
-import { _repeatArrayCheck, schemaErrorLists } from './utils'
+import { _repeatArrayCheck } from './utils'
 
 /**
  * Type for the form's submit action with async data extensions.
@@ -592,9 +592,6 @@ export function reatomForm<
     if (!schema) throw new Error('Triggering schema validation without schema')
 
     const state = fieldSet()
-    const lists = new Map(
-      fieldSet.fieldArraysList().map((array) => [array, array()]),
-    )
     const validation = schema['~standard'].validate(state)
 
     const placeErrors = (result: StandardSchemaV1.Result<SchemaState>) => {
@@ -608,10 +605,10 @@ export function reatomForm<
           const fieldErrors = touched.get(field) ?? [
             ...field.validation.errors().filter((e) => e.source !== 'schema'),
           ]
-          const error = { source: 'schema', message: issue.message }
-          if (isFieldArrayAtom(field))
-            schemaErrorLists.set(error, lists.get(field))
-          fieldErrors.unshift(error)
+          fieldErrors.unshift({
+            source: 'schema',
+            message: issue.message,
+          })
           touched.set(field, fieldErrors)
         }
       }

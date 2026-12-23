@@ -40,7 +40,7 @@ import {
   withMiddleware,
   wrap,
 } from '../'
-import { schemaErrorLists, toError } from './utils'
+import { toError } from './utils'
 
 /**
  * Represents the focus-related state of a form field. Tracks whether the field
@@ -448,7 +448,6 @@ const runValidation = <State, Value = State>({
   value,
   focus,
   keepErrorDuringValidating,
-  target,
   validateFn,
   validationAtom,
   caller,
@@ -460,7 +459,6 @@ const runValidation = <State, Value = State>({
   value: Value
   focus: FieldFocus
   keepErrorDuringValidating: boolean
-  target: Atom
   validateFn: BaseFieldExtOptions<State, Value>['validate']
 }) => {
   let promise
@@ -542,15 +540,6 @@ const runValidation = <State, Value = State>({
     validating?: FieldValidation['validating'],
     triggered = true,
   ) => {
-    // A submit checks an unchanged array again, but can stop before the schema.
-    const kept = peek(validationAtom.errors).filter(
-      (error) =>
-        schemaErrorLists.has(error) &&
-        schemaErrorLists.get(error) === peek(target),
-    )
-    if (kept.length)
-      errors = [...errors.filter((error) => !kept.includes(error)), ...kept]
-
     // Follow the async checks whose results we read. Only a circle can change
     // their inputs here.
     const checks = new Set([check])
@@ -877,7 +866,6 @@ export const withBaseField =
               caller,
               validationAtom: validationTarget,
               validationState,
-              target,
               focus: focus(),
               state: getNormalizedState(state),
               value: getValue(state),
@@ -905,7 +893,6 @@ export const withBaseField =
                 caller,
                 validationAtom: validationTarget,
                 validationState,
-                target,
                 ...validationArgs,
               })
               checked.add(_read(target)!)
