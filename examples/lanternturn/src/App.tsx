@@ -7,6 +7,7 @@ import {
   play as sounds,
   setKey,
   setSound,
+  stopSound,
   wakeSound,
 } from '../../lanternfold/src/sound.ts'
 import { GlobalStyles } from '../../lanternfold/src/ui/GlobalStyles.tsx'
@@ -15,7 +16,7 @@ import { Lanterns } from '../../lanternfold/src/ui/Lanterns.tsx'
 import { Title } from '../../lanternfold/src/ui/Title.tsx'
 import { Guide } from './Guide.tsx'
 import { levels } from './levels/index.ts'
-import { game, levelIndex, open, progress } from './model.ts'
+import { close, game, levelIndex, open, progress } from './model.ts'
 import { TurnStage } from './stage.ts'
 import { language, words } from './words.ts'
 
@@ -45,7 +46,10 @@ const run = (canvas: HTMLCanvasElement) => {
     }, 'stage.load'),
     effect(() => {
       const step = game().step()
-      if (step) sounds.step(game().graph().spots[step.edge.to]!.center[1])
+      if (!step) return
+      // The way may change during a step, but it is still one step.
+      const { spots } = peek(() => game().graph())
+      sounds.step(spots[step.edge.to]!.center[1])
     }, 'stage.step'),
     effect(() => {
       if (!game().won()) return
@@ -74,7 +78,10 @@ const run = (canvas: HTMLCanvasElement) => {
     cancelAnimationFrame(id)
     resize.disconnect()
     for (const e of effects) e.unsubscribe()
+    close()
+    stopSound()
     stage.dispose()
+    Reflect.deleteProperty(window, 'lanternturn')
   }
 }
 

@@ -84,6 +84,35 @@ export const inspect = (level: TurnLevel) => {
       return bad
     },
 
+    'needs every joint': () => {
+      const kinds = new Set(level.wanted.map((w) => [...w.ends].sort().join()))
+      return [...kinds].filter((kind) => {
+        // The same level, but this joint never opens.
+        const [a, b] = kind.split(',').map(Number)
+        const cut = (state: State) => {
+          const scene = scenes(state)
+          const [from, to] = [scene.ends[a!]!.spot, scene.ends[b!]!.spot]
+          return {
+            ...scene,
+            graphs: scene.graphs.map((graph) => ({
+              ...graph,
+              edges: graph.edges.map((list, at) =>
+                list.filter(
+                  (e) =>
+                    e.real ||
+                    !(
+                      (at === from && e.to === to) ||
+                      (at === to && e.to === from)
+                    ),
+                ),
+              ),
+            })),
+          }
+        }
+        return solveTurns(compiled, level, cut, start, goal) !== null
+      })
+    },
+
     'has exactly the joints that it names': () => {
       const name = (state: State, ends: readonly number[]) =>
         `${JSON.stringify(state)} ${[...ends].sort()}`
@@ -97,7 +126,9 @@ export const inspect = (level: TurnLevel) => {
         joined: new Set(spell(level.wanted)),
         covered: new Set(spell(level.covered)),
       }
-      const bad: string[] = []
+      const bad = [...level.wanted, ...(level.covered ?? [])]
+        .filter((joint) => !spell([joint]).length)
+        .map((joint) => `no such pose: ${JSON.stringify(joint.state)}`)
       for (const { verdict, state, far, near } of joints()) {
         const id = name(state, [far, near])
         if (verdict === 'joined' || verdict === 'covered') {

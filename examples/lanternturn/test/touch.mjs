@@ -169,6 +169,43 @@ const tests = {
     return t
   },
 
+  'a way opens only when the floors really meet on the screen': async () => {
+    const t = await open('ferry')
+    await t.look(39, 29)
+    await t.ask(`window.gaps = []
+      const see = () => {
+        if (g.view() !== null) {
+          for (const { far, near } of g.scene().views[g.view()].joints) {
+            const [a, b] = [far, near].map((i) => {
+              const p = stage.middle.clone().set(...g.scene().ends[i].edge)
+              return stage.toScreen(p)
+            })
+            window.gaps.push(Math.hypot(a[0] - b[0], a[1] - b[1]))
+          }
+        }
+        setTimeout(see, 4)
+      }
+      see()`)
+    await t.drag(await t.path(-1))
+    await t.wait(700)
+    const gaps = await t.ask('return window.gaps')
+    assert.ok(gaps.length > 10, 'it never opened')
+    assert.ok(Math.max(...gaps) < 1, `open at ${Math.max(...gaps)} px`)
+    return t
+  },
+
+  'a turned phone lets the scene go': async () => {
+    const t = await open('two')
+    await t.touch('touchStart', [90, 700])
+    await t.touch('touchMove', [150, 700])
+    assert.equal(await t.ask('return g.held()'), true)
+    await t.page.setViewportSize({ width: 844, height: 390 })
+    await t.wait(200)
+    assert.equal(await t.ask('return g.held()'), false)
+    await t.touch('touchEnd')
+    return t
+  },
+
   'a turn during a false step waits for the robot': async () => {
     const t = await open('two')
     await t.look(27, 42)

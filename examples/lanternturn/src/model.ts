@@ -20,6 +20,7 @@ import { reatomProgress } from '../../lanternfold/src/progress.ts'
 import { levels, type TurnLevel } from './levels/index.ts'
 import {
   type Look,
+  nearLook,
   nextTurn,
   pull,
   scenesOf,
@@ -102,13 +103,23 @@ export const reatomTurnGame = (
       return { look: look(), view: null, close: null, warmth: 0 }
     }
     if (feet !== null) {
-      return { look: views[feet]!.look, view: feet, close: feet, warmth: 1 }
+      return {
+        look: nearLook(views[feet]!.look, look()),
+        view: feet,
+        close: feet,
+        warmth: 1,
+      }
     }
     return still()
       ? pull(look(), views)
       : { look: look(), view: null, close: null, warmth: 0 }
   }, `${name}.seen`)
-  const view = computed(() => seen().view, `${name}.view`)
+  /**
+   * A part that lands in a view moves the camera a little. Until the camera is
+   * there, the floors do not meet on the screen, and nobody can cross.
+   */
+  const glide = reatomBoolean(false, `${name}.glide`)
+  const view = computed(() => (glide() ? null : seen().view), `${name}.view`)
   /** What looks connected now. It follows from the parts and the view. */
   const graph = computed(() => {
     const now = view()
@@ -161,6 +172,9 @@ export const reatomTurnGame = (
     look.set((from) => ({ ...from, yaw: from.yaw + yaw }))
   }, `${name}.drift`)
 
+  /** Parts and camera have come to rest. */
+  const ready = () => still() && !glide()
+
   const canReach = (to: number) =>
     route(graph(), step()?.edge.to ?? at(), to) !== null
 
@@ -172,7 +186,7 @@ export const reatomTurnGame = (
     walking.setTrue()
     let clock = performance.now()
     while (isLive()) {
-      while (isLive() && !still()) await wrap(sleep(SWING_MS))
+      while (isLive() && !ready()) await wrap(sleep(SWING_MS))
       const aim = target()
       if (aim === null || aim === at()) break
       const now = graph()
@@ -205,7 +219,7 @@ export const reatomTurnGame = (
   }, `${name}.walk`)
 
   const help = action(async () => {
-    while (isLive() && (walking() || !still())) await wrap(sleep(SWING_MS))
+    while (isLive() && (walking() || !ready())) await wrap(sleep(SWING_MS))
     if (won() || !isLive()) return
     const from = { state: state(), at: at(), view: view() }
     hint.set(nextTurn(compiled, level, scenes, from, goal))
@@ -226,6 +240,7 @@ export const reatomTurnGame = (
     held,
     seen,
     view,
+    glide,
     graph,
     at,
     step,
@@ -260,6 +275,11 @@ export const game = computed((): TurnGame => {
   )
   return current
 }, 'turn.game')
+/** Nobody plays any more: all that waits for the screen comes to an end. */
+export const close = action(() => {
+  run.set((n) => n + 1)
+  progress.screen.setTitle()
+}, 'turn.close')
 export const open = action((index: number) => {
   levelIndex.set(index)
   run.set((n) => n + 1)

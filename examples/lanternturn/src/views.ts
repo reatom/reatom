@@ -172,9 +172,12 @@ const isCovered = (blocks: Space[], p: Vec, d: Vec) => {
   return false
 }
 
-const PLACES = [-0.45, -0.25, 0, 0.25, 0.45]
+const PLACES = [-0.49, -0.33, -0.17, 0, 0.17, 0.33, 0.49]
 
-/** How much of the floor of an end tile is on the screen. */
+/**
+ * How much of the floor of an end tile is on the screen. Blocks are whole
+ * cubes, so a cover that slips between these points is thinner than a kerb.
+ */
 const shown = (blocks: Space[], { center }: PlacedEnd, d: Vec) => {
   let count = 0
   for (const x of PLACES) {
@@ -228,7 +231,7 @@ export const viewsOf = (
     if (joint.verdict !== 'joined') continue
     const reach = Math.hypot(...joint.gap)
     const direction = scale(joint.gap, 1 / reach)
-    const known = views.find((v) => angleBetween(v.direction, direction) < 0.2)
+    const known = views.find((v) => angleBetween(v.direction, direction) < 1e-3)
     if (known) {
       known.joints.push(joint)
       known.reach = Math.max(known.reach, reach)
@@ -247,6 +250,14 @@ export const holdOf = (view: View) => ({
   hold: Math.min(8, Math.max(4, Math.asin(0.45 / view.reach) / RAD)),
   pull: 7,
 })
+
+/** The same look, with the yaw closest to another one: no jump of 360°. */
+export const nearLook = (look: Look, to: Look): Look => {
+  const off = turnBy(look.yaw, to.yaw)
+  return Math.abs(off) + Math.abs(to.pitch - look.pitch) < 1e-6
+    ? to
+    : { yaw: to.yaw - off, pitch: look.pitch }
+}
 
 export interface Seen {
   look: Look
@@ -277,7 +288,7 @@ export const pull = (raw: Look, views: View[]): Seen => {
   const zone = holdOf(view)
   const warmth = Math.max(0, 1 - away / 45)
   if (away <= zone.hold)
-    return { look: view.look, view: close, close, warmth: 1 }
+    return { look: nearLook(view.look, raw), view: close, close, warmth: 1 }
   if (away >= zone.hold + zone.pull) {
     return { look: raw, view: null, close, warmth }
   }
@@ -286,7 +297,7 @@ export const pull = (raw: Look, views: View[]): Seen => {
   const yaw = turnBy(view.look.yaw, raw.yaw)
   return {
     look: {
-      yaw: view.look.yaw + yaw * free,
+      yaw: raw.yaw - yaw * (1 - free),
       pitch: view.look.pitch + (raw.pitch - view.look.pitch) * free,
     },
     view: null,
@@ -389,7 +400,9 @@ export interface Position {
 }
 
 /**
- * The way with the fewest turns and pulls. The options take one of the two
+ * The way with the fewest turns and pulls. Every notch of a part counts, and
+ * after it the player turns the camera again. A player can be faster: one pull
+ * can go over some notches and land in a view. The options take one of the two
  * away, which shows whether a level needs both.
  */
 export const solveTurns = (

@@ -42,6 +42,15 @@ export const wakeSound = () => {
   if (context.state !== 'running' && !document.hidden) void context.resume()
 }
 
+/** The end of the music, when the game leaves the page. */
+export const stopSound = () => {
+  clearInterval(timer)
+  timer = undefined
+  void context?.close()
+  context = null
+  bar = 0
+}
+
 export const setSound = (value: boolean) => {
   on = value
   if (context)

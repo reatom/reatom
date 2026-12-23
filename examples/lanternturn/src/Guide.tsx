@@ -3,7 +3,7 @@
 import { effect, wrap } from '@reatom/core'
 import { h } from '@reatom/jsx'
 
-import { HandIcon } from '../../lanternfold/src/ui/Hand.tsx'
+import { Pointer } from '../../lanternfold/src/ui/Pointer.tsx'
 import type { TurnGame } from './model.ts'
 import type { TurnStage } from './stage.ts'
 import { turnBy } from './views.ts'
@@ -23,17 +23,15 @@ const wayOf = (game: TurnGame): ((k: number) => [number, number]) | null => {
       return path[Math.round(k * (path.length - 1))]!
     }
   }
-  return (k) => {
-    // To the view, and not longer than a thumb can go.
-    const to = game.scene().views[move.view]?.look ?? game.look()
-    const [dx, dy] = stage.swipeTo(
-      turnBy(game.look().yaw, to.yaw),
-      to.pitch - game.look().pitch,
-    )
-    const short = Math.min(1, 170 / (Math.hypot(dx, dy) || 1))
-    const { clientWidth: w, clientHeight: hh } = document.documentElement
-    return [w / 2 + dx * short * (k - 0.5), hh * 0.66 + dy * short * (k - 0.5)]
-  }
+  const to = game.scene().views[move.view]?.look ?? game.look()
+  const [from, end] = stage.swipePath(
+    turnBy(game.look().yaw, to.yaw),
+    to.pitch - game.look().pitch,
+  )
+  return (k) => [
+    from[0] + (end[0] - from[0]) * k,
+    from[1] + (end[1] - from[1]) * k,
+  ]
 }
 
 /**
@@ -63,10 +61,17 @@ export const Guide = ({ game, first }: { game: TurnGame; first: boolean }) => {
         return
       }
       start = performance.now()
+      let round = -1
+      let way: ReturnType<typeof wayOf> = null
       const draw = wrap(() => {
-        const way = wayOf(game)
+        const time = (performance.now() - start) / 1900
+        // The scene may have turned since the last round.
+        if (Math.floor(time) !== round) {
+          round = Math.floor(time)
+          way = wayOf(game)
+        }
         if (!way) return
-        const t = ((performance.now() - start) / 1900) % 1
+        const t = time % 1
         const press = Math.min(1, t * 5) * Math.min(1, (1 - t) * 5)
         const k = Math.min(1, Math.max(0, (t - 0.2) / 0.55))
         const [x, y] = way(k * k * (3 - 2 * k))
@@ -83,38 +88,5 @@ export const Guide = ({ game, first }: { game: TurnGame; first: boolean }) => {
       show.unsubscribe()
     }
   }
-  return (
-    <div
-      ref={run}
-      aria-hidden="true"
-      css={`
-        position: absolute;
-        left: 0;
-        top: 0;
-        opacity: 0;
-        pointer-events: none;
-        transform-origin: 0 0;
-        filter: drop-shadow(0 4px 8px rgba(40, 20, 70, 0.45));
-        &::before {
-          content: '';
-          position: absolute;
-          left: -24px;
-          top: -24px;
-          width: 48px;
-          height: 48px;
-          border-radius: 50%;
-          background: rgba(255, 246, 216, 0.35);
-          border: 3px solid #fff6d8;
-          box-sizing: border-box;
-        }
-        svg {
-          position: absolute;
-          left: -13px;
-          top: -5px;
-        }
-      `}
-    >
-      <HandIcon />
-    </div>
-  )
+  return <Pointer ref={run} />
 }

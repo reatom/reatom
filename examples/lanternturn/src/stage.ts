@@ -106,7 +106,6 @@ export class TurnStage {
   private readonly raycaster = new THREE.Raycaster()
   /** The camera as it is drawn. It follows the model without a jump. */
   private look: Look = { yaw: 0, pitch: 35 }
-  private glide = false
   private readonly middle = new THREE.Vector3()
   private reach = 5
   private rise = 3
@@ -260,7 +259,6 @@ export class TurnStage {
     this.markerLife = 0
     this.press = null
     this.look = game.seen().look
-    this.glide = false
     this.resize()
     this.update(0)
   }
@@ -330,7 +328,7 @@ export class TurnStage {
   }
 
   resize() {
-    this.press = null
+    this.release()
     this.width = this.canvas.clientWidth || 1
     this.height = this.canvas.clientHeight || 1
     this.renderer.setSize(this.width, this.height, false)
@@ -431,7 +429,7 @@ export class TurnStage {
       }
       this.pullTo(press.pull, x, y, dx, dy)
     } else {
-      this.glide = false
+      game.glide.setFalse()
       const { width } = this
       game.turn((-dx / width) * SWIPE_YAW, (dy / width) * SWIPE_PITCH)
     }
@@ -456,10 +454,32 @@ export class TurnStage {
     if (this.press?.id === event.pointerId) this.release()
   })
 
-  /** The way of a finger that turns the scene by these angles. */
-  swipeTo(yaw: number, pitch: number): [number, number] {
-    const { width } = this
-    return [(-yaw / SWIPE_YAW) * width, (pitch / SWIPE_PITCH) * width]
+  /**
+   * The way of a finger that turns the scene by these angles, or as far as a
+   * thumb can go. It begins where no part is, because there it would pull.
+   */
+  swipePath(yaw: number, pitch: number): [[number, number], [number, number]] {
+    const { width, height } = this
+    let dx = (-yaw / SWIPE_YAW) * width
+    let dy = (pitch / SWIPE_PITCH) * width
+    const short = Math.min(1, (width * 0.6) / (Math.hypot(dx, dy) || 1))
+    dx *= short
+    dy *= short
+    const inside = (v: number, size: number) =>
+      Math.max(size * 0.08, Math.min(size * 0.92, v))
+    let best: [number, number] = [width / 2 - dx / 2, height * 0.72 - dy / 2]
+    search: for (const y of [0.72, 0.8, 0.62, 0.5, 0.35, 0.25]) {
+      for (const x of [0, 0.12, -0.12, 0.2, -0.2]) {
+        const at: [number, number] = [
+          inside(width * (0.5 + x) - dx / 2, width),
+          inside(height * y - dy / 2, height),
+        ]
+        if (this.pick(...at)) continue
+        best = at
+        break search
+      }
+    }
+    return [best, [best[0] + dx, best[1] + dy]]
   }
 
   /** Without a finger a part goes back to its last place. */
@@ -660,14 +680,15 @@ export class TurnStage {
     this.rest = free ? this.rest + dt : 0
     if (free) {
       // Around the building: now everybody sees how far apart it is.
-      if (this.rest === dt) this.glide = true
+      if (this.rest === dt) game.glide.setTrue()
       const go = game.won()
         ? Math.min(1, Math.max(0, this.rest - 1.3) / 2)
         : 0.5
       if (!game.held()) game.drift(dt * 14 * go)
     } else if (!game.held()) game.settle(dt)
-    const { look: wanted, view, close, warmth } = game.seen()
+    const { look: wanted, close, warmth } = game.seen()
     this.follow(wanted, dt)
+    const view = game.view()
     const { look } = this
     this.aim(look)
 
@@ -740,7 +761,7 @@ export class TurnStage {
           piece.live = model.value()
           if (model.shown() !== piece.live) {
             // If this makes a view, the camera has to glide into it.
-            this.glide = true
+            this.game!.glide.setTrue()
             model.shown.set(piece.live)
             this.events.onLand?.()
           }
@@ -773,8 +794,10 @@ export class TurnStage {
   private follow({ yaw, pitch }: Look, dt: number) {
     const turn = turnBy(this.look.yaw, yaw)
     const lift = pitch - this.look.pitch
-    if (Math.hypot(turn, lift) < 0.05) this.glide = false
-    const k = this.glide ? Math.min(1, dt * 11) : 1
+    const { glide } = this.game!
+    // Only now the floors meet on the screen, and the way opens.
+    if (glide() && Math.hypot(turn, lift) < 0.05) glide.setFalse()
+    const k = glide() ? Math.min(1, dt * 11) : 1
     this.look =
       k === 1
         ? { yaw, pitch }

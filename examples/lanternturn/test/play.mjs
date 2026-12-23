@@ -55,13 +55,12 @@ const playLevels = async (list) => {
   const wait = (ms) => page.waitForTimeout(ms)
   const shot = (name) =>
     args.shots && page.screenshot({ path: `${args.shots}/${name}.png` })
-  const swipe = async (dx, dy) => {
-    const x = size.width / 2 - dx / 2
-    const y = size.height * 0.72 - dy / 2
-    const steps = Math.max(8, Math.round(Math.hypot(dx, dy) / 9))
+  const swipe = async ([x, y], [toX, toY]) => {
+    const steps = Math.max(8, Math.round(Math.hypot(toX - x, toY - y) / 9))
     await touch('touchStart', [x, y])
     for (let i = 1; i <= steps; i++) {
-      await touch('touchMove', [x + (dx * i) / steps, y + (dy * i) / steps])
+      const k = i / steps
+      await touch('touchMove', [x + (toX - x) * k, y + (toY - y) * k])
       await wait(16)
     }
     await touch('touchEnd')
@@ -91,14 +90,16 @@ const playLevels = async (list) => {
           const part = stage.handlePath(move.id, move.by)
           // Another building is in front: look from another side first.
           if (stage.pick(...part[0])?.piece.part.id !== move.id) {
-            return { yaw: 50, pitch: 0 }
+            return { yaw: 50, pitch: 0, swipe: stage.swipePath(50, 0) }
           }
           return { part, id: move.id }
         }
         const to = g.scene().views[move.view].look
         const from = g.look()
         const yaw = ((((to.yaw - from.yaw) % 360) + 540) % 360) - 180
-        return { yaw, pitch: to.pitch - from.pitch }
+        const pitch = to.pitch - from.pitch
+        // The same way that the hand shows to the player.
+        return { yaw, pitch, swipe: stage.swipePath(yaw, pitch) }
       })
       if (args.log && Object.keys(state).length) console.log(state)
       if (state.won || state.stuck) break
@@ -131,12 +132,16 @@ const playLevels = async (list) => {
         await shot(`${index + 1}-part-${++part}`)
       } else if (state.yaw !== undefined) {
         gestures++
-        const off = () => (Math.random() - 0.5) * 2 * (+args.miss / Math.SQRT2)
-        const yaw = Math.max(-140, Math.min(140, state.yaw)) + off()
-        await swipe(
-          (-yaw / 190) * size.width,
-          ((state.pitch + off()) / 110) * size.width,
-        )
+        const off = () =>
+          (Math.random() - 0.5) * (+args.miss / 95) * size.width * 0.5
+        const [from, [x, y]] = state.swipe
+        const parts = () =>
+          page.evaluate(() => JSON.stringify(window.lanternturn.game().state()))
+        const before = await parts()
+        await swipe(from, [x + off(), y + off()])
+        if ((await parts()) !== before) {
+          problems.push(`level ${index + 1}: a turn of the scene moved a part`)
+        }
         await wait(500)
         if (
           await page.evaluate(() => window.lanternturn.game().view() !== null)
