@@ -1,11 +1,16 @@
-/** Finds layouts. `node tools/search.ts cup|sun [seconds] [seed]` */
+/** Finds layouts. `node tools/search.ts KIND [seconds] [seed]` */
 import { level, one, row, stone, water } from '../src/levels/build.ts'
 import {
   add,
   angleBetween,
+  approachOf,
   DIRS,
   jointsOf,
   lookOf,
+  place,
+  sameView,
+  see,
+  startOf,
   type Level,
   type Side,
   SIDES,
@@ -99,11 +104,110 @@ const sun = (): Level => {
     ],
   })
 }
+/** Water lifts the leaf under Wink. */
+const stream = (): Level => {
+  const b = over([0, 0, 0], '+x', gapFor('+x'))
+  const pool = add(b, [1, 0, 0])
+  const side = pick(SIDES.filter((s) => s !== '-x'))
+  const up = add(add(pool, DIRS[side]), [0, 2, 0])
+  return level('stream', {
+    start: pool,
+    goal: add(up, DIRS[side]),
+    pot: add(up, DIRS[side], 2),
+    look: { yaw: 0, pitch: 30 },
+    parts: { lily: { kind: 'lily', rise: 2 } },
+    blocks: [
+      one([-1, 0, 0], 'w', { spring: true }),
+      one([0, 0, 0], 'w'),
+      one(b, 'w'),
+      one(pool, 'o'),
+      one(pool, 'p', { part: 'lily' }),
+      row(up, add(up, DIRS[side])),
+      one(add(up, DIRS[side], 2), 'g'),
+    ],
+    ends: [water('a', [0, 0, 0], '+x'), water('b', b, '-x')],
+  })
+}
+/** A stem and a joint in one stream. With `lift`, the bamboo comes first. */
+const pipe = (lift: boolean): Level => {
+  const part = lift ? { part: 'bamboo' } : {}
+  const n1 = over([0, 0, 0], '+x', gapFor('+x'))
+  const n2 = add(n1, [1, 0, 0])
+  const o2 = pick(['+x', '+z', '-z'] as const)
+  const n3 = o2 === '+x' ? n2 : add(n2, DIRS[o2])
+  const b1 = over(n3, o2, gapFor(o2))
+  const pool = add(b1, DIRS[o2])
+  const [s1, s2, o3] = [pick(SIDES), pick(SIDES), pick(SIDES)]
+  const stand = pick([
+    [0, 0, 1],
+    [0, 0, -1],
+  ] as Vec[])
+  const begin = pick([add(stand, [-1, 0, 0]), add(stand, [0, 0, stand[2]])])
+  const f = add(pool, DIRS[s1])
+  const up = add(add(pool, DIRS[s2]), [0, 2, 0])
+  const low = (at: Vec) => (lift ? add(at, [0, -2, 0]) : at)
+  const mid = [...new Map([n1, n2, n3].map((a) => [a.join(), a])).values()]
+  return level(lift ? 'bloom' : 'pipe', {
+    start: begin,
+    goal: add(up, DIRS[s2]),
+    pot: add(up, DIRS[s2], 2),
+    look: { yaw: 0, pitch: 30 },
+    parts: {
+      lily: { kind: 'lily', rise: 2 },
+      ...(lift && { bamboo: { kind: 'lift', pace: 2, max: 1 } as const }),
+    },
+    blocks: [
+      one([-1, 0, 0], 'w', { spring: true }),
+      one([0, 0, 0], 'w'),
+      one(stand),
+      one(begin),
+      ...mid.map((a) => one(low(a), 'w', part)),
+      one(b1, 'w'),
+      one(pool, 'o'),
+      one(pool, 'p', { part: 'lily' }),
+      one(f),
+      row(up, add(up, DIRS[s2])),
+      one(add(up, DIRS[s2], 2), 'g'),
+    ],
+    ends: [
+      water('bud', [0, 0, 0], '+x', { bud: true, stand }),
+      water('b', low(n1), '-x', part),
+      water('c', low(n3), o2, part),
+      water('d', b1, back(o2)),
+      stone('e', pick([stand, begin]), o3),
+      stone('f', f, back(o3)),
+    ],
+  })
+}
+/** The worst floor on the way into the views of the solution, from 0 to 1. */
+const approach = (l: Level, r: ReturnType<typeof solve>) => {
+  let worst = 1
+  for (const move of r.moves!) {
+    if (move.kind !== 'turn') continue
+    for (const s of r.states) {
+      const v = views(l, s).find((v) => sameView(v.direction, move.to))
+      if (!v) continue
+      const { boxes, ends } = place(l, see(l, s, null))
+      for (const j of v.joints)
+        worst = Math.min(worst, ...approachOf(boxes, ends, j))
+      break
+    }
+  }
+  return worst
+}
+const kinds: Record<string, () => Level> = {
+  cup,
+  sun,
+  stream,
+  pipe: () => pipe(false),
+  bloom: () => pipe(true),
+}
+const turnsOf: Record<string, number> = { stream: 1, pipe: 3, bloom: 3 }
 const found: { score: number; text: string }[] = []
 let tried = 0
 for (const end = Date.now() + +seconds * 1000; Date.now() < end; tried++) {
-  const l = kind === 'sun' ? sun() : cup()
-  const cells = l.blocks.map((b) => b.at)
+  const l = kinds[kind]()
+  const cells = l.blocks.filter((b) => b.part !== 'lily').map((b) => b.at)
   if (new Set(cells.map(String)).size < cells.length) continue
   // One free cell above every floor.
   const under = (a: Vec, b: Vec) =>
@@ -112,7 +216,21 @@ for (const end = Date.now() + +seconds * 1000; Date.now() < end; tried++) {
   const r = solve(l)
   if (!r.moves || r.stuck.length) continue
   const turns = r.moves.filter((m) => m.kind === 'turn')
-  if (turns.length !== 2 || angleBetween(turns[0].to, turns[1].to) < 50)
+  if (turns.length !== (turnsOf[kind] ?? 2)) continue
+  if (turns.some((t, i) => i && angleBetween(t.to, turns[i - 1].to) < 50))
+    continue
+  const seen = approach(l, r)
+  if (seen < 0.5) continue
+  // Every idea of the garden must be necessary.
+  const need = ['turn', ...(l.ends.some((e) => e.bud) ? ['pour'] : [])]
+  if (need.some((k) => solve(l, undefined, (m) => m.kind === k).moves)) continue
+  if (kind === 'bloom' && solve(l, undefined, (m) => m.kind === 'part').moves)
+    continue
+  if (
+    l.parts.lily &&
+    kind !== 'stream' &&
+    solve(l, startOf(l), (_, s) => l.blocks[s.at].part === 'lily').moves
+  )
     continue
   const clear = r.states.every(
     (s) =>
@@ -142,8 +260,8 @@ for (const end = Date.now() + +seconds * 1000; Date.now() < end; tried++) {
     Math.min(...cells.map((c) => c[i])) +
     1
   found.push({
-    score: Math.hypot(wide(0), wide(2)) + wide(1) * 0.7,
-    text: `${wide(0)}x${wide(1)}x${wide(2)} ${turns
+    score: -seen * 6 + Math.hypot(wide(0), wide(2)) + wide(1) * 0.7,
+    text: `seen ${seen.toFixed(2)} ${wide(0)}x${wide(1)}x${wide(2)} ${turns
       .map((t) => {
         const k = lookOf(t.to)
         return `${Math.round(k.yaw)}/${Math.round(k.pitch)}`

@@ -4,15 +4,19 @@ import { test } from 'node:test'
 import { levels } from '../src/levels/index.ts'
 import {
   angleBetween,
+  approachOf,
   directionOf,
   jointsOf,
   lookOf,
   type Move,
   PITCH,
   place,
+  sameView,
+  see,
   shown,
   solve,
   startOf,
+  type View,
   views,
 } from '../src/rules.ts'
 
@@ -82,6 +86,21 @@ for (const level of levels) {
           assert.ok(angle > 25, `two views only ${angle} degrees apart`)
         }
       })
+    }
+  })
+
+  test(`${level.id}: both ends stay visible on the way into a view`, () => {
+    for (const move of moves ?? []) {
+      if (move.kind !== 'turn') continue
+      const isIt = (v: View) => sameView(v.direction, move.to)
+      const state = states.find((s) => views(level, s).some(isIt))!
+      const { joints } = views(level, state).find(isIt)!
+      const { boxes, ends } = place(level, see(level, state, null))
+      for (const joint of joints) {
+        if (joint.kind === 'wings') continue
+        const worst = Math.min(...approachOf(boxes, ends, joint))
+        assert.ok(worst > 0.5, `${joint.a}-${joint.b}: ${worst}`)
+      }
     }
   })
 

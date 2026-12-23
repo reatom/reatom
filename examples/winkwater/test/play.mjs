@@ -69,7 +69,10 @@ const play = async (index) => {
       const move = g.hint()
       if (!move) return g.won() ? { won: true } : { stuck: true }
       const way = stage.pathOf(move)
-      return { kind: move.kind, path: Array.from({ length: 21 }, (_, i) => way(i / 20)) }
+      return {
+        kind: move.kind,
+        path: Array.from({ length: 21 }, (_, i) => way(i / 20)),
+      }
     })
     if (args.log) console.log(index + 1, state.kind ?? state)
     if (!state.kind) break

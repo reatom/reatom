@@ -815,3 +815,21 @@ export const pull = (raw: Look, list: View[]): Seen => {
     warmth,
   }
 }
+
+/** Steps on the way into a view, in degrees to the side. */
+export const APPROACH = [-40, -30, -20, -10, 0, 10, 20, 30, 40] as const
+
+/** How much of both floors a player sees on the way into a view. */
+export const approachOf = (
+  boxes: readonly Box[],
+  ends: readonly PlacedEnd[],
+  { a, b, look }: Joint,
+) =>
+  APPROACH.map((by) => {
+    const d = directionOf({ yaw: look.yaw + by, pitch: look.pitch })
+    return Math.min(
+      ...ends
+        .filter((e) => e.id === a || e.id === b)
+        .map((e) => shown(boxes, e.center, d)),
+    )
+  })

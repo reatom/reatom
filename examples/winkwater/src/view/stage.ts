@@ -12,13 +12,25 @@ import {
   type Look,
   type Move,
   place,
+  isTied,
   same,
   scale,
+  SIDES,
   solve,
   turnBy,
   type Vec,
   waterOf,
 } from '../rules.ts'
+import {
+  bamboo,
+  Butterfly,
+  halfBody,
+  lotus,
+  PathFlower,
+  Pond,
+  WaterStem,
+  wing,
+} from './parts.ts'
 import { aim, mix, Pen, v3 } from './shapes.ts'
 import { Wink } from './wink.ts'
 
@@ -34,6 +46,13 @@ interface Piece {
   /** Pose on the screen. It runs after the rules. */
   live: number
 }
+/** A finger holds a part. */
+interface Pull {
+  piece: Piece
+  from: number
+  angle: number
+  high: number
+}
 interface Gate {
   id: string
   way: 'stone' | 'water'
@@ -48,6 +67,7 @@ interface Stem {
   id: string
   object: THREE.Group
   leaves: THREE.Object3D[]
+  pipe?: WaterStem
   grown: number
 }
 interface Wet {
@@ -109,12 +129,20 @@ export class Stage {
     grown: number
   }[] = []
   private rain: THREE.Group[] = []
+  private fountains: { piece: string; object: THREE.Object3D }[] = []
   private petals: { object: THREE.Group; ring: number }[] = []
   private sunHead: THREE.Object3D | null = null
+  private halves: { object: THREE.Object3D; base: number }[] = []
+  private readonly butterfly: Butterfly
+  private pathFlower: PathFlower | null = null
+  /** Seconds since the halves met. */
+  private flight = 0
+  private pond: Pond | null = null
   private bloom = 0
   /** The camera as it is drawn. */
   private look: Look = { yaw: 0, pitch: 35 }
   private readonly middle = new THREE.Vector3()
+  private readonly target = new THREE.Vector3()
   private cells: Vec[] = [[0, 0, 0]]
   private width = 1
   private height = 1
@@ -129,8 +157,15 @@ export class Stage {
   private missTime = Infinity
   private time = 0
   private wonTime = 0
-  private press: { id: number; x: number; y: number; far: boolean } | null =
-    null
+  private press: {
+    id: number
+    x: number
+    y: number
+    far: boolean
+    grab: { piece: Piece; point: THREE.Vector3 } | null
+    pull: Pull | null
+  } | null = null
+  private readonly raycaster = new THREE.Raycaster()
   private unsubscribe = () => {}
 
   constructor(canvas: HTMLCanvasElement) {
@@ -156,6 +191,7 @@ export class Stage {
     }
     this.scene.background = skyTexture(COLORS.sky)
     this.wink = new Wink(this.materials)
+    this.butterfly = new Butterfly(this.materials)
     this.sun.castShadow = true
     this.sun.shadow.mapSize.set(1024, 1024)
     this.sun.shadow.normalBias = 0.04
@@ -167,6 +203,7 @@ export class Stage {
     this.marker.renderOrder = 4
     this.scene.add(
       this.world,
+      this.butterfly.root,
       this.wink.root,
       this.marker,
       this.sun,
@@ -208,7 +245,18 @@ export class Stage {
       const top = add(b.at, [0, 0.5, 0])
       const sides = open.get(i) ?? new Set<string>()
       const kind = part?.kind
-      if (kind === 'fern') return
+      if (kind === 'fern' || kind === 'petal') return
+      if (part?.kind === 'boat') {
+        lotus(pen, b.at)
+        return
+      }
+      if (part?.kind === 'lift') {
+        // Under a gutter one bundle is enough.
+        const first = level.blocks.findIndex((x) => x.part === b.part) === i
+        if (b.type !== 'w' || first)
+          bamboo(pen, b.at, part.max * part.pace + 1.8, SIDES)
+        if (b.type === 'l') return
+      }
       if (kind === 'sun') {
         pen.box([0.96, 0.12, 0.99], COLORS.green, {
           p: add(top, [0, -0.06, 0]),
@@ -216,6 +264,24 @@ export class Stage {
         return
       }
       if (kind === 'lily') {
+        const jet = new Pen()
+        jet.rod(0.3, 0.2, 1, '#5cc4ee', { p: [0, 0.5, 0] }, 'glow', 18)
+        for (let k = 0; k < 6; k++)
+          jet.rod(
+            0.03,
+            0.02,
+            1,
+            '#d8f4ff',
+            {
+              p: [Math.sin(k * 1.05) * 0.25, 0.5, Math.cos(k * 1.05) * 0.25],
+            },
+            'glow',
+            5,
+          )
+        const object = jet.build(this.materials)
+        object.position.set(...top)
+        this.world.add(object)
+        this.fountains.push({ piece: b.part!, object })
         pen.rod(
           0.42,
           0.48,
@@ -281,6 +347,7 @@ export class Stage {
     this.buildSunflower(pieceOf)
     this.buildFerns(pieceOf)
     this.buildGoal()
+    this.buildButterfly(pieceOf)
 
     this.frame(states)
     this.look = level.look
@@ -409,7 +476,7 @@ export class Stage {
     pen.rod(0.09, 0.09, 0.3, '#5fae4c', { p: add(top, [0, 0.05, 0]) })
     const petals = Array.from({ length: 7 }, (_, i) => {
       const petal = new Pen()
-      petal.petal(0.72, 0.3, -0.5, (k) => mix('#a56bd6', '#e9c9ff', k), {
+      petal.petal(0.56, 0.26, -0.5, (k) => mix('#a56bd6', '#e9c9ff', k), {
         p: [0, 0, 0.12],
         r: [0.5, 0, 0],
       })
@@ -613,8 +680,8 @@ export class Stage {
       roll.tube(
         Array.from({ length: 22 }, (_, i) => {
           const a = i * 0.42
-          const r = 0.42 - i * 0.017
-          return [0, 0.48 - Math.cos(a) * r, 0.02 + Math.sin(a) * r]
+          const r = 0.3 - i * 0.0118
+          return [0, 0.36 - Math.cos(a) * r, 0.2 + Math.sin(a) * r]
         }),
         0.085,
         (k) => mix('#3f8f48', '#a5e060', k),
@@ -628,6 +695,54 @@ export class Stage {
       home.add(object, curl)
       return { id, object, curl, grown: 0 }
     })
+  }
+
+  private buildButterfly(pieceOf: (id?: string) => THREE.Group) {
+    const { level } = this.game!
+    this.flight = 0
+    this.butterfly.root.visible = false
+    const [petal] = level.blocks.filter(
+      (b) => b.part && level.parts[b.part].kind === 'petal',
+    )
+    if (petal) {
+      this.pathFlower = new PathFlower(petal.at, this.materials)
+      this.world.add(this.pathFlower.root)
+    }
+    if (level.pond) {
+      this.pond = new Pond(level.pond, this.materials)
+      this.world.add(this.pond.root)
+    }
+    for (const h of level.halves ?? []) {
+      const pen = new Pen()
+      wing(pen)
+      halfBody(pen)
+      const object = pen.build(this.materials)
+      object.position.set(...h.at)
+      const n = DIRS[h.face]
+      object.rotation.y = Math.atan2(n[0], n[2])
+      // A mirrored half hangs upside down, so its image stands.
+      object.scale.set(h.side, h.mirror ? -1 : 1, 1)
+      const home = pieceOf(h.part)
+      home.add(object)
+      this.halves.push({ object, base: object.rotation.y })
+      const stalk = new Pen()
+      const foot = level.blocks.filter(
+        (b) =>
+          b.part === h.part &&
+          Math.hypot(b.at[0] - h.at[0], b.at[2] - h.at[2]) < 1,
+      )
+      const low = foot.length ? foot[0].at[1] + 0.45 : h.at[1] - 1.5
+      stalk.tube(
+        [
+          [h.at[0], low, h.at[2] - 0.06],
+          [h.at[0] - 0.1 * h.side, (low + h.at[1]) / 2, h.at[2] - 0.08],
+          [h.at[0], h.at[1] + (h.mirror ? 0.4 : -0.4), h.at[2] - 0.06],
+        ],
+        0.045,
+        '#5fae4c',
+      )
+      home.add(stalk.build(this.materials))
+    }
   }
 
   private buildGoal() {
@@ -686,6 +801,11 @@ export class Stage {
     const [a, b] = [id, state().stems[id]].map((e) =>
       ends.find((x) => x.id === e)!,
     )
+    if (a.way === 'water') {
+      const pipe = new WaterStem(a.edge, b.edge, this.materials)
+      this.world.add(pipe.root)
+      return { id, object: pipe.root, leaves: [], pipe, grown: 0 }
+    }
     const gap = add(b.edge, a.edge, -1)
     const long = Math.hypot(...gap)
     const count = Math.max(2, Math.round(long / 0.4))
@@ -782,6 +902,11 @@ export class Stage {
     this.cups = []
     this.ferns = []
     this.rain = []
+    this.fountains = []
+    this.halves = []
+    this.pathFlower = null
+    this.pond?.dispose()
+    this.pond = null
     this.press = null
   }
 
@@ -796,7 +921,7 @@ export class Stage {
     const { zoom, shift } = this.fit(look)
     this.zoom = zoom
     const { camera, sun } = this
-    const middle = this.middle.clone().add(v3(shift))
+    const middle = this.target.copy(this.middle).add(v3(shift))
     camera.left = -this.width / 2 / zoom
     camera.right = this.width / 2 / zoom
     camera.top = this.height / 2 / zoom
@@ -822,9 +947,12 @@ export class Stage {
   private readonly down = wrap((event: PointerEvent) => {
     if (!this.game || this.press) return
     this.canvas.setPointerCapture?.(event.pointerId)
-    this.press = { id: event.pointerId, ...this.local(event), far: false }
+    const at = this.local(event)
+    const grab = this.pick(at.x, at.y)
+    this.press = { id: event.pointerId, ...at, far: false, grab, pull: null }
     this.game.held.setTrue()
   })
+  /** The finger on a handle moves the part. Everywhere else it turns the garden. */
   private readonly move = wrap((event: PointerEvent) => {
     const { press, game } = this
     if (!game || press?.id !== event.pointerId) return
@@ -832,8 +960,30 @@ export class Stage {
     const [dx, dy] = [x - press.x, y - press.y]
     // A small slide is still a tap.
     if (!press.far && Math.hypot(dx, dy) < 9) return
+    if (!press.far && press.grab) {
+      const { piece } = press.grab
+      const isLift = game.level.parts[piece.id!].kind === 'lift'
+      // A bamboo goes up and down. A swipe to the side means the garden.
+      if (isLift && Math.abs(dx) > Math.abs(dy)) press.grab = null
+      else if (game.won() || game.step() || game.busy()) press.grab = null
+      else if (isTied(game.level, game.state(), piece.id!)) {
+        game.miss()
+        press.grab = null
+      }
+    }
     press.far = true
-    game.turn((-dx / this.width) * SWIPE_YAW, (dy / this.width) * SWIPE_PITCH)
+    if (press.grab) {
+      const { piece, point } = press.grab
+      if (!press.pull) {
+        game.loose.setTrue()
+        const high = point.y - this.pivotOf(piece).y
+        const angle = this.angleAt(piece, press.x, press.y, high)
+        press.pull = { piece, from: piece.live, high, angle }
+      }
+      this.pullTo(press.pull, x, y, dx, dy)
+    } else {
+      game.turn((-dx / this.width) * SWIPE_YAW, (dy / this.width) * SWIPE_PITCH)
+    }
     press.x = x
     press.y = y
   })
@@ -842,13 +992,110 @@ export class Stage {
     if (!game || press?.id !== event.pointerId) return
     this.press = null
     game.held.setFalse()
-    if (!press.far) this.tap(press.x, press.y)
+    if (press.pull) {
+      const { piece } = press.pull
+      game.movePart(piece.id!, Math.round(piece.live))
+    } else if (!press.far) this.tap(press.x, press.y)
   })
   private readonly cancel = wrap((event: PointerEvent) => {
     if (this.press?.id !== event.pointerId) return
     this.press = null
     this.game?.held.setFalse()
   })
+
+  private rayTo(x: number, y: number) {
+    this.raycaster.setFromCamera(
+      new THREE.Vector2((x / this.width) * 2 - 1, 1 - (y / this.height) * 2),
+      this.camera,
+    )
+    return this.raycaster.ray
+  }
+  /** The part under the finger. Small fingers get some room. */
+  private pick(x: number, y: number) {
+    const near = [[0, 0]]
+    for (const far of [9, 18]) {
+      for (let i = 0; i < 8; i++) {
+        const a = (i * Math.PI) / 4
+        near.push([Math.cos(a) * far, Math.sin(a) * far])
+      }
+    }
+    const objects = this.pieces.map((p) => p.object)
+    for (const [i, [dx, dy]] of near.entries()) {
+      this.rayTo(x + dx, y + dy)
+      const [hit] = this.raycaster.intersectObjects(objects, true)
+      if (!hit) continue
+      const piece = this.pieces.find((p) => {
+        for (let o: THREE.Object3D | null = hit.object; o; o = o.parent)
+          if (o === p.object) return true
+        return false
+      })!
+      const kind = piece.id && this.game!.level.parts[piece.id].kind
+      if (kind === 'lift' || kind === 'boat') return { piece, point: hit.point }
+      // Right on something else: this finger does not mean the part.
+      if (i === 0) return null
+    }
+    return null
+  }
+  private pivotOf({ id, live }: Piece) {
+    const { level } = this.game!
+    const part = level.parts[id!]
+    if (part.kind === 'boat') return v3(part.pivot)
+    const [b] = level.blocks.filter((b) => b.part === id)
+    const pace = part.kind === 'lift' ? part.pace : 1
+    return v3(b.at).addScaledVector(Y, live * pace)
+  }
+  /** Angle of the finger around the axis, in the plane that it touched. */
+  private angleAt(piece: Piece, x: number, y: number, high: number) {
+    const pivot = this.pivotOf(piece)
+    const ray = this.rayTo(x, y)
+    const k = (pivot.y + high - ray.origin.y) / ray.direction.y
+    const p = ray.origin.clone().addScaledVector(ray.direction, k).sub(pivot)
+    return Math.atan2(p.x, p.z)
+  }
+  /** Pixels between two states of a bamboo. */
+  private notch(pace: number) {
+    return pace * this.zoom * Math.cos((this.look.pitch * Math.PI) / 180)
+  }
+  private pullTo(pull: Pull, x: number, y: number, dx: number, dy: number) {
+    const { piece, high } = pull
+    const part = this.game!.level.parts[piece.id!]
+    if (part.kind === 'lift') {
+      pull.from -= dy / this.notch(part.pace)
+      // At its ends it gives way only a little.
+      const end = Math.max(0, Math.min(part.max, pull.from))
+      piece.live = end + Math.max(-0.1, Math.min(0.1, pull.from - end)) * 0.4
+      return
+    }
+    const angle = this.angleAt(piece, x, y, high)
+    let by = turnBy((pull.angle * 180) / Math.PI, (angle * 180) / Math.PI) / 90
+    pull.angle = angle
+    // Close to the pivot an angle says nothing. A swipe does.
+    const [px, py] = this.toScreen(this.pivotOf(piece).addScaledVector(Y, high))
+    if (Math.hypot(x - px, y - py) < this.zoom * 0.5)
+      by = (dx / this.zoom) * 0.6
+    pull.from += by
+    piece.live = pull.from
+  }
+  /** The way of a finger that moves a part to a value. */
+  private handlePath(id: string, value: number) {
+    const piece = this.pieces.find((p) => p.id === id)!
+    const part = this.game!.level.parts[id]
+    if (part.kind === 'lift') {
+      const [x, y] = this.toScreen(this.pivotOf(piece).addScaledVector(Y, -1))
+      const way = this.notch(part.pace) * (value - piece.live)
+      return (k: number): [number, number] => [x, y - way * k]
+    }
+    const by = turnBy(piece.live * 90, value * 90)
+    const front = this.look.yaw - by / 2
+    return (k: number) => {
+      const a = ((front + by * k) * Math.PI) / 180
+      return this.toScreen(
+        this.pivotOf(piece).add(
+          new THREE.Vector3(Math.sin(a), 0.42, Math.cos(a)),
+        ),
+      )
+    }
+  }
 
   private toScreen(p: THREE.Vector3): [number, number] {
     const v = p.clone().project(this.camera)
@@ -887,6 +1134,7 @@ export class Stage {
   pathOf(move: Move): (k: number) => [number, number] {
     if (move.kind === 'walk') return () => this.spotOnScreen(move.to)
     if (move.kind === 'pour') return () => this.budOnScreen(move.bud)
+    if (move.kind === 'part') return this.handlePath(move.id, move.value)
     const now = this.game!.look()
     let [yaw, pitch] = [60, 0]
     if (move.kind === 'turn') {
@@ -1030,14 +1278,17 @@ export class Stage {
           ? piece.live + turnBy(piece.live * 90, state.q * 90) / 90
           : part.kind === 'lily'
             ? Number(state.wet) * part.rise
-            : (state.parts[piece.id!] ?? 0)
-      const gap = to - piece.live
+            : part.kind === 'boat'
+              ? piece.live +
+                turnBy(piece.live * 90, state.parts[piece.id!] * 90) / 90
+              : (state.parts[piece.id!] ?? 0)
+      const isHeld = this.press?.pull?.piece === piece
+      const gap = isHeld ? 0 : to - piece.live
       const by = Math.max(Math.abs(gap) * Math.min(1, dt * 12), dt * 0.4)
-      piece.live =
-        Math.abs(gap) < 0.002
-          ? to
-          : piece.live + Math.sign(gap) * Math.min(Math.abs(gap), by)
-      const moving = piece.live !== to
+      if (Math.abs(gap) > 0.002)
+        piece.live += Math.sign(gap) * Math.min(Math.abs(gap), by)
+      else if (!isHeld) piece.live = to
+      const moving = isHeld || piece.live !== to
       if (part.kind === 'lily') busy ||= moving
       else loose ||= moving
       const { object } = piece
@@ -1061,6 +1312,16 @@ export class Stage {
         if (stem.grown > 0.5 && this.lean > LEAN) this.lean = 0
       }
       busy ||= stem.grown < 1 || this.lean < LEAN
+      if (stem.pipe) {
+        const k = stem.grown * (2 - stem.grown)
+        stem.object.scale.set(
+          Math.min(1, k * 2),
+          Math.max(0.001, k),
+          Math.min(1, k * 2),
+        )
+        // The water follows the tip.
+        stem.pipe.water.visible = stem.grown === 1
+      }
       stem.leaves.forEach((leaf, i) => {
         const k = Math.min(
           1,
@@ -1083,6 +1344,7 @@ export class Stage {
       fern.curl.scale.setScalar(Math.max(0.01, 1 - k))
       fern.curl.rotation.x = Math.sin(this.time * 2) * 0.04
     }
+    busy = this.placeButterfly(dt) || busy
     if (game.loose() !== loose) game.loose.set(loose)
     if (game.busy() !== busy) game.busy.set(busy)
     if (this.sunHead) {
@@ -1103,6 +1365,47 @@ export class Stage {
       this.sunHead.scale.y +=
         ((rides ? 0.86 : 1) - this.sunHead.scale.y) * Math.min(1, dt * 9)
     }
+  }
+
+  /** The halves meet, the animal wakes up and opens the flower in the path. */
+  private placeButterfly(dt: number) {
+    const game = this.game!
+    const { level } = game
+    const { root } = this.butterfly
+    if (!level.halves || !this.pathFlower) return false
+    const { fly } = game.state()
+    const { close, warmth } = game.seen()
+    const near =
+      close !== null && game.views()[close]?.joints[0].kind === 'wings'
+    this.halves.forEach(({ object, base }, i) => {
+      object.visible = !fly
+      // A half trembles when the look comes near.
+      const k = near ? warmth ** 3 : 0
+      object.rotation.y = base + Math.sin(this.time * 24 + i) * 0.07 * k
+    })
+    if (!fly) {
+      this.pathFlower.pose(0, this.time)
+      return false
+    }
+    this.flight += dt
+    const t = this.flight
+    root.visible = true
+    const real =
+      level.halves.find((h) => !h.mirror && h.part) ?? level.halves[0]
+    const from = v3(real.at)
+    const home = this.pieces.find((p) => p.id === real.part)
+    if (home) from.applyMatrix4(home.object.matrixWorld)
+    const to = this.pathFlower.root.position.clone().addScaledVector(Y, 1.7)
+    const k = Math.min(1, Math.max(0, (t - 0.9) / 1.7))
+    const ease = k * k * (3 - 2 * k)
+    root.position.lerpVectors(from, to, ease)
+    root.position.y += Math.sin(ease * Math.PI) * 1.4 + Math.sin(t * 3) * 0.06
+    root.scale.setScalar(1 - 0.5 * ease)
+    root.rotation.set(-0.5 * ease, ((this.look.yaw * Math.PI) / 180) * ease, 0)
+    this.butterfly.pose(t < 0.5 ? 0 : 0.55 + Math.sin(t * 15) * 0.6)
+    const open = Math.min(1, Math.max(0, (t - 2.4) / 0.8))
+    this.pathFlower.pose(open * open * (3 - 2 * open), t)
+    return open < 1
   }
 
   private placeGates(dt: number, close: number | null, warmth: number) {
@@ -1184,6 +1487,12 @@ export class Stage {
         (p) => (p.rotation.x = 0.28 * cup.full - 0.22 * (1 - cup.full)),
       )
     }
+    for (const { piece, object } of this.fountains) {
+      const high = this.pieces.find((p) => p.id === piece)!.live
+      object.visible = high > 0.02
+      object.scale.set(1, high + 0.03, 1)
+      object.rotation.y = this.time * 3
+    }
     for (const rain of this.rain) {
       rain.children.forEach((drop, i) => {
         const t = (this.time * 1.5 + i * 0.37) % 1
@@ -1261,6 +1570,13 @@ export class Stage {
   }
 
   render() {
+    this.pond?.reflect(
+      this.renderer,
+      this.scene,
+      this.camera,
+      this.target,
+      this.time,
+    )
     this.renderer.render(this.scene, this.camera)
   }
 
