@@ -36,3 +36,6 @@ iframe { display: block; width: 100%; height: 6rem; border: 0; }
 #root input { font: inherit; margin-right: 0.4rem; }
 #root fieldset { border: 1px solid var(--line); border-radius: 6px; min-width: 12rem; }
 .card { padding: 0.8rem; margin-bottom: 0.6rem; border: 1px solid var(--line); border-radius: 6px; font-size: 1rem; }
+.banner { padding: 0.4rem 0.8rem; margin-bottom: 0.6rem; border-radius: 6px; font-size: 1rem; background: light-dark(#dff3e4, #17351f); }
+.banner.busy { background: light-dark(#fff0c9, #453714); }
+.banner.failed { background: light-dark(#fbdcdc, #4a1f1f); }
