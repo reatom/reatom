@@ -490,6 +490,7 @@ let walkLinkedList = (
     for (const node of nodes) {
       throwNativeFragment(node)
       let current: Node | null = first(node)
+      if (isLiveFragment(node)) fragmentRows.set(current, node)
       const end = last(node)
       while (current) {
         const next: Node | null = current.nextSibling
@@ -594,6 +595,9 @@ interface LiveDocumentFragment extends DocumentFragment {
   }
 }
 
+/** The fragment rows of lists, by their start marker. */
+let fragmentRows = new WeakMap<Node, LiveDocumentFragment>()
+
 /** Moves the nodes of a live fragment back into it, so it can be shown again. */
 let takeBack = (dom: DomApis, fragment: LiveDocumentFragment) => {
   let { start, end } = fragment.__reatomFragment
@@ -675,7 +679,23 @@ let createLiveFragment = (dom: DomApis, name: string): LiveDocumentFragment => {
       let staleRange = dom.document.createRange()
       staleRange.setStartAfter(start)
       staleRange.setEndBefore(end)
-      staleRange.deleteContents()
+      // One operation on the page, the rest is outside of it.
+      let stale = staleRange.extractContents()
+      // A row can be shown again, so its nodes must stay together.
+      let node = stale.firstChild
+      while (node) {
+        let row = fragmentRows.get(node)
+        let next: Node | null = (row?.__reatomFragment.end ?? node).nextSibling
+        if (row)
+          for (let current: Node | null = node; current !== next;) {
+            let after: Node | null = current!.nextSibling
+            row.appendChild(current!)
+            current = after
+          }
+        node = next as ChildNode | null
+      }
+      // Without a parent, the markers tell their lists to stop.
+      stale.replaceChildren()
     }
 
     try {
