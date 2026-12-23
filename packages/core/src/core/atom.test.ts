@@ -1,6 +1,7 @@
 import { catalog, expect, subscribe, test, vi } from 'test'
 
 import { withComputed } from '../extensions'
+import { reset } from '../methods'
 import { identity } from '../utils'
 import {
   _read,
@@ -87,6 +88,19 @@ test('the last unsubscribe disconnects a dependency that computes', () => {
 
   expect(isConnected(source)).toBe(false)
   expect(isConnected(other)).toBe(false)
+})
+
+test('the last unsubscribe disconnects a dependency after its reset', () => {
+  const source = atom(0, 'source')
+  const query = computed(() => source(), 'query')
+  const view = computed(() => query(), 'view')
+  const off = view.subscribe()
+
+  reset(query)
+  off()
+  notify()
+
+  expect(isConnected(source)).toBe(false)
 })
 
 test('reading', () => {
