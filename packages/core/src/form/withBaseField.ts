@@ -791,12 +791,11 @@ export const withBaseField =
       }),
     )
 
-    // The last check, its value, and which of its dependencies `validate` has read.
-    const lastCheck = atom<null | {
-      check: AtomLike
-      from: number
-      state: unknown
-    }>(null, `${name}._lastCheck`)
+    // The last check, and which of its dependencies `validate` has read.
+    const lastCheck = atom<null | { check: AtomLike; from: number }>(
+      null,
+      `${name}._lastCheck`,
+    )
 
     const validation = reatomRecord(
       fieldInitValidationLess,
@@ -835,10 +834,9 @@ export const withBaseField =
           const last = peek(lastCheck)
           return (
             !!last &&
-            (!Object.is(last.state, peek(target)) ||
-              _read(last.check)!
-                .pubs.slice(last.from)
-                .some((pub) => isFrameOutdated(pub!)))
+            _read(last.check)!
+              .pubs.slice(last.from)
+              .some((pub) => isFrameOutdated(pub!))
           )
         },
         trigger: action(() => {
@@ -889,7 +887,7 @@ export const withBaseField =
               })
 
               const { atom: check, pubs } = top()
-              lastCheck.set({ check, from: pubs.length, state: peek(target) })
+              lastCheck.set({ check, from: pubs.length })
               const result = runValidation({
                 validateFn,
                 caller,
