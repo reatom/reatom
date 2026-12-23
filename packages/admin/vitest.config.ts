@@ -12,6 +12,9 @@ const storybookIncludeTags = process.env['STORYBOOK_INCLUDE_TAGS']
   .map((tag) => tag.trim())
   .filter(Boolean)
 
+// Most screenshot references exist only for macOS.
+const platformTags = process.env['CI'] ? ['@visual'] : []
+
 function openRouterKeyFrom(path: string): string {
   if (!existsSync(path)) return ''
   const line = readFileSync(path, 'utf8')
@@ -110,10 +113,8 @@ export default defineConfig({
             configDir: resolve(dir, '.storybook'),
             storybookScript: 'pnpm storybook --no-open',
             tags: storybookIncludeTags?.length
-              ? { include: storybookIncludeTags }
-              : {
-                  exclude: process.env['CI'] ? ['@live', '@visual'] : ['@live'],
-                },
+              ? { include: storybookIncludeTags, exclude: platformTags }
+              : { exclude: ['@live', ...platformTags] },
           }),
           {
             name: 'reatom-openrouter-key-command',
