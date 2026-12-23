@@ -196,9 +196,9 @@ export default {
     {
       label: 'This PR',
       branch: 'fix/form-submit-aborted-validation',
-      commit: '940aa0bd89d55d92d1ce06f081e16b073b7a7582',
+      commit: 'e2befc0a5ee0276a0919c57d593d26395aa5c255',
       packages: {
-        '@reatom/core': '7f92497e689e2c5d7a43e5bd40f4d5b34f42da969d2403a86f6a39ee162b77ce',
+        '@reatom/core': '69ee8883fe986fd52fee77909570520a969058db0f6f4b51f5418f2419819208',
       },
     },
   ],
