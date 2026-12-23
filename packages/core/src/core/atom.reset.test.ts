@@ -8,6 +8,7 @@ import { wrap } from '../methods'
 import { type AbortError, isAbort, sleep } from '../utils'
 import { action } from './action'
 import { atom, clearStack, computed, context } from './atom'
+import { notify } from './queues'
 
 clearStack()
 
@@ -131,5 +132,27 @@ describe('unsubscribe after context.reset', () => {
       staleUnsubscribe()
       await wrap(sleep())
       expect(disconnect).not.toBeCalledWith(2)
+    }))
+
+  test('an old action cannot disconnect a fresh connection after reset', () =>
+    root.run(() => {
+      let disconnected = 0
+      const count = atom(0, 'count').extend(
+        withConnectHook(() => () => {
+          disconnected++
+        }),
+      )
+      const start = action(() => count.subscribe(), 'start')
+      const stale = start()
+      notify()
+      context.reset()
+      const fresh = count.subscribe()
+      notify()
+      stale()
+      notify()
+      expect(disconnected).toBe(0)
+      fresh()
+      notify()
+      expect(disconnected).toBe(1)
     }))
 })
