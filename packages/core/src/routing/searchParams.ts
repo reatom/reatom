@@ -1,7 +1,6 @@
-import type { Action, Atom, AtomState, Computed } from '../core'
+import type { Action, Atom, AtomState, Computed, Frame } from '../core'
 import {
   _enqueue,
-  _read,
   action,
   atom,
   computed,
@@ -178,6 +177,8 @@ export function withSearchParams<T = string>(
 
   return <Target extends Atom<T>>(target: Target): Target => {
     let initKey = {}
+    // The states that came from the URL, each other new state is a write.
+    let fromUrl = new WeakMap<Frame, unknown>()
 
     return target.extend(
       withInit((state) => {
@@ -186,15 +187,18 @@ export function withSearchParams<T = string>(
 
         top().root.inits.set(initKey, state)
 
-        return key in sp && isSubpath(currentPath, path)
-          ? (parse(sp[key]) as AtomState<Target>)
-          : state
+        if (key in sp && isSubpath(currentPath, path)) {
+          state = parse(sp[key]) as AtomState<Target>
+          fromUrl.set(top(), state)
+        }
+        return state
       }),
       withComputed(
         (state) => {
           let frame = top()
           let currentPath = peek(urlAtom).pathname
           let pubs = _getPrevFrame(frame)?.pubs
+          let before = state
 
           ifChanged(searchParamsAtom, (next, prev) => {
             if (!prev) return
@@ -233,19 +237,27 @@ export function withSearchParams<T = string>(
             }
           })
 
+          if (!Object.is(state, before)) fromUrl.set(frame, state)
           return state
         },
         { tail: false },
       ),
       withChangeHook((state) => {
         let frame = top()
-        let prevFrame = _getPrevFrame(frame)
+        let isWrite =
+          !fromUrl.has(frame) || !Object.is(fromUrl.get(frame), state)
+        // The URL that was known at the time of the write.
+        let known = frame.pubs[1]
+        let knownUrl = known?.pubs[1]?.state as undefined | URL
         if (
-          frame === _read(target) &&
-          frame.pubs[1]?.state === prevFrame?.pubs[1]?.state &&
+          isWrite &&
+          // A later navigation in the same tick wins, a write of another param does not.
+          known?.state[key] === searchParamsAtom()[key] &&
+          knownUrl?.pathname === urlAtom().pathname &&
           isSubpath(urlAtom().pathname, path)
         ) {
-          const value = serialize(state)
+          // Not `state`: only the last of several writes gets to the URL.
+          const value = serialize(target() as T)
           _enqueue(() => {
             const sp = searchParamsAtom()
             if (value === undefined) {
@@ -253,6 +265,8 @@ export function withSearchParams<T = string>(
             } else if (sp[key] !== value) {
               searchParamsAtom.set(key, value, replace)
             }
+            // See the new URL now, nobody else may read this atom before the next one.
+            target()
           }, 'hook')
         }
         target()
