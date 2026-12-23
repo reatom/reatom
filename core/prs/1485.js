@@ -56,6 +56,46 @@ const both = (name, act) => [
   { name: `${name}, then the user corrects the password`, check: check(act, 'lemon', 'apple') },
 ]
 
+/**
+ * A booking: the end must not be before the start, and a server checks the number of guests.
+ * While the submit waits for the server, the user moves the start to a day after the end.
+ */
+const checkBooking = (isRepeated) => async ({ reatomField, reatomForm, sleep, wrap }) => {
+  const sent = []
+  const start = reatomField(10, 'start')
+  const end = reatomField(12, {
+    name: 'end',
+    validate: ({ state }) => (state < start() ? 'the end is before the start' : undefined),
+  })
+  const guests = reatomField(1, {
+    name: 'guests',
+    validate: async () => {
+      await wrap(sleep(20))
+    },
+  })
+  const form = reatomForm(
+    { start, end, guests },
+    { name: 'booking', onSubmit: (state) => void sent.push(`day ${state.start} to ${state.end}`) },
+  )
+  const submit = () => form.submit().catch(() => {})
+  if (isRepeated) {
+    await submit()
+    sent.length = 0
+    guests.change(2)
+    await pause(5)
+  }
+  const submitted = submit()
+  await pause(5)
+  start.change(15)
+  await submitted
+  const ok = sent.length === 0
+  return {
+    value: ok ? `blocked: ${form.submit.error()?.message}` : `sent ${sent[0]}`,
+    ok,
+    text: ok ? 'right' : 'the end is before the start, and it is sent',
+  }
+}
+
 /** Draws one form with real fields. The line above it tells about the last submit. */
 function draw(core, root, title, start) {
   const frame = core.context.start()
@@ -119,9 +159,9 @@ export default {
     {
       label: 'This PR',
       branch: 'fix/form-validation-after-resubmit',
-      commit: 'aa64e6b01862127a37afc3ff665166535ad3e4b0',
+      commit: '6744a38ea4531655553f908e769178aa77b2f392',
       packages: {
-        '@reatom/core': '14d73ac12a311ee1de1931e9a8cdcf80ed47c4df5c24765d2a640cef73967533',
+        '@reatom/core': 'af00b503c2af4086ff5486168b6b9163399720a91546c4650733b753b3e15082',
       },
     },
   ],
@@ -144,9 +184,11 @@ export default {
     ...both('The field is left twice, with “validateOnBlur”', actions.leaveTwice),
     ...both('One submit and submit.abort()', actions.abort),
     ...both('One submit', actions.submit),
+    { name: 'A booking: the start moves behind the end while the first submit waits for a server', check: checkBooking(false) },
+    { name: 'The same during a second submit', check: checkBooking(true) },
   ],
   notes: [
-    'This PR is stacked on #1442, so “This PR” contains #1494, #1482, #1442 and this one. “Before” is v1001.',
+    'This PR is stacked on #1482, so “This PR” contains #1494, #1482 and this one. “Before” is v1001.',
     'The forms send nothing: the “server” is a list inside of the page. The fields show the text, so do not type a real password.',
   ],
 }

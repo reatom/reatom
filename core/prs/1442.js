@@ -50,6 +50,34 @@ async function checkServerError({ reatomField, reatomFieldArray, reatomForm, sle
   return result(answer, 'The title is taken', 'the error of the server is ignored')
 }
 
+/** The tags have an error of the schema. They are reset, and then the title stops the submit. */
+async function checkOldSchemaError({ reatomField, reatomFieldArray, reatomForm }) {
+  const tags = reatomFieldArray(['bad'], 'tags')
+  const title = reatomField('Release notes', {
+    name: 'title',
+    validate: ({ state }) => (state ? undefined : 'The title is empty'),
+  })
+  const validate = (value) =>
+    value.tags.includes('bad')
+      ? { issues: [{ message: 'A bad tag', path: ['tags'] }] }
+      : { value }
+  const form = reatomForm(
+    { title, tags },
+    { name: 'form', schema: { '~standard': { version: 1, vendor: 'demo', validate } } },
+  )
+  await form.submit().catch(() => {})
+  const first = tags.validation().error
+  tags.reset(['good'])
+  title.change('')
+  await pause(5)
+  await form.submit().catch(() => {})
+  return result(
+    `first: ${first ?? 'no error'}, after the reset: ${tags.validation().error ?? 'no error'}`,
+    'first: A bad tag, after the reset: no error',
+    'the old error comes back',
+  )
+}
+
 /** The check of the tags reads the errors of the whole form. It can repeat without an end. */
 const LIMIT = 50
 async function checkReadsForm({ reatomFieldArray, reatomForm }) {
@@ -102,9 +130,9 @@ export default {
     {
       label: 'This PR',
       branch: 'fix/form-field-array-aggregates',
-      commit: 'fbee68b1283a1d1c0de837fd7d6854a4cea4357b',
+      commit: '1ab8a0958cdfcb89c234ab7da0196fdbcffacfdb',
       packages: {
-        '@reatom/core': '93887e38a8aa595a7b3ea796af32420f455d7ddc349c40313b22050e4a88cd13',
+        '@reatom/core': 'f14603c356b73b38824715c6e8c019c22f57fcbec40f9300aedb41ee98934593',
       },
     },
   ],
@@ -207,10 +235,11 @@ export default {
     },
     { name: 'The server declined the title, and the tags are checked async', check: checkServerError },
     { name: 'The check of the tags reads its form, and there is no tag', check: checkReadsForm },
+    { name: 'The tags are reset after an error of the schema, and then the title stops the submit', check: checkOldSchemaError },
   ],
   notes: [
-    'The page also shows an earlier version of this PR, which was wrong in the last two rows.',
-    'This PR is stacked on #1482, so “This PR” contains #1494, #1482 and this one. “Before” is v1001.',
+    'The page also shows an earlier version of this PR, which was wrong in two rows. The last row was wrong only in another earlier version, fbee68b1.',
+    'This PR is stacked on #1485, so “This PR” contains #1494, #1482, #1485 and this one. “Before” is v1001.',
     'Your tab is safe: this page stops an endless check after 50 times.',
   ],
 }
