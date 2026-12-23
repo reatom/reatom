@@ -11,7 +11,7 @@ import { experimental_reatomWebSocket } from './reatomWebSocket'
 const reconnectDelay = 20
 
 const startServer = async (port = 0) => {
-  const server = new WebSocketServer({ port })
+  const server = new WebSocketServer({ host: '127.0.0.1', port })
   let connections = 0
   server.on('connection', () => connections++)
   const stop = () => {
@@ -147,6 +147,22 @@ test('keeps one connection when a component mounts again', async () => {
   // the second connection is open
   await wrap(model.reconnect())
   await wrap(waitForOneConnection())
+})
+
+test('a cancelled connection is not an unhandled rejection', async () => {
+  const { model } = await wrap(setup())
+  const rejections: unknown[] = []
+  const onRejection = (reason: unknown) => rejections.push(reason)
+  process.on('unhandledRejection', onRejection)
+  onTestFinished(() => void process.off('unhandledRejection', onRejection))
+
+  model.connect()
+  model.disconnect()
+  model.reconnect()
+  model.disconnect()
+  await wrap(sleep(reconnectDelay))
+
+  expect(rejections).toEqual([])
 })
 
 test('disconnect during the handshake is not an error', async () => {

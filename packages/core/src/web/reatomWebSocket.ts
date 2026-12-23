@@ -334,9 +334,9 @@ export const experimental_reatomWebSocket = <T = any>(
     error.set(null)
   }, `${name}.clearError`)
 
-  const reconnectAction = action(async () => {
+  const reconnectAction = action(() => {
     disconnect()
-    await connect()
+    return connect()
   }, `${name}.reconnect`)
 
   // Create the main atom that extends the messages atom
