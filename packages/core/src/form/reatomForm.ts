@@ -636,10 +636,11 @@ export function reatomForm<
     while (status.validating) {
       await wrap(status.validating)
       // An edit, a reset or another submit can abort a check, then it starts again.
-      // `origTriggerValidation` would stop the finished checks of other fields.
-      for (const field of fieldSet.allFieldsList())
+      // A new call of the whole trigger would stop the checks that are finished.
+      for (const field of fieldSet.allFieldsList()) {
         if (!field.disabled() && !field.validation().triggered)
           field.validation.trigger()
+      }
       status = fieldSet.validation()
     }
     // The schema runs again below, its old errors must not stop it.

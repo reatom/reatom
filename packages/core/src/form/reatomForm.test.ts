@@ -803,31 +803,6 @@ describe('fieldArray own state in form aggregates', () => {
     expect(tags.validation.errors()).toMatchObject([{ message: 'bad tag' }])
   })
 
-  test('a check that starts again does not stop the checks of other fields', async () => {
-    const onSubmit = vi.fn()
-    const start = reatomField(1)
-    const end = reatomField(2, {
-      validate: ({ state }) => (state >= start() ? undefined : 'late'),
-    })
-    const other = reatomField('slow', {
-      validate: async ({ state }) => {
-        if (state === 'slow') await wrap(sleep(5))
-      },
-    })
-    const form = reatomForm({ start, end, other }, { onSubmit })
-
-    const validation = wrap(form.validation.trigger())
-    await wrap(sleep())
-    other.change('fast')
-    await wrap(validation)
-    start.change(3)
-    await wrap(sleep())
-    await wrap(form.submit().catch(noop))
-
-    expect(onSubmit).not.toHaveBeenCalled()
-    expect(form.submit.error()?.message).toBe('late')
-  })
-
   for (const keepErrorDuringValidating of [false, true])
     test(`an edit of an array and a submit in the same tick, keepErrorDuringValidating: ${keepErrorDuringValidating}`, async () => {
       const onSubmit = vi.fn()
@@ -2018,4 +1993,29 @@ test('a double click with a validator that reads the form keeps the error', asyn
   expect(onSubmit).not.toHaveBeenCalled()
   expect(form.fields.email.validation().error).toBe('taken')
   expect(checks).toBe(2)
+})
+
+test('a check that starts again keeps the finished checks of other fields', async () => {
+  const start = reatomField(1, 'start')
+  const end = reatomField(2, {
+    name: 'end',
+    validate: ({ state }) => (state >= start() ? undefined : 'late'),
+  })
+  const other = reatomField('a', {
+    name: 'other',
+    validate: ({ state }): any =>
+      state === 'a' ? wrap(sleep(10)).then(() => undefined) : undefined,
+  })
+  const onSubmit = vi.fn(async () => {})
+  const form = reatomForm({ start, end, other }, { name: 'form', onSubmit })
+
+  const validation = form.validation.trigger()
+  await wrap(sleep(3))
+  other.change('b')
+  await wrap(validation)
+  start.change(3)
+  await wrap(sleep(1))
+  expect(end.validation().error).toBe('late')
+  await wrap(expect(form.submit()).rejects.toThrow('late'))
+  expect(onSubmit).toBeCalledTimes(0)
 })
