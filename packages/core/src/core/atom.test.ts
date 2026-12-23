@@ -1,6 +1,10 @@
+import { setFlagsFromString } from 'node:v8'
+import { runInNewContext } from 'node:vm'
+
 import { catalog, expect, subscribe, test, vi } from 'test'
 
 import { withComputed } from '../extensions'
+import { wrap } from '../methods'
 import { identity } from '../utils'
 import {
   _read,
@@ -161,6 +165,105 @@ test('update propagation for atom with listener', () => {
 
   computed(() => catalog.rangeEnd()).subscribe()
   expect(_read(catalog.offset)!.subs.length).toBe(2)
+})
+
+test('unsubscribe cancels a queued update with a live sibling', () => {
+  const count = atom(0, 'count')
+  const removed = subscribe(count)
+  const live = subscribe(count)
+
+  count.set(1)
+  removed.unsubscribe()
+  notify()
+
+  expect(live.mock.calls).toEqual([[0], [1]])
+  expect(removed.mock.calls).toEqual([[0]])
+})
+
+test('unsubscribe during delivery cancels a pending callback', () => {
+  const count = atom(0, 'count')
+  count.subscribe((value) => {
+    if (value === 1) removed.unsubscribe()
+  })
+  const removed = subscribe(count)
+
+  count.set(1)
+  notify()
+  expect(removed.mock.calls).toEqual([[0]])
+})
+
+test('unsubscribe during delivery cancels a pending error callback', () => {
+  const count = atom(0, 'count')
+  const checked = computed(() => {
+    if (count() === 1) throw new Error('fail')
+    return count()
+  }, 'checked')
+  const removedError = vi.fn()
+  let unsubscribe = () => {}
+  const liveError = vi.fn(() => unsubscribe())
+  checked.subscribe(() => {}, liveError)
+  unsubscribe = checked.subscribe(() => {}, removedError)
+
+  count.set(1)
+  notify()
+  expect(liveError).toHaveBeenCalledTimes(1)
+  expect(removedError).not.toHaveBeenCalled()
+})
+
+test('a subscriber added during a computation in another context stays live', () => {
+  const count = atom(0, 'count')
+  let job: undefined | (() => void)
+  const view = computed(() => {
+    job?.()
+    return count()
+  }, 'view')
+  const seen: number[] = []
+  const unsubscribe = view.subscribe()
+  notify()
+  const replaceSubscriber = wrap(() => {
+    job = undefined
+    view.subscribe((value) => seen.push(value))
+    unsubscribe()
+  })
+
+  count.set(1)
+  context.start(() => {
+    job = replaceSubscriber
+    view()
+  })
+  notify()
+  count.set(2)
+  notify()
+  count.set(3)
+  notify()
+
+  expect(seen).toEqual([0, 2, 3])
+})
+
+test('a subscriber does not keep the first state', async () => {
+  setFlagsFromString('--expose-gc')
+  const gc: () => void = runInNewContext('gc')
+  const state = atom<null | object>(null, 'state')
+  const init = () => {
+    const value = {}
+    state.set(value)
+    return new WeakRef(value)
+  }
+
+  const ref = init()
+  const unsubscribe = state.subscribe(() => {})
+  state.set(null)
+  notify()
+
+  for (let i = 0; i < 5; i++) {
+    await new Promise((resolve) => setTimeout(resolve))
+    gc()
+  }
+  const retained = ref.deref()
+
+  // the subscription must be alive during the check
+  unsubscribe()
+  expect(retained).toBe(undefined)
 })
 
 test('conditional deps duplication', () => {
