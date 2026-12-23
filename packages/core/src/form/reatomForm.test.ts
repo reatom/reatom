@@ -755,8 +755,9 @@ describe('fieldArray own state in form aggregates', () => {
 
   test('a fieldset trigger does not cancel the schema run of a submit', async () => {
     const onSubmit = vi.fn()
+    const gate = Promise.withResolvers<void>()
     const validate = vi.fn(async (value: unknown) => {
-      await wrap(sleep(5))
+      await wrap(gate.promise)
       return { value: value as { tags: string[] } }
     })
     const tags = reatomFieldArray(['reatom'])
@@ -771,6 +772,7 @@ describe('fieldArray own state in form aggregates', () => {
     const submit = form.submit()
     await wrap(sleep())
     reatomFieldSet({ tags }).validation.trigger()
+    gate.resolve()
     await wrap(submit)
 
     expect(onSubmit).toHaveBeenCalledTimes(1)
@@ -779,9 +781,10 @@ describe('fieldArray own state in form aggregates', () => {
 
   test('an edit of an array during the schema run of a submit is validated', async () => {
     const onSubmit = vi.fn()
+    const gate = Promise.withResolvers<void>()
     const validate = async (input: unknown) => {
       const value = input as { tags: string[] }
-      await wrap(sleep(5))
+      await wrap(gate.promise)
       return value.tags.includes('bad')
         ? { issues: [{ path: ['tags'], message: 'bad tag' }] }
         : { value }
@@ -800,6 +803,7 @@ describe('fieldArray own state in form aggregates', () => {
     const submit = form.submit().catch(noop)
     await wrap(sleep())
     tags.create('bad')
+    gate.resolve()
     await wrap(submit)
     await wrap(sleep(10))
 
