@@ -246,8 +246,13 @@ export function withSearchParams<T = string>(
         let frame = top()
         let isWrite =
           !fromUrl.has(frame) || !Object.is(fromUrl.get(frame), state)
-        if (isWrite && isSubpath(urlAtom().pathname, path)) {
-          // Not `state`: a later navigation in the same tick wins.
+        if (
+          isWrite &&
+          // A later navigation in the same tick wins.
+          frame.pubs[1]?.state === searchParamsAtom() &&
+          isSubpath(urlAtom().pathname, path)
+        ) {
+          // Not `state`: only the last of several writes gets to the URL.
           const value = serialize(target() as T)
           _enqueue(() => {
             const sp = searchParamsAtom()

@@ -1,4 +1,4 @@
-import { beforeEach, expect, test, vi } from 'test'
+import { beforeEach, describe, expect, test, vi } from 'test'
 
 import { action } from '../core'
 import { atom } from '../core/atom'
@@ -336,15 +336,32 @@ test('an unread write does not come back after the URL drops it', async () => {
   expect(urlAtom().searchParams.get('filter')).not.toBe('new')
 })
 
-test.each([undefined, '/in'])(
-  'a navigation after an unread write in one tick wins (path: %s)',
-  async (path) => {
-    const filter = atom('').extend(withSearchParams('filter', { path }))
-    filter.set('new')
-    urlAtom.go('/in?filter=last')
-    await wrap(sleep())
-    expect(urlAtom().search).toBe('?filter=last')
-    expect(filter()).toBe('last')
+describe.each(['subscribed', 'read', 'unread'])(
+  'a navigation after a write in one tick wins (%s atom)',
+  (kind) => {
+    test.each([
+      ['/in?page=7', undefined],
+      ['/in?page=007', undefined],
+      ['/in?page=2', undefined],
+      ['/in', undefined],
+      ['/in?page=7', '/in'],
+      ['/in?page=2', '/in'],
+    ])('to %s, path: %s', async (href, path) => {
+      const pushes: Array<string> = []
+      urlAtom.go('/start?page=2')
+      await wrap(sleep())
+      urlAtom.sync.set(() => (url) => pushes.push(url.pathname + url.search))
+      const page = atom(1).extend(
+        withSearchParams('page', { parse: (value = '1') => +value, path }),
+      )
+      if (kind === 'subscribed') page.subscribe()
+      if (kind === 'read') page()
+
+      page.set(3)
+      urlAtom.go(href)
+      await wrap(sleep())
+      expect(pushes).toEqual([href])
+    })
   },
 )
 
