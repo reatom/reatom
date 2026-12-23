@@ -67,9 +67,9 @@ export default {
     {
       label: 'This PR',
       branch: 'fix/computed-late-refresh',
-      commit: 'b9dedd5be79f3e5c5b7be78a4cdaeea38abdafb7',
+      commit: '6745bcee8aeafce945971599ccdcab8c3947ca05',
       packages: {
-        '@reatom/core': '5f759d4c7a613f74d32e5acf45ca1d7d5bcb1bda2e0f01e8dc4355e95291a4bf',
+        '@reatom/core': 'e3b3b1ef9764b29b798d78aa5ed0141743f29dbc1a40312ea42c796222ac5fa9',
       },
     },
   ],

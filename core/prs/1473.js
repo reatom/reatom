@@ -53,6 +53,34 @@ async function checkAbortAfterFailure({ action, sleep, withAsyncData, wrap }) {
   }
 }
 
+/** A computed that reads its own status. It must run once for each key. */
+async function checkOwnStatus({ atom, computed, sleep, withAsyncData, wrap }) {
+  let runs = 0
+  const id = atom(0, 'id')
+  const resource = computed(async () => {
+    // A circle could run without an end.
+    if (++runs > 20) throw new Error('stopped after 20 runs')
+    const key = id()
+    if (key === 1) resource.status()
+    await wrap(sleep())
+    return key
+  }, 'resource').extend(withAsyncData({ status: true }))
+  const stop = resource.status.subscribe(() => {})
+  for (const key of [0, 1, 2]) {
+    id.set(key)
+    await resource().catch(() => {})
+    await pause(10)
+  }
+  const pending = resource.pending()
+  stop()
+  const ok = runs === 3 && pending === 0
+  return {
+    value: `${runs} runs for 3 keys, pending ${pending}`,
+    ok,
+    text: ok ? 'right' : 'should be 3 runs, pending 0',
+  }
+}
+
 export default {
   title: 'A spinner that never stops',
   summary:
@@ -61,11 +89,19 @@ export default {
   builds: [
     { label: 'Before', ...v1001['4d324083'] },
     {
-      label: 'This PR',
+      label: 'Earlier version',
       branch: 'fix/derived-async-status',
       commit: 'd762233dacc4e7ec241cb3c1c76d473fa28c4ebd',
       packages: {
         '@reatom/core': '4644ae789aa717946862d4b7ce77e488aed6c72759d9b15b03b964fa88b20db5',
+      },
+    },
+    {
+      label: 'This PR',
+      branch: 'fix/derived-async-status',
+      commit: 'c244f4864fd24ff90bde6a9ac174a24c8c8cc3a8',
+      packages: {
+        '@reatom/core': '583132b702300e97cfbae009ba00077724244afeed70de53d3c10f926af3059f',
       },
     },
   ],
@@ -81,8 +117,10 @@ export default {
     { name: 'The same, and something reads the status between the two calls', check: checkReader(true) },
     { name: 'A call fails, and the next one is aborted', check: checkAbortAfterFailure },
     { name: 'The server saved the cache, and the browser restores it', check: checkServerRendering },
+    { name: 'A computed reads its own status', check: checkOwnStatus },
   ],
   notes: [
+    'The last row was wrong in an earlier version of this pull request. So the page shows that version too.',
     'This pull request is stacked on #1452, so “This PR” contains both. “Before” is v1001.',
     'The row with the aborted call is a choice for the maintainer: the status keeps the old error after an abort, and error() is empty.',
   ],

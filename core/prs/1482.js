@@ -146,20 +146,59 @@ function draw({ computed, context }, create, { title, button, isValid }) {
   }
 }
 
+/**
+ * A trip whose end date reads the validation of the form, and a component shows this
+ * validation. The check can repeat without an end, so it stops after 50 times.
+ */
+const LIMIT = 50
+const checkWrongDate = (isLater) => async ({ reatomField, reatomForm }) => {
+  let checks = 0
+  const sent = []
+  const form = reatomForm(
+    {
+      start: reatomField('2027-03-10', 'start'),
+      end: reatomField('2027-03-15', {
+        name: 'end',
+        validate({ state }) {
+          if (++checks > LIMIT) return
+          form.validation()
+          return state < form.fields.start() ? 'The end is before the start' : undefined
+        },
+      }),
+    },
+    { name: 'trip', onSubmit: ({ end }) => void sent.push(end) },
+  )
+  const off = form.validation.subscribe(() => {})
+  // The library writes to the console when it stops a loop itself.
+  const { error, log } = console
+  console.error = console.log = () => {}
+  form.fields.end.change('2027-03-01')
+  if (isLater) await pause(5)
+  await Promise.race([form.submit().catch(() => {}), pause(200)])
+  await pause(50)
+  Object.assign(console, { error, log })
+  off()
+  const ok = checks === 1 && sent.length === 0
+  return {
+    value: checks > LIMIT ? `more than ${LIMIT} checks` : `${checks} check, ${sent.length ? 'sent' : 'not sent'}`,
+    ok,
+    text: ok ? 'right' : 'the check repeats without an end, a real page freezes',
+  }
+}
+
 export default {
   title: 'A form sends a value that does not pass its check',
   summary:
     'There are two ways, and you can try both in the forms. 1: double-click “Sign up”. The server needs one second to check if the e-mail is free, and the second click comes while this check runs. 2: type “ann” and a space in the second form, and press “Subscribe”. Its input handler writes the text, and then the text without the space.',
-  state: 'Known defect in this build: a form can loop if a validator reads form.validation() and returns an error. In repair.',
   artifact: 'https://github.com/reatom/reatom/pull/1482/artifacts/1',
   builds: [
     { label: 'Before', ...v1001['4d324083'] },
     {
       label: 'This PR',
       branch: 'fix/form-submit-aborted-validation',
-      commit: '65cb4bdd72b46d9450e8c7aedd4fa3622972ef86',
+      commit: '940aa0bd89d55d92d1ce06f081e16b073b7a7582',
       packages: {
-        '@reatom/core': '499c884e140fdd0aa846747907643b3eb848c23d0092305aa06d5a1456678ab3',
+        '@reatom/core': '7f92497e689e2c5d7a43e5bd40f4d5b34f42da969d2403a86f6a39ee162b77ce',
       },
     },
   ],
@@ -210,6 +249,14 @@ export default {
       check: checkNewsletter(['ann', 'ann ']),
     },
     { name: 'The same form without the space', check: checkNewsletter(['ann']) },
+    {
+      name: 'A check reads the validation of its form: a wrong date, and a submit a moment later',
+      check: checkWrongDate(true),
+    },
+    { name: 'The same, and the submit comes in the same tick', check: checkWrongDate(false) },
   ],
-  notes: ['The server is a fake one inside of the page. Nothing that you type leaves this page.'],
+  notes: [
+    'The server is a fake one inside of the page. Nothing that you type leaves this page.',
+    'This PR contains #1494, which repairs the check that repeats without an end. Your tab is safe: this page stops such a check after 50 times.',
+  ],
 }

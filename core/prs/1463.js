@@ -26,6 +26,31 @@ function clickAfter({ action, connectLogger, log, notify }, times, options) {
   }
 }
 
+/** One widget hides a value. Then another widget connects its own logger without a filter. */
+function checkHiddenValue({ EXTENSIONS, atom, connectLogger, notify }) {
+  // Start without the loggers of the rows above.
+  EXTENSIONS.length = 0
+  const { groupCollapsed, groupEnd, log } = console
+  const titles = []
+  console.groupCollapsed = (...args) => titles.push(args.join(' '))
+  console.groupEnd = console.log = () => {}
+  try {
+    connectLogger({ match: (name) => name !== 'card.number' })
+    const number = atom('', 'card.number')
+    connectLogger()
+    number.set('4111')
+    notify()
+  } finally {
+    Object.assign(console, { groupCollapsed, groupEnd, log })
+  }
+  const ok = !titles.some((title) => title.includes('card.number'))
+  return {
+    value: ok ? 'not in the console' : 'the card number is in the console',
+    ok,
+    text: ok ? 'right' : 'the first widget hides it',
+  }
+}
+
 const verdict = (value, want) => ({
   value: `save: ${value.save}, log(): ${value.log}`,
   ok: value.save === want.save && value.log === want.log,
@@ -42,9 +67,9 @@ export default {
     {
       label: 'This PR',
       branch: 'fix/connect-logger-once',
-      commit: 'ebc0f903a16e8bc8bc1366a27f3a2183507afc29',
+      commit: '50646f4e1904801d1151bd523bf5f2ad82ec7a26',
       packages: {
-        '@reatom/core': 'b1e3ee26e733897f1b7b83421bc96a2e026ca715e8dddbe2e9f3898e19488f76',
+        '@reatom/core': '23caad66f63bf0aac4468bf241e5b2946e7f86da5f132d84810f09753a947044',
       },
     },
   ],
@@ -68,8 +93,9 @@ export default {
           { save: 0, log: 1 },
         ),
     },
+    { name: 'A widget hides a card number, then another widget connects', check: checkHiddenValue },
   ],
   notes: [
-    'With two different match functions, the last one is used now. Before, the logger used both.',
+    'With two different match functions, new atoms use only the last one now. Before, they used both. Atoms that exist already keep their filter.',
   ],
 }

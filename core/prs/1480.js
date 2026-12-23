@@ -34,6 +34,27 @@ const check =
     }
   }
 
+/** A filter and “back to page 1” in one tick. A component shows the filter. */
+async function checkTwoParams({ atom, searchParamsAtom, urlAtom, withSearchParams }) {
+  urlAtom.sync.set(() => () => {}) // do not touch the address of this page
+  urlAtom.set(new URL('http://localhost/?q=cats&page=3'))
+  const filter = atom('', 'filter').extend(withSearchParams('q', (value = '') => value))
+  const off = filter.subscribe(() => {})
+  await pause(10)
+  filter.set('dogs')
+  searchParamsAtom.set('page', '1')
+  await pause(10)
+  const { search } = urlAtom()
+  const value = filter()
+  off()
+  const ok = value === 'dogs' && search === '?q=dogs&page=1'
+  return {
+    value: `filter “${value}”, address /${search}`,
+    ok,
+    text: ok ? 'right' : 'the address keeps the old filter',
+  }
+}
+
 export default {
   title: 'A button opens a dialog on a tab, and the write is lost',
   summary:
@@ -44,9 +65,9 @@ export default {
     {
       label: 'This PR',
       branch: 'fix/search-params-unread-write',
-      commit: '572bc31309641447057b7f7780ad983bb583b644',
+      commit: '3ba187af5825b87743bada4376d9d1da1a4b4513',
       packages: {
-        '@reatom/core': 'caae2839a90607e5041aced33df795064adbe719873630cda8fc19d997666b14',
+        '@reatom/core': 'c9716870cd4bd67ca00cac533b7845e180e142d3abdf1ec6e99fe376abe6040b',
       },
     },
   ],
@@ -97,6 +118,7 @@ export default {
       check: check({ path: '/settings' }),
     },
     { name: 'The dialog is open', check: check({ isOpen: true }) },
+    { name: 'A new filter and “back to page 1” in one tick', check: checkTwoParams },
   ],
   notes: ['The address in each side is a fake one. The address of this page does not change.'],
 }

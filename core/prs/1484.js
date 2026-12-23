@@ -50,6 +50,39 @@ const check = (kind) => async (core, { h, hf, mount }) => {
   return { value, ok, text: ok ? 'right' : problem }
 }
 
+/** Rows that are fragments, in a condition that closes and opens again. */
+const checkReopen = (isCleared) => async (core, { h, hf, mount }) => {
+  const { atom, reatomLinkedList, reatomListMap } = core
+  const todos = reatomLinkedList((title) => ({ title }), 'todos')
+  todos.create('Milk')
+  todos.create('Bread')
+  const isOpen = atom(true, 'isOpen')
+  const rows = reatomListMap(todos, ({ title }) => h(hf, {}, h('b', {}, title)))
+  const list = h('div', {}, () => (isOpen() ? h(hf, {}, rows) : 'closed'))
+  const place = document.createElement('div')
+  document.body.append(place)
+  const { unmount } = mount(place, list)
+  await pause(10)
+  for (const value of [false, true]) {
+    isOpen.set(value)
+    await pause(10)
+  }
+  if (isCleared) {
+    todos.create('Eggs')
+    await pause(10)
+    todos.clear()
+    await pause(10)
+    todos.create('Tea')
+    await pause(10)
+  }
+  const value = texts(list).join(' ') || '(empty)'
+  unmount()
+  place.remove()
+  const want = isCleared ? 'Tea' : 'Milk Bread'
+  const ok = value === want
+  return { value, ok, text: ok ? 'right' : `should be “${want}”` }
+}
+
 export default {
   title: 'A list inside of a condition stays frozen',
   summary:
@@ -68,10 +101,10 @@ export default {
     {
       label: 'This PR',
       branch: 'fix/jsx-list-in-condition',
-      commit: 'd61afde158983aa29e5f3f82d0cbba1b09e7bda5',
+      commit: '6fd8f48ee13321b0039fff86086bdbf539d80c6f',
       packages: {
         ...v1001['4d324083'].packages, // this PR does not change core
-        '@reatom/jsx': 'bdd3b82a37af2dcf0d27e7c7f5231218b3fe95002a17ed91ddb32ee5bf67cd88',
+        '@reatom/jsx': '3339f1f081ee7db7d7fc418c071c975b3799cb3a356e810aece7f80371393035',
       },
     },
   ],
@@ -115,6 +148,8 @@ export default {
     { name: 'A list or the text “Nothing yet”', check: check('condition') },
     { name: 'A list in a fragment', check: check('fragment') },
     { name: 'Rows that are fragments, with a filter', check: check('rows') },
+    { name: 'Rows that are fragments, and the condition closes and opens', check: checkReopen(false) },
+    { name: 'The same, then add eggs, clear the list, and add tea', check: checkReopen(true) },
     { name: 'A plain list', check: check('plain') },
   ],
 }
