@@ -30,6 +30,31 @@ const check = (days, expected) => async (core) => {
   }
 }
 
+/** A refresh fails, and two components retry at once. A rejected status needs an error. */
+async function checkRetries({ action, sleep, withAsyncData, withCache, wrap }) {
+  let count = 0
+  const loadInbox = action(async () => {
+    const number = ++count
+    await wrap(sleep(5))
+    if (number === 2) throw new Error('offline')
+    return `inbox ${number}`
+  }, 'loadInbox').extend(withAsyncData({ status: true }), withCache())
+  const stop = loadInbox.status.subscribe(() => {})
+  await loadInbox()
+  await loadInbox().catch(() => {})
+  loadInbox().catch(() => {})
+  loadInbox().catch(() => {})
+  await new Promise((resolve) => setTimeout(resolve, 40))
+  const { isRejected, error } = loadInbox.status()
+  stop()
+  const ok = !isRejected || error !== undefined
+  return {
+    value: `${isRejected ? 'rejected' : 'not rejected'}, ${error ? `error “${error.message}”` : 'no error'}`,
+    ok,
+    text: ok ? 'right' : 'rejected without an error',
+  }
+}
+
 export default {
   title: 'Cached data next to the error of another call',
   summary:
@@ -40,9 +65,9 @@ export default {
     {
       label: 'This PR',
       branch: 'fix/cache-hit-resets-error',
-      commit: '935b904f290dec26a90f0d1053e93b5f6ec8945d',
+      commit: 'b51f2736c0176b77b4fbafafa909398b3c70c893',
       packages: {
-        '@reatom/core': 'b51ae176a45fd6a1214fe232493b2fcdc5555ec7a851f53838a0512390c59582',
+        '@reatom/core': 'e75301058433c11b9514b07af819bdae652ceccadd5780e236bc81a1a0e9a32c',
       },
     },
   ],
@@ -72,5 +97,7 @@ export default {
     { name: 'Day A, then day B, which fails', check: check(['A', 'B'], 'could not load day B') },
     { name: 'Day A, day B, then day A from the cache', check: check(['A', 'B', 'A'], undefined) },
     { name: 'Day A, day B, then day C, which is not cached', check: check(['A', 'B', 'C'], undefined) },
+    { name: 'A refresh fails, then two retries at once: a rejected status has an error', check: checkRetries },
   ],
+  notes: ['This pull request is stacked on #1452 and #1473, so “This PR” contains all three. “Before” is v1001.'],
 }

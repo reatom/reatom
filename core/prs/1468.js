@@ -1,4 +1,5 @@
 import { v1001 } from '../builds.js'
+import { checkReader, drawReader } from '../cache-scenarios.js'
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -21,37 +22,48 @@ function app({ action, computed, sleep, withAsyncData, withCache, wrap }, ms, { 
   return { mount, page }
 }
 
-/** Cached pages. The reader shows the loading state of `status()`. */
-function reader({ action, notify, sleep, withAsyncData, withCache, wrap }, ms) {
-  const loadPage = action(async (page) => {
+/** An inbox that two events refresh at once. Each answer has a new number. */
+function inbox({ action, sleep, withAsyncData, withCache, wrap }, ms) {
+  let requests = 0
+  const loadInbox = action(async () => {
+    const number = ++requests
     await wrap(sleep(ms))
-    return `page ${page}`
-  }, 'loadPage').extend(withAsyncData({ status: true }), withCache())
-  const load = (page) => loadPage(page).catch(() => {})
+    return `inbox ${number}`
+  }, 'loadInbox').extend(withAsyncData({ status: true }), withCache())
+  const refresh = () => loadInbox().catch(() => {})
+  return { loadInbox, refresh, requests: () => requests }
+}
+
+const checkInbox = (times) => async (core) => {
+  const { loadInbox, refresh, requests } = inbox(core, 5)
+  await refresh()
+  for (let i = 0; i < times; i++) refresh()
+  await pause(40)
+  const expected = `inbox ${times + 1}`
+  const ok = loadInbox.data() === expected
   return {
-    loadPage,
-    load,
-    /** Opens page 1. While it loads, it prefetches page 2, and the user goes back to page 0. */
-    openAndGoBack(between) {
-      load(1)
-      notify()
-      load(2)
-      between?.()
-      load(0)
-    },
+    value: `“${loadInbox.data()}”, ${requests()} requests`,
+    ok,
+    text: ok ? 'right' : `should be “${expected}”, the refresh is lost`,
   }
 }
 
-const checkReader = (hasRead) => async (core) => {
-  const { loadPage, load, openAndGoBack } = reader(core, 5)
-  const stop = loadPage.status.subscribe(() => {})
-  await load(0)
-  openAndGoBack(hasRead ? () => loadPage.status() : undefined)
-  await pause(40)
-  const { isPending } = loadPage.status()
-  const value = `${loadPage.data()}, ${isPending ? 'loading' : 'ready'}, ${loadPage.pending()} open requests`
-  stop()
-  return { value, ok: !isPending, text: isPending ? 'the spinner never stops' : 'right' }
+/** `swr: true`, and a body that returns the request directly, so an abort does not stop it. */
+async function checkLateRefresh({ action, withAsyncData, withCache }) {
+  let slow = false
+  const loadPage = action(
+    (page) =>
+      new Promise((resolve) => setTimeout(resolve, slow && page === 'A' ? 40 : 2, `page ${page}`)),
+    'loadPage',
+  ).extend(withAsyncData(), withCache({ swr: true }))
+  await loadPage('A')
+  slow = true
+  loadPage('A').catch(() => {}) // page A refreshes slowly
+  await pause(5)
+  loadPage('B').catch(() => {}) // the user opens page B
+  await pause(80)
+  const ok = loadPage.data() === 'page B'
+  return { value: `“${loadPage.data()}”`, ok, text: ok ? 'right' : 'page B is open, but page A replaced it' }
 }
 
 const check =
@@ -76,23 +88,23 @@ const check =
   }
 
 export default {
-  title: 'Cached requests: an empty page, and a spinner that never stops',
+  title: 'Cached requests: an empty page, an endless spinner, and a lost refresh',
   summary:
-    'Press “Open the page”: a header and a sidebar load the same profile, and “Before” loses the result. Then press “Open page 1 and go back”: page 1 prefetches page 2 while the user returns to the cached page 0, and “Before” shows the spinner for ever.',
+    'Press the three buttons. 1: a header and a sidebar load the same profile, and “Before” stays empty. 2: the user goes back to a cached page, and the spinner of “Before” never stops. 3: the window focus and a timer refresh the inbox at once, and “Before” keeps the old inbox.',
   artifact: 'https://github.com/reatom/reatom/pull/1468/artifacts/1',
   builds: [
     { label: 'Before', ...v1001['4d324083'] },
     {
       label: 'This PR',
       branch: 'fix/cache-join-aborted',
-      commit: '3bbf58ac34d5b399a6740b3e149cb9662f3cb446',
+      commit: 'bafd16c54b5b1ef5740fe6198ec23a1db8cdcbdf',
       packages: {
-        '@reatom/core': '639814d0cbab2218543acac401a49f0160133b8ed023cc30fce03808a90638ac',
+        '@reatom/core': 'b7e135a7ee6a9158ad01824c8008cf9a5ed343f496a300da02b71efb519ae3a6',
       },
     },
   ],
-  demoHeight: '19rem',
-  demoOrder: ['Open the page', 'Open page 1 and go back'],
+  demoHeight: '25rem',
+  demoOrder: ['Open the page', 'Open page 1 and go back', 'Refresh the inbox twice'],
   demo(core, _, root) {
     let requests = 0
     const { mount, page } = app(core, 500, {
@@ -105,19 +117,19 @@ export default {
     const header = make('banner')
     const sidebar = make('card')
     const count = document.createElement('small')
-    const pages = make('banner')
-    const pagesNote = document.createElement('small')
-    root.replaceChildren(header, sidebar, count, document.createElement('hr'), pages, pagesNote)
+    root.replaceChildren(header, sidebar, count, document.createElement('hr'))
+    const pages = drawReader(core, root)
 
-    const { loadPage, load, openAndGoBack } = reader(core, 300)
-    const showPages = () => {
-      const { isPending } = loadPage.status()
-      pages.className = isPending ? 'banner busy' : 'banner'
-      pages.textContent = `Reader: ${loadPage.data() ?? 'no page yet'}, ${isPending ? 'loading…' : 'ready'}`
-      pagesNote.textContent = `Open requests: ${loadPage.pending()}`
+    const mail = inbox(core, 300)
+    const mailState = make('banner')
+    const mailNote = document.createElement('small')
+    root.append(document.createElement('hr'), mailState, mailNote)
+    const showMail = () => {
+      mailState.textContent = `Inbox: ${mail.loadInbox.data() ?? 'loading…'}`
+      mailNote.textContent = `Requests to the server: ${mail.requests()}`
     }
-    const stopPages = loadPage.status.subscribe(() => setTimeout(showPages))
-    const firstPage = load(0).then(showPages)
+    const stopMail = mail.loadInbox.data.subscribe(() => setTimeout(showMail))
+    const firstMail = mail.refresh().then(showMail)
 
     let isOpen = false
     let text = 'empty'
@@ -141,15 +153,18 @@ export default {
           mount() // the sidebar
           show()
         },
-        'Open page 1 and go back': async () => {
-          await firstPage
-          openAndGoBack()
-          setTimeout(showPages, 400)
+        'Open page 1 and go back': pages.goBack,
+        'Refresh the inbox twice': async () => {
+          await firstMail
+          mail.refresh() // the window gets the focus
+          mail.refresh() // the timer ends
+          setTimeout(showMail, 400)
         },
       },
       stop() {
         stop()
-        stopPages()
+        pages.stop()
+        stopMail()
       },
     }
   },
@@ -159,10 +174,12 @@ export default {
     { name: 'The sidebar mounts a moment later', check: check({ calls: 2, delay: 5, expected: 'hello, Ann' }) },
     { name: 'Only the header', check: check({ calls: 1, expected: 'hello, Ann' }) },
     { name: 'Go back to a cached page while another page prefetches', check: checkReader(false) },
-    { name: 'The same, and something reads the status between the two calls', check: checkReader(true) },
+    { name: 'Two refreshes of the inbox at once', check: checkInbox(2) },
+    { name: 'One refresh of the inbox', check: checkInbox(1) },
+    { name: 'The user opens page B while page A refreshes slowly', check: checkLateRefresh },
   ],
   notes: [
-    'The price of the first fix is visible: two components send two requests. This branch also contains #1441 and #1452, because the fix needs them.',
-    'Not covered by this pull request: if the data is already loaded and two components refresh it at once, both refreshes are still lost, and the old data stays.',
+    'The price is visible: two components, or two refreshes, send two requests. “Before” also sends fewer, but their result is lost.',
+    'This pull request is stacked on #1452, #1473 and #1441, so “This PR” contains all four. “Before” is v1001.',
   ],
 }
