@@ -3,6 +3,7 @@ import type { StandardSchemaV1 } from '@standard-schema/spec'
 import {
   _read,
   type AbortExt,
+  abortVar,
   type Action,
   action,
   type ArrayAtom,
@@ -519,10 +520,12 @@ const runValidation = <State, Value = State>({
   keepErrorDuringValidating,
   validateFn,
   validationAtom,
+  caller,
   check,
 }: {
   /** The effect that runs the validator again. */
   check?: AtomLike
+  caller: Frame
   validationAtom: RecordAtom<FieldValidation> & Pick<ValidationAtom, 'errors'>
   validationState: FieldValidation
   state: State
@@ -626,10 +629,17 @@ const runValidation = <State, Value = State>({
         return { errors }
       } catch (error) {
         if (isAbort(error)) {
-          // A newer validation can already have its own pending state.
+          // A newer check keeps its own state.
           if (validationAtom().validating === validationPromise)
             writeResult(check, true, () =>
-              validationAtom.merge({ validating: undefined }),
+              validationAtom.merge({
+                // Without a result, if the submit that asked for it was aborted.
+                triggered: !abortVar.find(
+                  (controller) => controller?.signal.aborted || undefined,
+                  caller,
+                ),
+                validating: undefined,
+              }),
             )
           return { errors: validationAtom.errors() }
         }
@@ -701,6 +711,9 @@ export const withBaseField =
 
     const name = target.name
 
+    // The updates of the field that were checked.
+    const checked = new WeakSet<Frame>()
+
     const fieldOptions = reatomRecord(
       {
         validateOnChange: validateOnChangeInit,
@@ -770,13 +783,25 @@ export const withBaseField =
         if (isCausedBy(reset, 1)) return
 
         focus.merge({ touched: true })
+
+        // The hook is delayed: this tick could already check this update,
+        // for example by a submit or by another change.
+        const { triggered, validating } = validation()
+        if (triggered && checked.has(_read(target)!)) return
+
         validation.trigger.abort('change')
 
-        const { keepErrorOnChange, validateOnChange } = fieldOptions.value()
+        const { keepErrorOnChange, validateOnChange, shouldValidate } =
+          fieldOptions.value()
 
         if (!keepErrorOnChange) validation.errors.set([])
 
-        validation.merge({ validating: undefined })
+        // The result is gone, also for a checked value that came back in this tick.
+        if (validating || !keepErrorOnChange)
+          validation.merge({
+            triggered: !shouldValidate,
+            validating: undefined,
+          })
 
         if (!disabled() && validateOnChange) validation.trigger()
       }),
@@ -845,8 +870,11 @@ export const withBaseField =
       .extend((validationTarget) => ({
         trigger: action(() => {
           const validationState = validationTarget()
+          const caller = top().pubs[0]!
 
-          if (validationState.triggered) return validationState
+          // This call has aborted a running check, so it starts again.
+          if (validationState.triggered && !validationState.validating)
+            return validationState
 
           const { shouldValidate, keepErrorDuringValidating } =
             fieldOptions.value()
@@ -858,8 +886,9 @@ export const withBaseField =
             isStandardSchema(validateFn)
           ) {
             const state = target()
-            return runValidation({
+            const result = runValidation({
               validateFn,
+              caller,
               validationAtom: validationTarget,
               validationState,
               focus: focus(),
@@ -867,6 +896,8 @@ export const withBaseField =
               value: getValue(state),
               keepErrorDuringValidating,
             })
+            checked.add(_read(target)!)
+            return result
           } else {
             return effect(() => {
               const check = addCheck(top(), validationTarget)
@@ -881,13 +912,16 @@ export const withBaseField =
                 }
               })
 
-              return runValidation({
+              const result = runValidation({
                 check,
                 validateFn,
+                caller,
                 validationAtom: validationTarget,
                 validationState,
                 ...validationArgs,
               })
+              checked.add(_read(target)!)
+              return result
             }, `${validationTarget.name}.trigger.validationEffect`)()!
           }
         }, `${validationTarget.name}.trigger`).extend(withAbort()),
