@@ -129,6 +129,8 @@ async function start() {
       ),
     ),
     ...(config.notes ?? []).map((note) => h('p', {}, note)),
+    config.commands ? h('h2', {}, config.commands.title) : null,
+    config.commands ? h('pre', {}, config.commands.text) : null,
   ].filter(Boolean))
 
   const frames = await Promise.all(

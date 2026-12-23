@@ -33,17 +33,15 @@ export default {
   title: 'A subscriber gets each action call once',
   summary:
     'One click on the button reaches two handlers, the button and the card, and each of them calls playSound. That is two sounds. “Before” counts four. The page only counts, it plays no sound.',
-  state:
-    'Work in progress: this page shows an earlier commit of the pull request. A new one will follow.',
   artifact: 'https://github.com/reatom/reatom/pull/1447/artifacts/1',
   builds: [
     { label: 'Before', ...v1001['4d324083'] },
     {
       label: 'This PR',
       branch: 't3/kernel-deliver-each-action-call-once',
-      commit: 'a76de5fdf5fe64b8490569d7b412ab8993de5481',
+      commit: 'f071e19834f9f63e61a7cfa9055c9817e06b963b',
       packages: {
-        '@reatom/core': '08115903c22586f1443d3a4b861b63fd4fba6d307328626a62c8d173413572be',
+        '@reatom/core': '9eb8cd098127777042f9e5314981c2c2428970c4ae91cf52291f0d35ea42bbe0',
       },
     },
   ],
@@ -108,5 +106,8 @@ export default {
         return { value: `${hooks} callbacks`, ok: hooks === 2 }
       },
     },
+  ],
+  notes: [
+    'Memory: a page cannot force the browser to collect garbage, so this was measured in Node. 20 subscribed actions were each called with one object. After the delivery, 0 of 20 objects were still in memory, the same as before this pull request. The table is in the artifact.',
   ],
 }

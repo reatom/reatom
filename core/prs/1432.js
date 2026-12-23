@@ -5,7 +5,8 @@ export default {
   title: 'Faster reads of computeds without subscribers',
   summary:
     'This pull request is stacked on #1426, so the page shows both bases. Look at the computed without subscribers. Plain atom reads get faster in #1426 and do not change here.',
-  state: 'Work in progress: a regression was found in this commit. A new one will follow.',
+  state:
+    'Outdated: this version was wrong and is withdrawn. It could lose an update. The pull request now only makes subscribe cheaper, and its description has commands to measure that.',
   artifact: 'https://github.com/reatom/reatom/pull/1432/artifacts/1',
   builds: [
     { label: 'v1001', ...v1001['60f81eab'] },
