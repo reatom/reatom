@@ -303,6 +303,9 @@ export const screen = reatomEnum(['title', 'play'], 'screen')
 export const done = atom<readonly string[]>([], 'done').extend(
   withLocalStorage('winkwater.done'),
 )
+export const soundOn = reatomBoolean(true, 'soundOn').extend(
+  withLocalStorage('winkwater.sound'),
+)
 const run = atom(0, 'run')
 export const levelIndex = atom(0, 'levelIndex')
 export const game = computed((): Garden => {

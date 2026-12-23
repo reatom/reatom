@@ -4,15 +4,17 @@ import { effect, peek, wrap } from '@reatom/core'
 import { h } from '@reatom/jsx'
 
 import { levels } from './levels/index.ts'
-import { finish, game, levelIndex, open, screen } from './model.ts'
+import { finish, game, levelIndex, open, screen, soundOn } from './model.ts'
+import { setGarden, setSound, sounds, stopSound, wakeSound } from './sound.ts'
 import { Guide } from './ui/Guide.tsx'
 import { RoundButton } from './ui/RoundButton.tsx'
+import { SoundButton } from './ui/SoundButton.tsx'
 import { Wordmark } from './ui/Wordmark.tsx'
 import { Stage } from './view/stage.ts'
 
 let stage: Stage
 const run = (canvas: HTMLCanvasElement) => {
-  stage = new Stage(canvas)
+  stage = new Stage(canvas, sounds)
   // For the tests and the curious.
   Object.assign(window, { winkwater: { stage, game, levels, open } })
   const effects = [
@@ -27,6 +29,13 @@ const run = (canvas: HTMLCanvasElement) => {
     effect(() => {
       if (game().won()) peek(() => finish(game().level.id))
     }, 'stage.won'),
+    effect(() => setSound(soundOn()), 'sound.on'),
+    effect(() => {
+      setGarden(
+        levels.indexOf(game().level),
+        screen() === 'title' || game().won(),
+      )
+    }, 'sound.garden'),
   ]
   let last = performance.now()
   let id = 0
@@ -45,6 +54,7 @@ const run = (canvas: HTMLCanvasElement) => {
     resize.disconnect()
     for (const e of effects) e.unsubscribe()
     stage.dispose()
+    stopSound()
   }
 }
 
@@ -76,6 +86,7 @@ const Play = () => {
     >
       <nav>
         <RoundButton icon="again" label="Restart" onPress={() => open(index)} />
+        <SoundButton />
         <RoundButton
           icon="hand"
           label="Help"
@@ -105,6 +116,11 @@ const Play = () => {
 export const App = () => (
   <main
     on:contextmenu={(event: Event) => event.preventDefault()}
+    on:pointerup={wakeSound}
+    on:click={(event: Event) => {
+      wakeSound()
+      if ((event.target as Element).closest('button')) sounds.button()
+    }}
     css={`
       position: fixed;
       inset: 0;
@@ -146,6 +162,15 @@ export const App = () => (
             padding: 9vh 20px 6vh;
           `}
         >
+          <div
+            css={`
+              position: absolute;
+              top: max(14px, env(safe-area-inset-top));
+              right: 14px;
+            `}
+          >
+            <SoundButton />
+          </div>
           <Wordmark />
           <RoundButton icon="play" label="Play" big onPress={() => open(0)} />
         </div>
