@@ -80,6 +80,13 @@ Prototypes come first for 1, 4 and 6. A mechanic that a blind player does not un
 | The finale is made of ten equal pieces, and its stem has a gap | Each piece keeps the landmark of its garden. The stem is closed. Wink stands on it                       |
 | Wink only watches                                              | Wink walks in every level and pours at the end of each                                                   |
 
+## Checks for the picture
+
+1. Water falls only where the player can use it: from an open gate of the puzzle. No waterfall for decoration.
+2. On a phone of 320 pixels, the way that Wink can walk is clear in each view, also next to the large flower and the leaf on the pool.
+3. Readability is judged in the dry state. The player looks at it most of the time.
+4. The finale is a puzzle. The player turns the sky, and the camera does not help.
+
 ## Refused
 
 | Idea                                    | From | Reason                                                                                                |
