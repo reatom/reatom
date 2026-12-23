@@ -191,6 +191,9 @@ export class Stage {
   private readonly wind = new THREE.Vector2()
   private lastYaw = 0
   private sunHead: THREE.Object3D | null = null
+  private sunArm: THREE.Object3D | null = null
+  /** Half turns of the branch: 0 is to the right of Wink, 1 is to the left. */
+  private sunSide = 0
   private halves: { object: THREE.Object3D; base: number }[] = []
   private readonly butterfly: Butterfly
   private pathFlower: PathFlower | null = null
@@ -725,10 +728,26 @@ export class Stage {
           'glow',
         )
       })
+      // A branch holds the head. It swings around the stalk, so the flower
+      // can look at the player from the left or from the right of Wink.
+      const branch = new Pen()
+      branch.tube(
+        [
+          [0, -0.35, 0],
+          [0.6, -0.15, -0.05],
+          [1.02, 0.35, 0],
+        ],
+        0.075,
+        '#4c9a45',
+      )
+      const arm = branch.build(this.materials)
+      arm.position.set(x, y, z)
       const group = head.build(this.materials)
-      group.position.set(x + 0.86, y + 0.3, z - 0.1)
-
-      pieceOf(id).add(group)
+      group.position.set(1.02, 0.3, 0)
+      group.scale.setScalar(1.4)
+      arm.add(group)
+      pieceOf(id).add(arm)
+      this.sunArm = arm
       this.sunHead = group
     }
   }
@@ -1233,8 +1252,8 @@ export class Stage {
     const aimed = best as { tile: number; far: number } | null
     if (this.sunHead) {
       const face = this.sunHead.getWorldPosition(new THREE.Vector3())
-      const [fx, fy] = this.toScreen(face.addScaledVector(Y, 1.05))
-      if (Math.hypot(fx - x, fy - y) < Math.min(26, aimed?.far ?? 99)) {
+      const [fx, fy] = this.toScreen(face.addScaledVector(Y, 1.6))
+      if (Math.hypot(fx - x, fy - y) < Math.min(38, aimed?.far ?? 99)) {
         this.nod = 0
         return
       }
@@ -1460,6 +1479,39 @@ export class Stage {
     }
   }
 
+  private strain = 0
+  /** To the side where the head covers neither Wink nor a gate. */
+  private swingSunflower(dt: number) {
+    const arm = this.sunArm!
+    const hub = arm.parent!.localToWorld(arm.position.clone())
+    const [right] = axesOf(this.look)
+    const places = [this.wink.root.position.clone().addScaledVector(Y, 0.8)]
+    for (const { object } of this.gates)
+      places.push(object.getWorldPosition(new THREE.Vector3()))
+    places.push(v3(add(this.game!.level.pot, [0, 1.2, 0])))
+    const cost = (side: number) => {
+      const [x, y] = this.toScreen(
+        hub
+          .clone()
+          .addScaledVector(v3(right), side * 1.02)
+          .addScaledVector(Y, 1.8),
+      )
+      return places.reduce((sum, p, i) => {
+        const [u, v] = this.toScreen(p)
+        const near = 1 - Math.hypot(u - x, v - y) / (this.zoom * 1.7)
+        return sum + Math.max(0, near) * (i ? 1 : 3)
+      }, 0)
+    }
+    const other = this.sunSide > 0.5 ? 1 : -1
+    // It changes only for a good reason, so it does not swing all the time.
+    if (cost(other) + 0.25 < cost(-other)) this.sunTo = other > 0 ? 0 : 1
+    this.sunSide += (this.sunTo - this.sunSide) * Math.min(1, dt * 6)
+    const turn = this.sunSide * Math.PI
+    arm.rotation.y = turn
+    return turn
+  }
+  private sunTo = 0
+
   /** The water has arrived, also on the screen. */
   private isPoolFull() {
     const { blocks } = this.game!.level
@@ -1540,13 +1592,14 @@ export class Stage {
     busy = this.placeButterfly(dt) || busy
     if (game.loose() !== loose) game.loose.set(loose)
     if (game.busy() !== busy) game.busy.set(busy)
-    if (this.sunHead) {
+    if (this.sunHead && this.sunArm) {
+      const turn = this.swingSunflower(dt)
       const rides = level.blocks[state.at].part && !game.step()
       const off = turnBy(state.q * 90, this.look.yaw)
       // It wants to turn, but Wink is too heavy.
       const strain = rides ? Math.max(-1, Math.min(1, off / 60)) : 0
-      this.sunHead.rotation.y +=
-        (strain * 0.7 - this.sunHead.rotation.y) * Math.min(1, dt * 8)
+      this.strain += (strain * 0.7 - this.strain) * Math.min(1, dt * 8)
+      this.sunHead.rotation.y = this.strain - turn
       this.sunHead.rotation.z = strain
         ? Math.sin(this.time * 26) * 0.025 * Math.abs(strain)
         : Math.sin(this.time * 1.7) * 0.03
@@ -1556,7 +1609,7 @@ export class Stage {
       this.sunHead.rotation.y += Math.sin(this.nod * 11) * 0.12 * k
       this.sunHead.rotation.x = Math.abs(Math.sin(this.nod * 8)) * 0.35 * k
       this.sunHead.scale.y +=
-        ((rides ? 0.86 : 1) - this.sunHead.scale.y) * Math.min(1, dt * 9)
+        ((rides ? 1.25 : 1.4) - this.sunHead.scale.y) * Math.min(1, dt * 9)
     }
   }
 

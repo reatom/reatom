@@ -79,22 +79,32 @@ const cup = (): Level => {
     ],
   })
 }
+/** Shorter gaps, so the flower is large on the screen. */
+const near: Vec[] = []
+for (let x = -3; x <= 3; x++)
+  for (const y of [1, 2])
+    for (let z = -3; z <= 3; z++) {
+      const { pitch } = lookOf([x, y, z])
+      const long = Math.hypot(x, y, z)
+      if (long > 2.4 && long < 4 && pitch > 20 && pitch < 52)
+        near.push([x, y, z])
+    }
 /** In through one look, then the player turns on while Wink stands on it. */
 const sun = (): Level => {
-  const [g, h] = [pick(gaps), pick(gaps)]
+  const [g, h] = [pick(near), pick(near)]
   const b = add([-1, 0, 0], g, pick([1, -1]))
   const c = add([2, 0, 0], h, pick([1, -1]))
   return level('sun', {
-    start: add(b, [-2, 0, 0]),
+    start: add(b, [-1, 0, 0]),
     goal: add(c, [1, 0, 0]),
-    pot: add(c, [2, 0, 0]),
+    pot: add(c, [1, 0, -1]),
     look: { yaw: 0, pitch: 32 },
     parts: { sunflower: { kind: 'sun', pivot: [0, 0, 0] } },
     blocks: [
-      row(add(b, [-2, 0, 0]), b),
+      row(add(b, [-1, 0, 0]), b),
       row([0, 0, 0], [0, 0, 1], 'p', { part: 'sunflower' }),
       row(c, add(c, [1, 0, 0])),
-      one(add(c, [2, 0, 0]), 'g'),
+      one(add(c, [1, 0, -1]), 'g'),
     ],
     ends: [
       stone('a', b, '+x'),

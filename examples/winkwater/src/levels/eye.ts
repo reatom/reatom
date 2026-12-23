@@ -50,7 +50,7 @@ export const eye = level('eye', {
   start: place(-1, 0, 0),
   goal: place(3, 0, 0),
   pot: place(3, 0, -1),
-  look: { yaw: -28, pitch: 28 },
+  look: { yaw: 4, pitch: 30 },
   gap,
   blocks: [blocks],
   ends: [stone('a', place(0, 0, 0), '+x'), stone('b', place(1, 0, 0), '-x')],
