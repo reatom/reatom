@@ -1,0 +1,25 @@
+{
+  "name": "lanternturn",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "test": "node --test test/*.test.ts",
+    "test:play": "node test/play.mjs"
+  },
+  "dependencies": {
+    "@reatom/core": "1001.*.*",
+    "@reatom/jsx": "1001.*.*",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.188.0",
+    "playwright": "^1.66.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5"
+  }
+}

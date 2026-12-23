@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 
+import type { Mood } from '../engine/build.ts'
 import type { Paint } from '../engine/world.ts'
 
 export const TONES = 16
@@ -43,6 +44,8 @@ export const shared = {
     value: Array.from({ length: TONES * 3 }, () => new THREE.Color()),
   },
   uWet: { value: 0 },
+  /** The sky goes along when the camera turns. */
+  uPan: { value: new THREE.Vector2() },
   uMoon: { value: new THREE.Vector4(0.5, 0.72, 0.2, 0) },
 }
 
@@ -244,6 +247,7 @@ export const skyMaterial = () =>
       ${skyCode}
       uniform float uTime;
       uniform vec4 uMoon;
+      uniform vec2 uPan;
       uniform vec3 uGlow;
       float hash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 45758.5); }
       float soft(vec2 p) {
@@ -255,7 +259,7 @@ export const skyMaterial = () =>
       void main() {
         vec2 uv = gl_FragCoord.xy / uScreen;
         float side = min(uScreen.x, uScreen.y);
-        vec2 p = gl_FragCoord.xy / side;
+        vec2 p = gl_FragCoord.xy / side + uPan;
         vec3 color = skyAt(uv.y);
 
         vec2 cell = floor(p * 26.);
@@ -296,3 +300,35 @@ export const skyMaterial = () =>
       }
     `,
   })
+
+const OWN_TONES: [string, string, string][] = [
+  ['#fffaf0', '#f3d9c4', '#e2c3bd'], // body
+  ['#5fd6c4', '#35a6a4', '#2c8a97'], // bands
+  ['#ff7f74', '#e2504f', '#b93f56'], // magnets
+  ['#3b3c66', '#2a2a50', '#24244a'], // visor
+  ['#c9fff2', '#a6fbea', '#8ff3e4'], // eyes
+  ['#eef0fa', '#b9bfd8', '#99a0c4'], // metal
+  ['#fff3b8', '#ffe07a', '#ffcf5a'], // bulb
+  ['#6a5a78', '#4d4163', '#40375a'], // iron
+]
+
+/** Colours of the robot and the lights. They are the same everywhere. */
+export const setOwnTones = () =>
+  OWN_TONES.forEach((tone, i) =>
+    tone.forEach((c, k) => shared.uTones.value[(OWN + i) * 3 + k]!.set(c)),
+  )
+
+/** Colours of a level. */
+export const setMood = (mood: Mood) => {
+  mood.sky.forEach((c, i) => shared.uSky.value[i]!.set(c))
+  mood.dusk.forEach((c, i) => shared.uDusk.value[i]!.set(c))
+  shared.uShade.value.set(mood.shade)
+  shared.uGlow.value.set(mood.glow)
+  mood.tones.forEach((tone, i) =>
+    tone.forEach((c, k) => shared.uTones.value[i * 3 + k]!.set(c)),
+  )
+  // The cat has the same fur everywhere.
+  ;['#f7b267', '#e08e50', '#bf6d52'].forEach((c, k) =>
+    shared.uTones.value[7 * 3 + k]!.set(c),
+  )
+}

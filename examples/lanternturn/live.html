@@ -1,0 +1,89 @@
+<!doctype html>
+<!--
+  Starts the last tested commit of the game without a build. Open this file of
+  the branch with an online HTML viewer: the address stays the same, and
+  `tested` below says which commit starts. `#commit=…` tries another one. A
+  public CDN compiles the sources, and all packages have exact versions. For
+  development, use `pnpm dev`, which opens index.html.
+-->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#3c4260" />
+    <title>Lanternturn · Reatom JSX</title>
+    <style>
+      body {
+        margin: 0;
+        background: #3c4260;
+        color: #fff8e6;
+        font:
+          600 18px/1.4 ui-rounded,
+          system-ui,
+          sans-serif;
+      }
+      #wait {
+        position: fixed;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        text-align: center;
+        padding: 24px;
+      }
+      #wait::before {
+        content: '';
+        width: 44px;
+        height: 44px;
+        align-self: end;
+        border-radius: 50%;
+        background: #ffd876;
+        box-shadow: 0 0 40px #ffd876;
+        animation: beat 1.2s ease-in-out infinite alternate;
+      }
+      #wait p {
+        align-self: start;
+      }
+      @keyframes beat {
+        to {
+          transform: scale(0.7);
+          opacity: 0.5;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <div id="wait"><p>Lanternturn</p></div>
+    <script>
+      ;(async () => {
+        const packages = [
+          '@reatom/core@1001.3.0',
+          '@reatom/jsx@1001.3.0',
+          'three@0.188.0',
+        ]
+        const wait = document.getElementById('wait')
+        const tested = 'TESTED'
+        const commit = /commit=(\w+)/.exec(location.hash)?.[1] ?? tested
+        const start = () =>
+          import(
+            `https://esm.sh/gh/reatom/reatom@${commit}/examples/lanternturn/src/index.tsx?deps=${packages}`
+          )
+        try {
+          // The first visitor of a new commit waits for the compiler.
+          await start().catch(async () => {
+            await new Promise((resolve) => setTimeout(resolve, 4000))
+            return start()
+          })
+          wait.remove()
+          console.info(`Lanternturn ${commit}`)
+        } catch (error) {
+          wait.querySelector('p').textContent =
+            `Could not start: ${error.message}`
+        }
+      })()
+    </script>
+  </body>
+</html>

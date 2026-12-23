@@ -9,6 +9,18 @@ import type { Stage } from '../view/stage.ts'
 const stage = () =>
   (window as unknown as { lanternfold: { stage: Stage } }).lanternfold.stage
 
+export const HandIcon = () => (
+  <svg:svg viewBox="0 0 32 40" width="44" height="55">
+    <svg:path
+      d="M9 20V6.500a3 3 0 0 1 6 0V16l9.500 2.200A4.500 4.500 0 0 1 28 22.600V28c0 6-4 10-9.500 10-4.500 0-7-2-9-5.200L4.300 25c-1.500-2.500 1.600-5 3.700-3z"
+      fill="#fffaf0"
+      stroke="#54336b"
+      stroke-width="2.200"
+      stroke-linejoin="round"
+    />
+  </svg:svg>
+)
+
 /**
  * A hand that shows the next move. It comes by itself when nothing happens for
  * a while, and the solver of the tests tells it where to go.
@@ -93,15 +105,7 @@ export const Hand = ({ game }: { game: Game }) => {
         }
       `}
     >
-      <svg:svg viewBox="0 0 32 40" width="44" height="55">
-        <svg:path
-          d="M9 20V6.500a3 3 0 0 1 6 0V16l9.500 2.200A4.500 4.500 0 0 1 28 22.600V28c0 6-4 10-9.500 10-4.500 0-7-2-9-5.200L4.300 25c-1.500-2.500 1.600-5 3.700-3z"
-          fill="#fffaf0"
-          stroke="#54336b"
-          stroke-width="2.200"
-          stroke-linejoin="round"
-        />
-      </svg:svg>
+      <HandIcon />
     </div>
   )
 }

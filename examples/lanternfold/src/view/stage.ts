@@ -18,8 +18,15 @@ import {
 } from '../engine/world.ts'
 import type { Game } from '../model.ts'
 import { Mesher, partGeometry, place, wheelGeometry } from './mesh.ts'
+import { glowTexture, makeLamp } from './lamp.ts'
 import { Robot } from './robot.ts'
-import { blockMaterial, OWN, shared, skyMaterial } from './shader.ts'
+import {
+  blockMaterial,
+  setMood,
+  setOwnTones,
+  shared,
+  skyMaterial,
+} from './shader.ts'
 
 const VIEW = new THREE.Vector3(1, 1, 1).normalize()
 /** Fireflies that rise when a lantern burns. */
@@ -29,17 +36,6 @@ const Y = new THREE.Vector3(0, 1, 0)
 const Z = new THREE.Vector3(0, 0, 1)
 const AXES = { x: X, y: Y, z: Z }
 const v3 = (v: Vec) => new THREE.Vector3(...v)
-
-const OWN_TONES: [string, string, string][] = [
-  ['#fffaf0', '#f3d9c4', '#e2c3bd'], // body
-  ['#5fd6c4', '#35a6a4', '#2c8a97'], // bands
-  ['#ff7f74', '#e2504f', '#b93f56'], // magnets
-  ['#3b3c66', '#2a2a50', '#24244a'], // visor
-  ['#c9fff2', '#a6fbea', '#8ff3e4'], // eyes
-  ['#eef0fa', '#b9bfd8', '#99a0c4'], // metal
-  ['#fff3b8', '#ffe07a', '#ffcf5a'], // bulb
-  ['#6a5a78', '#4d4163', '#40375a'], // iron
-]
 
 interface View {
   part: Part
@@ -182,9 +178,7 @@ export class Stage {
     // Drawn after the light of the lantern, so the light never hides its face.
     this.robot.material.transparent = true
 
-    OWN_TONES.forEach((tone, i) =>
-      tone.forEach((c, k) => shared.uTones.value[(OWN + i) * 3 + k]!.set(c)),
-    )
+    setOwnTones()
 
     this.marker = new THREE.Mesh(
       new THREE.RingGeometry(0.26, 0.36, 40).rotateX(-Math.PI / 2),
@@ -197,17 +191,7 @@ export class Stage {
     this.marker.renderOrder = 1
     this.scene.add(this.marker)
 
-    const dot2 = document.createElement('canvas')
-    dot2.width = dot2.height = 64
-    const ctx = dot2.getContext('2d')!
-    const gradient = ctx.createRadialGradient(32, 32, 0, 32, 32, 32)
-    gradient.addColorStop(0, 'rgba(255,255,255,1)')
-    gradient.addColorStop(0.22, 'rgba(255,240,190,.9)')
-    gradient.addColorStop(0.5, 'rgba(255,214,120,.25)')
-    gradient.addColorStop(1, 'rgba(255,200,90,0)')
-    ctx.fillStyle = gradient
-    ctx.fillRect(0, 0, 64, 64)
-    const texture = new THREE.CanvasTexture(dot2)
+    const texture = glowTexture()
     this.glow = new THREE.Sprite(
       new THREE.SpriteMaterial({
         map: texture,
@@ -239,7 +223,10 @@ export class Stage {
     this.sparks = points()
     this.swarm = points()
     this.scene.add(this.sparks, this.swarm, this.glow)
-    this.buildLamp()
+    this.lamp.matrixAutoUpdate = false
+    const { post, light } = makeLamp()
+    this.lampLight = light
+    this.lamp.add(post, light)
     this.scene.add(this.lamp, this.gaps)
 
     canvas.addEventListener('pointerdown', this.down)
@@ -268,18 +255,7 @@ export class Stage {
     this.game = game
     const { level } = game
 
-    const { mood } = level
-    mood.sky.forEach((c, i) => shared.uSky.value[i]!.set(c))
-    mood.dusk.forEach((c, i) => shared.uDusk.value[i]!.set(c))
-    shared.uShade.value.set(mood.shade)
-    shared.uGlow.value.set(mood.glow)
-    mood.tones.forEach((tone, i) =>
-      tone.forEach((c, k) => shared.uTones.value[i * 3 + k]!.set(c)),
-    )
-    // The cat has the same fur everywhere.
-    ;['#f7b267', '#e08e50', '#bf6d52'].forEach((c, k) =>
-      shared.uTones.value[7 * 3 + k]!.set(c),
-    )
+    setMood(level.mood)
     shared.uLit.value = this.litTo = 0
     this.flash = 0
 
@@ -382,62 +358,6 @@ export class Stage {
     this.markerLife = 0
     this.resize()
     this.update(0)
-  }
-
-  private buildLamp() {
-    this.lamp.matrixAutoUpdate = false
-    const material = blockMaterial()
-    const iron = OWN + 7
-    const m = new Mesher()
-    // A post with a hook at the back corner of the tile.
-    m.solid(
-      new THREE.CylinderGeometry(0.035, 0.05, 2.2, 12),
-      place([-0.4, 1.1, -0.4]),
-      iron,
-    )
-    m.solid(
-      new THREE.CylinderGeometry(0.1, 0.13, 0.12, 16),
-      place([-0.4, 0.06, -0.4]),
-      iron,
-    )
-    m.solid(
-      new THREE.TorusGeometry(0.283, 0.032, 10, 20, Math.PI),
-      place([-0.2, 2.18, -0.2], 1, [0, -Math.PI / 4, 0]),
-      iron,
-    )
-    m.solid(
-      new THREE.CylinderGeometry(0.012, 0.012, 0.12, 8),
-      place([0, 2.12, 0]),
-      iron,
-    )
-    m.solid(new THREE.ConeGeometry(0.25, 0.17, 6), place([0, 2.02, 0]), iron)
-    m.solid(
-      new THREE.CylinderGeometry(0.17, 0.13, 0.05, 6),
-      place([0, 1.6, 0]),
-      iron,
-    )
-    for (let i = 0; i < 6; i++) {
-      const a = (i * Math.PI) / 3
-      m.solid(
-        new THREE.CylinderGeometry(0.012, 0.012, 0.36, 6),
-        place([Math.sin(a) * 0.18, 1.79, Math.cos(a) * 0.18]),
-        iron,
-      )
-    }
-    const post = new THREE.Mesh(m.build(), material)
-    post.frustumCulled = false
-    const g = new Mesher()
-    g.solid(
-      new THREE.CylinderGeometry(0.175, 0.14, 0.34, 6),
-      place([0, 1.79, 0]),
-      OWN + 7,
-    )
-    this.lampLight = new THREE.Mesh(
-      g.build(),
-      new THREE.MeshBasicMaterial({ color: '#7d7fa8' }),
-    )
-    this.lampLight.frustumCulled = false
-    this.lamp.add(post, this.lampLight)
   }
 
   /** Keys of the false joints, to notice when a new one appears. */

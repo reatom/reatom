@@ -1,0 +1,136 @@
+// Solves every level like a finger does: swipes that turn the scene, and taps.
+// The solver only says which view comes next.
+//
+//   pnpm dev --port 5299 &
+//   node test/play.mjs [--url …] [--shots dir] [--video dir] [--miss degrees]
+import { mkdirSync } from 'node:fs'
+import { parseArgs } from 'node:util'
+
+import { chromium } from 'playwright'
+
+const { values: args } = parseArgs({
+  options: {
+    url: { type: 'string', default: 'http://localhost:5299/' },
+    shots: { type: 'string' },
+    video: { type: 'string' },
+    /** How badly the finger aims. */
+    miss: { type: 'string', default: '4' },
+    width: { type: 'string', default: '390' },
+    height: { type: 'string', default: '844' },
+    pace: { type: 'string', default: '150' },
+  },
+})
+const size = { width: +args.width, height: +args.height }
+const pace = +args.pace
+if (args.shots) mkdirSync(args.shots, { recursive: true })
+
+const browser = await chromium.launch({
+  args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'],
+})
+
+const playLevels = async (list) => {
+  const context = await browser.newContext({
+    viewport: size,
+    deviceScaleFactor: 2,
+    hasTouch: true,
+    isMobile: true,
+    recordVideo: args.video ? { dir: args.video, size } : undefined,
+  })
+  const page = await context.newPage()
+  const problems = []
+  page.on('pageerror', (e) => problems.push(String(e.stack ?? e)))
+  await page.goto(args.url)
+  await page.waitForFunction(() => window.lanternturn, null, {
+    timeout: 60_000,
+  })
+  const client = await context.newCDPSession(page)
+  const touch = (type, ...points) =>
+    client.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: points.map(([x, y]) => ({ x, y })),
+    })
+  const wait = (ms) => page.waitForTimeout(ms)
+  const shot = (name) =>
+    args.shots && page.screenshot({ path: `${args.shots}/${name}.png` })
+  const swipe = async (dx, dy) => {
+    const x = size.width / 2 - dx / 2
+    const y = size.height * 0.72 - dy / 2
+    const steps = Math.max(8, Math.round(Math.hypot(dx, dy) / 9))
+    await touch('touchStart', [x, y])
+    for (let i = 1; i <= steps; i++) {
+      await touch('touchMove', [x + (dx * i) / steps, y + (dy * i) / steps])
+      await wait(16)
+    }
+    await touch('touchEnd')
+  }
+
+  for (const index of list) {
+    await page.evaluate((i) => window.lanternturn.open(i), index)
+    await wait(500)
+    await shot(`${index + 1}-start`)
+    let gestures = 0
+    let view = 0
+    let state
+    for (let i = 0; i < 60; i++) {
+      state = await page.evaluate(() => {
+        const { stage, game } = window.lanternturn
+        const g = game()
+        if (g.won()) return { won: true }
+        if (g.walking()) return {}
+        g.help()
+        const move = g.hint()
+        if (!move) return { stuck: true }
+        if (move.kind === 'walk') return { tap: stage.spotOnScreen(move.to) }
+        const to = g.views[move.view].look
+        const from = g.look()
+        const yaw = ((((to.yaw - from.yaw) % 360) + 540) % 360) - 180
+        return { yaw, pitch: to.pitch - from.pitch }
+      })
+      if (state.won || state.stuck) break
+      if (state.tap) {
+        gestures++
+        await touch('touchStart', state.tap)
+        await wait(50)
+        await touch('touchEnd')
+        await wait(pace)
+      } else if (state.yaw !== undefined) {
+        gestures++
+        const off = () => (Math.random() - 0.5) * 2 * (+args.miss / Math.SQRT2)
+        const yaw = Math.max(-140, Math.min(140, state.yaw)) + off()
+        await swipe(
+          (-yaw / 190) * size.width,
+          ((state.pitch + off()) / 110) * size.width,
+        )
+        await wait(500)
+        if (
+          await page.evaluate(() => window.lanternturn.game().view() !== null)
+        ) {
+          await shot(`${index + 1}-view-${++view}`)
+        }
+      }
+      await wait(60)
+    }
+    await wait(1500)
+    await shot(`${index + 1}-won`)
+    console.log(
+      `${state.won ? '✔' : '✖'} level ${index + 1}: ${gestures} gestures, ${view} views`,
+    )
+    if (!state.won)
+      problems.push(`level ${index + 1}: ${JSON.stringify(state)}`)
+  }
+  await context.close()
+  if (problems.length) console.log(problems.join('\n'))
+  return !problems.length
+}
+
+const probe = await browser.newPage()
+await probe.goto(args.url)
+await probe.waitForFunction(() => window.lanternturn, null, { timeout: 60_000 })
+const count = await probe.evaluate(() => window.lanternturn.levels.length)
+await probe.close()
+const all = Array.from({ length: count }, (_, i) => i)
+const results = await Promise.all(
+  (args.video ? [all] : all.map((i) => [i])).map(playLevels),
+)
+await browser.close()
+process.exit(results.every(Boolean) ? 0 : 1)
