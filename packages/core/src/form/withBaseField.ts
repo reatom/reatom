@@ -544,7 +544,9 @@ const runValidation = <State, Value = State>({
   ) => {
     // A submit checks an unchanged array again, but can stop before the schema.
     const kept = peek(validationAtom.errors).filter(
-      (error) => schemaErrorLists.get(error) === peek(target),
+      (error) =>
+        schemaErrorLists.has(error) &&
+        schemaErrorLists.get(error) === peek(target),
     )
     if (kept.length)
       errors = [...errors.filter((error) => !kept.includes(error)), ...kept]

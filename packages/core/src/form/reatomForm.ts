@@ -592,6 +592,9 @@ export function reatomForm<
     if (!schema) throw new Error('Triggering schema validation without schema')
 
     const state = fieldSet()
+    const lists = new Map(
+      fieldSet.fieldArraysList().map((array) => [array, array()]),
+    )
     const validation = schema['~standard'].validate(state)
 
     const placeErrors = (result: StandardSchemaV1.Result<SchemaState>) => {
@@ -606,7 +609,8 @@ export function reatomForm<
             ...field.validation.errors().filter((e) => e.source !== 'schema'),
           ]
           const error = { source: 'schema', message: issue.message }
-          if (isFieldArrayAtom(field)) schemaErrorLists.set(error, field())
+          if (isFieldArrayAtom(field))
+            schemaErrorLists.set(error, lists.get(field))
           fieldErrors.unshift(error)
           touched.set(field, fieldErrors)
         }

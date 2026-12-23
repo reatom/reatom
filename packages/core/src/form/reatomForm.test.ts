@@ -979,6 +979,51 @@ describe('fieldArray own state in form aggregates', () => {
       },
     )
 
+    test('goes away if the array has changed while an async schema ran', async () => {
+      const tags = reatomFieldArray([] as string[])
+      const title = reatomField('title', {
+        validate: ({ state }) => (state ? undefined : 'required'),
+      })
+      const form = reatomForm(
+        { tags, title },
+        {
+          schema: z.object({
+            tags: z.array(z.string()).refine(async (tags) => {
+              await sleep(5)
+              return tags.length
+            }, 'need tags'),
+            title: z.string(),
+          }),
+        },
+      )
+      const submit = form.submit().catch(noop)
+      await wrap(sleep())
+      tags.create('one')
+      await wrap(submit)
+      expect(tags.validation().error).toBe('need tags')
+
+      title.change('')
+      await wrap(sleep())
+      await wrap(form.submit().catch(noop))
+      expect(form.submit.error()?.message).toBe('required')
+      expect(tags.validation().error).toBe(undefined)
+    })
+
+    test('an optional field that becomes empty loses its error', async () => {
+      const title = reatomField<string | undefined>('bad', {
+        validate: ({ state }) => state,
+      })
+      const form = reatomForm({ title })
+      await wrap(form.submit().catch(noop))
+      expect(title.validation().error).toBe('bad')
+      title.change(undefined)
+      await wrap(sleep())
+      await wrap(form.submit())
+
+      expect(form.submitted()).toBe(true)
+      expect(title.validation().error).toBe(undefined)
+    })
+
     test('does not hide a new error of the array', async () => {
       const { form, tags } = setup({
         validateTags: (tags) => (tags.length === 1 ? 'need two' : undefined),
