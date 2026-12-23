@@ -156,7 +156,7 @@ async function playLevels(list) {
         `✔ ${index + 1}. ${titles[index]}: ${count} gestures, ${((Date.now() - started) / 1000).toFixed(0)} s`,
       )
       await wait(pace * 6)
-      await tapButton(/Next lantern|Lanterns|Следующий|Фонари/)
+      await tapButton(/Next level|Levels|Следующий|Уровни/)
       await wait(400)
     } else {
       failed = true
