@@ -1,7 +1,8 @@
 import { catalog, expect, subscribe, test, vi } from 'test'
 
-import { getStackTrace } from '../methods'
-import type { Frame } from './'
+import { withAbort } from '../extensions'
+import { abortVar, getStackTrace } from '../methods'
+import type { Action, Frame } from './'
 import { _read, action, computed, notify, withMiddleware } from './'
 
 test('action', () => {
@@ -152,6 +153,26 @@ test('a new subscriber does not receive the calls before it', () => {
 
   expect(removed).not.toHaveBeenCalled()
   expect(sub.mock.calls).toEqual([[2, [2]]])
+})
+
+test('a subscriber added by an abort handler receives the next calls', () => {
+  const seen: number[] = []
+  const load: Action<[number], number> = action((n: number) => {
+    if (n === 1) {
+      abortVar.subscribe(() => {
+        load.subscribe((payload) => seen.push(payload))
+        load(3)
+      })
+    }
+    return n
+  }, 'load').extend(withAbort())
+
+  load(1)
+  notify()
+  load(2)
+  notify()
+
+  expect(seen).toEqual([3, 2])
 })
 
 test('unsubscribe in a callback cancels the rest of the batch', () => {

@@ -1,8 +1,8 @@
 import type { AbortExt } from '../extensions'
 import type { ReatomAbortController } from '../methods'
 import { type Fn, isAbort, type Rec, type Unsubscribe } from '../utils'
-import type { Action, ActionState, Ext } from './'
-import { _enqueue, type Extend, extend, isAction, notify } from './'
+import type { Action, Ext } from './'
+import { _enqueue, type Extend, extend, notify } from './'
 import { _createGlobal, ensureReatomGlobal, VERSION } from './globalStore'
 
 /*
@@ -697,7 +697,7 @@ export let _trackAction = (target: Action, parentFrame: Frame): Frame => {
 }
 
 function subscribe(this: AtomLike, userCb?: Fn, errorCb?: Fn) {
-  let isActionSubscription = isAction(this)
+  let isActionSubscription = !this.__reatom.reactive
 
   let parentFrame = top()
 
@@ -725,6 +725,7 @@ function subscribe(this: AtomLike, userCb?: Fn, errorCb?: Fn) {
   let errored = initError !== undefined
 
   let active = true
+  let lastCall = isActionSubscription && frame.state.at(-1)
 
   let listener = () => {
     if (!active) return
@@ -734,19 +735,17 @@ function subscribe(this: AtomLike, userCb?: Fn, errorCb?: Fn) {
       let changed = isActionSubscription || !Object.is(frame.state, this())
       if ((changed || errored) && userCb) {
         errored = false
-        let prevFrame = frame
         let frameSnapshot = (frame = _getFrame(this, parentFrame.root)!)
         let state = frame.state
 
         if (isActionSubscription) {
           // each call runs the listener, so skip the calls of the previous run
-          ;(state as ActionState)
-            .slice(prevFrame.state.length)
-            .forEach(({ payload, params }) =>
-              _enqueue(() => {
-                if (active) frame.run(userCb, payload, params)
-              }, 'effect'),
-            )
+          for (let i = state.lastIndexOf(lastCall) + 1; i < state.length; i++) {
+            let call = (lastCall = state[i])
+            _enqueue(() => {
+              if (active) frame.run(userCb, call.payload, call.params)
+            }, 'effect')
+          }
         } else {
           _enqueue(() => {
             if (active && frameSnapshot === frame) frame.run(userCb, state)
@@ -769,7 +768,7 @@ function subscribe(this: AtomLike, userCb?: Fn, errorCb?: Fn) {
     if (frame!.atom.__reatom.onConnect !== undefined) {
       _enqueue(frame!.atom.__reatom.onConnect, 'effect')
     }
-    relink(frame!, [null])
+    link(frame)
   }
 
   if (initError !== undefined) {
