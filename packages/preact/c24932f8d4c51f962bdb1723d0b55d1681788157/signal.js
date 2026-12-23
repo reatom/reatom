@@ -14,7 +14,7 @@ function withPreact() {
 		let run = (fn, ...params) => frame && (STACK.length === 0 || STACK.length === 1 && STACK[0] === globalFrame) ? frame.run(fn, ...params) : fn(...params);
 		let preact = signal(void 0, {
 			watched() {
-				frame = top().root.frame;
+				if (typeof document !== "undefined") frame = top().root.frame;
 				subscription = target.subscribe((state) => {
 					descriptor.set.call(preact, state);
 				});

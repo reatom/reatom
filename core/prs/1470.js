@@ -68,12 +68,12 @@ export default {
     {
       label: 'This PR',
       branch: 'fix/preact-signal-context',
-      commit: '99c94d71577463a6d096f958b43498318cb4c1ed',
+      commit: 'c24932f8d4c51f962bdb1723d0b55d1681788157',
       ...sameCore(base),
       built: {
         '@reatom/preact/signal': {
-          file: 'packages/preact/99c94d71577463a6d096f958b43498318cb4c1ed/signal.js',
-          sha256: '7b398666de84cb9abab9b70de972e2caeb680059bd9494f78f996db854c5a800',
+          file: 'packages/preact/c24932f8d4c51f962bdb1723d0b55d1681788157/signal.js',
+          sha256: '8806a15effd8e848ecf233beeaaa46ea1ecfc83ef75e21048bd9cff32cda97db',
         },
       },
     },
@@ -110,5 +110,8 @@ export default {
     { name: 'The user types, the atom follows', check: check('type', 'stored', 'Eve') },
     { name: 'The atom changes in the default context', check: check('load', 'shown', 'Maria', false) },
   ],
-  notes: ['Both sides use preact 10.29.8, @preact/signals 2.12.0 and @preact/signals-core 1.15.0.'],
+  notes: [
+    'Limit of this pull request: one signal follows one context at a time. If two live parts of a page use different contexts, typing in the second one changes the state of the first one.',
+    'Both sides use preact 10.29.8, @preact/signals 2.12.0 and @preact/signals-core 1.15.0.',
+  ],
 }

@@ -83,12 +83,12 @@ export default {
     {
       label: 'This PR',
       branch: 'fix/lit-first-render',
-      commit: '425dbac9bcfbe10bbf4147b5e66b39a01e47d5de',
+      commit: 'f68a866da9012963d2f7e88c4018fb047c113281',
       ...sameCore(base),
       built: {
         '@reatom/lit': {
-          file: 'packages/lit/425dbac9bcfbe10bbf4147b5e66b39a01e47d5de/index.js',
-          sha256: '37b0b1d955189a1c8f98dadb31dd91c8bfbbd0a31a754243dc93dceafc850c4e',
+          file: 'packages/lit/f68a866da9012963d2f7e88c4018fb047c113281/index.js',
+          sha256: 'a5380e2213f4688340e72303a0ac0b1c739354ea4eb273e9ffa2fa635a3dc813',
         },
       },
     },

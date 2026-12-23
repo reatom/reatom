@@ -76,9 +76,9 @@ const withReatomElement = (superClass) => {
 			if (this.hasUpdated) this.__mount();
 		}
 		disconnectedCallback() {
-			super.disconnectedCallback();
 			this.__unmount?.();
 			this.__unmount = void 0;
+			super.disconnectedCallback();
 		}
 	};
 };

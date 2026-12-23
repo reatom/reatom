@@ -15,6 +15,7 @@
     'preact/hooks': 'https://esm.sh/*preact@10.29.8/hooks',
     '@preact/signals-core': 'https://esm.sh/@preact/signals-core@1.15.0',
     '@preact/signals': 'https://esm.sh/*@preact/signals@2.12.0',
+    vue: 'https://esm.sh/vue@3.5.21',
     // Lit names its own parts with open ranges, so they are pinned too.
     ...Object.fromEntries(
       ['', '/html.js', '/async-directive.js'].map((path) => [
