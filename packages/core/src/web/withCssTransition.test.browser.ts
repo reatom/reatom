@@ -91,6 +91,27 @@ test('animates from the view before the call to the view after it', async () => 
   expect(getAnimation('group(box)')).toBe(undefined)
 })
 
+test('the view must change after the capture, in the next frame', async () => {
+  let box = setup()
+  let transitions = spy()
+  let resize = action(async (width: number, nextFrame: boolean) => {
+    if (nextFrame) {
+      await wrap(new Promise((r) => requestAnimationFrame(() => setTimeout(r))))
+    }
+    box.style.width = `${width}px`
+  }, 'resize').extend(withCssTransition())
+
+  await wrap(resize(100, false))
+  await wrap(transitions[0]!.ready)
+  expect(getStyle('group(box)').width).toBe('100px')
+  await wrap(transitions[0]!.finished)
+
+  await wrap(resize(200, true))
+  await wrap(transitions[1]!.ready)
+  expect(getStyle('group(box)').width).toBe('100px')
+  expect(getComputedStyle(box).width).toBe('200px')
+})
+
 test('animates a new promise of an atom once', async () => {
   let box = setup()
   let transitions = spy()

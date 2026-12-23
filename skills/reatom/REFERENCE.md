@@ -972,7 +972,8 @@ The gate delay and the animation duration are two different times:
 Tricky
 
 - The page does not repaint or react to the pointer while the gate is closed. Use it for short work, or load the data first. Browsers cancel the animation after about 4 seconds, and the source continues.
-- The browser takes the old view in the next frame. If the source changes the view before that, for example without a real wait, there is nothing to animate from.
+- The browser takes the old view in the next frame. If the source changes the view before that, for example because it has nothing to load, there is nothing to animate from. Wait for the frame first: `await wrap(new Promise((r) => requestAnimationFrame(() => setTimeout(r))))`.
+- React commits a little after the promise settles, so the default gate opens too early and nothing is animated. With React, set a delay that is longer than the work. `@reatom/jsx` updates the DOM in time.
 - A new call replaces the animation of the previous call. It does not abort its work, use **withAbort** for that.
 - `cssTransition` turns off only the named animation for reduced motion. Add `cssTransition('root', {})` to turn off the page fade too.
 - The browser sets `mix-blend-mode` of the `old` and `new` parts with its own animation. To change it, write `mix-blend-mode: normal !important;`.
