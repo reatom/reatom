@@ -5,6 +5,7 @@ import {
   withIndexedDb,
   withLocalStorage,
   withSessionStorage,
+  wrap,
 } from '@reatom/core'
 import { reatomComponent } from '@reatom/react'
 
@@ -77,7 +78,7 @@ const StorageDemo = reatomComponent<{
       <input
         type="text"
         value={value}
-        onChange={(e) => model.set(e.target.value)}
+        onChange={wrap((e) => model.set(e.target.value))}
         placeholder={placeholder}
         style={{
           width: '100%',

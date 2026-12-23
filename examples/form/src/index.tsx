@@ -160,9 +160,9 @@ function TagsField({ model }: { model: FieldArrayAtom<string, string> }) {
 	return (
 		<div style={{ display: 'flex', alignItems: 'start', gap: '0.5rem', flexWrap: 'wrap' }}>
 			Tags
-			{fieldArray.map((field) => (
+			{fieldArray.map((field, index) => (
 				<TagField
-					key={field.name}
+					key={index}
 					model={field}
 				>
 					<button type='button' onClick={() => removeField(field)}>-</button>
