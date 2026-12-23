@@ -150,7 +150,8 @@ export type AsyncOptions<Err = Error, EmptyErr = undefined> = {
   /**
    * When to reset the error state
    *
-   * - 'onCall': Reset error when the async operation starts (default)
+   * - 'onCall': Reset error when the async operation starts or when `withCache`
+   *   answers the call with cached data (default)
    * - 'onFulfill': Reset error only when the operation succeeds
    * - Null: Never automatically reset errors
    *
@@ -346,6 +347,15 @@ export let withAsync: {
 
       if (isCacheHit) touched.add(promise)
 
+      // Before the cached payload delivery, which may set a new error. A joined
+      // request has no payload yet, so it is not an answer.
+      if (
+        resetError === 'onCall' &&
+        (isCacheHit ? cacheState.payload : isPromiseFresh)
+      ) {
+        error.set(emptyError)
+      }
+
       if (cacheState?.payload) {
         pending.set((state) => state + 1)
         onFulfill(cacheState.payload.value, params)
@@ -385,10 +395,6 @@ export let withAsync: {
 
       if (!target.__reatom.reactive) {
         state.at(-1)!.payload = promise
-      }
-
-      if (!isCacheHit && isPromiseFresh && resetError === 'onCall') {
-        error.set(emptyError)
       }
 
       return state
