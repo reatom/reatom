@@ -131,14 +131,20 @@ const initLog = () =>
     }, 'LOG.label'),
   }))
 
-export let log = /* @__PURE__ */ _createGlobal('connectLogger_log', initLog)
+export let log = /* @__PURE__ */ initLog()
+
+type Match = (name: string, frame: Frame) => boolean | string
+
+/** Each copy of the package on a page has its own `log`, with its own filter. */
+let logMatch: undefined | Match
+let isLogConnected = false
 
 let connectLoggerScratch = _createGlobal(
   'connectLoggerScratch',
   (): {
     isNewLogStack: boolean
     logExt?: Ext
-    match?: (name: string, frame: Frame) => boolean | string
+    match?: Match
   } => ({ isNewLogStack: true }),
 )
 
@@ -159,9 +165,9 @@ let connectLoggerScratch = _createGlobal(
  * `._`) are not logged.
  *
  * It is safe to call it again, for example when a widget is built again or a
- * module is hot reloaded: the logger stays connected once. A new `match` is
- * used for `log` and for atoms and actions created after the call. The others
- * keep their filter, so a value that it hides stays hidden.
+ * module is hot reloaded: each update is still logged once. A new `match` is
+ * used for later calls of `log` and for atoms and actions created after it.
+ * Existing atoms and actions keep the filter from their creation.
  *
  * @example
  *   connectLogger()
@@ -186,10 +192,9 @@ export let connectLogger = ({
    * Return `true` to log, `false` to skip, or a color string (e.g. `'#ff0000'`)
    * to log with custom background (browser only)
    */
-  match?: (name: string, frame: Frame) => boolean | string
+  match?: Match
 } = {}) => {
-  connectLoggerScratch.match = match
-  if (EXTENSIONS.includes(connectLoggerScratch.logExt!)) return
+  connectLoggerScratch.match = logMatch = match
 
   let isNodeEnv = !isBrowser()
 
@@ -198,7 +203,8 @@ export let connectLogger = ({
 
     let isLogLabel = target.name === log.label.name
     let isLogMethod = target.name === log.name || isLogLabel
-    // keep the filter that was set when the atom was created
+    let isOwnLog = [log, log.label].includes(target as any)
+    // an atom keeps the filter that was set when it was created
     let { match } = connectLoggerScratch
     let isOnReject = target.name.endsWith('.onReject')
     let isOnFulfill = target.name.endsWith('.onFulfill')
@@ -294,6 +300,7 @@ export let connectLogger = ({
       withMiddleware(
         () =>
           function logger(next, ...params) {
+            let filter = isOwnLog ? logMatch : match
             // enqueue log BEFORE `next` call to arrange logs with the order of atoms and actions call
             let logCall: () => void
             _enqueue(
@@ -308,8 +315,7 @@ export let connectLogger = ({
                   isLogLabel && typeof params[0] === 'string'
                     ? params[0]
                     : target.name
-                if (isLogMethod) match = connectLoggerScratch.match
-                let matchResult = match?.(displayName, frame) ?? true
+                let matchResult = filter?.(displayName, frame) ?? true
                 if (!matchResult) return
                 let filterColor =
                   typeof matchResult === 'string' ? matchResult : undefined
@@ -400,9 +406,14 @@ export let connectLogger = ({
     )
   }
 
-  // @ts-ignore TODO
-  EXTENSIONS.push((connectLoggerScratch.logExt = logExt))
+  if (!EXTENSIONS.includes(connectLoggerScratch.logExt!)) {
+    // @ts-ignore TODO
+    EXTENSIONS.push((connectLoggerScratch.logExt = logExt))
+  }
 
-  log.extend(logExt)
-  log.label.extend(logExt)
+  if (!isLogConnected) {
+    isLogConnected = true
+    log.extend(logExt)
+    log.label.extend(logExt)
+  }
 }

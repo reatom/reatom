@@ -13,6 +13,12 @@ import {
 import { connectLogger, log } from './connectLogger'
 import { getStackTrace } from './getStackTrace'
 
+// a second build of the package on the same page, for example ESM and CommonJS
+const secondCopy = './connectLogger?copy'
+const copy = await import(/* @vite-ignore */ secondCopy)
+// a copy reads its environment when it connects `log`
+const browserCopy = await import(/* @vite-ignore */ secondCopy + '&browser')
+
 // do not log in other test files
 afterAll(() => void EXTENSIONS.pop())
 
@@ -166,7 +172,6 @@ test('another widget does not reveal a value that a filter hides', () => {
 
   connectLogger({ match: (name) => name !== 'privateInput' })
   const privateInput = atom('', 'privateInput')
-  privateInput()
 
   connectLogger()
   privateInput.set('secret')
@@ -180,12 +185,48 @@ test('another widget does not reveal a value that a filter hides', () => {
   vi.restoreAllMocks()
 })
 
-test('two copies of the package on one page share the log', async () => {
-  const secondCopy = './connectLogger?copy'
-  const copy = await wrap(import(/* @vite-ignore */ secondCopy))
+test('a filter also covers waiting logs and an own action named LOG', () => {
+  const groupSpy = vi
+    .spyOn(console, 'groupCollapsed')
+    .mockImplementation(() => {})
+  vi.spyOn(console, 'groupEnd').mockImplementation(() => {})
+  vi.spyOn(console, 'log').mockImplementation(() => {})
 
-  expect(copy.connectLogger).not.toBe(connectLogger)
-  expect(copy.log).toBe(log)
+  connectLogger({ match: () => false })
+  const audit = action((value: string) => [value], 'LOG')
+  log('secret')
+  log.label('password', 'secret')
+  connectLogger()
+  audit('secret')
+  notify()
+
+  expect(groupSpy).not.toHaveBeenCalled()
+
+  vi.restoreAllMocks()
+})
+
+test('two copies of the package log each update once and keep their own log', () => {
+  const groupSpy = vi
+    .spyOn(console, 'groupCollapsed')
+    .mockImplementation(() => {})
+  vi.spyOn(console, 'groupEnd').mockImplementation(() => {})
+  vi.spyOn(console, 'log').mockImplementation(() => {})
+
+  connectLogger()
+  copy.log('not connected')
+  notify()
+  expect(groupSpy).not.toHaveBeenCalled()
+
+  copy.connectLogger()
+  copy.log('connected')
+  notify()
+  expect(groupSpy).toHaveBeenCalledTimes(1)
+
+  action(() => 'saved', 'save')()
+  notify()
+  expect(groupSpy).toHaveBeenCalledTimes(2)
+
+  vi.restoreAllMocks()
 })
 
 test('an action that calls notify() inside itself is logged once it returns', () => {
@@ -331,11 +372,9 @@ test('log.label formats the group title in the browser', () => {
   vi.spyOn(console, 'groupEnd').mockImplementation(() => {})
   vi.spyOn(console, 'log').mockImplementation(() => {})
 
-  // connect again: the environment is read on the first call
-  EXTENSIONS.pop()
-  connectLogger()
+  browserCopy.connectLogger()
 
-  log.label('fetch payload', 1)
+  browserCopy.log.label('fetch payload', 1)
   notify()
 
   const labelCall = (groupSpy.mock.calls as unknown[][]).find(
