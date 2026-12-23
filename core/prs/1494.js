@@ -58,13 +58,16 @@ export default {
     {
       label: 'This PR',
       branch: 'fix/form-validation-own-result',
-      commit: '66b404a8df4098228a7c692b36483e5d788ae2b0',
+      commit: 'e4fb33096807f92cab7aadca6e7daaaa4d896d69',
       packages: {
-        '@reatom/core': '1a7ac2a1e10a6a3761ce7b334b3368e2fa32215269717eba782fb9996f2e4788',
+        '@reatom/core': '23ac913948d55f8f2c16549546d76b353540550743a5ed58c0c0c7eb8b4ba9c6',
       },
     },
   ],
-  notes: ['Your tab is safe: each check stops after 60 times. In a real app the page would freeze.'],
+  notes: [
+    'Your tab is safe: each check stops after 60 times. In a real app the page would freeze.',
+    'A limit: two async validators that read the validation of each other. The form can be sent although one of them would fail. “Before” rejects it in two of three such cases, and never ends in the third.',
+  ],
   scenarios: [
     { name: 'Reads the form, wrong date', check: check({ read: ofForm }, 2) },
     { name: 'Reads the form, right date', check: check({ read: ofForm }, 5) },

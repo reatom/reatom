@@ -113,16 +113,15 @@ export default {
   title: '“Repeat password” is not checked again after two submits',
   summary:
     'Each form has a password and its repetition. Each button saves a form twice, changes the password, and saves again. 1: “Before” sends two different passwords. 2: “Before” says “mismatch” for two equal passwords, and never sends them. You can also type in the forms.',
-  state: 'Known defect of #1482, which this build contains: a form can loop if a validator reads form.validation() and returns an error. In repair.',
   artifact: 'https://github.com/reatom/reatom/pull/1485/artifacts/1',
   builds: [
     { label: 'Before', ...v1001['4d324083'] },
     {
       label: 'This PR',
       branch: 'fix/form-validation-after-resubmit',
-      commit: '48a9e6be843e2f073597ddeac5ee84ba9d5fa290',
+      commit: 'aa64e6b01862127a37afc3ff665166535ad3e4b0',
       packages: {
-        '@reatom/core': 'd71e9fd8a829789b349183753d202b14b445c91913beac0e8ce8184d1b1e4285',
+        '@reatom/core': '14d73ac12a311ee1de1931e9a8cdcf80ed47c4df5c24765d2a640cef73967533',
       },
     },
   ],
@@ -147,7 +146,7 @@ export default {
     ...both('One submit', actions.submit),
   ],
   notes: [
-    'This PR is stacked on #1482, so “This PR” contains both. “Before” is v1001.',
+    'This PR is stacked on #1442, so “This PR” contains #1494, #1482, #1442 and this one. “Before” is v1001.',
     'The forms send nothing: the “server” is a list inside of the page. The fields show the text, so do not type a real password.',
   ],
 }

@@ -29,6 +29,61 @@ const result = (value, expected, text) => ({
   text: value === expected ? 'right' : text,
 })
 
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+/** The server has declined the title. The tags are checked on a server, and they are right. */
+async function checkServerError({ reatomField, reatomFieldArray, reatomForm, sleep, wrap }) {
+  const form = reatomForm(
+    {
+      title: reatomField('Release notes', 'title'),
+      tags: reatomFieldArray(['reatom'], {
+        name: 'tags',
+        validate: async () => {
+          await wrap(sleep(10))
+        },
+      }),
+    },
+    { name: 'form', onSubmit: () => {} },
+  )
+  form.fields.title.validation.errors.set([{ source: 'server', message: 'The title is taken' }])
+  const answer = await form.submit().then(() => 'sent', (error) => error.message)
+  return result(answer, 'The title is taken', 'the error of the server is ignored')
+}
+
+/** The check of the tags reads the errors of the whole form. It can repeat without an end. */
+const LIMIT = 50
+async function checkReadsForm({ reatomFieldArray, reatomForm }) {
+  let checks = 0
+  const form = reatomForm(
+    {
+      tags: reatomFieldArray(['reatom'], {
+        name: 'tags',
+        validate({ state }) {
+          if (++checks > LIMIT) return
+          form.validation()
+          return state.length ? undefined : 'At least one tag'
+        },
+      }),
+    },
+    { name: 'form', onSubmit: () => {} },
+  )
+  const off = form.validation.subscribe(() => {})
+  // The library writes to the console when it stops a loop itself.
+  const { error, log } = console
+  console.error = console.log = () => {}
+  form.fields.tags.clear()
+  await pause(5)
+  const answer = await Promise.race([
+    form.submit().then(() => 'sent', ({ message }) => message),
+    pause(300).then(() => 'no answer'),
+  ])
+  await pause(50)
+  Object.assign(console, { error, log })
+  off()
+  const count = checks > LIMIT ? `more than ${LIMIT}` : checks
+  return result(`${answer}, checks: ${count}`, 'At least one tag, checks: 1', 'should be “At least one tag” after 1 check')
+}
+
 export default {
   title: 'A form submits with an invalid field array',
   summary:
@@ -37,11 +92,19 @@ export default {
   builds: [
     { label: 'Before', ...v1001['4d324083'] },
     {
-      label: 'This PR',
+      label: 'Earlier version',
       branch: 'fix/form-field-array-aggregates',
       commit: 'd91b16beb97769de7634c88571efce13cf7c1d3a',
       packages: {
         '@reatom/core': 'cfcc38b79f103ddeadb5d14a76c270a1482adfa7f773af740940962951cfbe48',
+      },
+    },
+    {
+      label: 'This PR',
+      branch: 'fix/form-field-array-aggregates',
+      commit: 'fbee68b1283a1d1c0de837fd7d6854a4cea4357b',
+      packages: {
+        '@reatom/core': '93887e38a8aa595a7b3ea796af32420f455d7ddc349c40313b22050e4a88cd13',
       },
     },
   ],
@@ -142,5 +205,12 @@ export default {
         return result(form.focus().dirty ? 'yes' : 'no', 'yes', 'the form misses the change')
       },
     },
+    { name: 'The server declined the title, and the tags are checked async', check: checkServerError },
+    { name: 'The check of the tags reads its form, and there is no tag', check: checkReadsForm },
+  ],
+  notes: [
+    'The page also shows an earlier version of this PR, which was wrong in the last two rows.',
+    'This PR is stacked on #1482, so “This PR” contains #1494, #1482 and this one. “Before” is v1001.',
+    'Your tab is safe: this page stops an endless check after 50 times.',
   ],
 }
