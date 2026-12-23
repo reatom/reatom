@@ -34,6 +34,7 @@ import {
   wing,
 } from './parts.ts'
 import { Bloom } from './bloom.ts'
+import { passes } from './clock.ts'
 import { Critters } from './critters.ts'
 import { Land, shadeCorners } from './land.ts'
 import { aim, mix, Pen, v3 } from './shapes.ts'
@@ -1741,12 +1742,11 @@ export class Stage {
       // The spout is at the side of the eye.
       this.facing.copy(v3(to)).setY(0).normalize().applyAxisAngle(Y, -SPOUT)
     }
-    if (game.won() && this.wonTime > 0.15 && this.wonTime - dt <= 0.15) {
+    if (game.won() && passes(this.wonTime, dt, 0.15)) {
       this.events.pour?.()
       this.wink.pour()
     }
-    if (game.won() && this.wonTime > 1.7 && this.wonTime - dt <= 1.7)
-      this.wink.joy()
+    if (game.won() && passes(this.wonTime, dt, 1.7)) this.wink.joy()
     if (!step && (!game.won() || this.wonTime > 1.9)) {
       // Wink shows the face to the player, a little from the side.
       const now = (Math.atan2(this.facing.x, this.facing.z) * 180) / Math.PI
@@ -1798,9 +1798,6 @@ const dispose = (object: THREE.Object3D) =>
   object.traverse((o) => {
     if (o instanceof THREE.Mesh) o.geometry.dispose()
   })
-/** True in the one frame in which a clock goes over a time. */
-const passes = (time: number, dt: number, at: number) =>
-  time > at && time - dt <= at
 /** To the right and up on the screen. */
 const axesOf = ({ yaw, pitch }: Look): [Vec, Vec] => {
   const [a, b] = [(yaw * Math.PI) / 180, (pitch * Math.PI) / 180]
