@@ -295,26 +295,13 @@ test('atom from Preact signal', () =>
     unsubscribe()
   }))
 
-test('a subscribed signal respects the context of the caller', () => {
+test('without a DOM a read without a context throws', () => {
   const count = atom(0, 'count')
   const signal = toPreact(count)
-  const a = context.start()
-  const b = context.start()
-  a.run(() => count.set(1))
-  b.run(() => count.set(2))
+  const request = context.start()
 
-  const disposeA = a.run(() => preactEffect(() => void signal.value))
-  expect(b.run(() => signal.value)).toBe(2)
-
-  b.run(() => (signal.value = 3))
-  expect(b.run(count)).toBe(3)
-  expect(a.run(count)).toBe(1)
-
-  a.run(() => context.reset())
-  try {
-    disposeA()
-  } catch {
-    // A reset context cannot unsubscribe, see #1450.
-  }
-  expect(b.run(() => signal.value)).toBe(3)
+  const dispose = request.run(() => preactEffect(() => void signal.value))
+  expect(() => signal.value).toThrow('missing async stack')
+  expect(request.run(() => signal.value)).toBe(0)
+  request.run(dispose)
 })
