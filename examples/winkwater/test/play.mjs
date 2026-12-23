@@ -97,6 +97,10 @@ const play = async (index) => {
       })
       return count
     })
+    const far = await page.evaluate(() =>
+      Math.max(0, ...window.winkwater.stage.stemErrors()),
+    )
+    if (far > 0.01) problems.push(`a stem ends ${far.toFixed(2)} tiles away`)
     if (lost) problems.push(`${lost} objects without a place`)
     await shot(state.kind)
     if (state.kind === 'pour') {

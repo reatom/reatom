@@ -847,6 +847,11 @@ export class Stage {
       for (const { min } of place(level, state).boxes)
         cells.set(min.join(), add(min, [0.5, 0.5, 0.5]))
     this.cells = [...cells.values()]
+    if (level.pond) {
+      const { min, max, level: y } = level.pond
+      for (const x of [min[0], max[0]])
+        for (const z of [min[1], max[1]]) this.cells.push([x, y - 1, z])
+    }
     const range = (i: number) => {
       const list = this.cells.map((c) => c[i])
       return [Math.min(...list), Math.max(...list)] as const
@@ -887,6 +892,21 @@ export class Stage {
     )
     const shift = add(scale(right, (x0 + x1) / 2), up, (y0 + y1) / 2)
     return { zoom, shift }
+  }
+
+  /** How far each grown stem ends from its gate. It must be nothing. */
+  stemErrors() {
+    const { level, state } = this.game!
+    const { ends } = place(level, state())
+    return this.stems.map(({ id, pipe, leaves, grown }) => {
+      if (grown < 1) return 0
+      const edge = v3(ends.find((e) => e.id === state().stems[id])!.edge)
+      const tip = (pipe?.tip ?? leaves.at(-1)!).getWorldPosition(
+        new THREE.Vector3(),
+      )
+      // The last leaf stops a little before the block.
+      return Math.max(0, tip.distanceTo(edge) - (pipe ? 0 : 0.75))
+    })
   }
 
   private clear() {

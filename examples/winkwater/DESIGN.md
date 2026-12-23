@@ -51,7 +51,15 @@ Dry gardens are pale, not yellow, so orange stays free for the handles.
 | 6   | Sunflower: the turn moves a part, the weight of Wink stops it | A    | The look is a tool                  | High   |
 | 7   | Bamboo and lotus: lift and turn                               | A    | None. They change which views exist | Low    |
 
-Prototypes come first for 1, 4 and 6. A mechanic that a blind player does not understand or enjoy is removed, with its level.
+Prototypes came first for 1, 4 and 6. Three new players tested them, each one mechanic, from pictures only. They are AI agents, not children.
+
+| Prototype    | Solved    | Hints asked | Understood | Fun    | Decision |
+| ------------ | --------- | ----------- | ---------- | ------ | -------- |
+| Stem         | 6 actions | 0           | 4 of 5     | 5 of 5 | Stays    |
+| Cup and fern | 8 actions | 0           | 5 of 5     | 4 of 5 | Stays    |
+| Sunflower    | 8 actions | 0           | 4 of 5     | 5 of 5 | Stays    |
+
+What changed after them: a grown stem is shown from the side for two seconds. A bud that finds no gate reaches out and comes back. The sunflower answers a touch and stands beside Wink. In each garden, both ends stay visible on the way into a view, and a test measures it.
 
 ## Levels
 

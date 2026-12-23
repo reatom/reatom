@@ -394,14 +394,19 @@ export class Pond {
 /** A stem that carries water: a tube with an open top. It grows from `a`. */
 export class WaterStem {
   readonly root = new THREE.Group()
+  /** The other end, for the check of the picture. */
+  readonly tip = new THREE.Object3D()
   readonly water: THREE.Object3D
 
   constructor(a: Vec, b: Vec, materials: Record<string, THREE.Material>) {
     const gap = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2])
     const long = gap.length()
     const way = gap.normalize()
-    const side = new THREE.Vector3(0, 1, 0).cross(way).normalize()
-    const up = way.clone().cross(side)
+    const side = way
+      .clone()
+      .cross(new THREE.Vector3(0, 1, 0))
+      .normalize()
+    const up = side.clone().cross(way)
     const pen = new Pen()
     pen.add(
       new THREE.CylinderGeometry(0.31, 0.31, long, 14, 14, true, PI / 2, PI),
@@ -428,7 +433,8 @@ export class WaterStem {
       1,
     )
     this.water = flow.build(materials)
-    this.root.add(this.water)
+    this.tip.position.y = long
+    this.root.add(this.water, this.tip)
     this.root.quaternion.setFromRotationMatrix(
       new THREE.Matrix4().makeBasis(side, way, up),
     )
