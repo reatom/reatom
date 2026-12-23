@@ -18,6 +18,7 @@ import {
   effect,
   type Frame,
   isAbort,
+  isAtom,
   isCausedBy,
   isDeepEqual,
   isStandardSchema,
@@ -398,6 +399,119 @@ export const fieldInitValidationLess: FieldValidation = {
   validating: undefined,
 }
 
+/** Reads atoms again without new dependencies, each one time. */
+const createRefresh = () => {
+  const frames = new Map<AtomLike, Frame>()
+  return (pub: Frame): Frame => {
+    if (!pub.atom.__reatom.reactive) return pub
+    let frame = frames.get(pub.atom)
+    if (!frame) {
+      try {
+        peek(pub.atom)
+      } catch {
+        // the error is in the frame
+      }
+      frames.set(pub.atom, (frame = _read(pub.atom)!))
+    }
+    return frame
+  }
+}
+
+type CheckedAtom = AtomLike & Pick<ValidationAtom, 'errors'>
+
+/** The effects that run a check again, with the validation that they write. */
+const checks = new WeakMap<AtomLike, CheckedAtom>()
+
+/** The checks whose last run was async. */
+const asyncChecks = new WeakSet<AtomLike>()
+
+/** The last check of each validation, in each context. */
+const lastChecks = new WeakMap<Frame['root'], WeakMap<AtomLike, AtomLike>>()
+
+const addCheck = (check: Frame, validation: CheckedAtom) => {
+  checks.set(check.atom, validation)
+  let last = lastChecks.get(check.root)
+  if (!last) lastChecks.set(check.root, (last = new WeakMap()))
+  last.set(validation, check.atom)
+  last.set(validation.errors, check.atom)
+  return check.atom
+}
+
+/** All atoms that are connected with the given ones in one direction. */
+const collectAtoms = (
+  atoms: AtomLike[],
+  next: (frame: Frame) => Array<unknown>,
+): Set<AtomLike> => {
+  const result = new Set(atoms)
+  for (const each of result) {
+    const frame = _read(each)
+    if (frame)
+      for (const atom of next(frame)) if (isAtom(atom)) result.add(atom)
+  }
+  return result
+}
+
+/**
+ * Writes the result of a check. The validator can read this result, for example
+ * in the validation of the form. That must not start the check again, but each
+ * other change of what it reads must. Async checks that read the results of
+ * each other do not start each other again, it would never end. A sync check
+ * always follows, it ends when its errors stay the same.
+ */
+const writeResult = <T>(
+  check: undefined | AtomLike,
+  isAsync: boolean,
+  write: () => T,
+): T => {
+  if (!check) return write()
+
+  const readers = new Set([check])
+  if (isAsync) {
+    const own = checks.get(check)!
+    const last = lastChecks.get(_read(check)!.root)
+    // Everything that this check reads, also through other async checks.
+    const sources = collectAtoms([check], ({ pubs, atom }) => {
+      const next: unknown[] = pubs.slice(1).map((pub) => pub!.atom)
+      const other = last?.get(atom)
+      if (other && asyncChecks.has(other)) next.push(other)
+      return next
+    })
+    for (const reader of collectAtoms([own, own.errors], ({ subs }) => subs)) {
+      const read = checks.get(reader)
+      if (
+        read &&
+        asyncChecks.has(reader) &&
+        (sources.has(read) || sources.has(read.errors))
+      )
+        readers.add(reader)
+    }
+  }
+  let refresh = createRefresh()
+  const restores = [...readers].map((reader) => ({
+    reader,
+    // Changes that came from somewhere else before this write stay.
+    isActual: _read(reader)!.pubs.map((pub, i) => {
+      if (i === 0) return false
+      const { state, error } = refresh(pub!)
+      return Object.is(state, pub!.state) && Object.is(error, pub!.error)
+    }),
+  }))
+
+  // A write during the check would make the kernel run it once more.
+  const { processing } = check.__reatom
+  const result = write()
+  check.__reatom.processing = processing
+
+  refresh = createRefresh()
+  for (const { reader, isActual } of restores) {
+    const frame = _read(reader)!
+    frame.pubs = frame.pubs.map((pub, i) =>
+      isActual[i] ? refresh(pub!) : pub,
+    ) as Frame['pubs']
+  }
+  return result
+}
+
 const runValidation = <State, Value = State>({
   validationState: validation,
   state,
@@ -407,7 +521,10 @@ const runValidation = <State, Value = State>({
   validateFn,
   validationAtom,
   caller,
+  check,
 }: {
+  /** The effect that runs the validator again. */
+  check?: AtomLike
   caller: Frame
   validationAtom: RecordAtom<FieldValidation> & Pick<ValidationAtom, 'errors'>
   validationState: FieldValidation
@@ -417,7 +534,23 @@ const runValidation = <State, Value = State>({
   keepErrorDuringValidating: boolean
   validateFn: BaseFieldExtOptions<State, Value>['validate']
 }) => {
-  let promise
+  let promise: undefined | FieldError[] | Promise<FieldError[]>
+
+  const commit = (
+    errors: undefined | FieldError[],
+    validating?: FieldValidation['validating'],
+  ) =>
+    writeResult(check, promise instanceof Promise, () => {
+      // Equal errors are no change, so two checks that read each other can end.
+      const prevErrors = peek(validationAtom.errors)
+      if (errors && !isDeepEqual(errors, prevErrors))
+        validationAtom.errors.set(errors)
+      return validationAtom.merge({
+        error: (errors ?? prevErrors)[0]?.message,
+        triggered: true,
+        validating,
+      })
+    })
 
   const transformStandardSchemaResult = (
     result: StandardSchemaV1.Result<State> | undefined,
@@ -484,30 +617,30 @@ const runValidation = <State, Value = State>({
     promise = [{ source: 'validation', message: toError(error) }]
   }
 
+  if (check) asyncChecks[promise instanceof Promise ? 'add' : 'delete'](check)
+
   if (promise instanceof Promise) {
     const validationPromise: FieldValidation['validating'] = (async () => {
       try {
         const errors = await wrap(promise)
 
-        validationAtom.errors.set(errors)
-        validationAtom.merge({
-          triggered: true,
-          validating: undefined,
-        })
+        commit(errors)
 
         return { errors }
       } catch (error) {
         if (isAbort(error)) {
           // A newer check keeps its own state.
           if (validationAtom().validating === validationPromise)
-            validationAtom.merge({
-              // Without a result, if the submit that asked for it was aborted.
-              triggered: !abortVar.find(
-                (controller) => controller?.signal.aborted || undefined,
-                caller,
-              ),
-              validating: undefined,
-            })
+            writeResult(check, true, () =>
+              validationAtom.merge({
+                // Without a result, if the submit that asked for it was aborted.
+                triggered: !abortVar.find(
+                  (controller) => controller?.signal.aborted || undefined,
+                  caller,
+                ),
+                validating: undefined,
+              }),
+            )
           return { errors: validationAtom.errors() }
         }
 
@@ -515,30 +648,16 @@ const runValidation = <State, Value = State>({
           { source: 'validation', message: toError(error) },
         ]
 
-        validationAtom.errors.set(validationErrors)
-        validationAtom.merge({
-          triggered: true,
-          validating: undefined,
-        })
+        commit(validationErrors)
 
         return { errors: validationErrors }
       }
     })()
 
-    if (!keepErrorDuringValidating) validationAtom.errors.set([])
-
-    return {
-      triggered: true,
-      validating: validationPromise,
-    }
+    return commit(keepErrorDuringValidating ? undefined : [], validationPromise)
   }
 
-  validationAtom.errors.set(promise)
-
-  return {
-    validating: undefined,
-    triggered: true,
-  }
+  return commit(promise)
 }
 
 /**
@@ -739,8 +858,11 @@ export const withBaseField =
         }),
         () => ({
           errors: reatomArray<FieldError>([], `${name}.errors`).extend(
-            withChangeHook((errors) =>
-              validation.merge({ error: errors[0]?.message }),
+            withChangeHook(() =>
+              // The hook is delayed, take the last errors of this tick.
+              validation.merge({
+                error: peek(validation.errors)[0]?.message,
+              }),
             ),
           ),
         }),
@@ -764,7 +886,7 @@ export const withBaseField =
             isStandardSchema(validateFn)
           ) {
             const state = target()
-            const propsToMerge = runValidation({
+            const result = runValidation({
               validateFn,
               caller,
               validationAtom: validationTarget,
@@ -775,9 +897,10 @@ export const withBaseField =
               keepErrorDuringValidating,
             })
             checked.add(_read(target)!)
-            return validationTarget.merge(propsToMerge)
+            return result
           } else {
             return effect(() => {
+              const check = addCheck(top(), validationTarget)
               const validationArgs = peek(() => {
                 const state = target()
                 return {
@@ -789,7 +912,8 @@ export const withBaseField =
                 }
               })
 
-              const propsToMerge = runValidation({
+              const result = runValidation({
+                check,
                 validateFn,
                 caller,
                 validationAtom: validationTarget,
@@ -797,7 +921,7 @@ export const withBaseField =
                 ...validationArgs,
               })
               checked.add(_read(target)!)
-              return validationTarget.merge(propsToMerge)
+              return result
             }, `${validationTarget.name}.trigger.validationEffect`)()!
           }
         }, `${validationTarget.name}.trigger`).extend(withAbort()),
