@@ -137,6 +137,32 @@ import { atom, clearStack, computed, context } from './atom'
       ],
     },
   },
+  1410: {
+    // v1001 removes the listener already, the listener options are still new
+    'packages/core/src/web/onEvent.ts': {
+      hunks: ['base'],
+      replace: [
+        [
+          `  // Removed by hand: \`abortSubscription.controller\` can be the frame's own
+  // controller, and aborting it to drop one listener would abort the frame.
+  let unsubscribe = () => {
+    abortSubscription.unsubscribe()
+    target.removeEventListener(type, listener, options)
+  }
+
+  options?.signal?.addEventListener('abort', unsubscribe, {
+    signal: abortSubscription.listenerController.signal,
+  })
+
+`,
+          '',
+        ],
+      ],
+    },
+    'packages/core/src/web/index.test.ts': {
+      hunks: [(ours, theirs) => `${ours}})\n\n${theirs.replace(/\}\)\n$/, '')}`],
+    },
+  },
   1414: {
     'packages/core/src/extensions/withAbort.ts': {
       hunks: [
@@ -308,7 +334,7 @@ const commitTree = (tree, message) =>
 /** `git merge-tree`, with the conflicting files when it does not merge. */
 const mergeTree = (...args) => {
   try {
-    return { tree: git('merge-tree', '--write-tree', ...args), files: [] }
+    return { tree: git('merge-tree', '--write-tree', '--name-only', ...args), files: [] }
   } catch (error) {
     const [tree, ...rest] = String(error.stdout).split('\n')
     if (error.status !== 1) throw error
@@ -394,7 +420,10 @@ const SUITES = {
   ],
   react: [['', []]],
   jsx: [['', []]],
-  preact: [['', []]],
+  preact: [
+    ['unit', []],
+    ['browser', ['--config=vitest.browser.config.ts']],
+  ],
   vite: [['', []]],
   zod: [['', []]],
   opentelemetry: [['', []]],
@@ -406,6 +435,8 @@ const SUITES = {
 const isSource = (file) =>
   /^packages\/[^/]+\/src\//.test(file) && packageOf(file) in SUITES
 const isTest = (file) => /\.test(-d)?\.(browser\.)?tsx?$|\.test\./.test(file)
+const inBrowser = (name, file) =>
+  name === 'preact' ? /\.test\.tsx$/.test(file) : file.includes('.browser.')
 const packageOf = (file) => file.match(/^packages\/([^/]+)\//)?.[1]
 
 /** A worktree that can hold any tree, with a matching build of the core. */
@@ -454,7 +485,7 @@ class Desk {
         )
         if (!build.ok) {
           this.dist = undefined
-          return `build failed: ${build.text.slice(-600)}`
+          return `build failed: ${build.text.slice(0, 3000)}`
         }
         cpSync(dist, cached, { recursive: true })
       }
@@ -512,7 +543,13 @@ class Desk {
       label,
       ...second,
       flaky: first.failed.filter((id) => !second.failed.includes(id)),
-      failed: second.failed.filter((id) => first.failed.includes(id)),
+      // a file that crashed the first time does not list its tests there
+      failed: second.failed.filter(
+        (id) =>
+          first.failed.includes(id) ||
+          first.failed.includes(`${id.split(' > ')[0]} (file)`) ||
+          first.failed.includes('(suite did not start)'),
+      ),
     }
   }
 
@@ -599,6 +636,13 @@ const plainTests = (commit, files) =>
     ]),
   )
 
+const configsOf = (commit, files) =>
+  Object.fromEntries(
+    files
+      .filter((file) => /vitest(\.browser)?\.config\.ts$/.test(file))
+      .map((file) => [file, show(commit, file)]),
+  )
+
 /** Runs test files on a tree, each in the suite that includes it. */
 const runFiles = async (desk, files) => {
   const reports = []
@@ -609,7 +653,7 @@ const runFiles = async (desk, files) => {
     for (const suite of SUITES[name] ?? []) {
       const part = own.filter(
         (file) =>
-          name !== 'core' || file.includes('.browser.') === (suite[0] === 'browser'),
+          !suite[0] || inBrowser(name, file) === (suite[0] === 'browser'),
       )
       if (part.length) reports.push(await desk.suite(name, suite, part))
     }
@@ -698,7 +742,12 @@ const check = async () => {
       )
       if (result.tests.length)
         result.before =
-          (await desk.load(patchTree(base(), plainTests(ref, result.tests)))) ??
+          (await desk.load(
+            patchTree(base(), {
+              ...plainTests(ref, result.tests),
+              ...configsOf(ref, result.files),
+            }),
+          )) ??
           compare(await runFiles(desk, result.tests))
     } else {
       const files = changed(commit)
@@ -707,18 +756,18 @@ const check = async () => {
         (file) =>
           isTest(file) && packageOf(file) in SUITES && existsIn(commit, file),
       )
-      const configs = files.filter((file) => /vitest\.config\.ts$/.test(file))
+      const configs = configsOf(commit, files)
       Object.assign(result, { commit, files, tests })
       if (tests.length) {
         const overlay = patchTree(base(), {
           ...plainTests(commit, tests),
-          ...Object.fromEntries(configs.map((f) => [f, show(commit, f)])),
+          ...configs,
         })
         result.before =
           (await desk.load(overlay)) ?? compare(await runFiles(desk, tests))
       }
       const source = files.some((file) => /\/src\//.test(file) && !isTest(file))
-      if (packages.length && (source || configs.length)) {
+      if (packages.length && (source || Object.keys(configs).length)) {
         const broken = await desk.load(commit)
         if (broken) result.broken = broken
         else {
