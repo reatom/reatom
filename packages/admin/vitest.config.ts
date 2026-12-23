@@ -103,6 +103,7 @@ export default defineConfig({
         extends: true,
         test: {
           name: '@reatom/admin',
+          expect: { requireAssertions: true },
           include: ['./src/**/*.test.ts'],
           exclude: ['./src/**/*.test.browser.ts', './src/stories/**'],
           isolate: false,

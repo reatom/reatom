@@ -1,4 +1,10 @@
-import { atom, clearStack, context, withConnectHook } from '@reatom/core'
+import {
+  atom,
+  clearStack,
+  context,
+  notify,
+  withConnectHook,
+} from '@reatom/core'
 import { expect, test } from 'vitest'
 import { createApp, effectScope } from 'vue'
 
@@ -6,10 +12,8 @@ import { createReatomVue, reatomRef } from './index'
 
 clearStack()
 
-test(
-  'reatomRef',
-  context.start(() => () => {
-    return // FIXME
+test('reatomRef', () =>
+  context.start(() => {
     let connected = false
     const state = atom(0).extend(
       withConnectHook(() => {
@@ -27,6 +31,7 @@ test(
       const app = createApp({})
       app.use(createReatomVue(context.start()))
       const stateRef = reatomRef(state)
+      notify()
       expect(connected).toBe(true)
       expect(stateRef.value).toBe(0)
       expect(connected).toBe(true)
@@ -39,6 +44,6 @@ test(
 
     expect(connected).toBe(true)
     scope.stop()
+    notify()
     expect(connected).toBe(false)
-  }),
-)
+  }))
