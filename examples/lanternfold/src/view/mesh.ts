@@ -231,7 +231,8 @@ export const partGeometry = (part: Part) => {
   }
   const { fold } = part
   for (const item of part.decor) {
-    const own = fold ? fold(item.at) + 0.5 : 0
+    // A tip hangs under its block. Other things stand in front of a wall.
+    const own = fold ? fold(item.at) + (item.kind === 'root' ? 0 : 0.5) : 0
     mesh.withFold(
       fold && item.kind === 'fall' ? (p) => fold(p) + 0.1 : () => own,
       () => decorate(mesh, item),

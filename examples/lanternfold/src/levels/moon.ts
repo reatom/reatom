@@ -1,4 +1,4 @@
-import { foldAlong, type Level, PartBuilder } from '../engine/build.ts'
+import { foldPillar, type Level, PartBuilder } from '../engine/build.ts'
 import { night } from './moods.ts'
 
 // Everything from the way here, one more time and higher.
@@ -7,7 +7,6 @@ const land = new PartBuilder('land')
   .fill([0, -9, 5], [0, -1, 5])
   .path([0, 0, 0])
   .face([0, 0, 0], '+y', 'plate')
-  .deco('root', [0, -0.5, 0])
   // The lower two sides of the triangle.
   .path([1, 0, -1], [4, 0, -1])
   .path([4, 0, 0], [4, 0, 2])
@@ -48,7 +47,7 @@ const bridge = new PartBuilder('bridge', {
 
 const pillar = new PartBuilder('pillar', {
   mover: { kind: 'slide', dir: '+y', min: -4, max: 0, start: -4, auto: true },
-  fold: foldAlong([4, 0.5, 3], [4, 4.5, 3], 0, -4),
+  fold: foldPillar(0.5, 4.5, 4),
   foldWhen: (state) => state.pillar === 0,
 })
   .fill([4, 0, 3], [4, 3, 3], { tone: 6 })

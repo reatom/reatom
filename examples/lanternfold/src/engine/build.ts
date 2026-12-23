@@ -199,15 +199,28 @@ export interface Level extends LevelShape {
   frame?: { x?: number; y?: number; pad?: number }
 }
 
-/** Fold along a straight part: `from` steps at `a`, `to` steps at `b`. */
-export const foldAlong =
-  (a: Vec, b: Vec, from: number, to: number) =>
-  (p: Vec): number => {
-    const way = add(b, a, -1)
-    const length = way[0] ** 2 + way[1] ** 2 + way[2] ** 2
-    const v = add(p, a, -1)
-    const k = (v[0] * way[0] + v[1] * way[1] + v[2] * way[2]) / length
-    return from + (to - from) * Math.max(0, Math.min(1, k))
+/**
+ * Fold of a pillar whose top seems to stand `steps` floors lower and far
+ * behind. Close to both ends it changes by less than one step for a cube: there
+ * the pillar has neighbours, real ones at the foot and false ones at the top,
+ * and it must stay on the right side of them. The middle does the rest.
+ */
+export const foldPillar =
+  (foot: number, top: number, steps: number) =>
+  ([, y]: Vec): number => {
+    const points: [number, number][] = [
+      [foot, 0],
+      [foot + 1, 0.5],
+      [top - 2, steps - 0.5],
+      [top - 1, steps],
+    ]
+    for (const [i, [to, b]] of points.entries()) {
+      if (y > to) continue
+      if (i === 0) return 0
+      const [from, a] = points[i - 1]!
+      return -(a + ((b - a) * (y - from)) / (to - from))
+    }
+    return -steps
   }
 
 export const next = (at: Vec, dir: Dir, k = 1) => add(at, DIRS[dir], k)

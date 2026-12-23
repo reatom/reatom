@@ -2,7 +2,13 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import { reachable, solve } from '../src/engine/solver.ts'
-import { clashes, compile, findSpot, startState } from '../src/engine/world.ts'
+import {
+  clashes,
+  compile,
+  findSpot,
+  misdrawn,
+  startState,
+} from '../src/engine/world.ts'
 import { levels } from '../src/levels/index.ts'
 
 for (const level of levels) {
@@ -29,6 +35,14 @@ for (const level of levels) {
     // Walks through everything a player can do and solves the rest from there.
     for (const place of reachable(compiled, from)) {
       assert.ok(solve(compiled, place, level.goal), JSON.stringify(place))
+    }
+  })
+
+  test(`${level.id}: the block in front covers the block behind`, () => {
+    const states = reachable(compiled, from).map((place) => place.state)
+    const poses = new Map(states.map((s) => [JSON.stringify(s), s]))
+    for (const state of poses.values()) {
+      assert.deepEqual(misdrawn(compiled, state), [], JSON.stringify(state))
     }
   })
 

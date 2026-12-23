@@ -276,8 +276,13 @@ export const skyMaterial = () =>
         float edge = y * (1. - 2. * phase);
         float bright = disc * smoothstep(edge - .03, edge + .03, m.x) * step(.001, phase);
         vec3 pale = mix(vec3(1.), uGlow, .3);
-        float craters = soft(m * 2.6 + 4.) * .6 + soft(m * 5.2) * .4;
-        pale *= .92 + .1 * smoothstep(.4, .6, craters);
+        float craters = 0.;
+        for (int i = 0; i < 9; i++) {
+          vec2 at = vec2(hash(vec2(i, 1.)), hash(vec2(i, 5.))) * 1.7 - .85;
+          float r = .09 + .2 * hash(vec2(i, 9.));
+          craters = max(craters, 1. - smoothstep(r - .04, r, length(m - at)));
+        }
+        pale *= 1. - .055 * craters;
         color = mix(color, color * 1.14 + .03, disc * .8);
         color = mix(color, pale, bright);
         color += uGlow * .22 * phase * exp(-max(0., d - 1.) * 2.4) * (1. - disc);

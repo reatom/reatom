@@ -1,4 +1,5 @@
-import { foldAlong, type Level, PartBuilder } from '../engine/build.ts'
+import { foldPillar, type Level, PartBuilder } from '../engine/build.ts'
+import type { State } from '../engine/world.ts'
 import { mint } from './moods.ts'
 
 // A triangle of three right angles. The top of the pillar is four floors
@@ -13,13 +14,22 @@ const land = new PartBuilder('land')
   .fill([4, -9, -4], [4, 1, -3])
   .fill([4, -9, -2], [4, 1, -2])
   .fill([4, -9, -1], [4, 0, -1])
+
+const closed = (state: State) => state.pillar === 0
+
+// It touches the top of the pillar, so it has the same fold. Without it, the
+// walkway would cover the pillar.
+const walkway = new PartBuilder('walkway', {
+  fold: () => -4,
+  foldWhen: closed,
+})
   .path([3, 4, 4], [1, 4, 4])
   .fill([1, -9, 4], [1, 3, 4])
 
 const pillar = new PartBuilder('pillar', {
   mover: { kind: 'slide', dir: '+y', min: -4, max: 0, start: -4, empty: true },
-  fold: foldAlong([4, 0.5, 4], [4, 4.5, 4], 0, -4),
-  foldWhen: (state) => state.pillar === 0,
+  fold: foldPillar(0.5, 4.5, 4),
+  foldWhen: closed,
 })
   .fill([4, 0, 4], [4, 3, 4], { tone: 2, side: 'plain' })
   .path([4, 4, 4], [4, 4, 4], { tone: 2, top: 'grip' })
@@ -27,7 +37,7 @@ const pillar = new PartBuilder('pillar', {
 
 export const triangle: Level = {
   id: 'triangle',
-  groups: [land.part, pillar.part],
+  groups: [land.part, walkway.part, pillar.part],
   start: { at: [1, 4, 4], look: '+x' },
   goal: { at: [4, 2, -4] },
   sparks: [{ at: [4, 0, 3] }],

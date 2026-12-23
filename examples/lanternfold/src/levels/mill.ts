@@ -1,4 +1,4 @@
-import { foldAlong, type Level, PartBuilder } from '../engine/build.ts'
+import { foldPillar, type Level, PartBuilder } from '../engine/build.ts'
 import { mint } from './moods.ts'
 
 // The water runs along a level gutter and comes out above its own wheel.
@@ -35,7 +35,7 @@ const land = new PartBuilder('land')
   .deco('wheel', [5, 1.1, 6.35])
 
 const fall = new PartBuilder('fall', {
-  fold: foldAlong([5, 1, 5], [5, 5.5, 5], 0, -5),
+  fold: foldPillar(0.5, 5.5, 5),
   foldWhen: closed,
 })
   .fill([5, 1, 5], [5, 4, 5], { side: 'brick' })

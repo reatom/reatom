@@ -20,11 +20,17 @@ const BACK: Record<string, Dir> = {
 const RISE = 1 / 6
 /** A cat sleeps on the short way up. The other way goes down and around. */
 const CAT = 14
+const ENTRY = 11
 
 const at: Vec[] = [[0, 0, 0]]
 for (const dir of WAY) at.push(next(at.at(-1)!, dir))
 
-/** Every step goes back along the view as much as it went up. */
+/** The first two flights go away from the viewer. */
+const AWAY = 6
+/**
+ * The ring has to go back by three steps. All of it happens on the flights that
+ * go away: on the others the next step is in front, and it must cover.
+ */
 const fold = (p: Vec) => {
   let best = 0
   let distance = Infinity
@@ -35,7 +41,7 @@ const fold = (p: Vec) => {
       best = i
     }
   }
-  return -(best + 0.5) * RISE
+  return -Math.min(best, AWAY) * (3 / AWAY)
 }
 
 const ring = new PartBuilder('ring', { fold })
@@ -55,7 +61,7 @@ for (let i = 0; i < STEPS; i++) {
     1.4,
     {
       tone: part === flight ? 2 : 0,
-      exits: i === 11 ? ['-z'] : i === 17 ? ['+x'] : [],
+      exits: i === ENTRY ? ['-z'] : i === 17 ? ['+x'] : [],
       taken: i === CAT,
     },
   )
@@ -63,7 +69,8 @@ for (let i = 0; i < STEPS; i++) {
 flight.deco('knob', [-2, 0.35, 0.5], { dir: '+z', size: 1.2 })
 ring.deco('cat', next(at[CAT]!, '+y', 0.5 + (CAT + 1) * RISE))
 
-const land = new PartBuilder('land')
+// It stands behind the step that it leads to and behind the corner after it.
+const entry = new PartBuilder('entry', { fold: () => fold(at[ENTRY + 1]!) })
   .path([2, 2, -4])
   .stair([1, 3, -4], '-x')
   .stair([0, 4, -4], '-x')
@@ -80,13 +87,15 @@ const land = new PartBuilder('land')
   .deco('root', [-1, 3.5, -6])
   .deco('root', [-1, 3.5, -5])
   .deco('root', [-1, 2.5, -4])
+
+const land = new PartBuilder('land')
   .path([4, 3, 2], [5, 3, 2])
   .face([5, 3, 2], '+y', 'goal')
   .fill([5, -9, 2], [5, 2, 2])
 
 export const stairs: Level = {
   id: 'stairs',
-  groups: [land.part, ring.part, flight.part],
+  groups: [land.part, entry.part, ring.part, flight.part],
   start: { at: [-1, 6, -7], look: '+z' },
   goal: { at: [5, 3, 2] },
   sparks: [{ at: at[13]! }],

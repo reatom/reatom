@@ -539,7 +539,9 @@ export const graphOf = (compiled: Compiled, state: State): Graph => {
       port.out[0] * tile.normal[1] - port.out[1] * tile.normal[0],
     ]
     return [-0.35, 0, 0.35].every((k) => {
-      let p = add(add(port.mid, port.out, -0.12), side, k)
+      // A higher step in front hides a strip as wide as its rise.
+      const deep = spot.kind === 'step' ? 0.3 : 0.12
+      let p = add(add(port.mid, port.out, -deep), side, k)
       p = add(p, tile.normal, spot.kind === 'stair' ? 0.16 : 0.03)
       if (spot.kind === 'step') {
         p = [p[0], tile.center[1] + 0.03, p[2]]
@@ -642,6 +644,107 @@ export const clashes = (compiled: Compiled, state: State): string[] => {
         found.add(
           `${a.home.group.id} ${a.min.map((v) => v + 0.5)} × ${b.home.group.id}`,
         )
+      }
+    }
+  }
+  return [...found]
+}
+
+/** Points on the sides of a box that the camera can see. */
+const facePoints = (boxes: PlacedBox[], { min, max }: PlacedBox): Vec[] => {
+  const points: Vec[] = []
+  const steps = [0.1, 0.3, 0.5, 0.7, 0.9]
+  for (const i of [0, 1, 2]) {
+    for (const u of steps) {
+      for (const v of steps) {
+        const p = [0, 0, 0]
+        const [j, k] = [(i + 1) % 3, (i + 2) % 3] as const
+        p[i] = max[i]!
+        p[j] = min[j]! + (max[j]! - min[j]!) * u
+        p[k] = min[k]! + (max[k]! - min[k]!) * v
+        // A side that touches another block is never drawn.
+        const out = [...p]
+        out[i]! += 0.02
+        if (!inside(boxes, out as unknown as Vec)) {
+          points.push(p as unknown as Vec)
+        }
+      }
+    }
+  }
+  return points
+}
+
+const nameOf = ({ home, max }: PlacedBox) =>
+  `${home.group.id} ${max.map((v) => Math.round((v - 0.5) * 10) / 10)}`
+
+/**
+ * What the fold draws in the wrong order.
+ *
+ * Blocks that touch in space must cover each other as without a fold. At a
+ * false joint it is the other way round: the front floor is far behind, and
+ * nothing of the part behind the joint may cover it.
+ */
+export const misdrawn = (compiled: Compiled, state: State): string[] => {
+  const boxes = placeBoxes(compiled, state, poses(compiled.shape, state))
+  const flat = boxes.map((box) => ({ ...box, folded: false }))
+  const foldAt = (box: PlacedBox, p: Vec) =>
+    box.folded ? box.home.group.fold!(unmove(box.pose, p)) : 0
+  const found = new Set<string>()
+
+  for (const [i, a] of boxes.entries()) {
+    const near = boxes.flatMap((b, k) =>
+      k !== i &&
+      (a.folded || b.folded) &&
+      [0, 1, 2].every(
+        (n) => a.min[n]! <= b.max[n]! + 0.01 && b.min[n]! <= a.max[n]! + 0.01,
+      )
+        ? [k]
+        : [],
+    )
+    if (!near.length) continue
+    for (const p of facePoints(boxes, a)) {
+      const fold = foldAt(a, p)
+      for (const k of near) {
+        const b = boxes[k]!
+        // The view leaves the block through a side that is never drawn.
+        const exits = b.max.map((v, n) => v - p[n]!)
+        const side = exits.indexOf(Math.min(...exits))
+        const leave = add(p, [1, 1, 1], exits[side]!).map((v, n) =>
+          n === side ? v + 0.02 : v - 0.001,
+        ) as unknown as Vec
+        const kin = boxes.filter((c) => c.home.group === b.home.group)
+        if (inside(kin, leave)) continue
+        const real = cover([flat[k]!], p, 0)
+        // On the edge of a block both answers are fine.
+        if (Math.abs(real) < 0.02 || real === -1) continue
+        if (real > 0 !== cover([b], p, fold) > 0) {
+          found.add(`${nameOf(a)} and ${nameOf(b)}`)
+        }
+      }
+    }
+  }
+
+  const { spots, edges } = graphOf(compiled, state)
+  for (const [id, list] of edges.entries()) {
+    const back = spots[id]!
+    const theirs = boxes.filter((b) => b.home.group.id === back.spot.group)
+    for (const edge of list) {
+      const front = spots[edge.to]!
+      const { out } = back.ports[edge.out]!
+      if (edge.real || edge.bend || out[0] + out[1] + out[2] < 0) continue
+      if (back.spot.group === front.spot.group) continue
+      const under = add(front.center, front.normal, -0.2)
+      const block = boxes.find(
+        (b) =>
+          b.home.group.id === front.spot.group &&
+          under.every((v, n) => v > b.min[n]! && v < b.max[n]!),
+      )!
+      for (const p of facePoints(boxes, block)) {
+        if (cover(theirs, p, foldAt(block, p)) > -0.02) {
+          found.add(
+            `${back.spot.block.at} over the false ${front.spot.block.at}`,
+          )
+        }
       }
     }
   }
