@@ -1,0 +1,1299 @@
+import { effect, peek, wrap } from '@reatom/core'
+import * as THREE from 'three'
+
+import type { Garden } from '../model.ts'
+import {
+  add,
+  type Block,
+  directionOf,
+  DIRS,
+  dot,
+  linksOf,
+  type Look,
+  type Move,
+  place,
+  same,
+  scale,
+  solve,
+  turnBy,
+  type Vec,
+  waterOf,
+} from '../rules.ts'
+import { aim, mix, Pen, v3 } from './shapes.ts'
+import { Wink } from './wink.ts'
+
+const Y = new THREE.Vector3(0, 1, 0)
+/** One swipe over the whole width of a phone is half a turn. */
+const SWIPE_YAW = 190
+const SWIPE_PITCH = 110
+
+/** Something rigid: the land, or one part. */
+interface Piece {
+  id: string | undefined
+  object: THREE.Group
+  /** Pose on the screen. It runs after the rules. */
+  live: number
+}
+interface Gate {
+  id: string
+  way: 'stone' | 'water'
+  bud: boolean
+  object: THREE.Object3D
+  glow: THREE.MeshBasicMaterial
+  /** Water that has no way falls from here. */
+  fall?: THREE.Mesh
+  open: number
+}
+interface Stem {
+  id: string
+  object: THREE.Group
+  leaves: THREE.Object3D[]
+  grown: number
+}
+interface Wet {
+  tile: number
+  mesh: THREE.Object3D
+  fill: number
+  wait: number
+}
+
+const COLORS = {
+  stone: '#f1ead9',
+  kerb: '#d8ccb4',
+  earth: '#b9a99a',
+  low: '#8f8087',
+  gutter: '#8fa3b5',
+  gate: '#e2705c',
+  waterGate: '#3f9fd0',
+  water: '#3cb4e6',
+  green: '#6fbf57',
+  sky: ['#7fb8dc', '#f3e6d2'],
+}
+
+export class Stage {
+  readonly wink: Wink
+  private readonly canvas: HTMLCanvasElement
+  private readonly renderer: THREE.WebGLRenderer
+  private readonly scene = new THREE.Scene()
+  private readonly world = new THREE.Group()
+  private readonly camera = new THREE.OrthographicCamera(
+    -5,
+    5,
+    5,
+    -5,
+    -100,
+    200,
+  )
+  private readonly sun = new THREE.DirectionalLight('#fff4e0', 2.6)
+  private readonly materials: Record<string, THREE.Material>
+  private readonly marker: THREE.Mesh<
+    THREE.RingGeometry,
+    THREE.MeshBasicMaterial
+  >
+  private markerLife = 0
+  private game: Garden | null = null
+  private pieces: Piece[] = []
+  private gates: Gate[] = []
+  private stems: Stem[] = []
+  private wets: Wet[] = []
+  private cups: {
+    tile: number
+    petals: THREE.Group[]
+    water: THREE.Object3D
+    full: number
+  }[] = []
+  private ferns: {
+    id: string
+    object: THREE.Group
+    curl: THREE.Object3D
+    grown: number
+  }[] = []
+  private rain: THREE.Group[] = []
+  private petals: { object: THREE.Group; ring: number }[] = []
+  private sunHead: THREE.Object3D | null = null
+  private bloom = 0
+  /** The camera as it is drawn. */
+  private look: Look = { yaw: 0, pitch: 35 }
+  private readonly middle = new THREE.Vector3()
+  private cells: Vec[] = [[0, 0, 0]]
+  private width = 1
+  private height = 1
+  zoom = 40
+  private readonly facing = new THREE.Vector3(1, 0, 0)
+  private lastView: Vec | null = null
+  private time = 0
+  private wonTime = 0
+  private press: { id: number; x: number; y: number; far: boolean } | null =
+    null
+  private unsubscribe = () => {}
+
+  constructor(canvas: HTMLCanvasElement) {
+    this.canvas = canvas
+    this.renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: true,
+      powerPreference: 'high-performance',
+    })
+    this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1))
+    this.renderer.shadowMap.enabled = true
+    this.renderer.shadowMap.type = THREE.PCFShadowMap
+    const lit = { vertexColors: true }
+    this.materials = {
+      matte: new THREE.MeshLambertMaterial(lit),
+      gloss: new THREE.MeshPhongMaterial({
+        ...lit,
+        shininess: 60,
+        specular: '#665544',
+      }),
+      petal: new THREE.MeshLambertMaterial({ ...lit, side: THREE.DoubleSide }),
+      glow: new THREE.MeshBasicMaterial(lit),
+    }
+    this.scene.background = skyTexture(COLORS.sky)
+    this.wink = new Wink(this.materials)
+    this.sun.castShadow = true
+    this.sun.shadow.mapSize.set(1024, 1024)
+    this.sun.shadow.normalBias = 0.04
+    this.sun.shadow.bias = -0.0006
+    this.marker = new THREE.Mesh(
+      new THREE.RingGeometry(0.26, 0.36, 40).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ transparent: true, depthTest: false }),
+    )
+    this.marker.renderOrder = 4
+    this.scene.add(
+      this.world,
+      this.wink.root,
+      this.marker,
+      this.sun,
+      this.sun.target,
+      new THREE.HemisphereLight('#e6f2ff', '#b9a094', 1.7),
+    )
+    canvas.addEventListener('pointerdown', this.down)
+    canvas.addEventListener('pointermove', this.move)
+    canvas.addEventListener('pointerup', this.up)
+    canvas.addEventListener('pointercancel', this.cancel)
+  }
+
+  // ------------------------------------------------------------------ building
+
+  load(game: Garden) {
+    this.clear()
+    this.game = game
+    const { level } = game
+    const pens = new Map<string | undefined, Pen>()
+    const penOf = (id?: string) => {
+      let pen = pens.get(id)
+      if (!pen) pens.set(id, (pen = new Pen()))
+      return pen
+    }
+    const pieceOf = (id?: string) => {
+      let piece = this.pieces.find((p) => p.id === id)
+      if (!piece) {
+        piece = { id, object: new THREE.Group(), live: 0 }
+        this.pieces.push(piece)
+        this.world.add(piece.object)
+      }
+      return piece.object
+    }
+    const { states } = solve(level)
+    const open = openSides(game, states)
+    level.blocks.forEach((b, i) => {
+      const part = b.part ? level.parts[b.part] : undefined
+      const pen = penOf(b.part)
+      const top = add(b.at, [0, 0.5, 0])
+      const sides = open.get(i) ?? new Set<string>()
+      const kind = part?.kind
+      if (kind === 'fern') return
+      if (kind === 'sun') {
+        pen.box([0.96, 0.12, 0.99], COLORS.green, {
+          p: add(top, [0, -0.06, 0]),
+        })
+        return
+      }
+      if (kind === 'lily') {
+        pen.rod(
+          0.42,
+          0.48,
+          0.1,
+          COLORS.green,
+          { p: add(top, [0, 0.05, 0]) },
+          'matte',
+          28,
+        )
+        return
+      }
+      const grass = b.type === 'g'
+      pen.box(
+        [1, 0.86, 1],
+        (k) => mix(COLORS.low, COLORS.earth, k),
+        { p: add(b.at, [0, -0.07, 0]) },
+        'matte',
+        0.03,
+      )
+      pen.add(
+        new THREE.IcosahedronGeometry(0.5, 1),
+        (k) => mix('#6f6270', COLORS.low, k),
+        {
+          p: add(b.at, [0, -0.5, 0]),
+          s: [0.98, 0.9, 0.98],
+          r: [0, i * 1.7, 0],
+        },
+      )
+      if (grass) {
+        pen.box(
+          [1.02, 0.18, 1.02],
+          '#a9cf8c',
+          { p: add(top, [0, -0.08, 0]) },
+          'matte',
+          0.06,
+        )
+        return
+      }
+      if (b.type === 'p') {
+        pen.box(
+          [0.99, 0.15, 0.99],
+          COLORS.stone,
+          { p: add(top, [0, -0.075, 0]) },
+          'matte',
+          0.02,
+        )
+        for (const [side, d] of Object.entries(DIRS)) {
+          if (sides.has(side)) continue
+          pen.box(
+            [d[0] ? 0.1 : 1, 0.12, d[2] ? 0.1 : 1],
+            COLORS.kerb,
+            { p: add(add(top, d, 0.45), [0, 0.05, 0]) },
+            'matte',
+            0.03,
+          )
+        }
+        return
+      }
+      this.buildWater(b, i, pen, pieceOf(b.part), sides)
+    })
+    for (const [id, pen] of pens) pieceOf(id).add(pen.build(this.materials))
+    this.buildGates(pieceOf)
+    this.buildSunflower(pieceOf)
+    this.buildFerns(pieceOf)
+    this.buildGoal()
+
+    this.frame(states)
+    this.look = level.look
+    this.wonTime = this.bloom = 0
+    this.lastView = null
+    this.facing.set(1, 0, 0)
+    this.resize()
+    this.placePieces(10)
+    this.placeWink(0)
+
+    // Only what the drawing must start at the right moment.
+    const poured = effect(() => {
+      if (game.pouring()) this.wink.pour()
+    }, 'stage.pour')
+    const missed = effect(() => {
+      if (game.misses()) this.wink.no()
+    }, 'stage.miss')
+    this.unsubscribe = () => {
+      poured.unsubscribe()
+      missed.unsubscribe()
+    }
+  }
+
+  /** A gutter in the block. It is too narrow for feet. */
+  private buildWater(
+    b: Block,
+    tile: number,
+    pen: Pen,
+    home: THREE.Group,
+    sides: Set<string>,
+  ) {
+    const top = add(b.at, [0, 0.5, 0])
+    const wet = new Pen()
+    pen.box(
+      [0.99, 0.1, 0.99],
+      '#a89a92',
+      { p: add(top, [0, -0.1, 0]) },
+      'matte',
+      0.02,
+    )
+    const arms = Object.entries(DIRS).filter(([side]) => sides.has(side))
+    const isRound = b.type === 'o'
+    for (const [, d] of arms) {
+      const across: Vec = [d[2], 0, d[0]]
+      const size = (w: number, h: number, l: number): Vec =>
+        d[0] ? [l, h, w] : [w, h, l]
+      const at = add(top, d, 0.3)
+      for (const s of [-1, 1])
+        pen.box(
+          size(0.12, 0.16, 0.42),
+          COLORS.gutter,
+          { p: add(at, across, s * 0.29) },
+          'matte',
+          0.03,
+        )
+      wet.box(
+        size(0.48, 0.06, 0.52),
+        COLORS.water,
+        { p: add(add(top, d, 0.25), [0, -0.02, 0]) },
+        'glow',
+        0.005,
+        1,
+      )
+    }
+    for (const [, d] of Object.entries(DIRS).filter(([s]) => !sides.has(s))) {
+      if (isRound || b.type === 'c') continue
+      pen.box(
+        [d[0] ? 0.12 : 0.7, 0.16, d[2] ? 0.12 : 0.7],
+        COLORS.gutter,
+        { p: add(top, d, 0.29) },
+        'matte',
+        0.03,
+      )
+    }
+    if (isRound) {
+      pen.ring(0.46, 0.08, COLORS.gutter, { p: add(top, [0, 0.03, 0]) })
+      wet.rod(
+        0.44,
+        0.44,
+        0.06,
+        COLORS.water,
+        { p: add(top, [0, -0.01, 0]) },
+        'glow',
+        24,
+      )
+    }
+    const mesh = wet.build(this.materials)
+    mesh.visible = false
+    home.add(mesh)
+    this.wets.push({ tile, mesh, fill: 0, wait: 0 })
+    if (b.spring) {
+      const cloud = new Pen()
+      for (const [x, y, z, r] of [
+        [0, 0.06, 0, 0.34],
+        [-0.32, -0.03, 0.04, 0.24],
+        [0.33, -0.02, -0.03, 0.25],
+        [0.08, -0.04, 0.22, 0.23],
+        [-0.1, -0.04, -0.2, 0.23],
+      ])
+        cloud.ball(r, '#ffffff', {
+          p: add(top, [x, 1.75 + y, z]),
+          s: [1, 0.85, 1],
+        })
+      home.add(cloud.build(this.materials))
+      const rain = new THREE.Group()
+      for (let i = 0; i < 12; i++) {
+        const drop = new Pen()
+        drop.rod(0.018, 0.018, 0.22, '#4fb9e8', {}, 'glow', 5)
+        const mesh = drop.build(this.materials)
+        mesh.position.set(
+          top[0] + Math.sin(i * 5.1) * 0.24,
+          top[1],
+          top[2] + Math.cos(i * 3.7) * 0.2,
+        )
+        mesh.userData.y = top[1]
+        rain.add(mesh)
+      }
+      home.add(rain)
+      this.rain.push(rain)
+    }
+    if (b.type !== 'c') return
+    // A flower that holds water like a cup.
+    pen.rod(0.09, 0.09, 0.3, '#5fae4c', { p: add(top, [0, 0.05, 0]) })
+    const petals = Array.from({ length: 7 }, (_, i) => {
+      const petal = new Pen()
+      petal.petal(0.72, 0.3, -0.5, (k) => mix('#a56bd6', '#e9c9ff', k), {
+        p: [0, 0, 0.12],
+        r: [0.5, 0, 0],
+      })
+      const group = petal.build(this.materials)
+      const turn = new THREE.Group()
+      turn.add(group)
+      turn.position.set(...add(top, [0, 0.12, 0]))
+      turn.rotation.y = (i / 7) * Math.PI * 2
+      home.add(turn)
+      return group
+    })
+    const inside = new Pen()
+    inside.ball(0.3, COLORS.water, { s: [1, 0.75, 1] }, 'glow', 20)
+    const water = inside.build(this.materials)
+    water.position.set(...add(top, [0, 0.42, 0]))
+    home.add(water)
+    this.cups.push({ tile, petals, water, full: 0 })
+  }
+
+  private buildGates(pieceOf: (id?: string) => THREE.Group) {
+    this.gates = this.game!.level.ends.map((e): Gate => {
+      const d = DIRS[e.out]
+      const across: Vec = [d[2], 0, d[0]]
+      const edge = add(add(e.at, [0, 0.5, 0]), d, 0.5)
+      const glow = new THREE.MeshBasicMaterial({ color: COLORS.gate })
+      const object = new THREE.Group()
+      object.position.set(...edge)
+      if (e.bud) {
+        const pen = new Pen()
+        pen.ball(
+          0.2,
+          (k) => mix('#3f9a4a', '#c4ee7a', k),
+          { p: [0, 0.14, 0], s: [1, 1.2, 1] },
+          'gloss',
+        )
+        for (let i = 0; i < 5; i++)
+          pen.inside({ r: [0, i * 1.257, 0] }, () =>
+            pen.petal(0.4, 0.17, -0.7, (k) => mix('#4fa04a', '#c8f07a', k), {
+              r: [0.75, 0, 0],
+              p: [0, 0, 0.08],
+            }),
+          )
+        object.add(pen.build(this.materials))
+      } else if (e.way === 'stone') {
+        const bar = new THREE.Mesh(
+          new THREE.BoxGeometry(
+            d[0] ? 0.1 : 0.78,
+            1,
+            d[2] ? 0.1 : 0.78,
+          ).translate(-d[0] * 0.06, 0.5, -d[2] * 0.06),
+          glow,
+        )
+        object.add(bar)
+      } else {
+        glow.color.set(COLORS.waterGate)
+        const ball = new THREE.SphereGeometry(0.13, 16, 12)
+        for (const s of [-1, 1]) {
+          const mesh = new THREE.Mesh(ball, glow)
+          mesh.position.set(...add(scale(across, s * 0.33), d, -0.1))
+          mesh.position.y = 0.06
+          object.add(mesh)
+        }
+      }
+      pieceOf(e.part).add(object)
+      const gate: Gate = {
+        id: e.id,
+        way: e.way,
+        bud: !!e.bud,
+        object,
+        glow,
+        open: 0,
+      }
+      if (e.way === 'water' && !e.bud) {
+        const high = 2.4
+        const shape = new THREE.PlaneGeometry(0.44, high, 1, 8).translate(
+          0,
+          -high / 2,
+          0,
+        )
+        const colors = new Float32Array(shape.attributes.position.count * 4)
+        const c = new THREE.Color(COLORS.water)
+        for (let i = 0; i < colors.length / 4; i++) {
+          const k = 1 + shape.attributes.position.getY(i) / high
+          colors.set([c.r, c.g, c.b, k], i * 4)
+        }
+        shape.setAttribute('color', new THREE.BufferAttribute(colors, 4))
+        gate.fall = new THREE.Mesh(
+          shape,
+          new THREE.MeshBasicMaterial({
+            vertexColors: true,
+            transparent: true,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+          }),
+        )
+        gate.fall.position.set(...add([0, 0, 0], d, 0.05))
+        gate.fall.rotation.y = d[0] ? Math.PI / 2 : 0
+        gate.fall.visible = false
+        object.add(gate.fall)
+      }
+      return gate
+    })
+  }
+
+  private buildSunflower(pieceOf: (id?: string) => THREE.Group) {
+    this.sunHead = null
+    const { level } = this.game!
+    for (const [id, part] of Object.entries(level.parts)) {
+      if (part.kind !== 'sun') continue
+      const pen = new Pen()
+      const [x, y, z] = part.pivot
+      pen.tube(
+        [
+          [x, y + 0.4, z],
+          [x + 0.12, y - 0.7, z],
+          [x - 0.06, y - 2.2, z + 0.08],
+        ],
+        0.1,
+        '#5fae4c',
+      )
+      pieceOf(id).add(pen.build(this.materials))
+      const head = new Pen()
+      head.tube(
+        [
+          [0, 0, 0],
+          [0.1, 0.4, 0],
+          [0, 0.95, 0],
+        ],
+        0.055,
+        '#4c9a45',
+      )
+      // It looks along +z, a little up.
+      head.inside({ p: [0, 1.05, 0], q: aim([0, 0.45, 1]) }, () => {
+        for (let i = 0; i < 14; i++)
+          head.inside({ r: [0, (i / 14) * Math.PI * 2, 0] }, () =>
+            head.petal(0.34, 0.16, -0.3, (k) => mix('#ffb02e', '#ffe35a', k), {
+              r: [Math.PI / 2 - 0.1, 0, 0],
+              p: [0, 0, 0.24],
+            }),
+          )
+        head.ball(0.31, '#7a4a2a', { s: [1, 0.3, 1] })
+        for (const s of [-1, 1])
+          head.ball(
+            0.045,
+            '#fff6e0',
+            { p: [s * 0.1, 0.09, -0.05], s: [1, 0.5, 1.3] },
+            'glow',
+            10,
+          )
+        head.tube(
+          [
+            [-0.1, 0.085, 0.08],
+            [0, 0.09, 0.13],
+            [0.1, 0.085, 0.08],
+          ],
+          0.018,
+          '#fff6e0',
+          'glow',
+        )
+      })
+      const group = head.build(this.materials)
+      group.position.set(x + 0.62, y + 0.35, z)
+      pieceOf(id).add(group)
+      this.sunHead = group
+    }
+  }
+
+  private buildFerns(pieceOf: (id?: string) => THREE.Group) {
+    const { level } = this.game!
+    this.ferns = Object.entries(level.parts).flatMap(([id, part]) => {
+      if (part.kind !== 'fern') return []
+      const root = level.blocks.find((b) => b.feeds === id)!.at
+      const leaf = level.blocks.find((b) => b.part === id)!.at
+      const way = add(leaf, root, -1)
+      const object = new THREE.Group()
+      object.position.set(
+        root[0] + way[0] * 0.5,
+        root[1] + 0.5,
+        root[2] + way[2] * 0.5,
+      )
+      object.rotation.y = Math.atan2(way[0], way[2])
+      const pen = new Pen()
+      pen.box(
+        [0.98, 0.1, 1],
+        (k) => mix('#4a9d48', '#8fd65a', k),
+        { p: [0, -0.05, 0.5] },
+        'matte',
+        0.04,
+      )
+      pen.box([0.07, 0.03, 0.96], '#c8f07a', { p: [0, 0.005, 0.5] })
+      for (const s of [-1, 1])
+        for (const z of [0.2, 0.45, 0.7])
+          pen.box([0.42, 0.02, 0.04], '#c8f07a', {
+            p: [s * 0.22, 0.003, z],
+            r: [0, s * 0.5, 0],
+          })
+      object.add(pen.build(this.materials))
+      const roll = new Pen()
+      roll.tube(
+        Array.from({ length: 22 }, (_, i) => {
+          const a = i * 0.42
+          const r = 0.42 - i * 0.017
+          return [0, 0.48 - Math.cos(a) * r, 0.02 + Math.sin(a) * r]
+        }),
+        0.085,
+        (k) => mix('#3f8f48', '#a5e060', k),
+        'matte',
+        60,
+      )
+      const curl = roll.build(this.materials)
+      curl.position.copy(object.position)
+      curl.rotation.y = object.rotation.y
+      const home = pieceOf(undefined)
+      home.add(object, curl)
+      return { id, object, curl, grown: 0 }
+    })
+  }
+
+  private buildGoal() {
+    const { level } = this.game!
+    const pen = new Pen()
+    pen.rod(
+      0.24,
+      0.33,
+      0.32,
+      (k) => mix('#a8512f', '#e08a5c', k),
+      { p: [0, 0.16, 0] },
+      'matte',
+      24,
+    )
+    pen.ring(0.32, 0.055, '#e8976a', { p: [0, 0.33, 0] })
+    pen.tube(
+      [
+        [0, 0.3, 0],
+        [0.05, 0.7, 0],
+        [0, 1.15, 0],
+      ],
+      0.05,
+      '#5fae4c',
+    )
+    const group = pen.build(this.materials)
+    group.position.set(...add(level.pot, [0, 0.5, 0]))
+    this.world.add(group)
+    this.petals = []
+    for (const [ring, count, long, color] of [
+      [0, 8, 0.62, '#ff7f8f'],
+      [1, 6, 0.44, '#ffc06a'],
+    ] as const) {
+      for (let i = 0; i < count; i++) {
+        const petal = new Pen()
+        petal.petal(long, 0.26, 0.35, (k) => mix(color, '#ffffff', 0.25 * k), {
+          p: [0, 0, 0.05],
+        })
+        const object = petal.build(this.materials)
+        const turn = new THREE.Group()
+        turn.position.y = 1.15
+        turn.rotation.y = ((i + ring / 2) / count) * Math.PI * 2
+        turn.add(object)
+        group.add(turn)
+        this.petals.push({ object, ring })
+      }
+    }
+    const heart = new Pen()
+    heart.ball(0.13, '#ffe06a', { p: [0, 1.17, 0] }, 'gloss')
+    group.add(heart.build(this.materials))
+  }
+
+  /** Leaves along the line of the look. */
+  private growStem(id: string): Stem {
+    const { level, state } = this.game!
+    const { ends } = place(level, state())
+    const [a, b] = [id, state().stems[id]].map((e) =>
+      ends.find((x) => x.id === e)!,
+    )
+    const gap = add(b.edge, a.edge, -1)
+    const long = Math.hypot(...gap)
+    const count = Math.max(2, Math.round(long / 0.4))
+    const object = new THREE.Group()
+    const leaves = Array.from({ length: count }, (_, i) => {
+      const pen = new Pen()
+      pen.add(
+        new THREE.SphereGeometry(0.5, 16, 8),
+        (k) => mix('#4a9d48', '#b4e868', k),
+        { s: [0.96, 0.1, 0.54] },
+      )
+      pen.rod(0.05, 0.05, 0.42, '#4f9a45', {
+        p: [0.32, -0.06, 0],
+        r: [Math.PI / 2, 0, 0],
+      })
+      pen.rod(0.05, 0.05, 0.42, '#4f9a45', {
+        p: [-0.32, -0.06, 0],
+        r: [Math.PI / 2, 0, 0],
+      })
+      const leaf = pen.build(this.materials)
+      leaf.position.set(...add(a.edge, gap, (i + 0.5) / count))
+      leaf.position.y -= 0.03
+      leaf.rotation.y = Math.atan2(gap[0], gap[2])
+      object.add(leaf)
+      return leaf
+    })
+    this.world.add(object)
+    return { id, object, leaves, grown: 0 }
+  }
+
+  /** The space of the garden, also with moved parts. */
+  private frame(states: ReturnType<typeof solve>['states']) {
+    const { level } = this.game!
+    const cells = new Map<string, Vec>()
+    for (const state of states)
+      for (const { min } of place(level, state).boxes)
+        cells.set(min.join(), add(min, [0.5, 0.5, 0.5]))
+    this.cells = [...cells.values()]
+    const range = (i: number) => {
+      const list = this.cells.map((c) => c[i])
+      return [Math.min(...list), Math.max(...list)] as const
+    }
+    const [x, y, z] = [range(0), range(1), range(2)]
+    this.middle.set((x[0] + x[1]) / 2, (y[0] + y[1]) / 2, (z[0] + z[1]) / 2)
+    const size = Math.hypot(x[1] - x[0], y[1] - y[0], z[1] - z[0]) / 2 + 2
+    const { camera } = this.sun.shadow
+    Object.assign(camera, {
+      left: -size,
+      right: size,
+      top: size,
+      bottom: -size,
+      near: 1,
+      far: 80,
+    })
+    camera.updateProjectionMatrix()
+  }
+
+  /** The garden fills the screen from every side. */
+  private fit(look: Look) {
+    const [right, up] = axesOf(look)
+    const { middle } = this
+    let [x0, x1, y0, y1] = [Infinity, -Infinity, Infinity, -Infinity]
+    for (const c of this.cells) {
+      const p = add(c, [middle.x, middle.y, middle.z], -1)
+      const [x, y] = [dot(p, right), dot(p, up)]
+      x0 = Math.min(x0, x - 0.75)
+      x1 = Math.max(x1, x + 0.75)
+      y0 = Math.min(y0, y - 1.2)
+      // Wink or a flower can stand on it.
+      y1 = Math.max(y1, y + 0.6 + 1.7 * up[1])
+    }
+    const zoom = Math.min(
+      76,
+      (this.width - 24) / (x1 - x0),
+      (this.height - 210) / (y1 - y0),
+    )
+    const shift = add(scale(right, (x0 + x1) / 2), up, (y0 + y1) / 2)
+    return { zoom, shift }
+  }
+
+  private clear() {
+    this.unsubscribe()
+    this.world.traverse((o) => {
+      if (o instanceof THREE.Mesh) o.geometry.dispose()
+    })
+    this.world.clear()
+    this.pieces = []
+    this.gates = []
+    this.stems = []
+    this.wets = []
+    this.cups = []
+    this.ferns = []
+    this.rain = []
+    this.press = null
+  }
+
+  resize() {
+    this.width = this.canvas.clientWidth || 1
+    this.height = this.canvas.clientHeight || 1
+    this.renderer.setSize(this.width, this.height, false)
+    this.aim(this.look)
+  }
+
+  aim(look: Look) {
+    const { zoom, shift } = this.fit(look)
+    this.zoom = zoom
+    const { camera, sun } = this
+    const middle = this.middle.clone().add(v3(shift))
+    camera.left = -this.width / 2 / zoom
+    camera.right = this.width / 2 / zoom
+    camera.top = this.height / 2 / zoom
+    camera.bottom = -this.height / 2 / zoom
+    camera.position.copy(middle).addScaledVector(v3(directionOf(look)), 40)
+    camera.lookAt(middle)
+    camera.updateProjectionMatrix()
+    camera.updateMatrixWorld()
+    // The light comes over the shoulder of the player.
+    sun.target.position.copy(this.middle)
+    sun.position
+      .copy(this.middle)
+      .addScaledVector(v3(directionOf({ yaw: look.yaw - 48, pitch: 52 })), 40)
+    sun.target.updateMatrixWorld()
+  }
+
+  // --------------------------------------------------------------------- input
+
+  private local(event: PointerEvent) {
+    const box = this.canvas.getBoundingClientRect()
+    return { x: event.clientX - box.left, y: event.clientY - box.top }
+  }
+  private readonly down = wrap((event: PointerEvent) => {
+    if (!this.game || this.press) return
+    this.canvas.setPointerCapture?.(event.pointerId)
+    this.press = { id: event.pointerId, ...this.local(event), far: false }
+    this.game.held.setTrue()
+  })
+  private readonly move = wrap((event: PointerEvent) => {
+    const { press, game } = this
+    if (!game || press?.id !== event.pointerId) return
+    const { x, y } = this.local(event)
+    const [dx, dy] = [x - press.x, y - press.y]
+    // A small slide is still a tap.
+    if (!press.far && Math.hypot(dx, dy) < 9) return
+    press.far = true
+    game.turn((-dx / this.width) * SWIPE_YAW, (dy / this.width) * SWIPE_PITCH)
+    press.x = x
+    press.y = y
+  })
+  private readonly up = wrap((event: PointerEvent) => {
+    const { press, game } = this
+    if (!game || press?.id !== event.pointerId) return
+    this.press = null
+    game.held.setFalse()
+    if (!press.far) this.tap(press.x, press.y)
+  })
+  private readonly cancel = wrap((event: PointerEvent) => {
+    if (this.press?.id !== event.pointerId) return
+    this.press = null
+    this.game?.held.setFalse()
+  })
+
+  private toScreen(p: THREE.Vector3): [number, number] {
+    const v = p.clone().project(this.camera)
+    return [((v.x + 1) / 2) * this.width, ((1 - v.y) / 2) * this.height]
+  }
+  /** The middle of a floor, where it is drawn now. */
+  private floorOf(tile: number) {
+    const b = this.game!.level.blocks[tile]
+    const piece = this.pieces.find((p) => p.id === b.part)
+    const p = v3(add(b.at, [0, 0.5, 0]))
+    return piece ? p.applyMatrix4(piece.object.matrixWorld) : p
+  }
+  spotOnScreen(tile: number) {
+    return this.toScreen(this.floorOf(tile))
+  }
+  budOnScreen(id: string) {
+    const gate = this.gates.find((g) => g.id === id)!
+    return this.toScreen(
+      gate.object
+        .getWorldPosition(new THREE.Vector3())
+        .addScaledVector(Y, 0.15),
+    )
+  }
+  /** The way of a finger that turns the garden, as far as a thumb can go. */
+  swipePath(yaw: number, pitch: number): [[number, number], [number, number]] {
+    const { width, height } = this
+    let dx = (-yaw / SWIPE_YAW) * width
+    let dy = (pitch / SWIPE_PITCH) * width
+    const short = Math.min(1, (width * 0.6) / (Math.hypot(dx, dy) || 1))
+    dx *= short
+    dy *= short
+    const at: [number, number] = [width / 2 - dx / 2, height * 0.76 - dy / 2]
+    return [at, [at[0] + dx, at[1] + dy]]
+  }
+  /** Where a finger goes for a move, from 0 to 1. */
+  pathOf(move: Move): (k: number) => [number, number] {
+    if (move.kind === 'walk') return () => this.spotOnScreen(move.to)
+    if (move.kind === 'pour') return () => this.budOnScreen(move.bud)
+    const now = this.game!.look()
+    let [yaw, pitch] = [60, 0]
+    if (move.kind === 'turn') {
+      const to = this.game!.views().find((v) => same(v.direction, move.to))
+      const look = to?.look ?? lookTo(move.to)
+      yaw = turnBy(now.yaw, look.yaw)
+      pitch = look.pitch - now.pitch
+    }
+    const [from, to] = this.swipePath(yaw, pitch)
+    return (k) => [
+      from[0] + (to[0] - from[0]) * k,
+      from[1] + (to[1] - from[1]) * k,
+    ]
+  }
+
+  private tap(x: number, y: number) {
+    const game = this.game!
+    const { level } = game
+    if (game.won()) return
+    let bud: { id: string; far: number } | null = null
+    for (const gate of this.gates) {
+      if (!gate.bud || game.state().stems[gate.id]) continue
+      const [bx, by] = this.budOnScreen(gate.id)
+      const far = Math.hypot(bx - x, by - y)
+      if (far < 30 && far < (bud?.far ?? 99)) bud = { id: gate.id, far }
+    }
+    let best: { tile: number; far: number } | null = null
+    const consider = (tile: number, [sx, sy]: [number, number]) => {
+      const reachable = game.routeTo(tile) ? 0 : 12
+      const far = Math.hypot(sx - x, (sy - y) * 1.3) + reachable
+      if (far < (best?.far ?? 46)) best = { tile, far }
+    }
+    const { tiles } = place(level, game.state())
+    for (const { id, way } of tiles.values()) {
+      if (way === 'stone') consider(id, this.spotOnScreen(id))
+    }
+    const pot = v3(add(level.pot, [0, 1.2, 0]))
+    consider(game.goal, this.toScreen(pot))
+    const aimed = best as { tile: number; far: number } | null
+    if (bud && bud.far < (aimed?.far ?? 99)) {
+      void game.water(bud.id)
+      return
+    }
+    if (!aimed) return
+    const good = !!game.routeTo(aimed.tile)
+    this.marker.position.copy(this.floorOf(aimed.tile)).y += 0.05
+    this.marker.material.color.set(good ? '#ffffff' : '#ff8f8a')
+    this.markerLife = 1
+    if (good) void game.walk(aimed.tile)
+    else void this.goNear(aimed.tile)
+  }
+
+  /** Goes as far as it can, so the player sees where the way ends. */
+  private async goNear(tile: number) {
+    const game = this.game!
+    const [tx, ty] = this.spotOnScreen(tile)
+    const far = (id: number) => {
+      const [x, y] = this.spotOnScreen(id)
+      return Math.hypot(x - tx, y - ty)
+    }
+    let end = game.step()?.to ?? game.state().at
+    game.level.blocks.forEach((b, id) => {
+      if (b.type === 'p' && game.routeTo(id) && far(id) < far(end) - 1) end = id
+    })
+    if (end !== game.state().at) await wrap(game.walk(end))
+    if (game === this.game && !game.walking()) game.miss()
+  }
+
+  // --------------------------------------------------------------------- frame
+
+  update(dt: number) {
+    const { game } = this
+    if (!game) return
+    this.time += dt
+    this.placePieces(dt)
+    const won = game.won()
+    this.wonTime = won ? this.wonTime + dt : 0
+    if (!game.held()) {
+      if (won)
+        game.drift(dt * 16 * Math.min(1, Math.max(0, this.wonTime - 1.6)))
+      else game.settle(dt)
+    }
+    const { look: wanted, view, close, warmth } = game.seen()
+    const [turn, lift] = [
+      turnBy(this.look.yaw, wanted.yaw),
+      wanted.pitch - this.look.pitch,
+    ]
+    // Under a finger the picture follows at once. Into a view it glides.
+    const k = Math.min(1, dt * 22)
+    const isThere = Math.hypot(turn, lift) < 0.04
+    this.look = isThere
+      ? { ...wanted }
+      : { yaw: this.look.yaw + turn * k, pitch: this.look.pitch + lift * k }
+    this.aim(this.look)
+    game.rest(isThere && view !== null)
+
+    const state = game.state()
+    if (state.view !== this.lastView) {
+      if (state.view) {
+        this.wink.blink()
+        if (peek(game.hint)?.kind === 'turn') game.hint.set(null)
+      }
+      this.lastView = state.view
+    }
+    this.placeGates(dt, close, warmth)
+    this.placeWater(dt)
+    this.placeWink(dt)
+    // The flower opens when the water arrives.
+    this.bloom +=
+      (Number(won && this.wonTime > 0.9) - this.bloom) * Math.min(1, dt * 3)
+    for (const { object, ring } of this.petals) {
+      object.rotation.x = 0.12 + this.bloom * (ring ? 0.75 : 1.2)
+      object.scale.setScalar(0.72 + this.bloom * 0.6)
+    }
+    this.markerLife = Math.max(0, this.markerLife - dt * 1.7)
+    this.marker.visible = this.markerLife > 0
+    this.marker.scale.setScalar(1.3 - 0.6 * this.markerLife)
+    this.marker.material.opacity = this.markerLife
+  }
+
+  private placePieces(dt: number) {
+    const game = this.game!
+    const { level } = game
+    const state = game.state()
+    let [loose, busy] = [false, false]
+    for (const piece of this.pieces) {
+      const part = piece.id ? level.parts[piece.id] : undefined
+      if (!part) continue
+      const to =
+        part.kind === 'sun'
+          ? piece.live + turnBy(piece.live * 90, state.q * 90) / 90
+          : part.kind === 'lily'
+            ? Number(state.wet) * part.rise
+            : (state.parts[piece.id!] ?? 0)
+      const gap = to - piece.live
+      const by = Math.max(Math.abs(gap) * Math.min(1, dt * 12), dt * 0.4)
+      piece.live =
+        Math.abs(gap) < 0.002
+          ? to
+          : piece.live + Math.sign(gap) * Math.min(Math.abs(gap), by)
+      const moving = piece.live !== to
+      if (part.kind === 'lily') busy ||= moving
+      else loose ||= moving
+      const { object } = piece
+      if (part.kind === 'sun' || part.kind === 'boat') {
+        const pivot = v3(part.pivot)
+        object.rotation.y = (piece.live * Math.PI) / 2
+        object.position
+          .copy(pivot)
+          .sub(pivot.clone().applyAxisAngle(Y, object.rotation.y))
+      } else
+        object.position.y = piece.live * (part.kind === 'lift' ? part.pace : 1)
+      object.updateMatrixWorld()
+    }
+    for (const id of Object.keys(state.stems)) {
+      if (!this.stems.some((s) => s.id === id))
+        this.stems.push(this.growStem(id))
+    }
+    for (const stem of this.stems) {
+      stem.grown = Math.min(1, stem.grown + dt / 0.9)
+      busy ||= stem.grown < 1
+      stem.leaves.forEach((leaf, i) => {
+        const k = Math.min(
+          1,
+          Math.max(0, stem.grown * (stem.leaves.length + 2) - i) / 2,
+        )
+        leaf.scale.setScalar(
+          Math.max(0.001, k * (1 + 0.5 * Math.sin(k * Math.PI))),
+        )
+      })
+    }
+    for (const fern of this.ferns) {
+      const to = Number(!!state.grown[fern.id])
+      if (to && fern.grown < 1) fern.grown = Math.min(1, fern.grown + dt / 1.1)
+      busy ||= to !== fern.grown
+      // It waits for the water, and then it rolls out.
+      const k = Math.max(0, (fern.grown - 0.45) / 0.55)
+      fern.object.visible = k > 0
+      fern.object.scale.set(1, 1, Math.max(0.01, k * (2 - k)))
+      fern.curl.visible = k < 1
+      fern.curl.scale.setScalar(Math.max(0.01, 1 - k))
+      fern.curl.rotation.x = Math.sin(this.time * 2) * 0.04
+    }
+    if (game.loose() !== loose) game.loose.set(loose)
+    if (game.busy() !== busy) game.busy.set(busy)
+    if (this.sunHead) {
+      const rides = level.blocks[state.at].part && !game.step()
+      const off = turnBy(state.q * 90, this.look.yaw)
+      // It wants to turn, but Wink is too heavy.
+      const strain = rides ? Math.max(-1, Math.min(1, off / 60)) : 0
+      this.sunHead.rotation.y +=
+        (strain * 0.7 - this.sunHead.rotation.y) * Math.min(1, dt * 8)
+      this.sunHead.rotation.z = strain
+        ? Math.sin(this.time * 26) * 0.025 * Math.abs(strain)
+        : Math.sin(this.time * 1.7) * 0.03
+      this.sunHead.scale.y +=
+        ((rides ? 0.86 : 1) - this.sunHead.scale.y) * Math.min(1, dt * 9)
+    }
+  }
+
+  private placeGates(dt: number, close: number | null, warmth: number) {
+    const game = this.game!
+    const state = game.state()
+    const beat = 0.5 + 0.5 * Math.sin(this.time * 5)
+    const joined = new Set(game.links().flatMap((l) => l.gates ?? []))
+    const near = close === null ? undefined : game.views()[close]
+    const wet = waterOf(game.level, state)
+    for (const gate of this.gates) {
+      const { id, object, glow } = gate
+      const isNear = !!near?.joints.some((j) => j.a === id || j.b === id)
+      const open = joined.has(id)
+      gate.open += (Number(open) - gate.open) * Math.min(1, dt * 12)
+      if (gate.bud) {
+        object.visible = !state.stems[id]
+        const k = isNear ? warmth ** 2 : 0
+        const here = isNear && !!state.view
+        object.scale.setScalar(1 + k * 0.12 + (here ? 0.16 * beat : 0))
+        object.rotation.z = Math.sin(this.time * 22) * 0.09 * k
+        continue
+      }
+      if (gate.way === 'stone') object.scale.y = 0.24 - 0.215 * gate.open
+      else
+        for (const ball of object.children)
+          if (ball !== gate.fall) ball.scale.setScalar(1 - 0.45 * gate.open)
+      const heat = open
+        ? 1
+        : isNear
+          ? warmth ** 2 * 0.75 * (0.75 + 0.25 * beat)
+          : 0
+      glow.color
+        .set(gate.way === 'stone' ? COLORS.gate : COLORS.waterGate)
+        .lerp(HOT, heat)
+      if (gate.fall) {
+        const { tile } = place(game.level, state).ends.find((e) => e.id === id)!
+        const runs =
+          !open &&
+          wet.has(tile) &&
+          (this.wets.find((w) => w.tile === tile)?.fill ?? 0) > 0.9
+        gate.fall.visible = runs
+        gate.fall.scale.x = 0.94 + 0.06 * Math.sin(this.time * 9)
+      }
+    }
+  }
+
+  private placeWater(dt: number) {
+    const game = this.game!
+    const state = game.state()
+    const wet = [...waterOf(game.level, state)]
+    // A cup that is joined gives its water away.
+    for (const fern of this.ferns) {
+      if (state.grown[fern.id] && fern.grown < 0.9)
+        wet.push(game.level.blocks.findIndex((b) => b.feeds === fern.id))
+    }
+    for (const w of this.wets) {
+      const order = wet.indexOf(w.tile)
+      w.wait = order < 0 ? 0 : w.wait + dt
+      const on = order >= 0 && w.wait > order * 0.16
+      w.fill += (Number(on) - w.fill) * Math.min(1, dt * (on ? 12 : 5))
+      w.mesh.visible = w.fill > 0.02
+      w.mesh.position.y = -0.09 * (1 - w.fill)
+    }
+    for (const cup of this.cups) {
+      const full = Number(!!state.cups[cup.tile])
+      cup.full += (full - cup.full) * Math.min(1, dt * 4)
+      cup.water.visible = cup.full > 0.03
+      cup.water.scale.setScalar(
+        Math.max(0.01, cup.full * (1 + 0.03 * Math.sin(this.time * 3))),
+      )
+      cup.petals.forEach(
+        (p) => (p.rotation.x = 0.28 * cup.full - 0.22 * (1 - cup.full)),
+      )
+    }
+    for (const rain of this.rain) {
+      rain.children.forEach((drop, i) => {
+        const t = (this.time * 1.5 + i * 0.37) % 1
+        drop.position.y = drop.userData.y + 1.5 * (1 - t)
+      })
+    }
+  }
+
+  private placeWink(dt: number) {
+    const game = this.game!
+    const state = game.state()
+    const step = game.step()
+    const at = this.floorOf(step?.from ?? state.at)
+    let speed = 0
+    if (step) {
+      const { link, from, to, start, ms } = step
+      const back = link.b === from
+      const out = v3(back ? link.to : link.from)
+      const into = v3(back ? link.from : link.to)
+      const end = this.floorOf(to)
+      const k = Math.max(0, Math.min(1, (performance.now() - start) / ms))
+      const ahead = new THREE.Vector3()
+      speed = 3.8
+      if (link.kind === 'stem') {
+        const parts = [
+          at.distanceTo(out),
+          out.distanceTo(into),
+          into.distanceTo(end),
+        ]
+        let way = k * parts.reduce((a, b) => a + b)
+        const points = [at.clone(), out, into, end]
+        let i = 0
+        while (i < 2 && way > parts[i]) way -= parts[i++]
+        ahead.subVectors(points[i + 1], points[i])
+        at.lerpVectors(points[i], points[i + 1], Math.min(1, way / parts[i]))
+      } else {
+        const gap = into.clone().sub(out)
+        // Nothing changes on the screen, but Wink is in front of both floors.
+        const closer = gap.dot(v3(directionOf(this.look))) > 0
+        if (k < 0.5) {
+          ahead.subVectors(out, at)
+          at.lerp(out, k * 2)
+          if (closer) at.add(gap)
+        } else {
+          ahead.subVectors(end, into)
+          at.lerpVectors(into, end, k * 2 - 1)
+          if (!closer) at.sub(gap)
+        }
+      }
+      ahead.y = 0
+      if (ahead.lengthSq() > 1e-6) this.facing.copy(ahead.normalize())
+    } else if (game.pouring() || game.won()) {
+      const { level } = game
+      const bud = level.ends.find(
+        (e) => e.bud && e.stand && same(e.stand, level.blocks[state.at].at),
+      )
+      const to = game.won()
+        ? add(level.pot, level.goal, -1)
+        : bud
+          ? DIRS[bud.out]
+          : null
+      if (to) this.facing.copy(v3(to)).setY(0).normalize()
+    }
+    if (game.won() && this.wonTime > 0.15 && this.wonTime - dt <= 0.15)
+      this.wink.pour()
+    if (game.won() && this.wonTime > 1.7 && this.wonTime - dt <= 1.7)
+      this.wink.joy()
+    const turn = new THREE.Quaternion().setFromAxisAngle(
+      Y,
+      Math.atan2(this.facing.x, this.facing.z),
+    )
+    this.wink.root.quaternion.slerp(turn, dt === 0 ? 1 : Math.min(1, dt * 13))
+    this.wink.root.position.copy(at)
+    this.wink.update(dt, speed)
+  }
+
+  render() {
+    this.renderer.render(this.scene, this.camera)
+  }
+
+  dispose() {
+    const { canvas } = this
+    canvas.removeEventListener('pointerdown', this.down)
+    canvas.removeEventListener('pointermove', this.move)
+    canvas.removeEventListener('pointerup', this.up)
+    canvas.removeEventListener('pointercancel', this.cancel)
+    this.clear()
+    this.renderer.dispose()
+  }
+}
+
+/** To the right and up on the screen. */
+const axesOf = ({ yaw, pitch }: Look): [Vec, Vec] => {
+  const [a, b] = [(yaw * Math.PI) / 180, (pitch * Math.PI) / 180]
+  return [
+    [Math.cos(a), 0, -Math.sin(a)],
+    [-Math.sin(a) * Math.sin(b), Math.cos(b), -Math.cos(a) * Math.sin(b)],
+  ]
+}
+const HOT = new THREE.Color('#fff3b8')
+const lookTo = (d: Vec): Look => ({
+  yaw: (Math.atan2(d[0], d[2]) * 180) / Math.PI,
+  pitch: (Math.asin(d[1]) * 180) / Math.PI,
+})
+
+/** Sides where a floor goes on, in any pose. The others get a kerb. */
+const openSides = (
+  game: Garden,
+  states: ReturnType<typeof solve>['states'],
+) => {
+  const { level } = game
+  const open = new Map<number, Set<string>>()
+  const note = (tile: number, way: Vec) => {
+    for (const [side, d] of Object.entries(DIRS)) {
+      if (dot(way, d) < 0.9) continue
+      let sides = open.get(tile)
+      if (!sides) open.set(tile, (sides = new Set()))
+      sides.add(side)
+    }
+  }
+  for (const state of states) {
+    for (const { a, b, kind } of linksOf(level, state)) {
+      if (kind !== 'real') continue
+      const [x, y] = [a, b].map((i) => level.blocks[i])
+      const way = add(y.at, x.at, -1)
+      note(a, way)
+      note(b, scale(way, -1))
+    }
+  }
+  for (const e of level.ends) {
+    level.blocks.forEach((b, i) => {
+      if (same(b.at, e.at) && b.part === e.part) note(i, DIRS[e.out])
+    })
+  }
+  // A root opens to its leaf.
+  return open
+}
+
+const skyTexture = ([top, low]: readonly string[]) => {
+  const canvas = document.createElement('canvas')
+  canvas.width = 2
+  canvas.height = 256
+  const c = canvas.getContext('2d')!
+  const g = c.createLinearGradient(0, 0, 0, 256)
+  g.addColorStop(0, top)
+  g.addColorStop(1, low)
+  c.fillStyle = g
+  c.fillRect(0, 0, 2, 256)
+  const texture = new THREE.CanvasTexture(canvas)
+  texture.colorSpace = THREE.SRGBColorSpace
+  return texture
+}
