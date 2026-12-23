@@ -120,10 +120,12 @@ export function take(
         if (value instanceof Promise) {
           let frame = top()
           value = await value
-          // aborted or already resolved
-          if (!frame.run(isConnected, frame.atom)) return
-          // the root frame has the new state after `context.reset()`
-          if (map) value = frame.root.frame.run(map, value)
+          if (map) {
+            // aborted or already resolved
+            if (!frame.run(isConnected, frame.atom)) return
+            // the root frame has the new state after `context.reset()`
+            value = frame.root.frame.run(map, value)
+          }
         } else if (map) value = map(value)
 
         if (isFirstCall) {
