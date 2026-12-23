@@ -6,11 +6,13 @@ import {
   type Atom,
   atom,
   computed,
+  createMemStorage,
   getCalls,
   isConnected,
   noop,
   notify,
   reatomBoolean,
+  reatomPersist,
   sleep,
   throwAbort,
   withAsyncData,
@@ -1877,6 +1879,30 @@ describe('validation that reads another field stays reactive', () => {
       expect(form.submit.error()?.message).toBe('late')
     },
   )
+
+  test('a value from another tab is checked before the submit', async () => {
+    const persist = reatomPersist(createMemStorage({ name: 'checkout' }))
+    const otherTab = atom('good').extend(persist('email'))
+    const email = reatomField('good', {
+      validate: async ({ state }) => {
+        await wrap(sleep(5))
+        return state === 'bad' ? 'invalid' : undefined
+      },
+    }).extend(persist('email'))
+    const onSubmit = vi.fn()
+    const form = reatomForm({ email }, { onSubmit })
+    const unsubscribe = form.subscribe()
+
+    const submit = form.submit().catch(noop)
+    await wrap(sleep())
+    otherTab.set('bad')
+    await wrap(submit)
+    unsubscribe()
+
+    expect(form()).toEqual({ email: 'bad' })
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(form.submit.error()?.message).toBe('invalid')
+  })
 
   test('a check that a later check makes outdated runs again before the submit', async () => {
     const start = reatomField(3, { validate: () => undefined })
