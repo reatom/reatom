@@ -156,7 +156,14 @@ function WorkspaceBoard() {
 
 // The rows are buttons with `role="row"`, and the contrast of the headers is 4.3, not 4.5.
 const knownViolations = {
-  a11y: { config: { rules: [{ id: 'color-contrast', enabled: false }, { id: 'aria-allowed-role', enabled: false }] } },
+  a11y: {
+    config: {
+      rules: [
+        { id: 'color-contrast', enabled: false },
+        { id: 'aria-allowed-role', enabled: false },
+      ],
+    },
+  },
 }
 
 export const WorkspaceDocked: Story = {
