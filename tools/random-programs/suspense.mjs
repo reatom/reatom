@@ -206,6 +206,8 @@ export default {
             const last = requests.at(-1)
             if (!last || last.state === 'open') break
             retryComputed(source)
+            // A component retries and unmounts in the same turn.
+            if (b % 2) subs.splice(a % (subs.length || 1), 1)[0]?.off()
             break
           }
           case 'answer':

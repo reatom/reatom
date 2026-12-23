@@ -234,11 +234,11 @@ export default {
       ],
     },
     {
-      name: 'the state of the other context is used',
+      name: 'an unsubscribe keeps the first dependency',
       edits: [
         [
-          'let frame = root.store.get(target);',
-          'let frame = root.store.get(target) ?? meta._frame;',
+          'for (let i = oldPubs.length - 1; i > 0; i--)',
+          'for (let i = oldPubs.length - 1; i > 1; i--)',
         ],
       ],
     },
