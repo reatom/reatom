@@ -16,99 +16,197 @@ function signUp({ reatomForm, reatomField, sleep, wrap }, delay) {
     },
     { name: 'signUp', onSubmit: async ({ email }) => void sent.push(email) },
   )
-  return { form, sent, submit: () => void form.submit().catch(() => {}) }
+  return {
+    form,
+    sent,
+    input: (text) => form.fields.email.change(text),
+    submit: () => void form.submit().catch(() => {}),
+  }
 }
 
-const check = (act) => async (core) => {
-  const { form, sent, submit } = signUp(core, 50)
-  submit()
-  await pause(15)
-  act?.(form, submit)
-  await pause(200)
+/** A newsletter form without a server check. Its input handler writes twice in one tick. */
+function newsletter({ reatomForm, reatomField }) {
+  const sent = []
+  const form = reatomForm(
+    {
+      email: reatomField('', {
+        validate: ({ state }) => (state.includes('@') ? undefined : 'Not an e-mail'),
+      }),
+    },
+    {
+      name: 'newsletter',
+      validateOnChange: true,
+      onSubmit: async ({ email }) => void sent.push(email),
+    },
+  )
+  return {
+    form,
+    sent,
+    input(text) {
+      form.fields.email.change(text)
+      form.fields.email.change(text.trim())
+    },
+    submit: () => void form.submit().catch(() => {}),
+  }
+}
+
+const result = ({ form, sent }, problem) => {
   const ok = sent.length === 0 && !form.submitted()
   return {
-    value: sent.length ? `sent ${sent.join()}` : form.fields.email.validation().error,
+    value: sent.length ? `sent ${sent.join()}` : (form.fields.email.validation().error ?? 'no error'),
     ok,
-    text: ok ? 'right' : 'a taken e-mail is sent, the page says “Welcome!”',
+    text: ok ? 'right' : problem,
+  }
+}
+
+const checkSignUp = (act) => async (core) => {
+  const app = signUp(core, 50)
+  app.submit()
+  await pause(15)
+  act?.(app)
+  await pause(200)
+  return result(app, 'a taken e-mail is sent, the page says “Welcome!”')
+}
+
+const checkNewsletter = (texts) => async (core) => {
+  const app = newsletter(core)
+  for (const text of texts) {
+    app.input(text)
+    await pause(20)
+  }
+  app.submit()
+  await pause(50)
+  return result(app, 'a value that is not an e-mail is sent')
+}
+
+/** Draws a form, and a line with everything that the server got. */
+function draw({ computed, context }, create, { title, button, isValid }) {
+  const element = (tag, props, ...children) => {
+    const node = Object.assign(document.createElement(tag), props)
+    node.append(...children)
+    return node
+  }
+  // An own context, so “Start again” cannot get the result of an old check.
+  const frame = context.start()
+  const { form, sent, input, submit } = frame.run(create)
+  const { email } = form.fields
+
+  const server = element('div', {})
+  const message = element('div', {})
+  const field = element('input', {
+    type: 'text',
+    inputMode: 'email',
+    autocapitalize: 'off',
+    style: 'width: 8.5rem',
+    ariaLabel: `${title}: e-mail`,
+    value: frame.run(email),
+    oninput: () => frame.run(() => input(field.value)),
+  })
+  const card = element(
+    'form',
+    {
+      className: 'card',
+      onsubmit(event) {
+        event.preventDefault()
+        frame.run(submit)
+      },
+    },
+    element('strong', {}, title),
+    element('div', {}, field, element('button', {}, button)),
+    message,
+  )
+  const show = () =>
+    frame.run(() => {
+      const { error, validating } = email.validation()
+      server.className = sent.every(isValid) ? 'banner' : 'banner failed'
+      server.textContent = `Sent to the server: ${sent.join(', ') || 'nothing'}`
+      message.className = error ? 'problem' : ''
+      message.textContent = form.submitted()
+        ? 'Welcome!'
+        : validating
+          ? 'Checking the e-mail…'
+          : (error ?? 'No error')
+    })
+  const stop = frame.run(() =>
+    computed(() => [email.validation(), form.submitted()], 'view').subscribe(() =>
+      setTimeout(show),
+    ),
+  )
+  show()
+  return {
+    nodes: [server, card],
+    stop,
+    submit: () => frame.run(submit),
+    type(text) {
+      field.value = text
+      field.oninput()
+    },
   }
 }
 
 export default {
-  title: 'A double click on “Sign up” sends a taken e-mail',
+  title: 'A form sends a value that does not pass its check',
   summary:
-    'Double-click “Sign up” in a form, or use the button for both sides. The server needs one second to check if the e-mail is free, and the second click comes while this check runs. Each e-mail with the word “taken” is taken.',
+    'There are two ways, and you can try both in the forms. 1: double-click “Sign up”. The server needs one second to check if the e-mail is free, and the second click comes while this check runs. 2: type “ann” and a space in the second form, and press “Subscribe”. Its input handler writes the text, and then the text without the space.',
   artifact: 'https://github.com/reatom/reatom/pull/1482/artifacts/1',
   builds: [
     { label: 'Before', ...v1001['4d324083'] },
     {
       label: 'This PR',
       branch: 'fix/form-submit-aborted-validation',
-      commit: 'ed11bb474e9dedbc1a460b86c7466220931cd9c9',
+      commit: '65cb4bdd72b46d9450e8c7aedd4fa3622972ef86',
       packages: {
-        '@reatom/core': '06bf378cf717842fd0f01cbf05ad32d5fde73c596f3177df44ff27a152a50c91',
+        '@reatom/core': '499c884e140fdd0aa846747907643b3eb848c23d0092305aa06d5a1456678ab3',
       },
     },
   ],
-  demoHeight: '15rem',
-  demoOrder: ['Double click “Sign up”', 600], // 600 ms more for the slow server
+  demoHeight: '27rem',
+  demoOrder: ['1: double click “Sign up”', 600, '2: type “ann” and a space, then send', 600],
   demo(core, _, root) {
-    const { computed, context } = core
-    // An own context, so “Start again” cannot get the result of an old check.
-    const frame = context.start()
-    const { form, sent, submit } = frame.run(() => signUp(core, 1000))
-    const { email } = form.fields
-    const submitForm = () => frame.run(submit)
-
-    const server = document.createElement('div')
-    const card = Object.assign(document.createElement('form'), { className: 'card', noValidate: true })
-    const input = Object.assign(document.createElement('input'), { type: 'email', ariaLabel: 'E-mail' })
-    const message = document.createElement('p')
-    card.append(input, Object.assign(document.createElement('button'), { textContent: 'Sign up' }), message)
-    card.onsubmit = (event) => {
-      event.preventDefault()
-      submitForm()
-    }
-    input.oninput = () => frame.run(() => email.change(input.value))
-    root.replaceChildren(server, card)
-
-    const show = () =>
-      frame.run(() => {
-        const { error, validating } = email.validation()
-        const isWrong = sent.some((value) => value.includes('taken'))
-        server.className = isWrong ? 'banner failed' : 'banner'
-        server.textContent = `Sent to the server: ${sent.join(', ') || 'nothing'}`
-        if (input.value !== email()) input.value = email()
-        message.className = error ? 'problem' : ''
-        message.textContent = form.submitted()
-          ? 'Welcome!'
-          : validating
-            ? 'Checking the e-mail…'
-            : (error ?? 'Not sent yet')
-      })
-    const off = frame.run(() =>
-      computed(() => [email(), email.validation(), form.submitted()], 'view').subscribe(() =>
-        setTimeout(show),
-      ),
-    )
-    show()
+    const first = draw(core, () => signUp(core, 1000), {
+      title: '1. Sign up',
+      button: 'Sign up',
+      isValid: (value) => !value.includes('taken'),
+    })
+    const second = draw(core, () => newsletter(core), {
+      title: '2. Newsletter',
+      button: 'Subscribe',
+      isValid: (value) => value.includes('@'),
+    })
+    root.replaceChildren(...first.nodes, ...second.nodes)
     return {
       steps: {
-        'Double click “Sign up”': async () => {
-          submitForm()
+        '1: double click “Sign up”': async () => {
+          first.submit()
           await pause(100)
-          submitForm()
+          first.submit()
+        },
+        '2: type “ann” and a space, then send': async () => {
+          second.type('ann')
+          await pause(400)
+          second.type('ann ')
+          await pause(400)
+          second.submit()
         },
       },
-      stop: off,
+      stop() {
+        first.stop()
+        second.stop()
+      },
     }
   },
   scenarios: [
-    { name: 'Two clicks', check: check((_, submit) => submit()) },
+    { name: 'Two clicks', check: checkSignUp(({ submit }) => submit()) },
     {
       name: 'One click, then an edit to another taken e-mail',
-      check: check((form) => form.fields.email.change('bob@taken.io')),
+      check: checkSignUp(({ input }) => input('bob@taken.io')),
     },
-    { name: 'One click', check: check() },
+    { name: 'One click', check: checkSignUp() },
+    {
+      name: 'The input handler writes “ann ” and then “ann” in one tick, then submit',
+      check: checkNewsletter(['ann', 'ann ']),
+    },
+    { name: 'The same form without the space', check: checkNewsletter(['ann']) },
   ],
   notes: ['The server is a fake one inside of the page. Nothing that you type leaves this page.'],
 }
