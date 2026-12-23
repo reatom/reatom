@@ -432,26 +432,29 @@ describe('tabs of one person', () => {
       const page = device.tab()
       let closed = false
       const frame = context.start()
-      const sync = await frame.run(() =>
-        connectTab(
-          t.shared,
-          async (request) => {
-            if (closed) return new Promise<never>(() => {})
-            if (!t.network.online) throw new Error('offline')
-            if (forked) {
-              forked = t.network.failAfterFork = false
-              throw new Error('lost')
-            }
-            const result = receive(t.shared, t.record(), request)
-            t.restore(result.record)
-            if (result.answer.fork) forked = t.network.failAfterFork
-            return result.answer
-          },
-          key,
-          page,
-        ),
-      )
+      const connect = (name = key) =>
+        frame.run(() =>
+          connectTab(
+            t.shared,
+            async (request) => {
+              if (closed) return new Promise<never>(() => {})
+              if (!t.network.online) throw new Error('offline')
+              if (forked) {
+                forked = t.network.failAfterFork = false
+                throw new Error('lost')
+              }
+              const result = receive(t.shared, t.record(), request)
+              t.restore(result.record)
+              if (result.answer.fork) forked = t.network.failAfterFork
+              return result.answer
+            },
+            name,
+            page,
+          ),
+        )
+      const sync = await connect()
       return {
+        connect,
         run: <T>(cb: () => T) => frame.run(cb),
         sync,
         close: () => {
@@ -630,6 +633,58 @@ describe('tabs of one person', () => {
     await settled()
     expect(t.told.mock.calls).toEqual([['edit', 'It may be saved or not']])
     expect(t.server()[0]!.text).toBe('B')
+  })
+
+  test('a start that failed can be repeated, and tells an edit once', async () => {
+    const t = setupTabs()
+    const [one, two] = [await t.open(), await t.open()]
+    const id = one.run(() => t.add('milk'))
+    await settled()
+    await two.run(() => two.sync())
+    t.network.online = false
+    two.run(() => t.edit(id, { done: true }))
+    two.close()
+    one.sync.stop()
+    t.device.full.is = true
+    await expect(one.connect()).rejects.toThrow('storage is full')
+    t.device.full.is = false
+    // Somebody else removed the item meanwhile.
+    t.restore({ ...t.record(), revision: 9, state: '{"todos":[]}' })
+    t.network.online = true
+    const sync = await one.connect()
+    await settled()
+    await one.run(() => sync())
+    await settled()
+    expect(t.told).toHaveBeenCalledTimes(1)
+  })
+
+  test('the next person in the same page sees nothing of the last one', async () => {
+    const t = setupTabs()
+    const page = await t.open('ann')
+    page.run(() => t.add('secret'))
+    await settled()
+    page.sync.stop()
+    t.network.online = false
+    await page.connect('bob')
+    expect(page.run(t.todos)).toEqual([])
+  })
+
+  test('a page connects once at a time', async () => {
+    const t = setupTabs()
+    const page = await t.open()
+    await expect(page.connect()).rejects.toThrow('already connected')
+    page.sync.stop()
+    const both = await Promise.allSettled([page.connect(), page.connect()])
+    expect(both.map(({ status }) => status)).toEqual(['fulfilled', 'rejected'])
+  })
+
+  test('without storage the page can go on with connect', async () => {
+    const t = setupTabs()
+    const page = await t.open()
+    page.sync.stop()
+    t.device.broken.is = true
+    await expect(page.connect()).rejects.toThrow('no storage')
+    expect(() => page.run(() => t.add('milk'))).not.toThrow()
   })
 
   test('the last tab was closed offline: the next one shows and sends its edit', async () => {

@@ -125,7 +125,7 @@ A write outside a shared action throws, because the server would never hear of i
 
 `connectTab` gives each tab its own journal under `key`, and a lock that ends with the tab. A new tab goes on with a journal that nobody holds, so edits survive a reload and a closed window. When the server answers a tab, the tab also sends what closed tabs left, each in its own chain. It needs a secure page and Web Locks.
 
-An edit is on the device before its call returns. When the storage is full, the call throws and the edit is undone. The same holds before the connection is ready and after `stop()`. When `connectTab` itself fails, the page can go on with `connect`, without storage.
+Wait for `connectTab` before you accept edits. From then on an edit is on the device before its call returns. When the storage is full, the call throws and the edit is undone. Calls also throw while it starts and after `stop()`, which shows the initial state again: the next person in the page sees nothing of the last one. When `connectTab` itself fails, the page can go on with `connect`, without storage.
 
 `key` names the person and the state, for example `stock:ann`. A tab does not show what another tab waits with.
 
@@ -141,5 +141,5 @@ On another platform `journal` is an atom with plain JSON: load it before `connec
 - A tab that the browser froze may keep its lock, and its edits wait until it wakes up or closes. A transport needs a timeout: the next exchange starts when the last one ended.
 - After a restored backup the revision numbers repeat, so `drifted` can be wrong once.
 - `drifted` is a hint. A lost answer loses it, and it says nothing when the client was behind.
-- When nobody edits and every client has asked the server once more, all copies are equal. That does not mean everybody's intent survived: the later of two renames wins.
+- When no journal waits any more and every client has asked the server once more, all copies are equal. That does not mean everybody's intent survived: the later of two renames wins.
 - Hooks and effects do not run in a replay, but synchronous middleware such as `withTap` does.

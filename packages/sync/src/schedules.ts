@@ -172,12 +172,14 @@ export function browser(everyLock = false) {
   const data = new Map<string, string>()
   const held = new Set<string>()
   const full = { is: false }
+  const broken = { is: false }
   /** What one tab sees. After `close` nothing of it runs any more. */
   const tab = () => {
     let closed = false
     const mine = new Set<string>()
     const storage = {
       get length() {
+        if (broken.is) throw new Error('There is no storage')
         return data.size
       },
       key: (i: number) => [...data.keys()][i] ?? null,
@@ -212,7 +214,7 @@ export function browser(everyLock = false) {
   }
   const journals = () =>
     [...data.values()].map((text) => JSON.parse(text) as Journal)
-  return { tab, journals, full }
+  return { tab, journals, full, broken }
 }
 
 export interface Outcome {

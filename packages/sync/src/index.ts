@@ -142,6 +142,8 @@ export interface Shared {
     /** Saves the journal before it changes. When it throws, nothing changes. */
     keep: Atom<(state: Journal) => void>
     commit(state: Journal): void
+    /** A `connectTab` starts or runs in this context. */
+    tab: Atom<boolean>
     isolated<T>(cb: () => T): T
     initial(): string
     encode(): string
@@ -347,6 +349,7 @@ export function share(
   let journal = atom<Journal>(() => begin(initial(), 0), `${name}.journal`)
 
   let keep = atom<(state: Journal) => void>(() => () => {}, `${name}.keep`)
+  let tab = atom(false, `${name}.tab`)
   let commit = (state: Journal) => {
     keep()(state)
     journal.set(state)
@@ -453,6 +456,7 @@ export function share(
       codec,
       keep,
       commit,
+      tab,
       isolated,
       initial,
       encode,
@@ -595,63 +599,66 @@ export async function connectTab(
   shared: Shared,
   transport: Transport,
   key: string,
-  { storage, locks }: { storage: TabStorage; locks: Locks } = {
-    storage: localStorage,
-    locks: navigator.locks,
-  },
+  options: { storage?: TabStorage; locks?: Locks } = {},
 ) {
   let { journal, refused, _ } = shared
-  let tell = bind(refused)
-  let stopped = false
-  let release = () => {}
-
-  let prefix = `${encodeURIComponent(key)}:`
-  let names = () =>
-    Array.from({ length: storage.length }, (_, i) => storage.key(i)!).filter(
-      (name) => name?.startsWith(prefix),
-    )
-  let load = (name: string): Journal | null =>
-    JSON.parse(storage.getItem(name) ?? 'null')
-  let waits = (name: string) => load(name)?.pending.length ?? 0
-  let keepIn = (name: string) =>
-    _.keep.set(() => (state) => storage.setItem(name, JSON.stringify(state)))
+  if (_.tab()) throw new Error('This page is already connected')
+  _.tab.set(true)
   let refuse = (reason: string) =>
     _.keep.set(() => () => {
       throw new Error(reason)
     })
-
-  /** Takes a journal for the life of this tab, if no tab holds it. */
-  let take = (name: string) =>
-    new Promise<boolean>((resolve, reject) => {
-      locks
-        .request(name, { ifAvailable: true }, (lock) => {
-          let held = lock && new Promise<void>((free) => (release = free))
-          resolve(!!lock)
-          return held
-        })
-        .catch(reject)
-    })
-
-  /** Sends what a closed tab left, in its own chain, and removes its journal. */
-  let finish = (name: string) =>
-    locks.request(name, { ifAvailable: true }, async (lock) => {
-      if (!lock || stopped) return
-      if (waits(name)) {
-        await _.isolated(() => {
-          journal.set(load(name)!)
-          keepIn(name)
-          _.rebuild()
-          return exchange(shared, transport, tell, () => stopped)
-        })
-      }
-      if (!stopped) storage.removeItem(name)
-    })
-
-  // Edits made before this call stay in a journal of their own.
-  let left = journal().pending.length ? [] : names()
-  left.sort((a, b) => waits(b) - waits(a))
   refuse('The connection is not ready')
+
+  let tell = bind(refused)
+  let stopped = false
+  let release = () => {}
+
   try {
+    let { storage = localStorage, locks = navigator.locks } = options
+
+    let prefix = `${encodeURIComponent(key)}:`
+    let names = () =>
+      Array.from({ length: storage.length }, (_, i) => storage.key(i)!).filter(
+        (name) => name?.startsWith(prefix),
+      )
+    let load = (name: string): Journal | null =>
+      JSON.parse(storage.getItem(name) ?? 'null')
+    let waits = (name: string) => load(name)?.pending.length ?? 0
+    let keepIn = (name: string) =>
+      _.keep.set(() => (state) => storage.setItem(name, JSON.stringify(state)))
+
+    /** Takes a journal for the life of this tab, if no tab holds it. */
+    let take = (name: string) =>
+      new Promise<boolean>((resolve, reject) => {
+        locks
+          .request(name, { ifAvailable: true }, (lock) => {
+            let held = lock && new Promise<void>((free) => (release = free))
+            resolve(!!lock)
+            return held
+          })
+          .catch(reject)
+      })
+
+    /** Sends what a closed tab left, in its own chain, and removes its journal. */
+    let finish = (name: string) =>
+      locks.request(name, { ifAvailable: true }, async (lock) => {
+        if (!lock || stopped) return
+        let left = load(name)
+        if (left?.pending.length) {
+          await _.isolated(() => {
+            journal.set(left)
+            keepIn(name)
+            _.rebuild()
+            return exchange(shared, transport, tell, () => stopped)
+          })
+        }
+        if (!stopped) storage.removeItem(name)
+      })
+
+    // Edits made before this call stay in a journal of their own.
+    let left = journal().pending.length ? [] : names()
+    left.sort((a, b) => waits(b) - waits(a))
     let own = prefix + crypto.randomUUID()
     for (let name of [...left, own]) {
       if (await wrap(take(name))) {
@@ -659,10 +666,8 @@ export async function connectTab(
         break
       }
     }
-    let saved = load(own)
-    if (saved) journal.set(saved)
     keepIn(own)
-    _.commit(journal())
+    _.commit(load(own) ?? journal())
 
     let sync = connect(shared, async (request) => {
       let answer = await transport(request)
@@ -672,24 +677,24 @@ export async function connectTab(
     let { stop } = sync
     return Object.assign(sync, {
       /**
-       * Ends the connection and leaves the journal to the next one. Edits throw
-       * from now on.
+       * Ends the connection and leaves the journal to the next one. The page
+       * shows the initial state then, and edits throw.
        */
       stop: bind(() => {
         if (stopped) return
         stopped = true
         stop()
         refuse('The connection is stopped')
-        let { base, revision } = journal()
-        journal.set(begin(base, revision))
-        // What waits is in the storage now, so this page no longer shows it.
+        journal.set(begin(_.initial(), 0))
         _.rebuild()
+        _.tab.set(false)
         release()
       }),
     })
   } catch (error) {
     // The page can still use `connect`, without storage.
     _.keep.set(() => () => {})
+    _.tab.set(false)
     release()
     throw error
   }
