@@ -632,11 +632,12 @@ function unlink(sub: AtomLike, oldPubs: Frame['pubs']) {
         // `pub` can be a frame from before a dependency switch. Then the last
         // frame has other dependencies, so unlink those too.
         let last = _getFrame(pub.atom, pub.root)!
-        if (last !== pub && pub.root === pub.root.frame.root) {
+        if (last !== pub) {
+          let known = new Set(pub.pubs.map((dep) => dep?.atom))
           unlink(
             pub.atom,
             last.pubs.filter(
-              (dep, i) => i === 0 || dep!.atom !== pub.pubs[i]?.atom,
+              (dep, i) => !i || !known.delete(dep!.atom),
             ) as Frame['pubs'],
           )
         }

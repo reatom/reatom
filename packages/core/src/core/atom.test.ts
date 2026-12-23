@@ -124,17 +124,64 @@ test('an effect from before a context reset keeps new connections', () =>
   }))
 
 test('an unsubscribe looks for each link only once', () => {
-  const source = atom(0, 'source')
+  const isFree = atom(false, 'isFree')
+  const fee = atom(1, 'fee')
+  const price = atom(1, 'price')
   const rows = Array.from({ length: 100 }, (_, i) =>
-    computed(() => source(), `row${i}`),
+    computed(() => (isFree() ? 0 : fee()) + price(), `row${i}`),
   )
   const off = computed(() => rows.map((row) => row()), 'table').subscribe()
-  source.set(1)
+  // `price` moves to another place in the dependencies of each row
+  isFree.set(true)
+  for (const row of rows) row()
 
-  const search = vi.spyOn(_read(source)!.subs, 'lastIndexOf')
+  const search = vi.spyOn(_read(price)!.subs, 'lastIndexOf')
   off()
   expect(search).toBeCalledTimes(rows.length)
+  expect(isConnected(price)).toBe(false)
 })
+
+test('the last unsubscribe disconnects a dependency that is read again', () => {
+  const isTwice = atom(false, 'isTwice')
+  const source = atom(1, 'source')
+  const query = computed(
+    () => (isTwice() ? source() + source() : source()),
+    'query',
+  )
+  const off = computed(() => query(), 'view').subscribe()
+
+  isTwice.set(true)
+  query()
+  off()
+  notify()
+
+  expect(isConnected(source)).toBe(false)
+})
+
+test('a root subscription from before a context reset keeps new ones', () =>
+  context.start(() => {
+    const disconnect = vi.fn()
+    const isOn = atom(false, 'isOn')
+    const source = atom(1, 'source').extend(withConnectHook(() => disconnect))
+    const query = computed(() => isOn() && source(), 'query')
+    const view = computed(() => query(), 'view')
+    const old = view.subscribe()
+    isOn.set(true)
+    query()
+    context.reset()
+
+    const listener = vi.fn()
+    view.subscribe(listener)
+    isOn.set(true)
+    query()
+    old()
+    notify()
+    source.set(2)
+    notify()
+
+    expect(disconnect).not.toBeCalled()
+    expect(listener).toHaveBeenLastCalledWith(2)
+  }))
 
 test('reading', () => {
   const bFn = vi.fn(() => catalog.page())
