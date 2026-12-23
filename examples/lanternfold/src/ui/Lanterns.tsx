@@ -1,18 +1,37 @@
 // @jsxRuntime classic
 // @jsx h
 import { h } from '@reatom/jsx'
-import { levels } from '../levels/index.ts'
-import { fireflies, isOpen, lit, play, screen } from '../model.ts'
+import type { LevelText, Mood } from '../engine/build.ts'
+import type { Progress } from '../progress.ts'
 import { play as sounds } from '../sound.ts'
 import { Icon } from './icons.tsx'
 import { RoundButton } from './RoundButton.tsx'
 import { language, words } from './words.ts'
 
-const Lantern = ({ index }: { index: number }) => {
+interface Props {
+  levels: readonly {
+    id: string
+    mood: Mood
+    text: { en: LevelText; ru: LevelText }
+    sparks?: readonly unknown[]
+  }[]
+  progress: Progress
+  onPlay: (index: number) => void
+  /** Extra things of a level that are found. */
+  found?: (id: string) => readonly number[] | undefined
+}
+
+const Lantern = ({
+  index,
+  levels,
+  progress,
+  onPlay,
+  found,
+}: Props & { index: number }) => {
   const level = levels[index]!
   const { title } = level.text[language]
-  const burns = () => lit().includes(level.id)
-  const open = () => isOpen(index)
+  const burns = () => progress.burns(index)
+  const open = () => progress.isOpen(index)
   const total = level.sparks?.length ?? 0
   return (
     <button
@@ -23,7 +42,7 @@ const Lantern = ({ index }: { index: number }) => {
       css:glow={level.mood.glow}
       on:click={() => {
         sounds.tap()
-        play(index)
+        onPlay(index)
       }}
       css={`
         display: flex;
@@ -125,7 +144,7 @@ const Lantern = ({ index }: { index: number }) => {
       <i />
       <b>
         {Array.from({ length: total }, (_, i) => (
-          <u data-on={() => !!fireflies()[level.id]?.includes(i)} />
+          <u data-on={() => !!found?.(level.id)?.includes(i)} />
         ))}
       </b>
       <span>{() => (open() ? title : words.closed)}</span>
@@ -133,7 +152,7 @@ const Lantern = ({ index }: { index: number }) => {
   )
 }
 
-export const Lanterns = () => (
+export const Lanterns = (props: Props) => (
   <section
     css={`
       position: absolute;
@@ -164,14 +183,17 @@ export const Lanterns = () => (
     `}
   >
     <header>
-      <RoundButton label={words.back} on:click={() => screen.setTitle()}>
+      <RoundButton
+        label={words.back}
+        on:click={() => props.progress.screen.setTitle()}
+      >
         <Icon name="back" />
       </RoundButton>
       <h2>{words.lanterns}</h2>
     </header>
     <div>
-      {levels.map((_, index) => (
-        <Lantern index={index} />
+      {props.levels.map((_, index) => (
+        <Lantern {...props} index={index} />
       ))}
     </div>
   </section>

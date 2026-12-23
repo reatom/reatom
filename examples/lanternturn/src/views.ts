@@ -46,8 +46,13 @@ export interface TurnShape extends LevelShape {
   pitch: readonly [number, number]
   /** Where the camera begins. */
   look: Look
-  /** Every joint that the level wants: poses of the parts, and two ends. */
+  /**
+   * Every joint that exists: poses of the parts, and two ends. A part that is
+   * not named does not matter. The tests compare it with what really happens.
+   */
   wanted: { state: State; ends: readonly [number, number] }[]
+  /** Joints that a part hides completely. */
+  covered?: { state: State; ends: readonly [number, number] }[]
 }
 
 const RAD = Math.PI / 180
@@ -78,8 +83,10 @@ export interface Joint {
   look: Look
   verdict:
     | 'joined'
-    /** The edges meet, but something hides a floor next to them. */
+    /** The edges meet, but something hides a part of a floor next to them. */
     | 'hidden'
+    /** A whole floor is behind something. Nobody can see that they meet. */
+    | 'covered'
     /** The camera cannot go there. */
     | 'out of reach'
 }
@@ -188,6 +195,12 @@ export const allJoints = (
   const { pitch } = level
   const ends = placeEnds(compiled, level, state)
   const blocks = placeBlocks(compiled, level, state)
+  const judge = (a: PlacedEnd, b: PlacedEnd, look: Look): Joint['verdict'] => {
+    if (look.pitch < pitch[0] || look.pitch > pitch[1]) return 'out of reach'
+    const d = directionOf(look)
+    const least = Math.min(shown(blocks, a, d), shown(blocks, b, d))
+    return least > 0.99 ? 'joined' : least < 0.01 ? 'covered' : 'hidden'
+  }
   for (const [i, a] of ends.entries()) {
     for (const [k, b] of ends.entries()) {
       if (k <= i || !same(a.out, scale(b.out, -1))) continue
@@ -198,16 +211,8 @@ export const allJoints = (
       const up = way[1] >= 0 ? 1 : -1
       const gap = scale(way, up)
       const [far, near] = up > 0 ? [i, k] : [k, i]
-      const direction = scale(gap, 1 / length)
-      const look = lookOf(direction)
-      const verdict =
-        look.pitch < pitch[0] || look.pitch > pitch[1]
-          ? 'out of reach'
-          : shown(blocks, a, direction) > 0.99 &&
-              shown(blocks, b, direction) > 0.99
-            ? 'joined'
-            : 'hidden'
-      joints.push({ far, near, gap, look, verdict })
+      const look = lookOf(scale(gap, 1 / length))
+      joints.push({ far, near, gap, look, verdict: judge(a, b, look) })
     }
   }
   return joints
@@ -356,6 +361,22 @@ export const scenesOf = (compiled: Compiled, level: TurnShape) => {
   }
 }
 
+/** All poses of all parts. */
+export const statesOf = (level: TurnShape): State[] =>
+  level.groups.reduce<State[]>(
+    (list, { id, mover }) => {
+      if (!mover) return list
+      const { min = 0, max = 3 } = mover
+      return list.flatMap((state) =>
+        Array.from({ length: max - min + 1 }, (_, i) => ({
+          ...state,
+          [id]: min + i,
+        })),
+      )
+    },
+    [{}],
+  )
+
 export type TurnMove =
   | { kind: 'turn'; view: number }
   | { kind: 'walk'; to: number }
@@ -379,17 +400,20 @@ export const solveTurns = (
   goal: number,
   options: {
     views?: boolean
-    parts?: boolean
+    /** Parts that move. All of them, if nothing is said. */
+    parts?: readonly string[]
     visit?: (position: Position) => void
   } = {},
 ): TurnMove[] | null => {
-  const { views = true, parts = true, visit } = options
+  const { views = true, parts, visit } = options
   interface Item extends Position {
     back: Item | null
     move: TurnMove | null
   }
   const seen = new Set<string>()
-  const movers = level.groups.filter((g) => g.mover)
+  const movers = level.groups.filter(
+    (g) => g.mover && (parts?.includes(g.id) ?? true),
+  )
   let now: Item[] = [{ ...from, back: null, move: null }]
   while (now.length) {
     const later: Item[] = []
@@ -423,7 +447,6 @@ export const solveTurns = (
           })
         })
       }
-      if (!parts) continue
       for (const { id, mover } of movers) {
         if (!canMove(compiled, scene.still, item.at, id)) continue
         for (const by of [1, -1] as const) {

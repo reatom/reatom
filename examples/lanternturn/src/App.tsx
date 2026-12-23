@@ -6,27 +6,20 @@ import { h } from '@reatom/jsx'
 import {
   play as sounds,
   setKey,
+  setSound,
   wakeSound,
 } from '../../lanternfold/src/sound.ts'
 import { GlobalStyles } from '../../lanternfold/src/ui/GlobalStyles.tsx'
-import { HandIcon } from '../../lanternfold/src/ui/Hand.tsx'
-import { Icon } from '../../lanternfold/src/ui/icons.tsx'
-import { RoundButton } from '../../lanternfold/src/ui/RoundButton.tsx'
-import { language, words } from '../../lanternfold/src/ui/words.ts'
+import { Caption, Hud } from '../../lanternfold/src/ui/Hud.tsx'
+import { Lanterns } from '../../lanternfold/src/ui/Lanterns.tsx'
+import { Title } from '../../lanternfold/src/ui/Title.tsx'
+import { Guide } from './Guide.tsx'
 import { levels } from './levels/index.ts'
-import { game, levelIndex, open } from './model.ts'
+import { game, levelIndex, open, progress } from './model.ts'
 import { TurnStage } from './stage.ts'
+import { language, words } from './words.ts'
 
-const SWIPE = `
-  @keyframes tap { 0%, 100% { transform: scale(1.15); } 45% { transform: scale(0.92); } }
-  @keyframes ring { 0%, 40% { opacity: 0; transform: scale(0.4); } 50% { opacity: 1; } 100% { opacity: 0; transform: scale(1.5); } }
-  @keyframes swipe {
-    0% { opacity: 0; transform: translateX(-120px); }
-    15% { opacity: 1; transform: translateX(-120px); }
-    75% { opacity: 1; transform: translateX(70px); }
-    90%, 100% { opacity: 0; transform: translateX(70px); }
-  }
-`
+const { screen } = progress
 
 const run = (canvas: HTMLCanvasElement) => {
   const stage = new TurnStage(canvas, {
@@ -40,13 +33,14 @@ const run = (canvas: HTMLCanvasElement) => {
     onNotch: (value) => sounds.notch(value),
     onLand: () => sounds.snap(),
   })
-  // For the tests and the curious.
+  // For the hand, the tests and the curious.
   Object.assign(window, { lanternturn: { stage, game, levels, open } })
 
   const effects = [
     effect(() => {
       const current = game()
       setKey(current.level.key)
+      // The stage reads the poses. They must not load the level again.
       peek(() => stage.load(current))
     }, 'stage.load'),
     effect(() => {
@@ -57,7 +51,12 @@ const run = (canvas: HTMLCanvasElement) => {
       if (!game().won()) return
       stage.robot.joy()
       sounds.win()
+      peek(() => progress.light(game().level.id))
     }, 'stage.won'),
+    effect(() => {
+      stage.moon = progress.moonPhase()
+      setSound(progress.sound())
+    }, 'stage.view'),
   ]
 
   let last = performance.now()
@@ -79,157 +78,77 @@ const run = (canvas: HTMLCanvasElement) => {
   }
 }
 
-/** Shows the first swipe, until the player turns the scene. */
-const Swipe = () => (
-  <div
-    aria-hidden="true"
-    css={`
-      position: absolute;
-      left: 50%;
-      top: 62%;
-      pointer-events: none;
-      filter: drop-shadow(0 4px 8px rgba(40, 20, 70, 0.45));
-      animation: swipe 2.6s 1.2s ease-in-out infinite both;
-    `}
-  >
-    <HandIcon />
-  </div>
-)
-
-/** Taps the place where the first joined way goes. */
-const Tap = ({ spot }: { spot: number }) => {
-  const follow = (el: HTMLElement) => {
-    let id = 0
-    const place = wrap(() => {
-      const [x, y] = theStage().spotOnScreen(spot)
-      el.style.transform = `translate(${x - 13}px, ${y - 4}px)`
-      id = requestAnimationFrame(place)
-    })
-    place()
-    return () => cancelAnimationFrame(id)
-  }
+const Play = () => {
+  const current = game()
+  const index = levelIndex()
+  const last = index === levels.length - 1
   return (
-    <div
-      ref={follow}
-      aria-hidden="true"
-      css={`
-        position: absolute;
-        left: 0;
-        top: 0;
-        pointer-events: none;
-        filter: drop-shadow(0 4px 8px rgba(40, 20, 70, 0.45));
-        i {
-          position: absolute;
-          left: -11px;
-          top: -20px;
-          width: 48px;
-          height: 48px;
-          border: 3px solid #fff6d8;
-          border-radius: 50%;
-          animation: ring 1.1s ease-out infinite;
-        }
-        svg {
-          transform-origin: 13px 4px;
-          animation: tap 1.1s ease-in-out infinite;
-        }
-      `}
-    >
-      <i />
-      <HandIcon />
+    <div>
+      <Hud
+        text={current.level.text[language]}
+        progress={progress}
+        won={current.won}
+        end={last ? words.end : undefined}
+        onRestart={() => open(index)}
+        onHelp={() => void current.help()}
+        onNext={() => (last ? screen.setMap() : open(index + 1))}
+      />
+      {() => (current.won() ? <Caption>{words.apart}</Caption> : null)}
+      <Guide game={current} first={index === 0} />
     </div>
   )
 }
-const theStage = () =>
-  (window as unknown as { lanternturn: { stage: TurnStage } }).lanternturn.stage
 
 export const App = () => (
   <main
     on:pointerdown={() => wakeSound()}
     on:contextmenu={(event: Event) => event.preventDefault()}
+    data-screen={screen}
     css={`
       position: fixed;
       inset: 0;
       overflow: hidden;
       color: #fff8e6;
-      background: #3c4260;
+      background: #2c2b5e;
       font-family:
-        ui-rounded, 'SF Pro Rounded', 'Nunito', system-ui, sans-serif;
+        ui-rounded, 'SF Pro Rounded', 'Nunito', 'Varela Round', system-ui,
+        sans-serif;
       font-weight: 600;
       user-select: none;
       -webkit-user-select: none;
       -webkit-touch-callout: none;
       -webkit-tap-highlight-color: transparent;
+      overscroll-behavior: none;
       canvas {
         position: absolute;
         inset: 0;
         width: 100%;
         height: 100%;
         touch-action: none;
+        display: block;
       }
-      nav {
-        position: absolute;
-        top: calc(env(safe-area-inset-top) + 14px);
-        right: 14px;
-      }
-      section {
-        position: absolute;
-        inset-inline: 24px;
-        bottom: calc(env(safe-area-inset-bottom) + 28px);
-        text-align: center;
-        pointer-events: none;
-        text-wrap: balance;
-      }
-      h1 {
-        margin: 0 0 6px;
-        font-size: 26px;
-        font-weight: 800;
-      }
-      p {
-        margin: 0;
-        font-size: 17px;
+      button:focus-visible {
+        outline: 3px solid #ffe07a;
+        outline-offset: 3px;
       }
     `}
   >
     <GlobalStyles />
-    <style>{SWIPE}</style>
     <canvas ref={run} />
-    {() => {
-      const spot = game().cue()
-      return spot === null || game().won() ? null : <Tap spot={spot} />
-    }}
+    {() => screen() === 'play' && <Play />}
     {() =>
-      game().turned() < 25 && game().view() === null && !game().parts.length ? (
-        <Swipe />
-      ) : null
+      screen() === 'title' && (
+        <Title
+          name="turn"
+          story={words.story}
+          onPlay={() => (progress.lit().length ? screen.setMap() : open(0))}
+        />
+      )
     }
-    <nav css="right: auto; left: 14px; display: flex; gap: 10px;">
-      {levels.map((level, i) => (
-        <RoundButton
-          label={level.text[language].title}
-          aria-pressed={() => String(levelIndex() === i) as 'true'}
-          on:click={() => open(i)}
-        >
-          <b css="font-size: 21px">{i + 1}</b>
-        </RoundButton>
-      ))}
-    </nav>
-    <nav>
-      <RoundButton label={words.restart} on:click={() => open(levelIndex())}>
-        <Icon name="again" />
-      </RoundButton>
-    </nav>
-    <section>
-      {() => {
-        const { level, won, turned } = game()
-        if (won() || turned() > 90) return null
-        const { title, line } = level.text[language]
-        return (
-          <div>
-            <h1>{title}</h1>
-            <p>{line}</p>
-          </div>
-        )
-      }}
-    </section>
+    {() =>
+      screen() === 'map' && (
+        <Lanterns levels={levels} progress={progress} onPlay={open} />
+      )
+    }
   </main>
 )

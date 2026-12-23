@@ -16,6 +16,7 @@ import {
   type State,
 } from '../../lanternfold/src/engine/world.ts'
 import { canMove } from '../../lanternfold/src/engine/solver.ts'
+import { reatomProgress } from '../../lanternfold/src/progress.ts'
 import { levels, type TurnLevel } from './levels/index.ts'
 import {
   type Look,
@@ -23,6 +24,7 @@ import {
   scenesOf,
   type Seen,
   solveTurns,
+  statesOf,
   type TurnMove,
   turnBy,
 } from './views.ts'
@@ -85,8 +87,6 @@ export const reatomTurnGame = (
   const pulled = atom(0, `${name}.pulled`)
   /** False joints that the robot went over in this level. */
   const crossed = atom(0, `${name}.crossed`)
-  /** A place to tap: the first way over a joint is open. */
-  const cue = atom<number | null>(null, `${name}.cue`)
 
   /** The view under the feet, while the robot goes over a false joint. */
   const crossing = atom<number | null>(null, `${name}.crossing`)
@@ -98,6 +98,9 @@ export const reatomTurnGame = (
   const seen = computed<Seen>(() => {
     const { views } = scene()
     const feet = crossing()
+    if (won() || !isLive()) {
+      return { look: look(), view: null, close: null, warmth: 0 }
+    }
     if (feet !== null) {
       return { look: views[feet]!.look, view: feet, close: feet, warmth: 1 }
     }
@@ -122,15 +125,14 @@ export const reatomTurnGame = (
     const next = scenes({ ...state(), [part.id]: normalize(mover, to) })
     if (!mayPull(part) || !next.still.spots[at()]!.active) return
     hint.set(null)
-    cue.set(null)
     pulled.set((n) => n + 1)
     value.set(to)
   }, `${name}.pullPart`)
 
   const turn = action((yaw: number, pitch: number) => {
     const [low, high] = level.pitch
-    hint.set(null)
-    cue.set(null)
+    // The hand that shows this turn stays until the player is there.
+    if (hint()?.kind !== 'turn') hint.set(null)
     turned.set((n) => n + Math.abs(yaw) + Math.abs(pitch))
     look.set((now) => ({
       yaw: now.yaw + yaw,
@@ -154,13 +156,17 @@ export const reatomTurnGame = (
     }))
   }, `${name}.settle`)
 
+  /** Around the finished level, or around the title. */
+  const drift = action((yaw: number) => {
+    look.set((from) => ({ ...from, yaw: from.yaw + yaw }))
+  }, `${name}.drift`)
+
   const canReach = (to: number) =>
     route(graph(), step()?.edge.to ?? at(), to) !== null
 
   const walk = action(async (to: number) => {
     if (won() || !isLive()) return
     hint.set(null)
-    cue.set(null)
     target.set(to)
     if (walking()) return
     walking.setTrue()
@@ -207,8 +213,10 @@ export const reatomTurnGame = (
 
   return {
     level,
+    isLive,
     compiled,
     scenes,
+    states: statesOf(level),
     scene,
     parts,
     state,
@@ -228,12 +236,12 @@ export const reatomTurnGame = (
     turned,
     pulled,
     crossed,
-    cue,
     mayPull,
     pullPart,
     crossing,
     turn,
     settle,
+    drift,
     canReach,
     walk,
     help,
@@ -241,17 +249,19 @@ export const reatomTurnGame = (
 }
 export type TurnGame = ReturnType<typeof reatomTurnGame>
 
+export const progress = reatomProgress(levels, 'lanternturn')
 const run = atom(0, 'turn.run')
 export const levelIndex = atom(0, 'turn.levelIndex')
 export const game = computed((): TurnGame => {
   run()
   const current: TurnGame = reatomTurnGame(
     levels[levelIndex()]!,
-    () => game() === current,
+    () => game() === current && progress.screen() === 'play',
   )
   return current
 }, 'turn.game')
 export const open = action((index: number) => {
   levelIndex.set(index)
   run.set((n) => n + 1)
+  progress.screen.setPlay()
 }, 'turn.open')
