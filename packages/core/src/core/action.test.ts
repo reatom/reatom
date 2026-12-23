@@ -4,7 +4,7 @@ import { runInNewContext } from 'node:vm'
 import { catalog, expect, subscribe, test, vi } from 'test'
 
 import { withAbort } from '../extensions'
-import { abortVar, getStackTrace, variable } from '../methods'
+import { abortVar, effect, getStackTrace, variable } from '../methods'
 import type { Action, Frame } from './'
 import { _read, action, atom, computed, notify, withMiddleware } from './'
 
@@ -163,6 +163,27 @@ test('calls of one batch are delivered without a computation between them', () =
   expect(ranges).toEqual(['0-1', '3-5'])
 })
 
+test('a call made by an effect joins the batch that waits for delivery', () => {
+  const act = action((n: number) => n, 'act')
+  const value = atom(0, 'value')
+  const trigger = atom(false, 'trigger')
+  act.subscribe((n) => value.set(n))
+  const seen: number[] = []
+  computed(() => {
+    seen.push(value())
+  }, 'observer').subscribe()
+  effect(() => {
+    if (trigger()) act(2)
+  })
+  notify()
+
+  act(1)
+  trigger.set(true)
+  notify()
+
+  expect(seen).toEqual([0, 2])
+})
+
 test('a call made by a callback does not change the context of the next calls', () => {
   const source = variable<string>('source')
   const act = action((n: number) => n, 'act')
@@ -227,13 +248,13 @@ test('a throwing callback does not repeat a call in the next batch', () => {
     notify()
     act(2)
     notify()
-    expect(consoleError).toHaveBeenCalledTimes(2)
+    expect(consoleError).toHaveBeenCalledTimes(1)
   } finally {
     consoleError.mockRestore()
     consoleLog.mockRestore()
   }
 
-  expect(seen).toEqual([0, 1, 2])
+  expect(seen).toEqual([0, 2])
 })
 
 test('a new subscriber does not receive the calls before it', () => {

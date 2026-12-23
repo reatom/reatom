@@ -726,6 +726,7 @@ function subscribe(this: AtomLike, userCb?: Fn, errorCb?: Fn) {
 
   let active = true
   let nextCall = isActionSubscription && frame.state.length
+  let calls: ActionState = []
 
   let listener = () => {
     // an unsubscribed listener still updates the atom for the other subscribers
@@ -737,24 +738,26 @@ function subscribe(this: AtomLike, userCb?: Fn, errorCb?: Fn) {
       if ((changed || errored) && userCb) {
         errored = false
         // cleanup empties the previous frame at the end of each batch
-        if (isActionSubscription && !frame.state.length) nextCall = 0
+        if (isActionSubscription && !frame.state.length) {
+          nextCall = 0
+          calls = []
+        }
         let frameSnapshot = (frame = _getFrame(this, parentFrame.root)!)
         let state = frame.state
 
         if (isActionSubscription) {
-          // each call runs the listener, the first run takes all new calls
-          let calls: ActionState = state.slice(nextCall)
-          nextCall = state.length
+          while (nextCall < state.length) calls.push(state[nextCall++])
+          let batch = calls
           _enqueue(() => {
-            for (let { payload, params } of calls) {
-              try {
-                if (active) frame.run(userCb, payload, params)
-              } catch (error) {
-                // the queue reports the error, the next calls are not lost
-                _enqueue(() => {
-                  throw error
-                }, 'effect')
-              }
+            if (batch === calls) {
+              // the effect of a newer run delivers all calls of the batch
+              if (frameSnapshot !== frame) return
+              calls = []
+            }
+            let call
+            // if a callback throws, the next effect of the batch continues
+            while ((call = batch.shift())) {
+              if (active) frame.run(userCb, call.payload, call.params)
             }
           }, 'effect')
         } else {
