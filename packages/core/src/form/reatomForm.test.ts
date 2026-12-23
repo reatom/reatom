@@ -19,6 +19,7 @@ import {
   wrap,
 } from '../'
 import {
+  type FieldArrayAtom,
   type FieldAtom,
   type FieldValidateOption,
   reatomField,
@@ -94,6 +95,15 @@ test('focus states', () => {
   })
 
   form.fields.list.clear()
+  notify()
+
+  expect(form.focus()).toEqual({
+    active: false,
+    dirty: true,
+    touched: true,
+  })
+
+  form.reset()
 
   expect(form.focus()).toEqual({
     active: false,
@@ -389,6 +399,791 @@ describe('fieldArray and array literals as a fieldArray', () => {
 
     phoneNumbers.create({ number: '778899', priority: true })
     expect(phoneNumbers.array().length).toBe(1)
+  })
+})
+
+describe('fieldArray own state in form aggregates', () => {
+  const tagsField = () =>
+    reatomFieldArray(['reatom'], {
+      validate: ({ state }) =>
+        state.length < 1 ? 'At least one tag' : undefined,
+    })
+
+  test('submit runs the array validate and rejects', async () => {
+    const onSubmit = vi.fn()
+    const form = reatomForm(
+      { tags: tagsField() },
+      { name: 'arrayValidateSubmit', onSubmit },
+    )
+
+    form.fields.tags.clear()
+    await wrap(form.submit().catch(noop))
+
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(form.fields.tags.validation().triggered).toBe(true)
+    expect(form.submit.error()?.message).toBe('At least one tag')
+  })
+
+  test('validation includes array errors', () => {
+    const form = reatomForm({ tags: tagsField() }, 'arrayValidateErrors')
+
+    form.fields.tags.clear()
+    form.fields.tags.validation.trigger()
+
+    expect(form.validation().errors).toMatchObject([
+      { message: 'At least one tag', field: form.fields.tags },
+    ])
+  })
+
+  test('focus includes array dirty and touched', () => {
+    const form = reatomForm(
+      { title: '', tags: reatomFieldArray(['reatom']) },
+      'arrayFocus',
+    )
+
+    form.fields.tags.clear()
+    notify()
+
+    expect(form.fields.tags.focus()).toMatchObject({
+      dirty: true,
+      touched: true,
+    })
+    expect(form.focus()).toMatchObject({ dirty: true, touched: true })
+  })
+
+  test('nested arrays count, in the order of the fields tree', async () => {
+    const onSubmit = vi.fn()
+    const form = reatomForm(
+      {
+        title: reatomField('', { validate: () => 'title' }),
+        users: reatomFieldArray(['Ann'], {
+          create: (name: string) => ({
+            name,
+            tags: reatomFieldArray(new Array<string>(), {
+              validate: ({ state }) => (state.length ? undefined : 'tags'),
+            }),
+          }),
+          validate: () => 'users',
+        }),
+      },
+      { name: 'arrayNestedOrder', onSubmit },
+    )
+    const [user] = form.fields.users.array()
+
+    expect(form.allFieldsList()).toEqual([
+      form.fields.title,
+      form.fields.users,
+      user!.name,
+      user!.tags,
+    ])
+
+    await wrap(form.submit().catch(noop))
+
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(form.submit.error()?.message).toBe('title')
+    expect(form.validation().errors.map((e) => e.message)).toEqual([
+      'title',
+      'users',
+      'tags',
+    ])
+  })
+
+  test('a schema error of an array does not block submit after an item is fixed', async () => {
+    const onSubmit = vi.fn()
+    const form = reatomForm(
+      { tags: reatomFieldArray(['a', 'a']) },
+      {
+        name: 'arraySchemaError',
+        schema: z.object({
+          tags: z
+            .array(z.string())
+            .refine((tags) => new Set(tags).size === tags.length, 'Duplicate'),
+        }),
+        onSubmit,
+      },
+    )
+
+    await wrap(form.submit().catch(noop))
+    expect(form.validation().errors).toMatchObject([{ message: 'Duplicate' }])
+
+    form.fields.tags.array()[0]!.set('b')
+    await wrap(form.submit())
+
+    expect(onSubmit).toHaveBeenCalledWith({ tags: ['b', 'a'] })
+    expect(form.validation().errors).toEqual([])
+  })
+
+  test('async array validation does not hide a sync error of a field', async () => {
+    const onSubmit = vi.fn()
+    const validated = vi.fn()
+    const form = reatomForm(
+      {
+        title: reatomField('', { validate: () => 'title' }),
+        tags: reatomFieldArray(['reatom'], {
+          validate: async () => {
+            await wrap(sleep())
+            validated()
+          },
+        }),
+      },
+      { name: 'arrayAsyncValidate', onSubmit },
+    )
+
+    await wrap(form.submit().catch(noop))
+
+    expect(validated).toHaveBeenCalledTimes(1)
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(form.submit.error()?.message).toBe('title')
+  })
+
+  test('each submit validates the current items', async () => {
+    const onSubmit = vi.fn()
+    const form = reatomForm(
+      {
+        tags: reatomFieldArray(['bad'], {
+          validate: ({ state }) =>
+            state.some((tag) => tag() === 'bad') ? 'invalid' : undefined,
+        }),
+      },
+      { name: 'arrayRepeatedSubmit', onSubmit },
+    )
+    const [tag] = form.fields.tags.array()
+
+    await wrap(form.submit().catch(noop))
+    await wrap(form.submit().catch(noop))
+    expect(onSubmit).not.toHaveBeenCalled()
+
+    tag!.set('good')
+    await wrap(form.submit())
+    expect(onSubmit).toHaveBeenCalledTimes(1)
+
+    tag!.set('bad')
+    await wrap(form.submit().catch(noop))
+    expect(onSubmit).toHaveBeenCalledTimes(1)
+  })
+
+  test('concurrent submits do not bypass async array validation', async () => {
+    const onSubmit = vi.fn()
+    const form = reatomForm(
+      {
+        tags: reatomFieldArray(['reatom'], {
+          validate: async () => {
+            await wrap(sleep())
+            return 'invalid'
+          },
+        }),
+      },
+      { name: 'arrayConcurrentSubmit', onSubmit },
+    )
+
+    await wrap(
+      Promise.all([form.submit().catch(noop), form.submit().catch(noop)]),
+    )
+
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(form.validation().errors).toMatchObject([{ message: 'invalid' }])
+  })
+
+  test('submit waits for a validation that a fieldset started again', async () => {
+    const onSubmit = vi.fn()
+    const form = reatomForm(
+      {
+        tags: reatomFieldArray(['reatom'], {
+          validate: async () => {
+            await wrap(sleep(5))
+            return 'invalid'
+          },
+        }),
+      },
+      { name: 'arrayReplacedValidation', onSubmit },
+    )
+    const step = reatomFieldSet({ tags: form.fields.tags }, 'arrayStep')
+
+    const submit = form.submit().catch(noop)
+    await wrap(sleep())
+    step.validation.trigger()
+    await wrap(submit)
+
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(form.submit.error()?.message).toBe('invalid')
+  })
+
+  test('submit sees an array error that appears while it waits for another array', async () => {
+    const onSubmit = vi.fn()
+    let error: string | undefined
+    const form = reatomForm(
+      {
+        a: reatomFieldArray(['a'], {
+          validate: async () => {
+            await wrap(sleep(1))
+            return error
+          },
+        }),
+        b: reatomFieldArray(['b'], {
+          validate: async () => {
+            await wrap(sleep(20))
+          },
+        }),
+      },
+      { name: 'arrayLateError', onSubmit },
+    )
+    const stepA = reatomFieldSet({ a: form.fields.a }, 'arrayStepA')
+    const stepB = reatomFieldSet({ b: form.fields.b }, 'arrayStepB')
+
+    const submit = form.submit().catch(noop)
+    await wrap(sleep(5))
+    stepB.validation.trigger()
+    await wrap(sleep(5))
+    error = 'invalid'
+    stepA.validation.trigger()
+    await wrap(submit)
+
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(form.submit.error()?.message).toBe('invalid')
+  })
+
+  test('submit does not wait for a disabled array', async () => {
+    const onSubmit = vi.fn()
+    const dependency = atom(0, 'arrayDisabledDependency')
+    let hangs = false
+    const form = reatomForm(
+      {
+        title: reatomField('', {
+          validate: async () => {
+            await wrap(sleep())
+          },
+        }),
+        tags: reatomFieldArray(['reatom'], {
+          validate: () => {
+            dependency()
+            return hangs ? new Promise<undefined>(() => {}) : undefined
+          },
+        }),
+      },
+      { name: 'arrayDisabledPending', onSubmit },
+    )
+
+    form.fields.tags.validation.trigger()
+    hangs = true
+    form.fields.tags.disabled.set(true)
+    notify()
+    dependency.set(1)
+    notify()
+    await wrap(form.submit())
+
+    expect(onSubmit).toHaveBeenCalledTimes(1)
+  })
+
+  test('form validation runs an async schema once', async () => {
+    const validate = vi.fn(async (value: unknown) => ({
+      value: value as { tags: string[] },
+    }))
+    const form = reatomForm(
+      { tags: reatomFieldArray(new Array<string>()) },
+      {
+        name: 'arrayAsyncSchema',
+        schema: { '~standard': { version: 1, vendor: 'test', validate } },
+      },
+    )
+
+    expect(await wrap(form.validation.trigger())).toEqual({ tags: [] })
+    expect(validate).toHaveBeenCalledTimes(1)
+  })
+
+  test('an async check does not hide a server error of another field', async () => {
+    const validate = async () => {}
+    for (const checked of [
+      reatomFieldArray(['reatom'], { validate }),
+      reatomField('', { validate }),
+    ]) {
+      const onSubmit = vi.fn()
+      const form = reatomForm({ name: '', checked }, { onSubmit })
+      form.fields.name.validation.errors.set([
+        { source: 'server', message: 'taken' },
+      ])
+
+      await wrap(form.submit().catch(noop))
+      await wrap(form.submit().catch(noop))
+
+      expect(onSubmit).not.toHaveBeenCalled()
+      expect(form.submit.error()?.message).toBe('taken')
+    }
+  })
+
+  test('a server error of an array does not block the next submit', async () => {
+    const onSubmit = vi.fn()
+    const form = reatomForm(
+      { tags: reatomFieldArray(['reatom']) },
+      { name: 'arrayServerError', onSubmit },
+    )
+
+    form.fields.tags.validation.errors.set([
+      { source: 'submission', message: 'taken' },
+    ])
+    expect(form.validation().errors).toMatchObject([{ message: 'taken' }])
+
+    await wrap(form.submit())
+    expect(onSubmit).toHaveBeenCalledTimes(1)
+    expect(form.validation().errors).toEqual([])
+  })
+
+  test('submit waits for an item check that the array has started again', async () => {
+    const onSubmit = vi.fn()
+    const tags: FieldArrayAtom<string, FieldAtom<string>> = reatomFieldArray(
+      ['bad'],
+      {
+        create: (tag: string) =>
+          reatomField(tag, {
+            validate: async () => {
+              tags.validation().error
+              await wrap(sleep(5))
+              return 'invalid'
+            },
+          }),
+        validate: async () => {
+          await wrap(sleep(1))
+        },
+      },
+    )
+    const form = reatomForm({ tags }, { onSubmit })
+
+    await wrap(form.submit().catch(noop))
+
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(form.submit.error()?.message).toBe('invalid')
+  })
+
+  test('a fieldset trigger does not cancel the schema run of a submit', async () => {
+    const onSubmit = vi.fn()
+    const gate = Promise.withResolvers<void>()
+    const validate = vi.fn(async (value: unknown) => {
+      await wrap(gate.promise)
+      return { value: value as { tags: string[] } }
+    })
+    const tags = reatomFieldArray(['reatom'])
+    const form = reatomForm(
+      { tags },
+      {
+        schema: { '~standard': { version: 1, vendor: 'test', validate } },
+        onSubmit,
+      },
+    )
+
+    const submit = form.submit()
+    await wrap(sleep())
+    reatomFieldSet({ tags }).validation.trigger()
+    gate.resolve()
+    await wrap(submit)
+
+    expect(onSubmit).toHaveBeenCalledTimes(1)
+    expect(validate).toHaveBeenCalledTimes(1)
+  })
+
+  test('an edit of an array during the schema run of a submit is validated', async () => {
+    const onSubmit = vi.fn()
+    const gate = Promise.withResolvers<void>()
+    const validate = async (input: unknown) => {
+      const value = input as { tags: string[] }
+      await wrap(gate.promise)
+      return value.tags.includes('bad')
+        ? { issues: [{ path: ['tags'], message: 'bad tag' }] }
+        : { value }
+    }
+    const tags = reatomFieldArray(new Array<string>(), {
+      validateOnChange: true,
+    })
+    const form = reatomForm(
+      { tags },
+      {
+        schema: { '~standard': { version: 1, vendor: 'test', validate } },
+        onSubmit,
+      },
+    )
+
+    const submit = form.submit().catch(noop)
+    await wrap(sleep())
+    tags.create('bad')
+    gate.resolve()
+    await wrap(submit)
+    await wrap(sleep(10))
+
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(tags.validation.errors()).toMatchObject([{ message: 'bad tag' }])
+  })
+
+  for (const keepErrorDuringValidating of [false, true])
+    test(`an edit of an array and a submit in the same tick, keepErrorDuringValidating: ${keepErrorDuringValidating}`, async () => {
+      const onSubmit = vi.fn()
+      const tags = reatomFieldArray(new Array<string>(), {
+        keepErrorDuringValidating,
+        validate: async ({ state }) => {
+          await wrap(sleep())
+          return state.length ? undefined : 'empty'
+        },
+      })
+      const form = reatomForm({ tags }, { onSubmit })
+      await wrap(form.submit().catch(noop))
+
+      tags.create('reatom')
+      await wrap(form.submit())
+      expect(onSubmit).toHaveBeenCalledTimes(1)
+
+      tags.clear()
+      await wrap(form.submit().catch(noop))
+      expect(onSubmit).toHaveBeenCalledTimes(1)
+      expect(form.submit.error()?.message).toBe('empty')
+    })
+
+  describe.each([
+    { name: 'without a check', validate: undefined },
+    { name: 'sync check', validate: () => undefined },
+    {
+      name: 'async check',
+      validate: async () => {
+        await wrap(sleep())
+      },
+    },
+  ])('a schema error of an array, $name', ({ validate }) => {
+    test.each(['reset', 'clearErrors'] as const)(
+      'does not come back after %s when another field stops the submit',
+      async (way) => {
+        const tags = reatomFieldArray([] as string[], { validate })
+        const title = reatomField('title', {
+          validate: ({ state }) => (state ? undefined : 'required'),
+        })
+        const form = reatomForm(
+          { title, tags },
+          {
+            schema: z.object({
+              title: z.string(),
+              tags: z.array(z.string()).min(1, 'need tags'),
+            }),
+          },
+        )
+        await wrap(form.submit().catch(noop))
+        expect(tags.validation().error).toBe('need tags')
+
+        if (way === 'reset') tags.reset(['good'])
+        else tags.validation.clearErrors()
+        title.change('')
+        await wrap(sleep())
+        await wrap(form.submit().catch(noop))
+        expect(form.submit.error()?.message).toBe('required')
+        expect(tags.validation().error).toBe(undefined)
+      },
+    )
+  })
+
+  describe('an old schema error of an array', () => {
+    const setup = ({
+      validateTags,
+      validateTitle = (title) => (title ? undefined : 'required'),
+      ...options
+    }: {
+      validateTags?: (tags: unknown[]) => string | undefined
+      validateTitle?: (
+        title: string,
+        tags: FieldArrayAtom<string>,
+      ) => string | undefined
+      keepErrorOnChange?: boolean
+      validateOnBlur?: boolean
+    } = {}) => {
+      const tags = reatomFieldArray([] as string[], {
+        validate: ({ state }) => validateTags?.(state),
+      })
+      const title = reatomField('title', {
+        validate: ({ state }) => validateTitle(state, tags as any),
+      })
+      const form = reatomForm(
+        { tags, title },
+        {
+          ...options,
+          schema: z.object({
+            tags: z.array(z.string()).min(1, 'need tags'),
+            title: z.string(),
+          }),
+        },
+      )
+      return { form, tags, title }
+    }
+
+    test('does not stop a field that reads it after the array is corrected', async () => {
+      const { form, tags } = setup({
+        validateTitle: (_, tags) =>
+          tags.validation().error ? 'invalid tags' : undefined,
+      })
+      await wrap(form.submit().catch(noop))
+      tags.create('one')
+      await wrap(sleep())
+      await wrap(form.submit())
+
+      expect(form.submitted()).toBe(true)
+    })
+
+    test.each([false, true])(
+      'goes away with a change of the array, keepErrorOnChange: %s',
+      async (keepErrorOnChange) => {
+        const { form, tags, title } = setup({ keepErrorOnChange })
+        await wrap(form.submit().catch(noop))
+        expect(tags.validation().error).toBe('need tags')
+        tags.create('one')
+        title.change('')
+        await wrap(form.submit().catch(noop))
+
+        expect(form.submit.error()?.message).toBe('required')
+        expect(tags.validation().error).toBe(undefined)
+      },
+    )
+
+    test('goes away if the array has changed while an async schema ran', async () => {
+      const tags = reatomFieldArray([] as string[])
+      const title = reatomField('title', {
+        validate: ({ state }) => (state ? undefined : 'required'),
+      })
+      const form = reatomForm(
+        { tags, title },
+        {
+          schema: z.object({
+            tags: z.array(z.string()).refine(async (tags) => {
+              await sleep(5)
+              return tags.length
+            }, 'need tags'),
+            title: z.string(),
+          }),
+        },
+      )
+      const submit = form.submit().catch(noop)
+      await wrap(sleep())
+      tags.create('one')
+      await wrap(submit)
+      expect(tags.validation().error).toBe('need tags')
+
+      title.change('')
+      await wrap(sleep())
+      await wrap(form.submit().catch(noop))
+      expect(form.submit.error()?.message).toBe('required')
+      expect(tags.validation().error).toBe(undefined)
+    })
+
+    test('an optional field that becomes empty loses its error', async () => {
+      const title = reatomField<string | undefined>('bad', {
+        validate: ({ state }) => state,
+      })
+      const form = reatomForm({ title })
+      await wrap(form.submit().catch(noop))
+      expect(title.validation().error).toBe('bad')
+      title.change(undefined)
+      await wrap(sleep())
+      await wrap(form.submit())
+
+      expect(form.submitted()).toBe(true)
+      expect(title.validation().error).toBe(undefined)
+    })
+
+    test.each(['an item', 'another field'])(
+      'does not stop a field that reads it after a correction of %s',
+      async (corrected) => {
+        const tags = reatomFieldArray(['a', 'a'])
+        const max = reatomField(1)
+        const section = reatomFieldSet({ tags })
+        const code = reatomField('', {
+          validate: () =>
+            section.validation().errors.length ? 'fix tags first' : undefined,
+        })
+        const onSubmit = vi.fn()
+        const isWrong = (value: { tags: string[]; max: number }) =>
+          corrected === 'an item'
+            ? new Set(value.tags).size < value.tags.length
+            : value.tags.length > value.max
+        const form = reatomForm(
+          { tags, max, code },
+          {
+            schema: {
+              '~standard': {
+                version: 1,
+                vendor: 'test',
+                validate: (value: any) =>
+                  isWrong(value)
+                    ? { issues: [{ message: 'wrong', path: ['tags'] }] }
+                    : { value },
+              },
+            },
+            onSubmit,
+          },
+        )
+        await wrap(form.submit().catch(noop))
+        expect(tags.validation().error).toBe('wrong')
+
+        if (corrected === 'an item') tags.array()[1]!.change('b')
+        else max.change(2)
+        await wrap(sleep())
+        await wrap(form.submit().catch(noop))
+        await wrap(form.submit().catch(noop))
+
+        expect(form.submit.error()).toBe(undefined)
+        expect(onSubmit).toHaveBeenCalled()
+      },
+    )
+
+    test('does not hide a new error of the array', async () => {
+      const { form, tags } = setup({
+        validateTags: (tags) => (tags.length === 1 ? 'need two' : undefined),
+      })
+      await wrap(form.submit().catch(noop))
+      tags.create('one')
+      await wrap(sleep())
+      await wrap(form.submit().catch(noop))
+
+      expect(tags.validation().error).toBe('need two')
+    })
+  })
+
+  test.each([false, true])(
+    'an edit of a field while a submit waits for an array, async: %s',
+    async (isAsync) => {
+      const start = reatomField(1)
+      const end = reatomField(2, {
+        validate: ({ state }): any => {
+          const error = state < start() ? 'late' : undefined
+          return isAsync ? wrap(sleep()).then(() => error) : error
+        },
+      })
+      const guests = reatomFieldArray(['Ann'], {
+        validate: async () => {
+          await wrap(sleep(5))
+        },
+      })
+      const onSubmit = vi.fn()
+      const form = reatomForm({ start, end, guests }, { onSubmit })
+      await wrap(form.submit())
+      onSubmit.mockClear()
+
+      guests.create('Bob')
+      await wrap(sleep())
+      const submit = form.submit().catch(noop)
+      start.change(3)
+      await wrap(submit)
+
+      expect(onSubmit).not.toHaveBeenCalled()
+      expect(form.submit.error()?.message).toBe('late')
+    },
+  )
+
+  test('an old error of a corrected array does not block submit', async () => {
+    const onSubmit = vi.fn()
+    const tags = reatomFieldArray(new Array<string>(), {
+      keepErrorDuringValidating: true,
+      validate: async ({ state }) => {
+        await wrap(sleep(5))
+        return state.length ? undefined : 'empty'
+      },
+    })
+    const form = reatomForm({ tags }, { onSubmit })
+    await wrap(form.submit().catch(noop))
+    expect(form.submit.error()?.message).toBe('empty')
+
+    tags.create('reatom')
+    await wrap(sleep())
+    const submit = form.submit().catch(noop)
+    await wrap(sleep())
+    reatomFieldSet({ tags }).validation.trigger()
+    await wrap(submit)
+
+    expect(onSubmit).toHaveBeenCalledTimes(1)
+  })
+
+  describe('a validator that reads the validation of its form', () => {
+    const items = {
+      'no item validator': undefined,
+      'an item validator': false,
+      'the item reads the form too': true,
+    }
+    for (const isAsync of [false, true])
+      for (const error of ['invalid', undefined])
+        for (const isSubscribed of [false, true])
+          for (const [item, itemReadsForm] of Object.entries(items))
+            test(`${isAsync ? 'async' : 'sync'}, ${error ?? 'valid'}, subscribed: ${isSubscribed}, ${item}`, async () => {
+              let calls = 0
+              const check = (readsForm: boolean, result?: string): any => {
+                if (++calls > 60) throw new Error('Too many checks')
+                if (readsForm) form.validation()
+                return isAsync ? wrap(sleep()).then(() => result) : result
+              }
+              const validateItem =
+                itemReadsForm === undefined
+                  ? undefined
+                  : () => check(itemReadsForm)
+              const onSubmit = vi.fn()
+              const form = reatomForm(
+                {
+                  tags: reatomFieldArray(['reatom'], {
+                    create: (tag: string) =>
+                      reatomField(tag, { validate: validateItem }),
+                    validate: () => check(true, error),
+                  }),
+                },
+                { onSubmit },
+              )
+              if (isSubscribed) form.validation.subscribe()
+
+              await wrap(form.submit().catch(noop))
+              await wrap(sleep(5))
+              expect(calls).toBeLessThan(10)
+              expect(form.submit.error()?.message).toBe(error)
+
+              const firstCalls = calls
+              await wrap(form.submit().catch(noop))
+              await wrap(sleep(5))
+              if (!validateItem) expect(calls - firstCalls).toBe(1)
+              else expect(calls - firstCalls).toBeLessThan(10)
+              expect(form.submit.error()?.message).toBe(error)
+              expect(onSubmit).toHaveBeenCalledTimes(error ? 0 : 2)
+            })
+  })
+
+  test('a disabled array is not validated', async () => {
+    const validate = vi.fn(() => 'invalid')
+    const form = reatomForm(
+      { tags: reatomFieldArray(['reatom'], { disabled: true, validate }) },
+      'arrayDisabled',
+    )
+
+    await wrap(form.submit())
+    expect(validate).not.toHaveBeenCalled()
+  })
+
+  test('reset restores nested arrays and clears array errors', async () => {
+    const form = reatomForm(
+      {
+        users: reatomFieldArray(['Ann'], {
+          create: (name: string) => ({
+            name,
+            tags: reatomFieldArray(['reatom'], {
+              validate: ({ state }) => (state.length ? undefined : 'tags'),
+            }),
+          }),
+        }),
+      },
+      'arrayNestedReset',
+    )
+    form.focus()
+
+    form.fields.users.array()[0]!.tags.clear()
+    await wrap(form.submit().catch(noop))
+    expect(form.validation().errors).toMatchObject([{ message: 'tags' }])
+
+    form.fields.users.clear()
+    notify()
+    form.reset()
+    notify()
+
+    expect(form()).toEqual({ users: [{ name: 'Ann', tags: ['reatom'] }] })
+    expect(form.validation().errors).toEqual([])
+    expect(form.focus()).toEqual({
+      active: false,
+      dirty: false,
+      touched: false,
+    })
   })
 })
 
