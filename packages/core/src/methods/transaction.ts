@@ -20,16 +20,14 @@ export type Rollbacks = Array<Fn>
 /**
  * Extension result for actions that use `withTransaction`.
  *
- * Adds a `rollback` method to manually trigger rollback for the last action
- * call.
+ * Inside a call, `stop` and `rollback` apply to that call, including after
+ * `await wrap(...)`. Outside the call they use the latest call in this
+ * context.
  */
 export interface TransactionExt {
   /**
-   * Rollback action that executes all collected rollback functions from the
-   * last call of this action.
-   *
-   * Each action call has its own rollback scope. Calling `rollback()` only
-   * reverts changes from the most recent call, not all previous calls.
+   * Execute the rollback functions of the calling transaction, or the latest
+   * call in this context when invoked from outside.
    *
    * @example
    *   const counter = atom(0, 'counter').extend(withRollback())
@@ -46,8 +44,8 @@ export interface TransactionExt {
   rollback: Action<[error?: any], void>
 
   /**
-   * Stop action that clears all collected rollback functions from the last call
-   * of this action without executing them.
+   * Clear the rollback functions of the calling transaction, or the latest call
+   * in this context when invoked from outside.
    *
    * Use this when you want to "commit" the transaction and prevent any future
    * rollback from reverting the changes.
@@ -154,8 +152,9 @@ interface TransactionVariable extends Variable<Rollbacks, [Rollbacks?]> {
    * Extension to handle errors in actions and automatically call `rollback()`.
    * Also adds a `rollback` method to the action for manual rollback.
    *
-   * Each action call has its own rollback scope. The `action.rollback()` method
-   * only reverts changes from the most recent call.
+   * Each action call has its own rollback scope. Inside a call,
+   * `action.rollback()` uses that scope. Outside, it reverts the latest call in
+   * this context.
    *
    * **How it works:**
    *
@@ -478,15 +477,34 @@ export let reatomTransaction = ({
               },
           )(target)
 
+          // The call of `target` that called us, or the latest one. Follow
+          // action calls only: the frame of an atom can point to an earlier
+          // writer. An action that calls itself from its own middleware can
+          // be its own caller, so remember the visited frames.
+          let ownCall = (): undefined | Frame => {
+            let visited = new Set<Frame>()
+            let frame = top().pubs[0]
+            while (
+              frame &&
+              !frame.atom.__reatom.reactive &&
+              !visited.has(frame)
+            ) {
+              if (frame.atom === target) return frame
+              visited.add(frame)
+              frame = frame.pubs[0]
+            }
+            return _read(target)
+          }
+
           let actionRollback = action<[error?: any], void>(
             (/* just for debug: */ error) => {
-              _read(target)?.run(transactionVar.rollback, error)
+              ownCall()?.run(transactionVar.rollback, error)
             },
             `${target.name}.rollback`,
           )
 
           let actionStop = action<[], void>(() => {
-            _read(target)?.run(() => findRollbacks()?.splice(0))
+            ownCall()?.run(() => findRollbacks()?.splice(0))
           }, `${target.name}.stop`)
 
           return { rollback: actionRollback, stop: actionStop }
