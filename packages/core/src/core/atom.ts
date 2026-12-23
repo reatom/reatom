@@ -1,7 +1,7 @@
 import type { AbortExt } from '../extensions'
 import type { ReatomAbortController } from '../methods'
 import { type Fn, isAbort, type Rec, type Unsubscribe } from '../utils'
-import type { Action, ActionState, Ext } from './'
+import type { Action, Ext } from './'
 import { _enqueue, type Extend, extend, notify } from './'
 import { _createGlobal, ensureReatomGlobal, VERSION } from './globalStore'
 
@@ -725,8 +725,8 @@ function subscribe(this: AtomLike, userCb?: Fn, errorCb?: Fn) {
   let errored = initError !== undefined
 
   let active = true
-  let nextCall = isActionSubscription && frame.state.length
-  let calls: ActionState = []
+  // all calls before the cleanup of the history are one batch
+  let batch = { frame, next: isActionSubscription && frame.state.length }
 
   let listener = () => {
     // an unsubscribed listener still updates the atom for the other subscribers
@@ -739,25 +739,23 @@ function subscribe(this: AtomLike, userCb?: Fn, errorCb?: Fn) {
         errored = false
         // cleanup empties the previous frame at the end of each batch
         if (isActionSubscription && !frame.state.length) {
-          nextCall = 0
-          calls = []
+          batch = { frame, next: 0 }
         }
         let frameSnapshot = (frame = _getFrame(this, parentFrame.root)!)
         let state = frame.state
 
         if (isActionSubscription) {
-          while (nextCall < state.length) calls.push(state[nextCall++])
-          let batch = calls
+          let current = batch
+          current.frame = frame
           _enqueue(() => {
-            if (batch === calls) {
-              // the effect of a newer run delivers all calls of the batch
-              if (frameSnapshot !== frame) return
-              calls = []
-            }
-            let call
-            // if a callback throws, the next effect of the batch continues
-            while ((call = batch.shift())) {
-              if (active) frame.run(userCb, call.payload, call.params)
+            // Only the newest frame of the batch delivers it. Each call queues
+            // an effect, so the next one continues if a callback throws.
+            while (
+              current.frame === frameSnapshot &&
+              current.next < state.length
+            ) {
+              let { payload, params } = state[current.next++]
+              if (active) frame.run(userCb, payload, params)
             }
           }, 'effect')
         } else {

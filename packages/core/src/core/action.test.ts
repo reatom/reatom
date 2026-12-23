@@ -184,6 +184,58 @@ test('a call made by an effect joins the batch that waits for delivery', () => {
   expect(seen).toEqual([0, 2])
 })
 
+test('a failed call does not move the waiting batch before an unsubscribe', () => {
+  const act = action((n: number) => {
+    if (n === 3) throw new Error('fail')
+    return n
+  }, 'act')
+  const start = action(() => {}, 'start')
+  const trigger = atom(false, 'trigger')
+  start.subscribe(() => {
+    expect(() => act(3)).toThrow('fail')
+  })
+  const removed = subscribe(act)
+  trigger.subscribe((value) => {
+    if (value) removed.unsubscribe()
+  })
+  effect(() => {
+    if (trigger()) act(2)
+  })
+  notify()
+
+  start()
+  act(1)
+  trigger.set(true)
+  notify()
+
+  expect(removed).not.toHaveBeenCalled()
+})
+
+test('a subscriber receives the call records that a middleware replaced', () => {
+  const act = action((value: string) => value, 'act').extend(
+    withMiddleware(() => (next, value) => {
+      const calls = next(value)
+      const last = calls.length - 1
+      return calls.map((call, i) =>
+        i === last ? call : { ...call, payload: 'hidden' },
+      )
+    }),
+  )
+  const trigger = atom(false, 'trigger')
+  const seen: string[] = []
+  act.subscribe((payload) => seen.push(payload))
+  effect(() => {
+    if (trigger()) act('new')
+  })
+  notify()
+
+  act('old')
+  trigger.set(true)
+  notify()
+
+  expect(seen).toEqual(['hidden', 'new'])
+})
+
 test('a call made by a callback does not change the context of the next calls', () => {
   const source = variable<string>('source')
   const act = action((n: number) => n, 'act')
