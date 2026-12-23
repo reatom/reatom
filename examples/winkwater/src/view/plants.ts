@@ -87,7 +87,7 @@ export const tuft = (pen: Pen, at: Vec, seed: number) => {
     const a = r() * 7
     const high = 0.15 + r() * 0.15
     pen.add(
-      new THREE.ConeGeometry(0.024, high, 3).translate(0, high / 2, 0),
+      new THREE.ConeGeometry(0.028, high, 3, 1, true).translate(0, high / 2, 0),
       grade('#4f9f42', '#c2ea68'),
       {
         p: add(at, [cos(a) * 0.07, -0.01, sin(a) * 0.07]),

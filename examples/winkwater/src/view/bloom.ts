@@ -5,9 +5,9 @@ import { mix, Pen } from './shapes.ts'
 const { PI, sin } = Math
 /** From the middle to the outside: count, length, width, lean when open. */
 const RINGS = [
-  { count: 6, long: 0.5, wide: 0.2, lean: 0.62, colour: '#ffcf5a' },
-  { count: 8, long: 0.7, wide: 0.27, lean: 1.0, colour: '#ff9a66' },
-  { count: 9, long: 0.86, wide: 0.33, lean: 1.32, colour: '#ff7088' },
+  { count: 6, long: 0.5, wide: 0.2, lean: 0.62, colour: '#ffc02e' },
+  { count: 8, long: 0.7, wide: 0.27, lean: 1.0, colour: '#ff7a3d' },
+  { count: 9, long: 0.86, wide: 0.33, lean: 1.32, colour: '#f5406f' },
 ] as const
 const HIGH = 1.25
 
@@ -70,7 +70,7 @@ export class Bloom {
       const petal = new Pen()
       petal.alive = 0.55
       petal.petal(long, wide, 0.4, (k) =>
-        mix(mix(colour, '#d8325c', 0.35), mix(colour, '#ffffff', 0.18), k),
+        mix(mix(colour, '#b81848', 0.4), mix(colour, '#ffffff', 0.12), k),
       )
       const shape = petal.build(materials)
       for (let i = 0; i < count; i++) {

@@ -95,7 +95,7 @@ export const makeMaterials = (): Record<string, THREE.Material> => {
     land: withSoul(new THREE.MeshLambertMaterial(lit), 0.12),
     matte: withSoul(new THREE.MeshLambertMaterial(lit), 0.22),
     leaf: withSoul(new THREE.MeshLambertMaterial(both), 0.25, 0.1),
-    petal: withSoul(new THREE.MeshLambertMaterial(both), 0.2, 0.22),
+    petal: withSoul(new THREE.MeshLambertMaterial(both), 0.12, 0.1),
     /** Flowers that come out of the ground. They cast no shadow. */
     bloom: withSoul(new THREE.MeshLambertMaterial(both), 0.2, 0.22),
     gloss: withSoul(

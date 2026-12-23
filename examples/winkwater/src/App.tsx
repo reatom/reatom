@@ -7,6 +7,7 @@ import { levels } from './levels/index.ts'
 import { finish, game, levelIndex, open, screen } from './model.ts'
 import { Guide } from './ui/Guide.tsx'
 import { RoundButton } from './ui/RoundButton.tsx'
+import { Wordmark } from './ui/Wordmark.tsx'
 import { Stage } from './view/stage.ts'
 
 let stage: Stage
@@ -70,26 +71,10 @@ const Play = () => {
           bottom: max(18px, env(safe-area-inset-bottom));
           align-items: end;
         }
-        i {
-          display: inline-block;
-          width: 10px;
-          height: 10px;
-          margin: 21px 4px;
-          border-radius: 50%;
-          background: rgba(52, 58, 92, 0.35);
-        }
-        i[data-now='true'] {
-          background: #f0452f;
-        }
       `}
     >
       <nav>
         <RoundButton icon="again" label="Restart" onPress={() => open(index)} />
-        <span>
-          {levels.map((_, i) => (
-            <i data-now={String(i === index)} />
-          ))}
-        </span>
         <RoundButton
           icon="hand"
           label="Help"
@@ -156,15 +141,9 @@ export const App = () => (
             align-items: center;
             justify-content: space-between;
             padding: 12vh 20px 10vh;
-            h1 {
-              margin: 0;
-              font-size: min(15vw, 84px);
-              color: #fff;
-              text-shadow: 0 4px 0 rgba(52, 58, 92, 0.35);
-            }
           `}
         >
-          <h1>Winkwater</h1>
+          <Wordmark />
           <RoundButton icon="play" label="Play" big onPress={() => open(0)} />
         </div>
       )

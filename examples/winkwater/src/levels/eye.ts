@@ -6,8 +6,8 @@ const gap: Vec = [2, 2, 2]
 /** The island as it was. `P` is the path, `#` is grass, `^` is a small hill. */
 const island = [
   ' ^^#### ', // z = -2
-  '^######^',
-  '#PPPPPPo', // z = 0
+  '^#######',
+  '#PPPPPP#', // z = 0
   '########',
   ' ####### ', // z = 2
   '   ###  ',
@@ -49,7 +49,7 @@ const place = (x: number, y: number, z: number) =>
 export const eye = level('eye', {
   start: place(-1, 0, 0),
   goal: place(3, 0, 0),
-  pot: place(4, 0, 0),
+  pot: place(3, 0, -1),
   look: { yaw: -28, pitch: 28 },
   gap,
   blocks: [blocks],
@@ -60,11 +60,11 @@ export const eye = level('eye', {
     plant('tree', -2, 1, -2, { size: 1.5 }),
     plant('tree', -1, 1, -2, { size: 1.05 }),
     plant('tree', 3, 0, -2, { size: 1.35 }),
-    plant('tree', 4, 1, -1, { size: 0.95 }),
+    plant('mushroom', 4, 0, -1),
     plant('dandelion', -3, 1, -1),
-    plant('dandelion', 4, 0, 1),
+    plant('dandelion', 2, 0, -2),
     plant('bush', -3, 0, 1),
-    plant('bush', 3, 0, 2),
+    plant('bush', 4, 0, 1),
     plant('mushroom', -1, 0, 2),
   ],
 })

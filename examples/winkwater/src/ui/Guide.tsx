@@ -30,7 +30,7 @@ export const Guide = ({
       if (game.held() || game.won() || game.hint()) return
       idle = setTimeout(
         wrap(() => void game.help()),
-        tired ? 900 : first && !deeds ? 1500 : 20_000,
+        tired ? 900 : first && !deeds ? 5500 : 20_000,
       )
     }, 'guide.watch')
     const show = effect(() => {

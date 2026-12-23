@@ -251,7 +251,7 @@ export class Land {
           },
           'matte',
           0.05,
-          2,
+          1,
         )
     }
   }
@@ -271,10 +271,10 @@ export class Land {
         mushroom(pen, add(top, [-0.12, 0, 0.1]), 1.25)
         mushroom(pen, add(top, [0.22, 0, -0.1]), 0.75)
       } else
-        halfArch(pen, add(top, [side * -0.6, 0, -0.05]), {
+        halfArch(pen, add(top, [side * -0.42, 0, -0.05]), {
           side,
-          wide: 1.1,
-          high: 2,
+          wide: 0.92,
+          high: 1.95,
         })
     }
     for (const b of level.blocks) {

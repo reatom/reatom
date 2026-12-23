@@ -119,7 +119,7 @@ export class Sky {
           (k) => mix('#c6d6ee', '#ffffff', Math.min(1, k * 1.5)),
           { p, s: [1.1, 0.85, 1] },
           'cloud',
-          16,
+          12,
         )
       }
       const object = pen.build(materials)

@@ -208,6 +208,7 @@ export class Stage {
     this.materials = makeMaterials()
     this.sky = new Sky(this.materials)
     this.wink = new Wink(this.materials)
+    this.wink.root.scale.setScalar(WINK)
     this.butterfly = new Butterfly(this.materials)
     this.critters = new Critters(this.materials)
     this.sun.castShadow = true
@@ -894,7 +895,10 @@ export class Stage {
       (this.width - 24) / (x1 - x0),
       (this.height - 210) / (y1 - y0),
     )
-    const shift = add(scale(right, (x0 + x1) / 2), up, (y0 + y1) / 2)
+    // On the title there is room for the name.
+    const name = this.isTitle ? 1 : 1 - Math.min(1, this.intro / INTRO)
+    const center = (y0 + y1) / 2 + (name * 62) / zoom
+    const shift = add(scale(right, (x0 + x1) / 2), up, center)
     return { zoom, shift }
   }
 
@@ -1617,6 +1621,7 @@ export class Stage {
 
   private placeWink(dt: number) {
     const game = this.game!
+    const { level } = game
     const state = game.state()
     const step = game.step()
     const at = this.floorOf(step?.from ?? state.at)
@@ -1658,8 +1663,7 @@ export class Stage {
       }
       ahead.y = 0
       if (ahead.lengthSq() > 1e-6) this.facing.copy(ahead.normalize())
-    } else if (game.pouring() || game.won()) {
-      const { level } = game
+    } else if (game.pouring() || (game.won() && this.wonTime < 1.9)) {
       const bud = level.ends.find(
         (e) => e.bud && e.stand && same(e.stand, level.blocks[state.at].at),
       )
@@ -1674,12 +1678,16 @@ export class Stage {
       this.wink.pour()
     if (game.won() && this.wonTime > 1.7 && this.wonTime - dt <= 1.7)
       this.wink.joy()
-    if (!step && !game.pouring() && !game.won()) {
+    if (!step && !game.pouring() && (!game.won() || this.wonTime > 1.9)) {
       // Wink shows the face to the player, a little from the side.
       const now = (Math.atan2(this.facing.x, this.facing.z) * 180) / Math.PI
       const off = turnBy(this.look.yaw, now)
-      const to = this.look.yaw + (off < 0 ? -34 : 34)
-      if (Math.abs(off) > 62) this.isTurning = true
+      // On the side of the flower, so the spout shows the way.
+      const pot = add(level.pot, level.blocks[state.at].at, -1)
+      const [right] = axesOf(this.look)
+      const to = this.look.yaw + (dot(pot, right) < 0 ? -34 : 34)
+      if (Math.abs(off) > 62 || Math.abs(turnBy(now, to)) > 58)
+        this.isTurning = true
       if (this.isTurning) {
         const left = turnBy(now, to)
         this.isTurning = Math.abs(left) > 4
@@ -1733,6 +1741,8 @@ const axesOf = ({ yaw, pitch }: Look): [Vec, Vec] => {
     [-Math.sin(a) * Math.sin(b), Math.cos(b), -Math.cos(a) * Math.sin(b)],
   ]
 }
+/** Wink is as large as the path allows. */
+const WINK = 1.3
 const LEAN = 1.9
 /** Seconds of the turn that breaks the garden. */
 const INTRO = 3

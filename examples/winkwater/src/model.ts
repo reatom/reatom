@@ -98,7 +98,7 @@ export const reatomGarden = (
   }, `${name}.seen`)
 
   const turn = action((yaw: number, pitch: number) => {
-    if (hint()?.kind !== 'turn') hint.set(null)
+    hint.set(null)
     deeds.set((n) => n + 1)
     look.set((now) => ({
       yaw: now.yaw + yaw,
