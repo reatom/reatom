@@ -1,4 +1,5 @@
 import { expect, test, vi } from 'test'
+import { afterAll } from 'vitest'
 
 import { sleep, wrap } from '..'
 import {
@@ -11,6 +12,9 @@ import {
 } from '../core'
 import { connectLogger, log } from './connectLogger'
 import { getStackTrace } from './getStackTrace'
+
+// do not log in other test files
+afterAll(() => void EXTENSIONS.pop())
 
 // prevent tests flickering
 let normalizeFrameIds = (stack: string) => {
@@ -107,9 +111,6 @@ test('connectLogger match', () => {
   const allowed = atom(0, 'allowed')
   const blocked = atom(0, 'blocked')
 
-  // remove the logger middleware to not interact with other tests
-  EXTENSIONS.pop()
-
   allowed.subscribe(() => {})
   blocked.subscribe(() => {})
 
@@ -120,6 +121,38 @@ test('connectLogger match', () => {
   const logs = (consoleSpy.mock.calls as unknown[][]).map((call) => call[0])
   expect(logs.some((log) => String(log).includes('allowed'))).toBe(true)
   expect(logs.some((log) => String(log).includes('blocked'))).toBe(false)
+
+  vi.restoreAllMocks()
+})
+
+test('a widget that is built again logs each update once', () => {
+  const groupSpy = vi
+    .spyOn(console, 'groupCollapsed')
+    .mockImplementation(() => {})
+  vi.spyOn(console, 'groupEnd').mockImplementation(() => {})
+  vi.spyOn(console, 'log').mockImplementation(() => {})
+
+  const buildWidget = (ignored: string) => {
+    connectLogger({ match: (name) => name !== ignored })
+    const save = action(() => 'saved', 'widget.save')
+    const close = action(() => 'closed', 'widget.close')
+    return () => {
+      groupSpy.mockClear()
+      save()
+      close()
+      log('done')
+      notify()
+      return (groupSpy.mock.calls as unknown[][]).map((call) =>
+        String(call[0]).replace(/^.*?m.*?m (\S+) .*$/s, '$1'),
+      )
+    }
+  }
+
+  const click = buildWidget('')
+  expect(click()).toEqual(['widget.save', 'widget.close', 'LOG'])
+
+  const clickAgain = buildWidget('widget.close')
+  expect(clickAgain()).toEqual(['widget.save', 'LOG'])
 
   vi.restoreAllMocks()
 })
@@ -140,7 +173,6 @@ test('an action that calls notify() inside itself is logged once it returns', ()
       notify()
     }
   }, 'flushing')
-  EXTENSIONS.pop()
 
   flushing()
   notify()
@@ -168,7 +200,6 @@ test('an action that throws is logged with its error', () => {
   const failing = action(() => {
     throw new Error('failed')
   }, 'failing')
-  EXTENSIONS.pop()
 
   expect(() => failing()).toThrow('failed')
   notify()
@@ -194,8 +225,6 @@ test('log.state logs only when data changes', () => {
   const consoleSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
 
   connectLogger()
-  // remove the logger middleware to not interact with other tests
-  EXTENSIONS.pop()
   log('test')
   notify()
   consoleSpy.mockClear()
@@ -232,8 +261,6 @@ test('log.label uses the label as the logger title', () => {
   const consoleSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
 
   connectLogger()
-  // remove the logger middleware to not interact with other tests
-  EXTENSIONS.pop()
 
   const payload = { ok: true }
   const result = log.label('fetch payload', payload, 42)
@@ -273,8 +300,9 @@ test('log.label formats the group title in the browser', () => {
   vi.spyOn(console, 'groupEnd').mockImplementation(() => {})
   vi.spyOn(console, 'log').mockImplementation(() => {})
 
-  connectLogger()
+  // connect again: the environment is read on the first call
   EXTENSIONS.pop()
+  connectLogger()
 
   log.label('fetch payload', 1)
   notify()

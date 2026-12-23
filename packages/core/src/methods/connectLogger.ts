@@ -1,4 +1,4 @@
-import type { ActionState, AtomLike, Frame } from '../core'
+import type { ActionState, AtomLike, Ext, Frame } from '../core'
 import {
   _createGlobal,
   _enqueue,
@@ -133,9 +133,14 @@ const initLog = () =>
 
 export let log = /* @__PURE__ */ initLog()
 
-let connectLoggerScratch = _createGlobal('connectLoggerScratch', () => ({
-  isNewLogStack: true,
-}))
+let connectLoggerScratch = _createGlobal(
+  'connectLoggerScratch',
+  (): {
+    isNewLogStack: boolean
+    logExt?: Ext
+    match?: (name: string, frame: Frame) => boolean | string
+  } => ({ isNewLogStack: true }),
+)
 
 /**
  * Sets up and connects a logger to the Reatom system for debugging and tracing.
@@ -152,6 +157,10 @@ let connectLoggerScratch = _createGlobal('connectLoggerScratch', () => ({
  * The logger adapts to the environment, using different formatting for browser
  * and Node.js. Private atoms (those with names starting with `_` or containing
  * `._`) are not logged.
+ *
+ * It is safe to call it again, for example when a widget is built again or a
+ * module is hot reloaded: the logger stays connected once, and the last `match`
+ * is used.
  *
  * @example
  *   connectLogger()
@@ -178,6 +187,9 @@ export let connectLogger = ({
    */
   match?: (name: string, frame: Frame) => boolean | string
 } = {}) => {
+  connectLoggerScratch.match = match
+  if (EXTENSIONS.includes(connectLoggerScratch.logExt!)) return
+
   let isNodeEnv = !isBrowser()
 
   let logExt = <T extends AtomLike>(target: T): T => {
@@ -293,7 +305,8 @@ export let connectLogger = ({
                   isLogLabel && typeof params[0] === 'string'
                     ? params[0]
                     : target.name
-                let matchResult = match?.(displayName, frame) ?? true
+                let matchResult =
+                  connectLoggerScratch.match?.(displayName, frame) ?? true
                 if (!matchResult) return
                 let filterColor =
                   typeof matchResult === 'string' ? matchResult : undefined
@@ -385,7 +398,7 @@ export let connectLogger = ({
   }
 
   // @ts-ignore TODO
-  EXTENSIONS.push(logExt)
+  EXTENSIONS.push((connectLoggerScratch.logExt = logExt))
 
   log.extend(logExt)
   log.label.extend(logExt)
