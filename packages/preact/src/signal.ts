@@ -129,7 +129,9 @@ export function withPreact<Target extends Atom>(): Ext<
 
     let preact = preactSignal<AtomState<Target>>(undefined as never, {
       watched() {
-        frame = top().root.frame
+        // Without a DOM a missing context must throw. On a server the state of the
+        // subscription can belong to another request.
+        if (typeof document !== 'undefined') frame = top().root.frame
         subscription = target.subscribe((state) => {
           descriptor.set!.call(preact, state)
         })

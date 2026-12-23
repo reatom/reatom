@@ -10,6 +10,7 @@ import {
   top,
   wrap,
 } from '@reatom/core'
+import { effect as preactEffect } from '@preact/signals-core'
 import { render } from 'preact'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 
@@ -449,4 +450,28 @@ describe('toPreact in JSX without reatomComponent', () => {
         document.querySelector('[data-testid="renders"]')?.textContent,
       ).toBe('1')
     }))
+})
+
+test('a subscribed signal respects the context of the caller', () => {
+  const count = atom(0, 'count')
+  const signal = toPreact(count)
+  const a = context.start()
+  const b = context.start()
+  a.run(() => count.set(1))
+  b.run(() => count.set(2))
+
+  const disposeA = a.run(() => preactEffect(() => void signal.value))
+  expect(b.run(() => signal.value)).toBe(2)
+
+  b.run(() => (signal.value = 3))
+  expect(b.run(count)).toBe(3)
+  expect(a.run(count)).toBe(1)
+
+  a.run(() => context.reset())
+  try {
+    disposeA()
+  } catch {
+    // A reset context cannot unsubscribe, see #1450.
+  }
+  expect(b.run(() => signal.value)).toBe(3)
 })
