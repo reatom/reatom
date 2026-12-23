@@ -84,7 +84,7 @@ async function audit({ level }) {
   const world = (o) => o.getWorldPosition(o.position.clone())
   const screen = (p) => s.toScreen(p)
   const gap = ([x, y], [u, v]) => Math.hypot(x - u, y - v)
-  const mismatch = (open, d) => open !== d < 0.5
+  const mismatch = (open, d) => open !== Boolean(d < 0.5)
   for (const state of r.solve(L).states) {
     if (state.at === r.goalOf(L)) continue
     const base = r.see(L, state, null)
@@ -102,15 +102,17 @@ async function audit({ level }) {
             !r.isTied(L, base, id) &&
             ['lift', 'boat', 'sun', 'lily'].includes(L.parts[id].kind),
         )
-        for (const part of [null, ...parts]) {
+        for (const approach of [5, -5, ...parts]) {
+          const part = typeof approach === 'string' ? approach : null
           open(level - 1)
           await window.tick()
-          if (level === 1) for (let i = 0; i < 190; i++) await window.tick()
+          // Let the title transition end before setting the approach angle.
+          if (L.gap) while (s.intro < 3) await window.tick()
           const g = game()
           g.held.setTrue()
           g.state.set(base)
           g.look.set(view.look)
-          s.look = { ...view.look, yaw: view.look.yaw + 5 }
+          s.look = { ...view.look, yaw: view.look.yaw + (part ? 0 : approach) }
           s.placePieces(10)
           const ends = [joint.a, joint.b].map((id, i) =>
             wings
@@ -163,11 +165,13 @@ async function audit({ level }) {
               seen.size,
               joint.a || 'wings',
               joint.b,
-              part || 'turn',
+              part || (approach === 5 ? 'turn' : 'left'),
               n,
             ].join('-')
             let a = pixels()
-            const photo = () => canvas.toDataURL()
+            // Compare a second ordinary draw to distinguish noise from order changes.
+            const control = diff(a, pixels()).count
+            const photo = () => c.toDataURL()
             const b = reversed()
             const order = diff(a, b, points())
             const sample = (p) => {
@@ -198,7 +202,9 @@ async function audit({ level }) {
                     )
                     const bad = colors.filter(([red, green, blue]) =>
                       water
-                        ? wet.has(tile) && blue - red < 18
+                        ? wet.has(tile)
+                          ? blue - red < 18
+                          : green < 60
                         : !(green > red + 18 && green > blue + 20) &&
                           (Math.min(red, green) < 102 ||
                             Math.abs(red - green) > 48 ||
@@ -218,6 +224,7 @@ async function audit({ level }) {
               d,
               isOpen,
               order,
+              control,
               bad,
               stripes,
               points: points(),
@@ -226,7 +233,28 @@ async function audit({ level }) {
             }
             rows.push(row)
             if (n === 75 || row.wrong || order.max > 60 || n === 0.5) {
+              images[name + '-reverse'] = photo()
+              ctx.putImageData(new ImageData(a, c.width, c.height), 0, 0)
               images[name] = photo()
+              if (order.local && n === 75) {
+                ctx.fillStyle = '#ff00ff'
+                for (let i = 0; i < a.length; i += 4) {
+                  if (
+                    Math.max(
+                      Math.abs(a[i] - b[i]),
+                      Math.abs(a[i + 1] - b[i + 1]),
+                      Math.abs(a[i + 2] - b[i + 2]),
+                    ) > 4
+                  )
+                    ctx.fillRect(
+                      (i / 4) % c.width,
+                      Math.floor(i / 4 / c.width),
+                      1,
+                      1,
+                    )
+                }
+                images[name + '-diff'] = photo()
+              }
             }
             if (n === 75 && !proof.size) {
               // Move a gate in screen space, take away the entire floor, then add
@@ -248,8 +276,8 @@ async function audit({ level }) {
               a = pixels()
               s.sky.root.visible = true
               renderer.setClearColor(0, 0)
-              if (wings || scan().some((t, i) => t.bad > stripes[i].bad))
-                proof.add(wings ? 'wings' : 'colour')
+              if (!wings && scan().some((t, i) => t.bad > stripes[i].bad))
+                proof.add('colour')
               s.world.visible = true
               a = previous
               const clone = land.clone()
@@ -279,7 +307,8 @@ await gardens(async (page, job) => {
   for (const [key, data] of Object.entries(images))
     save(id + '-' + key + '.png', data)
   const failures = rows.filter(
-    (x) => x.failed || x.wrong || x.order.strong || (x.bad && x.isOpen),
+    (x) =>
+      x.failed || x.wrong || x.control || x.order.strong || (x.bad && x.isOpen),
   )
   console.log(
     job.level,
@@ -292,6 +321,10 @@ await gardens(async (page, job) => {
       .map((x) => [x.name, x.d.toFixed(2), x.isOpen, x.bad, x.order.local]),
     proof,
   )
-  if (!rows.length || failures.length || proof.length !== 5)
+  if (
+    !rows.length ||
+    failures.length ||
+    proof.length !== (rows[0]?.kind === 'wings' ? 4 : 5)
+  )
     process.exitCode = 1
 })
