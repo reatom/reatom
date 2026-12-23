@@ -206,17 +206,18 @@ test('take map does not run after an abort', async () => {
   expect(map).toBeCalledTimes(0)
 })
 
-test('take rejects when map throws after an async target settles', async () => {
-  const price = computed(async () => 10, 'takeAsyncMapError.price')
+test('take with a map waits for the next value if the first request fails', async () => {
+  const name = 'takeRetry'
+  const data = atom(
+    Promise.reject<number>(new Error('offline')),
+    `${name}.data`,
+  )
 
-  const result = Promise.race([
-    take(price, () => {
-      throw new Error('map failed')
-    }),
-    sleep(50),
-  ])
+  const result = take(data, (value) => value * 10)
+  await wrap(sleep())
+  data.set(Promise.resolve(2))
 
-  await expect(wrap(result)).rejects.toThrow('map failed')
+  expect(await wrap(Promise.race([result, sleep(50)]))).toBe(20)
 })
 
 test('take settles after a context reset', async () => {

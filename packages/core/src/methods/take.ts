@@ -119,7 +119,6 @@ export function take(
 
         if (value instanceof Promise) {
           let frame = top()
-          isFirstCall = false
           value = await value
           // aborted or already resolved
           if (!frame.run(isConnected, frame.atom)) return
