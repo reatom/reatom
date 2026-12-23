@@ -1,5 +1,5 @@
 import { v1001 } from '../builds.js'
-import { checkReader, drawReader } from '../cache-scenarios.js'
+import { checkReader } from '../cache-scenarios.js'
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -17,7 +17,7 @@ function app({ action, computed, sleep, withAsyncData, withCache, wrap }, ms, { 
     if (status.isRejected) return `error: ${status.error.message}`
     return status.isFulfilled ? `hello, ${status.data}` : 'empty'
   }, 'page')
-  // Each component calls it while it mounts. A later call aborts an earlier one.
+  // Each component calls it while it mounts.
   const mount = () => loadProfile().catch(() => {})
   return { mount, page }
 }
@@ -39,13 +39,61 @@ const checkInbox = (times) => async (core) => {
   await refresh()
   for (let i = 0; i < times; i++) refresh()
   await pause(40)
-  const expected = `inbox ${times + 1}`
+  const expected = 'inbox 2' // refreshes at the same time share one request
   const ok = loadInbox.data() === expected
   return {
     value: `“${loadInbox.data()}”, ${requests()} requests`,
     ok,
     text: ok ? 'right' : `should be “${expected}”, the refresh is lost`,
   }
+}
+
+/** A list that is polled faster than the server answers. */
+function polling({ action, sleep, withAsyncData, withCache, wrap }, ms, { hasWrap = true, onRequest } = {}) {
+  let requests = 0
+  const loadList = action(async () => {
+    const version = ++requests
+    onRequest?.()
+    await (hasWrap ? wrap(sleep(ms)) : sleep(ms))
+    return version
+  }, 'loadList').extend(withAsyncData(), withCache())
+  return { loadList, poll: () => loadList().catch(() => {}), requests: () => requests }
+}
+
+const checkPolling = (hasWrap) => async (core) => {
+  const { loadList, poll, requests } = polling(core, 70, { hasWrap })
+  const seen = []
+  for (let i = 0; i < 10; i++) {
+    poll()
+    await pause(20)
+    seen.push(loadList.data())
+  }
+  const ok = seen.some((data) => data !== undefined)
+  return {
+    value: `${requests()} requests, ${ok ? 'data appears' : 'never any data'}`,
+    ok,
+    text: ok ? 'right' : 'the list stays empty while it is polled',
+  }
+}
+
+/** A slow refresh runs, the user saves, and `invalidate()` loads the saved data. */
+async function checkSave({ action, withAsyncData, withCache }) {
+  let server = 'old'
+  let ms = 5
+  const loadList = action(() => {
+    const value = server
+    return new Promise((resolve) => setTimeout(resolve, ms, value))
+  }, 'loadList').extend(withAsyncData(), withCache())
+  await loadList()
+  ms = 50
+  loadList().catch(() => {})
+  await pause(2)
+  server = 'new'
+  ms = 5
+  await loadList.cacheAtom.invalidate()
+  await pause(90) // the slow refresh ends
+  const ok = loadList.data() === 'new'
+  return { value: `the ${loadList.data()} data`, ok, text: ok ? 'right' : 'the old answer replaced the saved data' }
 }
 
 /** `swr: true`, and a body that returns the request directly, so an abort does not stop it. */
@@ -88,24 +136,23 @@ const check =
   }
 
 export default {
-  title: 'Cached requests: an empty page, an endless spinner, and a lost refresh',
+  title: 'Cached requests: an empty page, and polling without data',
   summary:
-    'Press the three buttons. 1: a header and a sidebar load the same profile, and “Before” stays empty. 2: the user goes back to a cached page, and the spinner of “Before” never stops. 3: the window focus and a timer refresh the inbox at once, and “Before” keeps the old inbox.',
-  state: 'Work in progress: a review found a regression with polling in this commit. A new one will follow.',
+    'Press “Open the page”: a header and a sidebar load the same profile, and “Before” stays empty. Then press “Poll the list”: the page asks every 0.1 seconds, and the server needs 0.35 seconds. The list of “Before” never gets any data.',
   artifact: 'https://github.com/reatom/reatom/pull/1468/artifacts/1',
   builds: [
     { label: 'Before', ...v1001['4d324083'] },
     {
       label: 'This PR',
       branch: 'fix/cache-join-aborted',
-      commit: 'bafd16c54b5b1ef5740fe6198ec23a1db8cdcbdf',
+      commit: 'c22c38c0d6cb5fd84b9fd5e1851583d0055a0fb7',
       packages: {
-        '@reatom/core': 'b7e135a7ee6a9158ad01824c8008cf9a5ed343f496a300da02b71efb519ae3a6',
+        '@reatom/core': '71aba8f6a55c26667e9dbc3e8a1ffe1ebec8aa28e7ff1b71c2e5d67df0bd3b59',
       },
     },
   ],
-  demoHeight: '25rem',
-  demoOrder: ['Open the page', 'Open page 1 and go back', 'Refresh the inbox twice'],
+  demoHeight: '19rem',
+  demoOrder: ['Open the page', 'Poll the list'],
   demo(core, _, root) {
     let requests = 0
     const { mount, page } = app(core, 500, {
@@ -119,18 +166,19 @@ export default {
     const sidebar = make('card')
     const count = document.createElement('small')
     root.replaceChildren(header, sidebar, count, document.createElement('hr'))
-    const pages = drawReader(core, root)
-
-    const mail = inbox(core, 300)
-    const mailState = make('banner')
-    const mailNote = document.createElement('small')
-    root.append(document.createElement('hr'), mailState, mailNote)
-    const showMail = () => {
-      mailState.textContent = `Inbox: ${mail.loadInbox.data() ?? 'loading…'}`
-      mailNote.textContent = `Requests to the server: ${mail.requests()}`
+    let polls = 0
+    let isPolling = false
+    const list = polling(core, 350, { onRequest: () => setTimeout(showList) })
+    const listState = make('banner')
+    const listNote = document.createElement('small')
+    root.append(listState, listNote)
+    const showList = () => {
+      const data = list.loadList.data()
+      listState.className = data === undefined ? 'banner busy' : 'banner'
+      listState.textContent = data === undefined ? 'List: no data' : `List: version ${data}`
+      listNote.textContent = `Polls: ${polls}. Requests to the server: ${list.requests()}${isPolling ? '. The polling runs…' : ''}`
     }
-    const stopMail = mail.loadInbox.data.subscribe(() => setTimeout(showMail))
-    const firstMail = mail.refresh().then(showMail)
+    const stopList = list.loadList.data.subscribe(() => setTimeout(showList))
 
     let isOpen = false
     let text = 'empty'
@@ -154,18 +202,23 @@ export default {
           mount() // the sidebar
           show()
         },
-        'Open page 1 and go back': pages.goBack,
-        'Refresh the inbox twice': async () => {
-          await firstMail
-          mail.refresh() // the window gets the focus
-          mail.refresh() // the timer ends
-          setTimeout(showMail, 400)
+        'Poll the list': async () => {
+          if (isPolling) return
+          isPolling = true
+          for (let i = 0; i < 30 && isPolling; i++) {
+            polls++
+            list.poll()
+            showList()
+            await pause(100)
+          }
+          isPolling = false
+          setTimeout(showList, 400)
         },
       },
       stop() {
+        isPolling = false
         stop()
-        pages.stop()
-        stopMail()
+        stopList()
       },
     }
   },
@@ -174,13 +227,16 @@ export default {
     { name: 'The same, and the request fails', check: check({ calls: 2, fails: true, expected: 'error: no connection' }) },
     { name: 'The sidebar mounts a moment later', check: check({ calls: 2, delay: 5, expected: 'hello, Ann' }) },
     { name: 'Only the header', check: check({ calls: 1, expected: 'hello, Ann' }) },
+    { name: 'Polling faster than the server', check: checkPolling(true) },
+    { name: 'The same, and the request does not use wrap', check: checkPolling(false) },
     { name: 'Go back to a cached page while another page prefetches', check: checkReader(false) },
     { name: 'Two refreshes of the inbox at once', check: checkInbox(2) },
     { name: 'One refresh of the inbox', check: checkInbox(1) },
     { name: 'The user opens page B while page A refreshes slowly', check: checkLateRefresh },
+    { name: 'Save during a slow refresh, then cacheAtom.invalidate()', check: checkSave },
   ],
   notes: [
-    'The price is visible: two components, or two refreshes, send two requests. “Before” sends fewer, but their result is lost.',
+    'Know this before you choose: calls for the same data share one request. If a refresh already runs, load() after a save waits for it and can return the data from before the save. After a save, use cacheAtom.invalidate().',
     'This pull request is stacked on #1452, #1473 and #1441, so “This PR” contains all four. “Before” is v1001.',
   ],
 }

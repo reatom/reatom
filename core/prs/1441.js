@@ -65,9 +65,9 @@ export default {
     {
       label: 'This PR',
       branch: 'fix/cache-hit-resets-error',
-      commit: 'b51f2736c0176b77b4fbafafa909398b3c70c893',
+      commit: 'fc1b31fcd592f5883defc629e81af6019ebf85ca',
       packages: {
-        '@reatom/core': 'e75301058433c11b9514b07af819bdae652ceccadd5780e236bc81a1a0e9a32c',
+        '@reatom/core': 'a495667590afcdece421cc3e25a07da46b53fea5492a836fc32a34e9c16b9f60',
       },
     },
   ],

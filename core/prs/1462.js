@@ -14,6 +14,8 @@ export default {
   title: 'The kernel fixes together in one build',
   summary:
     'This draft shows that 12 pull requests work together, and it is not for a merge. The page runs all their scenarios against one build. Each pull request has its own page with an explanation.',
+  state:
+    'This build has the old version of #1441. After a failed refresh and two retries at once, the status is rejected without an error. A new build follows.',
   builds: [
     { label: 'Before', ...withReact(v1001['4d324083']) },
     {

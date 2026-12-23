@@ -63,9 +63,9 @@ export default {
     {
       label: 'This PR',
       branch: 'fix/derived-async-status',
-      commit: '420c64248bbf775cdf94128822f26dffdb08f202',
+      commit: 'd762233dacc4e7ec241cb3c1c76d473fa28c4ebd',
       packages: {
-        '@reatom/core': '8dbc5330fc422a259d1b3b076dc80541b232da9d3ec397c177b1d58e4829cd36',
+        '@reatom/core': '4644ae789aa717946862d4b7ce77e488aed6c72759d9b15b03b964fa88b20db5',
       },
     },
   ],
