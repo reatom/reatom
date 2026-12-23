@@ -24,6 +24,8 @@ export interface Block {
   /** Of a cup: the gates where water comes in and goes out. */
   in?: string
   out?: string
+  /** Only for the picture: this block is in the half that `gap` moved. */
+  moved?: boolean
   /** Of a root: the part that grows. */
   feeds?: string
 }
@@ -61,6 +63,14 @@ export interface Half {
   mirror?: boolean
 }
 
+export interface Plant {
+  at: Vec
+  kind: 'tree' | 'bush' | 'mushroom' | 'dandelion' | 'arch'
+  size?: number
+  /** Of an arch: the way to its other half. */
+  side?: 1 | -1
+}
+
 export interface Level {
   id: string
   start: Vec
@@ -72,6 +82,13 @@ export interface Level {
   parts: Record<string, Part>
   /** The block with the pot of the flower. It is one of `blocks`. */
   pot: Vec
+  /** Only for the picture: what stands on the grass. */
+  plants?: Plant[]
+  /**
+   * The garden is one island, cut in two. The second half is moved by this,
+   * along the line of a view, so from there the whole island is one again.
+   */
+  gap?: Vec
   halves?: [Half, Half]
   pond?: {
     level: number

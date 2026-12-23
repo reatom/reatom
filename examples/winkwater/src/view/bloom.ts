@@ -1,0 +1,150 @@
+import * as THREE from 'three'
+
+import { mix, Pen } from './shapes.ts'
+
+const { PI, sin } = Math
+/** From the middle to the outside: count, length, width, lean when open. */
+const RINGS = [
+  { count: 6, long: 0.5, wide: 0.2, lean: 0.62, colour: '#ffcf5a' },
+  { count: 8, long: 0.7, wide: 0.27, lean: 1.0, colour: '#ff9a66' },
+  { count: 9, long: 0.86, wide: 0.33, lean: 1.32, colour: '#ff7088' },
+] as const
+const HIGH = 1.25
+
+/** The flower that the garden waits for. */
+export class Bloom {
+  readonly root = new THREE.Group()
+  private readonly head = new THREE.Group()
+  private readonly petals: {
+    object: THREE.Object3D
+    lean: number
+    ring: number
+  }[] = []
+  private readonly sepals: THREE.Object3D[] = []
+
+  constructor(materials: Record<string, THREE.Material>) {
+    const pen = new Pen()
+    pen.alive = 0.25
+    pen.rod(
+      0.25,
+      0.35,
+      0.34,
+      (k) => mix('#b4583a', '#e8966a', k),
+      { p: [0, 0.17, 0] },
+      'matte',
+      24,
+    )
+    pen.ring(0.345, 0.055, '#f0a67c', { p: [0, 0.35, 0] })
+    pen.rod(0.3, 0.3, 0.02, '#6b4238', { p: [0, 0.36, 0] }, 'matte', 20)
+    pen.alive = 0.7
+    pen.tube(
+      [
+        [0, 0.3, 0],
+        [0.07, 0.75, 0.03],
+        [0, HIGH, 0],
+      ],
+      0.058,
+      (k) => mix('#3a8a4a', '#86c95c', k),
+      'matte',
+      12,
+      8,
+    )
+    for (const [y, a] of [
+      [0.5, 0.7],
+      [0.66, 3.6],
+    ])
+      pen.petal(
+        0.62,
+        0.24,
+        0.9,
+        (k) => mix('#3f944e', '#a0dc62', k),
+        {
+          p: [0, y, 0],
+          r: [0.75, a, 0],
+        },
+        'leaf',
+      )
+    this.root.add(pen.build(materials))
+
+    RINGS.forEach(({ count, long, wide, lean, colour }, ring) => {
+      const petal = new Pen()
+      petal.alive = 0.55
+      petal.petal(long, wide, 0.4, (k) =>
+        mix(mix(colour, '#d8325c', 0.35), mix(colour, '#ffffff', 0.18), k),
+      )
+      const shape = petal.build(materials)
+      for (let i = 0; i < count; i++) {
+        const turn = new THREE.Group()
+        turn.rotation.y = ((i + ring * 0.4) / count) * PI * 2
+        const object = i ? shape.clone() : shape
+        object.position.z = 0.05 + ring * 0.015
+        turn.add(object)
+        this.head.add(turn)
+        this.petals.push({ object, lean, ring })
+      }
+    })
+    const green = new Pen()
+    green.alive = 0.8
+    green.petal(
+      0.42,
+      0.17,
+      -0.7,
+      (k) => mix('#3f944e', '#9ad860', k),
+      {},
+      'leaf',
+    )
+    const sepal = green.build(materials)
+    for (let i = 0; i < 5; i++) {
+      const turn = new THREE.Group()
+      turn.rotation.y = (i / 5) * PI * 2 + 0.3
+      const object = i ? sepal.clone() : sepal
+      object.position.z = 0.09
+      turn.add(object)
+      this.head.add(turn)
+      this.sepals.push(object)
+    }
+    const heart = new Pen()
+    heart.ball(
+      0.17,
+      (k) => mix('#f08a2a', '#ffe06a', k),
+      { p: [0, 0.07, 0], s: [1, 0.75, 1] },
+      'gloss',
+    )
+    for (let i = 0; i < 16; i++) {
+      const a = i * 2.4
+      const r = 0.035 * Math.sqrt(i)
+      heart.ball(
+        0.022,
+        '#fff3b0',
+        { p: [Math.cos(a) * r, 0.2 - r * r * 1.6, sin(a) * r] },
+        'glow',
+        6,
+      )
+    }
+    this.head.add(heart.build(materials))
+    this.head.position.y = HIGH
+    this.root.add(this.head)
+    this.pose(0, 0, 0)
+  }
+
+  /** `open` can go a little over 1. Open, it looks to the player. */
+  pose(open: number, time: number, yaw: number) {
+    const breath = sin(time * 1.6) * 0.03 * (1 - Math.min(1, open))
+    for (const { object, lean, ring } of this.petals) {
+      object.rotation.x =
+        -0.16 - ring * 0.05 + breath + open * (lean + 0.22 + ring * 0.05)
+      object.scale.setScalar(0.8 + 0.42 * open)
+    }
+    for (const sepal of this.sepals) sepal.rotation.x = 0.2 + open * 1.3
+    const tilt = Math.min(1, Math.max(0, open)) * 0.72
+    this.head.quaternion
+      .setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw)
+      .multiply(
+        new THREE.Quaternion().setFromAxisAngle(
+          new THREE.Vector3(1, 0, 0),
+          tilt,
+        ),
+      )
+    this.head.rotation.z += sin(time * 1.3) * 0.03
+  }
+}

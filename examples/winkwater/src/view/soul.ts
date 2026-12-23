@@ -1,0 +1,119 @@
+/**
+ * Materials of living things. Dry, everything is pale and warm. Where water
+ * goes, colour spreads, and flowers come out of the ground. The wind is the
+ * speed of the finger.
+ */
+import * as THREE from 'three'
+
+export const SPOTS = 10
+export const soul = {
+  uTime: { value: 0 },
+  uWind: { value: new THREE.Vector3() },
+  /** Life of the whole garden, from 0 to 1. */
+  uLife: { value: 0 },
+  /** Places with water: x, y, z and the radius. */
+  uSpots: {
+    value: Array.from({ length: SPOTS }, () => new THREE.Vector4(0, 0, 0, 0)),
+  },
+}
+
+const VERTEX = /* glsl */ `
+  attribute vec3 soul;
+  attribute vec3 root;
+  uniform float uTime, uLife;
+  uniform vec3 uWind;
+  uniform vec4 uSpots[${SPOTS}];
+  varying float vDry, vFront;
+  float lifeAt(vec3 p, out float front) {
+    float life = uLife;
+    front = 0.;
+    for (int i = 0; i < ${SPOTS}; i++) {
+      vec4 s = uSpots[i];
+      if (s.w <= 0.) continue;
+      float d = distance(p, s.xyz);
+      life = max(life, 1. - smoothstep(s.w - .9, s.w, d));
+      front = max(front, smoothstep(s.w - 1.1, s.w - .3, d) * (1. - smoothstep(s.w - .3, s.w, d)));
+    }
+    return life;
+  }`
+const MOVE = /* glsl */ `
+  #include <begin_vertex>
+  vec3 place = (modelMatrix * vec4(mix(position, root, soul.z), 1.)).xyz;
+  float life = lifeAt(place, vFront);
+  vDry = (1. - life) * soul.x;
+  // A flower opens a little too far and comes back.
+  float open = smoothstep(.15, .85, life);
+  open *= 1. + .35 * sin(open * 3.1416);
+  transformed = mix(transformed, root + (transformed - root) * open, soul.z);
+  float gust = sin(uTime * 1.7 + place.x * 1.3 + place.z * .9) * .5
+    + sin(uTime * 2.9 + place.x * 2.1 - place.z * 1.7) * .25;
+  transformed.xz += (vec2(.05, .03) * gust + uWind.xz) * soul.y;`
+const COLOUR = /* glsl */ `
+  #include <color_fragment>
+  {
+    float light = dot(diffuseColor.rgb, vec3(.25, .6, .15));
+    vec3 dry = mix(vec3(.30, .19, .20), vec3(.93, .80, .55), smoothstep(.01, .5, light));
+    diffuseColor.rgb = mix(diffuseColor.rgb, dry, vDry * .86);
+    diffuseColor.rgb += vec3(.45, .5, .2) * vFront * .35;
+  }`
+
+/** Adds life, wind and a light edge to a material of three.js. */
+const withSoul = <M extends THREE.Material>(
+  material: M,
+  rim: number,
+  inner = 0,
+) => {
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, soul)
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\n${VERTEX}`)
+      .replace('#include <begin_vertex>', MOVE)
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        '#include <common>\nvarying float vDry, vFront;',
+      )
+      .replace('#include <color_fragment>', COLOUR)
+      .replace(
+        '#include <opaque_fragment>',
+        /* glsl */ `
+        float edge = pow(1. - clamp(dot(normalize(vViewPosition), normal), 0., 1.), 2.5);
+        outgoingLight += vec3(1., .93, .82) * edge * ${rim.toFixed(2)} * (diffuseColor.rgb * .7 + .3);
+        outgoingLight += diffuseColor.rgb * ${inner.toFixed(2)};
+        #include <opaque_fragment>`,
+      )
+  }
+  // Without a key, three.js takes the first program for all of them.
+  material.customProgramCacheKey = () => `soul ${rim} ${inner}`
+  return material
+}
+
+export const makeMaterials = (): Record<string, THREE.Material> => {
+  const lit = { vertexColors: true }
+  const both = { ...lit, side: THREE.DoubleSide }
+  return {
+    land: withSoul(new THREE.MeshLambertMaterial(lit), 0.12),
+    matte: withSoul(new THREE.MeshLambertMaterial(lit), 0.22),
+    leaf: withSoul(new THREE.MeshLambertMaterial(both), 0.25, 0.1),
+    petal: withSoul(new THREE.MeshLambertMaterial(both), 0.2, 0.22),
+    /** Flowers that come out of the ground. They cast no shadow. */
+    bloom: withSoul(new THREE.MeshLambertMaterial(both), 0.2, 0.22),
+    gloss: withSoul(
+      new THREE.MeshPhongMaterial({
+        ...lit,
+        shininess: 70,
+        specular: '#7a6a58',
+      }),
+      0.28,
+    ),
+    glow: new THREE.MeshBasicMaterial({ ...lit, toneMapped: false }),
+    cloud: withSoul(
+      new THREE.MeshLambertMaterial({
+        ...lit,
+        emissive: '#cfe0f5',
+        emissiveIntensity: 0.32,
+      }),
+      0.4,
+    ),
+  }
+}

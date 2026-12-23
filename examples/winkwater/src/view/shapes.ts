@@ -42,6 +42,13 @@ export const aim = (to: readonly number[]) =>
 export class Pen {
   private readonly lists = new Map<string, THREE.BufferGeometry[]>()
   private readonly stack = [new THREE.Matrix4()]
+  /** How much a shape dries out without water, from 0 to 1. */
+  alive = 0
+  /** How much the wind moves it, for each tile of height above `ground`. */
+  sway = 0
+  ground = 0
+  /** It comes out of this place when life arrives. */
+  root: Vec | null = null
 
   inside(at: At, draw: () => void) {
     this.stack.push(this.stack.at(-1)!.clone().multiply(place(at)))
@@ -71,6 +78,16 @@ export class Pen {
     }
     g.setAttribute('color', new THREE.BufferAttribute(colors, 3))
     g.applyMatrix4(this.stack.at(-1)!.clone().multiply(place(at)))
+    const { count } = g.attributes.position
+    const soul = new Float32Array(count * 3)
+    const root = new Float32Array(count * 3)
+    for (let i = 0; i < count; i++) {
+      const high = Math.max(0, g.attributes.position.getY(i) - this.ground)
+      soul.set([this.alive, this.sway * high, Number(!!this.root)], i * 3)
+      if (this.root) root.set(this.root, i * 3)
+    }
+    g.setAttribute('soul', new THREE.BufferAttribute(soul, 3))
+    g.setAttribute('root', new THREE.BufferAttribute(root, 3))
     const list = this.lists.get(kind)
     if (list) list.push(g)
     else this.lists.set(kind, [g])
@@ -160,12 +177,18 @@ export class Pen {
     return this.add(g, paint, at, kind)
   }
 
-  build(materials: Record<string, THREE.Material>) {
+  build(
+    materials: Record<string, THREE.Material>,
+    shade?: (shape: THREE.BufferGeometry, kind: string) => void,
+  ) {
     const group = new THREE.Group()
     for (const [kind, list] of this.lists) {
-      const mesh = new THREE.Mesh(mergeGeometries(list), materials[kind])
+      const shape = mergeGeometries(list)
+      shade?.(shape, kind)
+      const mesh = new THREE.Mesh(shape, materials[kind])
       for (const g of list) g.dispose()
-      mesh.castShadow = mesh.receiveShadow = kind !== 'glow'
+      mesh.receiveShadow = kind !== 'glow'
+      mesh.castShadow = kind !== 'glow' && kind !== 'bloom'
       group.add(mesh)
     }
     return group

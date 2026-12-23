@@ -14,6 +14,9 @@ export class Wink {
   private readonly body = new THREE.Group()
   private readonly lid: THREE.Object3D
   private readonly water: THREE.Object3D
+  private readonly pupil: THREE.Object3D
+  /** Where the eye looks, from -1 to 1. */
+  private readonly gaze = new THREE.Vector2()
   private readonly legs: {
     foot: THREE.Group
     shin: THREE.Group
@@ -90,21 +93,32 @@ export class Wink {
         { p: [0, 0.05, 0], s: [1, 0.55, 1] },
         'gloss',
       )
-      pen.add(
-        dome(0.125),
-        '#22203c',
-        { p: [0.02, 0.115, 0], s: [1, 0.46, 1] },
-        'gloss',
-      )
-      pen.ball(
-        0.036,
-        '#ffffff',
-        { p: [-0.02, 0.165, -0.045], s: [1, 0.5, 1] },
-        'glow',
-        10,
-      )
     })
     this.body.add(pen.build(materials))
+
+    const look = new Pen()
+    look.add(
+      dome(0.13),
+      '#22203c',
+      { r: [PI / 2, 0, 0], s: [1, 0.42, 1] },
+      'gloss',
+    )
+    look.ball(
+      0.04,
+      '#ffffff',
+      { p: [-0.045, 0.05, 0.05], s: [1, 1, 0.5] },
+      'glow',
+      10,
+    )
+    look.ball(
+      0.018,
+      '#bdbdf0',
+      { p: [0.05, -0.05, 0.045], s: [1, 1, 0.5] },
+      'glow',
+      8,
+    )
+    this.pupil = look.build(materials)
+    this.body.add(this.pupil)
 
     const basin = new Pen()
     basin.add(
@@ -152,11 +166,24 @@ export class Wink {
   no() {
     this.shake = 1
   }
-  joy() {
-    this.hop = 1
+  joy(high = 1) {
+    this.hop = high
   }
   pour() {
     this.pourTime = 0
+  }
+
+  /** The eye looks into this direction, as far as it can. */
+  lookTo(way: THREE.Vector3, dt: number) {
+    const turn = this.root.getWorldQuaternion(new THREE.Quaternion()).invert()
+    const d = way.clone().normalize().applyQuaternion(turn)
+    const flat = Math.hypot(d.x, d.z) || 1
+    const to = new THREE.Vector2(
+      d.z > -0.3 ? (d.x / flat) * 1.3 : Math.sign(d.x),
+      d.y * 1.2,
+    )
+    if (to.length() > 1) to.normalize()
+    this.gaze.lerp(to, Math.min(1, dt * 9))
   }
 
   /** `speed` is steps in a second, `climb` is the slope under the feet. */
@@ -207,6 +234,12 @@ export class Wink {
       drop.position.set(sin(i * 9) * 0.04, 0.68 - t * t * 0.62, 0.86 + t * 0.12)
     })
 
+    const { x, y } = this.gaze
+    this.pupil.position.set(
+      x * 0.075,
+      0.46 + y * 0.065,
+      0.352 - (x * x + y * y) * 0.022,
+    )
     if (this.blinkTime < 0 && this.time > this.blinkAt) this.blink()
     let closed = 0
     if (this.blinkTime >= 0) {

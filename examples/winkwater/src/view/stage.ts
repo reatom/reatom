@@ -9,6 +9,7 @@ import {
   DIRS,
   dot,
   linksOf,
+  lookOf,
   type Look,
   type Move,
   place,
@@ -31,7 +32,12 @@ import {
   WaterStem,
   wing,
 } from './parts.ts'
+import { Bloom } from './bloom.ts'
+import { Critters } from './critters.ts'
+import { Land, shadeCorners } from './land.ts'
 import { aim, mix, Pen, v3 } from './shapes.ts'
+import { Sky } from './sky.ts'
+import { makeMaterials, soul, SPOTS } from './soul.ts'
 import { Wink } from './wink.ts'
 
 const Y = new THREE.Vector3(0, 1, 0)
@@ -104,8 +110,11 @@ export class Stage {
     -100,
     200,
   )
-  private readonly sun = new THREE.DirectionalLight('#fff4e0', 2.6)
+  private readonly sun = new THREE.DirectionalLight('#fff0d4', 3.1)
   private readonly materials: Record<string, THREE.Material>
+  private readonly sky: Sky
+  /** The land of the last garden. It takes the longest to build. */
+  private land: { level: Garden['level']; object: THREE.Group } | null = null
   private readonly marker: THREE.Mesh<
     THREE.RingGeometry,
     THREE.MeshBasicMaterial
@@ -130,7 +139,23 @@ export class Stage {
   }[] = []
   private rain: THREE.Group[] = []
   private fountains: { piece: string; object: THREE.Object3D }[] = []
-  private petals: { object: THREE.Group; ring: number }[] = []
+  private flower: Bloom | null = null
+  private readonly critters: Critters
+  /** Water makes these places green: the joint, the steps of Wink, the flower. */
+  private readonly spots = Array.from({ length: SPOTS }, () => ({
+    at: new THREE.Vector3(),
+    r: 0,
+    to: 0,
+    speed: 3,
+  }))
+  private trail = 0
+  private life = 0
+  /** The title shows the whole garden, as it was. */
+  isTitle = false
+  /** Seconds since the garden broke. */
+  private intro = Infinity
+  private readonly wind = new THREE.Vector2()
+  private lastYaw = 0
   private sunHead: THREE.Object3D | null = null
   private halves: { object: THREE.Object3D; base: number }[] = []
   private readonly butterfly: Butterfly
@@ -178,22 +203,15 @@ export class Stage {
     this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1))
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = THREE.PCFShadowMap
-    const lit = { vertexColors: true }
-    this.materials = {
-      matte: new THREE.MeshLambertMaterial(lit),
-      gloss: new THREE.MeshPhongMaterial({
-        ...lit,
-        shininess: 60,
-        specular: '#665544',
-      }),
-      petal: new THREE.MeshLambertMaterial({ ...lit, side: THREE.DoubleSide }),
-      glow: new THREE.MeshBasicMaterial(lit),
-    }
-    this.scene.background = skyTexture(COLORS.sky)
+    this.renderer.toneMapping = THREE.NeutralToneMapping
+    this.renderer.toneMappingExposure = 1.05
+    this.materials = makeMaterials()
+    this.sky = new Sky(this.materials)
     this.wink = new Wink(this.materials)
     this.butterfly = new Butterfly(this.materials)
+    this.critters = new Critters(this.materials)
     this.sun.castShadow = true
-    this.sun.shadow.mapSize.set(1024, 1024)
+    this.sun.shadow.mapSize.set(2048, 2048)
     this.sun.shadow.normalBias = 0.04
     this.sun.shadow.bias = -0.0006
     this.marker = new THREE.Mesh(
@@ -202,13 +220,15 @@ export class Stage {
     )
     this.marker.renderOrder = 4
     this.scene.add(
+      this.sky.root,
       this.world,
       this.butterfly.root,
+      this.critters.root,
       this.wink.root,
       this.marker,
       this.sun,
       this.sun.target,
-      new THREE.HemisphereLight('#e6f2ff', '#b9a094', 1.7),
+      new THREE.HemisphereLight('#d6e8ff', '#c39a90', 1.75),
     )
     canvas.addEventListener('pointerdown', this.down)
     canvas.addEventListener('pointermove', this.move)
@@ -239,6 +259,9 @@ export class Stage {
     }
     const { states } = solve(level)
     const open = openSides(game, states)
+    const earth = new Pen()
+    const land = new Land(earth, level)
+    const isNew = this.land?.level !== level
     level.blocks.forEach((b, i) => {
       const part = b.part ? level.parts[b.part] : undefined
       const pen = penOf(b.part)
@@ -293,6 +316,16 @@ export class Stage {
         )
         return
       }
+      if (!part) {
+        if (isNew) {
+          if (b.type === 'g') land.grass(b.at)
+          else if (b.type === 'p') land.path(b.at, sides)
+          else land.earth(b.at)
+        }
+        if (b.type !== 'g' && b.type !== 'p')
+          this.buildWater(b, i, pen, pieceOf(b.part), sides)
+        return
+      }
       const grass = b.type === 'g'
       pen.box(
         [1, 0.86, 1],
@@ -342,6 +375,16 @@ export class Stage {
       }
       this.buildWater(b, i, pen, pieceOf(b.part), sides)
     })
+    if (isNew) {
+      if (this.land) dispose(this.land.object)
+      land.plants()
+      const { boxes } = place(level, states[0])
+      this.land = {
+        level,
+        object: earth.build(this.materials, shadeCorners(boxes)),
+      }
+    }
+    pieceOf().add(this.land!.object)
     for (const [id, pen] of pens) pieceOf(id).add(pen.build(this.materials))
     this.buildGates(pieceOf)
     this.buildSunflower(pieceOf)
@@ -747,51 +790,12 @@ export class Stage {
 
   private buildGoal() {
     const { level } = this.game!
-    const pen = new Pen()
-    pen.rod(
-      0.24,
-      0.33,
-      0.32,
-      (k) => mix('#a8512f', '#e08a5c', k),
-      { p: [0, 0.16, 0] },
-      'matte',
-      24,
-    )
-    pen.ring(0.32, 0.055, '#e8976a', { p: [0, 0.33, 0] })
-    pen.tube(
-      [
-        [0, 0.3, 0],
-        [0.05, 0.7, 0],
-        [0, 1.15, 0],
-      ],
-      0.05,
-      '#5fae4c',
-    )
-    const group = pen.build(this.materials)
-    group.position.set(...add(level.pot, [0, 0.5, 0]))
-    this.world.add(group)
-    this.petals = []
-    for (const [ring, count, long, color] of [
-      [0, 8, 0.62, '#ff7f8f'],
-      [1, 6, 0.44, '#ffc06a'],
-    ] as const) {
-      for (let i = 0; i < count; i++) {
-        const petal = new Pen()
-        petal.petal(long, 0.26, 0.35, (k) => mix(color, '#ffffff', 0.25 * k), {
-          p: [0, 0, 0.05],
-        })
-        const object = petal.build(this.materials)
-        const turn = new THREE.Group()
-        turn.position.y = 1.15
-        turn.rotation.y = ((i + ring / 2) / count) * Math.PI * 2
-        turn.add(object)
-        group.add(turn)
-        this.petals.push({ object, ring })
-      }
-    }
-    const heart = new Pen()
-    heart.ball(0.13, '#ffe06a', { p: [0, 1.17, 0] }, 'gloss')
-    group.add(heart.build(this.materials))
+    this.flower = new Bloom(this.materials)
+    this.flower.root.position.set(...add(level.pot, [0, 0.5, 0]))
+    this.world.add(this.flower.root)
+    const homes = level.blocks.flatMap((b) => (b.type === 'g' ? [b.at] : []))
+    this.critters.load(homes.length ? homes : [level.pot])
+    for (const spot of this.spots) Object.assign(spot, { r: 0, to: 0 })
   }
 
   /** Leaves along the line of the look. */
@@ -911,9 +915,8 @@ export class Stage {
 
   private clear() {
     this.unsubscribe()
-    this.world.traverse((o) => {
-      if (o instanceof THREE.Mesh) o.geometry.dispose()
-    })
+    this.land?.object.removeFromParent()
+    dispose(this.world)
     this.world.clear()
     this.pieces = []
     this.gates = []
@@ -934,6 +937,7 @@ export class Stage {
     this.width = this.canvas.clientWidth || 1
     this.height = this.canvas.clientHeight || 1
     this.renderer.setSize(this.width, this.height, false)
+    this.sky.paint(this.renderer, this.width, this.height)
     this.aim(this.look)
   }
 
@@ -992,6 +996,7 @@ export class Stage {
       }
     }
     press.far = true
+    if (this.intro < INTRO || this.isTitle) return
     if (press.grab) {
       const { piece, point } = press.grab
       if (!press.pull) {
@@ -1173,7 +1178,7 @@ export class Stage {
   private tap(x: number, y: number) {
     const game = this.game!
     const { level } = game
-    if (game.won()) return
+    if (game.won() || this.intro < INTRO) return
     let bud: { id: string; far: number } | null = null
     for (const gate of this.gates) {
       if (!gate.bud || game.state().stems[gate.id]) continue
@@ -1258,13 +1263,16 @@ export class Stage {
       : { yaw: this.look.yaw + turn * k, pitch: this.look.pitch + lift * k }
     this.lean = game.held() ? Infinity : this.lean + dt
     const aside = Math.sin(Math.min(1, this.lean / LEAN) * Math.PI) ** 2
+    const before = this.introLook(dt)
+    if (before) this.look = before
     this.aim({ ...this.look, yaw: this.look.yaw + 24 * aside })
-    game.rest(isThere && view !== null)
+    if (!before) game.rest(isThere && view !== null)
 
     const state = game.state()
     if (state.view !== this.lastView) {
       if (state.view) {
         this.wink.blink()
+        this.wink.joy(0.34)
         if (peek(game.hint)?.kind === 'turn') game.hint.set(null)
       }
       this.lastView = state.view
@@ -1273,16 +1281,87 @@ export class Stage {
     this.placeWater(dt)
     this.placeWink(dt)
     // The flower opens when the water arrives.
-    this.bloom +=
-      (Number(won && this.wonTime > 0.9) - this.bloom) * Math.min(1, dt * 3)
-    for (const { object, ring } of this.petals) {
-      object.rotation.x = 0.12 + this.bloom * (ring ? 0.75 : 1.2)
-      object.scale.setScalar(0.72 + this.bloom * 0.6)
-    }
+    const wet = this.isTitle || (won && this.wonTime > 0.9)
+    this.bloom += (Number(wet) - this.bloom) * Math.min(1, dt * 3.2)
+    if (this.isTitle) this.bloom = 1
+    const over = Math.sin(this.bloom * Math.PI) * 0.12
+    const yaw = (this.look.yaw * Math.PI) / 180
+    this.flower?.pose(this.bloom + over, this.time, yaw)
+    this.placeLife(dt)
     this.markerLife = Math.max(0, this.markerLife - dt * 1.7)
     this.marker.visible = this.markerLife > 0
     this.marker.scale.setScalar(1.3 - 0.6 * this.markerLife)
     this.marker.material.opacity = this.markerLife
+  }
+
+  private grow(index: number, at: THREE.Vector3, to: number, speed: number) {
+    const spot = this.spots[index]
+    if (spot.to === to && spot.at.distanceTo(at) < 0.01) return
+    Object.assign(spot, { to, speed, r: 0.01 })
+    spot.at.copy(at)
+  }
+
+  /** Green goes where the water goes. */
+  private placeLife(dt: number) {
+    const game = this.game!
+    const { level } = game
+    const state = game.state()
+    if (!this.isTitle && this.intro >= INTRO) {
+      // A drop falls with every step.
+      const at = this.wink.root.position
+      const isWet = this.spots
+        .slice(1, 9)
+        .some((s) => s.to && s.at.distanceTo(at) < 0.85)
+      if (!isWet) this.grow(1 + (this.trail++ % 8), at, 1.45, 2)
+      const joint = game.links().find((l) => l.kind === 'joint')
+      if (joint && state.view && !this.spots[0].to)
+        this.grow(0, v3(joint.from).lerp(v3(joint.to), 0.5), 3.4, 4.5)
+      if (game.won() && this.wonTime > 0.9)
+        this.grow(9, v3(add(level.pot, [0, 0.5, 0])), 16, 5.5)
+    }
+    for (const [i, spot] of this.spots.entries()) {
+      spot.r = Math.min(spot.to, spot.r + dt * spot.speed)
+      soul.uSpots.value[i].set(spot.at.x, spot.at.y, spot.at.z, spot.r)
+    }
+    const k = Math.min(1, this.intro / INTRO)
+    soul.uLife.value = this.isTitle ? 1 : 1 - Math.min(1, k * 1.5)
+    const awake = this.isTitle || (game.won() && this.wonTime > 1)
+    this.life += (Number(awake) - this.life) * Math.min(1, dt * 1.6)
+    if (this.isTitle) this.life = 1
+    this.sky.update(this.camera, this.look.yaw, this.time, this.life)
+    this.critters.update(this.time, this.life)
+    // The wind is the speed of the finger.
+    const turned = turnBy(this.lastYaw, this.look.yaw) / dt / 260
+    const speed = Math.max(-1, Math.min(1, turned))
+    this.lastYaw = this.look.yaw
+    const [right] = axesOf(this.look)
+    const k2 = Math.min(1, dt * 6)
+    this.wind.x += (right[0] * speed * 0.5 - this.wind.x) * k2
+    this.wind.y += (right[2] * speed * 0.5 - this.wind.y) * k2
+    soul.uWind.value.set(this.wind.x, 0, this.wind.y)
+    soul.uTime.value = this.time
+  }
+
+  /** The look from where the broken garden is whole. */
+  private wholeLook(): Look {
+    const { gap, look } = this.game!.level
+    return gap ? lookOf(scale(gap, 1 / Math.hypot(...gap))) : look
+  }
+  /** Before the game: the garden is whole, and then it turns and is not. */
+  private introLook(dt: number): Look | null {
+    if (this.isTitle) {
+      this.intro = 0
+      return this.wholeLook()
+    }
+    if (this.intro >= INTRO) return null
+    this.intro += dt * (this.press ? 4 : 1)
+    const k = Math.max(0, Math.min(1, this.intro / INTRO) - 0.12) / 0.88
+    const ease = k * k * (3 - 2 * k)
+    const [from, to] = [this.wholeLook(), this.game!.level.look]
+    return {
+      yaw: from.yaw + turnBy(from.yaw, to.yaw) * ease,
+      pitch: from.pitch + (to.pitch - from.pitch) * ease,
+    }
   }
 
   private placePieces(dt: number) {
@@ -1439,7 +1518,7 @@ export class Stage {
     for (const gate of this.gates) {
       const { id, object, glow } = gate
       const isNear = !!near?.joints.some((j) => j.a === id || j.b === id)
-      const open = joined.has(id)
+      const open = joined.has(id) || this.isTitle || this.intro < INTRO * 0.5
       gate.open += (Number(open) - gate.open) * Math.min(1, dt * 12)
       if (gate.bud) {
         object.visible = !state.stems[id]
@@ -1521,6 +1600,21 @@ export class Stage {
     }
   }
 
+  private isTurning = false
+  /** To the player. Close to a view, to the place where the way goes on. */
+  private gazeOf(at: THREE.Vector3) {
+    const { level, seen, state, step, views, won } = this.game!
+    const { close, warmth } = seen()
+    const player = v3(directionOf(this.look))
+    if (won()) return player
+    const near = close !== null && warmth > 0.45 && views()[close].joints[0]
+    if (near) {
+      const end = place(level, state()).ends.find((e) => e.id === near.b)
+      return end ? v3(end.edge).sub(at) : player
+    }
+    return step() ? v3(add(level.pot, [0, 1.5, 0])).sub(at) : player
+  }
+
   private placeWink(dt: number) {
     const game = this.game!
     const state = game.state()
@@ -1580,6 +1674,21 @@ export class Stage {
       this.wink.pour()
     if (game.won() && this.wonTime > 1.7 && this.wonTime - dt <= 1.7)
       this.wink.joy()
+    if (!step && !game.pouring() && !game.won()) {
+      // Wink shows the face to the player, a little from the side.
+      const now = (Math.atan2(this.facing.x, this.facing.z) * 180) / Math.PI
+      const off = turnBy(this.look.yaw, now)
+      const to = this.look.yaw + (off < 0 ? -34 : 34)
+      if (Math.abs(off) > 62) this.isTurning = true
+      if (this.isTurning) {
+        const left = turnBy(now, to)
+        this.isTurning = Math.abs(left) > 4
+        const a = ((now + left * Math.min(1, dt * 7)) * Math.PI) / 180
+        this.facing.set(Math.sin(a), 0, Math.cos(a))
+        if (Math.abs(left) > 12) speed = 2.6
+      }
+    }
+    this.wink.lookTo(this.gazeOf(at), dt)
     const turn = new THREE.Quaternion().setFromAxisAngle(
       Y,
       Math.atan2(this.facing.x, this.facing.z),
@@ -1607,10 +1716,15 @@ export class Stage {
     canvas.removeEventListener('pointerup', this.up)
     canvas.removeEventListener('pointercancel', this.cancel)
     this.clear()
+    this.sky.dispose()
     this.renderer.dispose()
   }
 }
 
+const dispose = (object: THREE.Object3D) =>
+  object.traverse((o) => {
+    if (o instanceof THREE.Mesh) o.geometry.dispose()
+  })
 /** To the right and up on the screen. */
 const axesOf = ({ yaw, pitch }: Look): [Vec, Vec] => {
   const [a, b] = [(yaw * Math.PI) / 180, (pitch * Math.PI) / 180]
@@ -1620,6 +1734,8 @@ const axesOf = ({ yaw, pitch }: Look): [Vec, Vec] => {
   ]
 }
 const LEAN = 1.9
+/** Seconds of the turn that breaks the garden. */
+const INTRO = 3
 const HOT = new THREE.Color('#fff3b8')
 const lookTo = (d: Vec): Look => ({
   yaw: (Math.atan2(d[0], d[2]) * 180) / Math.PI,
@@ -1657,19 +1773,4 @@ const openSides = (
   }
   // A root opens to its leaf.
   return open
-}
-
-const skyTexture = ([top, low]: readonly string[]) => {
-  const canvas = document.createElement('canvas')
-  canvas.width = 2
-  canvas.height = 256
-  const c = canvas.getContext('2d')!
-  const g = c.createLinearGradient(0, 0, 0, 256)
-  g.addColorStop(0, top)
-  g.addColorStop(1, low)
-  c.fillStyle = g
-  c.fillRect(0, 0, 2, 256)
-  const texture = new THREE.CanvasTexture(canvas)
-  texture.colorSpace = THREE.SRGBColorSpace
-  return texture
 }

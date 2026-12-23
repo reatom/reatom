@@ -21,6 +21,9 @@ const run = (canvas: HTMLCanvasElement) => {
       peek(() => stage.load(current))
     }, 'stage.load'),
     effect(() => {
+      stage.isTitle = screen() === 'title'
+    }, 'stage.title'),
+    effect(() => {
       if (game().won()) peek(() => finish(game().level.id))
     }, 'stage.won'),
   ]
