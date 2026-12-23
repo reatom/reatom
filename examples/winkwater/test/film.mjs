@@ -104,7 +104,14 @@ export async function gardens(work, rates = [+args.fps]) {
 }
 
 // First pass locates events for the seven-frame strips.
-export async function play({ level, fps, events = [], stress = false }) {
+export async function play({
+  level,
+  fps,
+  events = [],
+  stress = false,
+  rotate = false,
+  restart = false,
+}) {
   const { stage: s, game, open } = window.winkwater
   let frame = 0,
     step = null,
@@ -181,10 +188,12 @@ export async function play({ level, fps, events = [], stress = false }) {
         if (step.link.kind === 'joint') {
           mark('cross')
           if (stress && !away) {
+            mark('turn on joint')
             g.turn(65, 0)
             away = true
           }
         } else if (stress && !retap) {
+          mark('retap')
           const p = s.spotOnScreen(step.from)
           pointer('down', p)
           pointer('up', p)
@@ -200,10 +209,13 @@ export async function play({ level, fps, events = [], stress = false }) {
         [s.lean, 1.4, 'stem side'],
       ])
         if (time >= at && time - 1 / fps < at) mark(name)
-      window.inspectFrame?.(frame)
       if (
-        stress &&
-        (g.busy() || g.walking() || g.won() || tags.includes('cup'))
+        (stress || rotate) &&
+        (g.busy() ||
+          g.walking() ||
+          g.won() ||
+          tags.includes('cup') ||
+          (rotate && g.loose()))
       )
         g.turn((Math.sin((frame * 8) / fps) * 45) / fps, 0)
       if (shots.has(frame)) {
@@ -251,19 +263,29 @@ export async function play({ level, fps, events = [], stress = false }) {
       }
     }
     pointer('up', p)
-    await advance(stress ? 1 : fps * 0.5)
+    if (stop === 0.5) mark('release halfway')
+    await advance(stress || restart ? 1 : fps * 0.5)
     for (
       let j = 0;
       g.walking() || g.busy() || g.loose() || j < fps * 0.45;
       j++
     ) {
       if (j > fps * 15) throw Error('timeout ' + level)
-      if (stress && g.won()) break
+      if ((stress || restart) && g.won()) break
       await advance()
     }
   }
   if (!g.won()) throw Error('not won ' + level)
-  if (stress) {
+  if (restart) {
+    await advance(fps * 0.7)
+    mark('restart')
+    document.querySelector('[aria-label="Restart"]').click()
+    await advance(fps * 0.25)
+    mark('after restart')
+    await advance(fps * 1.05)
+    if (game() === g || game().won() || game().walking()) throw Error('restart')
+  } else if (stress) {
+    mark('next')
     document.querySelector('[aria-label="Next"]').click()
     await advance(fps * 0.4)
     if (game() === g && !s.isTitle) throw Error('next')
@@ -292,21 +314,62 @@ if (import.meta.main)
     }
     const first = await record()
     assert.ok(first.startsWith('data:image/png;base64,'))
-    // A changed pixel must survive the capture and comparison.
-    const changed = await page.evaluate(async (data) => {
-      const image = new Image()
-      image.src = data
-      await image.decode()
-      const c = document.createElement('canvas')
-      c.width = image.width
-      c.height = image.height
-      const ctx = c.getContext('2d')
-      ctx.drawImage(image, 0, 0)
-      ctx.clearRect(0, 0, 1, 1)
-      return c.toDataURL() !== data
-    }, first)
-    assert.ok(changed)
+    // Hide Wink in a live frame. Rendering it again must restore the picture.
+    assert.ok(
+      await page.evaluate(() => {
+        const { wink, canvas } = window.winkwater.stage
+        const shot = () => {
+          window.draw()
+          return canvas.toDataURL()
+        }
+        const before = shot()
+        wink.root.visible = false
+        const hidden = shot()
+        wink.root.visible = true
+        return before !== hidden && before === shot()
+      }),
+    )
     assert.ok(first === (await record()), 'different film ' + job.level)
     if (args.sheet) save('garden-' + job.level + '.png', first)
+    if (args.sheet) {
+      const strips = []
+      for (const mode of ['stress', 'restart']) {
+        await reset()
+        const options = { ...job, [mode]: true }
+        const { marks } = await page.evaluate(play, options)
+        const events = marks.filter(([, label]) =>
+          [
+            'restart',
+            'after restart',
+            'next',
+            'retap',
+            'release halfway',
+            'turn on joint',
+          ].includes(label),
+        )
+        await reset()
+        const take = await page.evaluate(play, { ...options, events })
+        assert.deepEqual(take.marks, marks)
+        strips.push(take.sheet)
+      }
+      const extra = await page.evaluate(async (images) => {
+        const c = document.createElement('canvas')
+        const rows = await Promise.all(
+          images.map(async (src) => {
+            const img = new Image()
+            img.src = src
+            await img.decode()
+            return img
+          }),
+        )
+        c.width = rows[0].width
+        c.height = rows[0].height + rows[1].height
+        const ctx = c.getContext('2d')
+        ctx.drawImage(rows[0], 0, 0)
+        ctx.drawImage(rows[1], 0, rows[0].height)
+        return c.toDataURL()
+      }, strips)
+      save('interrupt-' + job.level + '.png', extra)
+    }
     console.log(job.level, frame, 'frames', events.length, 'matching strips')
   })
