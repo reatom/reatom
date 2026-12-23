@@ -98,6 +98,45 @@ const withSoul = <M extends THREE.Material>(
   return material
 }
 
+/**
+ * Water that runs. `stream` runs along the y axis of its shape, `water` lies
+ * flat. The lines of light are a little brighter than the water.
+ */
+const water = (isStream: boolean) =>
+  new THREE.ShaderMaterial({
+    uniforms: { uTime: soul.uTime },
+    vertexShader: /* glsl */ `
+      varying vec2 at;
+      varying float high;
+      void main() {
+        vec3 w = (modelMatrix * vec4(position, 1.)).xyz;
+        at = ${isStream ? 'vec2((position.x + position.z) * 3., position.y * 1.1)' : 'vec2(w.x + w.z, w.x - w.z) * 1.5'};
+        high = normal.y;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      varying vec2 at;
+      varying float high;
+      float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float noise(vec2 p) {
+        vec2 i = floor(p), f = fract(p);
+        f = f * f * (3. - 2. * f);
+        return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x),
+          mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+      }
+      void main() {
+        float t = uTime * ${isStream ? '2.2' : '.8'};
+        vec2 p = ${isStream ? 'at * vec2(2.2, 1.6) - vec2(0., t)' : 'at * 1.7 + vec2(t * .7, t * .4)'};
+        float a = noise(p), b = noise(p * 2.1 + 7.);
+        float line = smoothstep(.06, .0, abs(a * .65 + b * .35 - .5));
+        vec3 c = mix(vec3(.05, .42, .74), vec3(.16, .68, .93), smoothstep(.25, .75, a));
+        c = mix(c, vec3(.86, .97, 1.), line * .75);
+        gl_FragColor = vec4(c, 1.);
+        #include <colorspace_fragment>
+      }`,
+  })
+
 export const makeMaterials = (): Record<string, THREE.Material> => {
   const lit = { vertexColors: true }
   const both = { ...lit, side: THREE.DoubleSide }
@@ -117,6 +156,8 @@ export const makeMaterials = (): Record<string, THREE.Material> => {
       0.28,
     ),
     glow: new THREE.MeshBasicMaterial({ ...lit, toneMapped: false }),
+    water: water(false),
+    stream: water(true),
     cloud: withSoul(
       new THREE.MeshLambertMaterial({
         ...lit,

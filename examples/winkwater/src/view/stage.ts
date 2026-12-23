@@ -86,9 +86,9 @@ interface Wet {
 const COLORS = {
   stone: '#f1ead9',
   kerb: '#d8ccb4',
-  earth: '#b9a99a',
-  low: '#8f8087',
-  gutter: '#8fa3b5',
+  earth: '#e0a765',
+  low: '#9c6340',
+  gutter: '#86aebf',
   gate: '#e2705c',
   waterGate: '#3f9fd0',
   water: '#3cb4e6',
@@ -303,7 +303,7 @@ export class Stage {
       }
       if (kind === 'lily') {
         const jet = new Pen()
-        jet.rod(0.3, 0.2, 1, '#5cc4ee', { p: [0, 0.5, 0] }, 'glow', 18)
+        jet.rod(0.3, 0.2, 1, '#5cc4ee', { p: [0, 0.5, 0] }, 'stream', 18)
         for (let k = 0; k < 6; k++)
           jet.rod(
             0.03,
@@ -411,6 +411,7 @@ export class Stage {
     this.look = level.look
     this.wonTime = this.bloom = 0
     // Bees leave slowly only when the garden of the title breaks.
+    if (!level.gap) this.intro = INTRO
     if (this.intro >= INTRO) this.life = 0
     this.lastView = null
     this.lean = this.nod = Infinity
@@ -441,7 +442,7 @@ export class Stage {
     const wet = new Pen()
     pen.box(
       [0.99, 0.1, 0.99],
-      '#a89a92',
+      '#b98d6a',
       { p: add(top, [0, -0.1, 0]) },
       'matte',
       0.02,
@@ -465,7 +466,7 @@ export class Stage {
         size(0.48, 0.06, 0.52),
         COLORS.water,
         { p: add(add(top, d, 0.25), [0, -0.02, 0]) },
-        'glow',
+        'water',
         0.005,
         1,
       )
@@ -488,7 +489,7 @@ export class Stage {
         0.06,
         COLORS.water,
         { p: add(top, [0, -0.01, 0]) },
-        'glow',
+        'water',
         24,
       )
     }
@@ -544,7 +545,7 @@ export class Stage {
       return group
     })
     const inside = new Pen()
-    inside.ball(0.3, COLORS.water, { s: [1, 0.75, 1] }, 'glow', 20)
+    inside.ball(0.3, COLORS.water, { s: [1, 0.75, 1] }, 'water', 20)
     const water = inside.build(this.materials)
     water.position.set(...add(top, [0, 0.42, 0]))
     home.add(water)

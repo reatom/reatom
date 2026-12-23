@@ -289,7 +289,7 @@ export class Pond {
     const [w, d] = [max[0] - min[0], max[1] - min[1]]
     const [x, z] = [(max[0] + min[0]) / 2, (max[1] + min[1]) / 2]
     const pen = new Pen()
-    const paint = (k: number) => mix('#8f8087', '#d8ccb4', k * 1.3)
+    const paint = (k: number) => mix('#8a5b4c', '#f0dcb8', k * 1.3)
     for (const s of [-1, 1]) {
       pen.box([w + 0.2, 0.9, 0.1], paint, {
         p: [x, level - 0.2, z + s * (d / 2 + 0.05)],
@@ -298,11 +298,11 @@ export class Pond {
         p: [x + s * (w / 2 + 0.05), level - 0.2, z],
       })
     }
-    pen.box([w + 0.1, 0.2, d + 0.1], '#8f8087', { p: [x, level - 0.65, z] })
+    pen.box([w + 0.1, 0.2, d + 0.1], '#8a5b4c', { p: [x, level - 0.65, z] })
     for (let i = 0; i < 16; i++)
       pen.add(
         new THREE.IcosahedronGeometry(0.72, 1),
-        (k) => mix('#6f6270', '#8f8087', k),
+        (k) => mix('#6b4553', '#a4705a', k),
         {
           p: [
             min[0] + ((i % 4) + 0.5) * (w / 4),
@@ -428,7 +428,7 @@ export class WaterStem {
       [0.54, long, 0.03],
       '#3cb4e6',
       { p: [0, long / 2, -0.03] },
-      'glow',
+      'stream',
       0.005,
       1,
     )

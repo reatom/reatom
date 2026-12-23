@@ -187,8 +187,14 @@ export class Pen {
       shade?.(shape, kind)
       const mesh = new THREE.Mesh(shape, materials[kind])
       for (const g of list) g.dispose()
-      mesh.receiveShadow = !['glow', 'petal', 'bloom'].includes(kind)
-      mesh.castShadow = kind !== 'glow' && kind !== 'bloom'
+      mesh.receiveShadow = ![
+        'glow',
+        'petal',
+        'bloom',
+        'water',
+        'stream',
+      ].includes(kind)
+      mesh.castShadow = !['glow', 'bloom', 'water', 'stream'].includes(kind)
       group.add(mesh)
     }
     return group
