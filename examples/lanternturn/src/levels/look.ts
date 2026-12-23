@@ -30,11 +30,11 @@ const land = new IslandBuilder('land')
   .rock(-1, 3, -4, 1)
   .garden(2, 2, -5)
   .deco('mushroom', [2, 2.5, -5], { tone: 6, size: 1.4 })
-  .house(0, 3, -5, { high: 2, roof: 'dome', door: '+z', deep: 1 })
+  .house(-2, 3, -4, { high: 2, roof: 'dome', door: '+x', deep: 1 })
+  .garden(-1, 3, -3)
+  .deco('tree', [-1, 3.5, -3], { size: 1.1 })
   .garden(-1, 3, -5)
-  .deco('tree', [-1, 3.5, -5], { size: 1.1 })
-  .garden(-2, 3, -4)
-  .deco('bush', [-2, 3.5, -4])
+  .deco('bush', [-1, 3.5, -5])
 
 export const look: TurnLevel = {
   id: 'look',

@@ -15,12 +15,19 @@ const url = process.argv[2] ?? 'http://localhost:5299/'
 const browser = await chromium.launch({
   args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'],
 })
-const page = await browser.newPage({ viewport: { width: 390, height: 844 } })
-await page.goto(url)
-await page.waitForFunction(() => window.lanternturn, null, { timeout: 60_000 })
+const start = async () => {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } })
+  await page.goto(url)
+  await page.waitForFunction(() => window.lanternturn, null, {
+    timeout: 60_000,
+  })
+  return page
+}
+const page = await start()
 const count = await page.evaluate(() => window.lanternturn.levels.length)
 let bad = 0
-for (let level = 0; level < count; level++) {
+const check = async (level) => {
+  const page = await start()
   const result = await page.evaluate(async (level) => {
     const { stage, game, open } = window.lanternturn
     open(level)
@@ -175,6 +182,14 @@ for (let level = 0; level < count; level++) {
   }
   if (result.seams.length)
     console.log(`  seams: ${JSON.stringify(result.seams)}`)
+  await page.close()
 }
+const all = Array.from({ length: count }, (_, i) => i)
+// A few at a time: every one of them keeps the graphics card busy.
+await Promise.all(
+  [0, 1, 2].map(async () => {
+    while (all.length) await check(all.pop())
+  }),
+)
 await browser.close()
 process.exit(bad ? 1 : 0)

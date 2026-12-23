@@ -29,9 +29,9 @@ const land = new IslandBuilder('land')
   .garden(8, 1, -3, 1)
   .deco('tree', [8, 1.5, -3], { size: 1.2 })
   .garden(8, 1, -2, 1)
-  .deco('pot', [8, 1.5, -2], { tone: 6, size: 1.4 })
+  .deco('tree', [8, 1.5, -2], { size: 0.9 })
   .garden(6, 1, -2)
-  .deco('tree', [6, 1.5, -2], { size: 0.9 })
+  .deco('bush', [6, 1.5, -2])
 const boat = boatAt(3, 2, 2, 3)
 const lift = liftAt(2, 2, -2, {
   max: 1,

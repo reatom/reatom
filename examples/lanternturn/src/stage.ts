@@ -339,7 +339,9 @@ export class TurnStage {
     const { reach, rise } = this
     const across = this.width / (reach * 2 + 1.5)
     // Seen from above and from the side, with a tower and the rock below.
-    const up = (this.height - 150) / (Math.hypot(reach, rise) * 2 + 2.5)
+    // On a lying phone the texts are at the side.
+    const texts = this.width > this.height ? 24 : 150
+    const up = (this.height - texts) / (Math.hypot(reach, rise) * 2 + 2.5)
     this.zoom = Math.min(80, across, up)
     this.aim(this.look)
   }
