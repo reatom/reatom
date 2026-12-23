@@ -293,7 +293,7 @@ Any validation error in forms has a property `source`, which indicates what caus
 
 ## Disabling fields
 
-When fields are disabled, their validation stops being triggered and they are [excluded from the validation and focus process of `reatomFieldSet`](/handbook/forms/concepts/fieldset/#fieldslist-fieldarrayslist-and-allfieldslist). Additionally, when the field is properly bound to a DOM or other input (i.e., through the `bindField` method), the associated element also becomes disabled at the UI level.
+When fields are disabled, their validation stops being triggered and they are [excluded from the validation and focus process of `reatomFieldSet`](/handbook/forms/concepts/fieldset/#fieldslist-and-fieldarrayslist). Additionally, when the field is properly bound to a DOM or other input (i.e., through the `bindField` method), the associated element also becomes disabled at the UI level.
 
 Nothing prevents you from adding external reactive dependencies to the field's disabled state if your form logic requires it:
 
