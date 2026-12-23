@@ -91,6 +91,7 @@ export default {
   title: 'Cached requests: an empty page, an endless spinner, and a lost refresh',
   summary:
     'Press the three buttons. 1: a header and a sidebar load the same profile, and “Before” stays empty. 2: the user goes back to a cached page, and the spinner of “Before” never stops. 3: the window focus and a timer refresh the inbox at once, and “Before” keeps the old inbox.',
+  state: 'Work in progress: a review found a regression with polling in this commit. A new one will follow.',
   artifact: 'https://github.com/reatom/reatom/pull/1468/artifacts/1',
   builds: [
     { label: 'Before', ...v1001['4d324083'] },
@@ -179,7 +180,7 @@ export default {
     { name: 'The user opens page B while page A refreshes slowly', check: checkLateRefresh },
   ],
   notes: [
-    'The price is visible: two components, or two refreshes, send two requests. “Before” also sends fewer, but their result is lost.',
+    'The price is visible: two components, or two refreshes, send two requests. “Before” sends fewer, but their result is lost.',
     'This pull request is stacked on #1452, #1473 and #1441, so “This PR” contains all four. “Before” is v1001.',
   ],
 }
