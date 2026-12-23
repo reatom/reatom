@@ -25,5 +25,5 @@ main { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(150px,
 .caption button { font: inherit; font-weight: 600; min-height: 48px; padding: 0 22px; border: 0; border-radius: 24px; background: var(--ink); color: var(--bg); cursor: pointer; }
 @media (min-width: 700px) { .viewer > img { width: min(86vw, 98vh); border-radius: 20px; } .caption { width: min(86vw, 98vh); padding-inline: 0; } }
 ::view-transition-old(photo), ::view-transition-new(photo) { height: 100%; width: 100%; object-fit: cover; overflow: clip; }
-#error { color: #c00; padding: 16px; white-space: pre-wrap; }
 @media (prefers-reduced-motion: reduce) { .switch input, .switch input::before { transition: none; } }
+footer { margin-top: 32px; font-size: .85rem; color: var(--soft); } footer a { color: inherit; }

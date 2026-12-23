@@ -3,6 +3,9 @@ import { h, hf, mount } from '@reatom/jsx'
 
 import { photos, type Photo } from './photos.js'
 
+/** The commit of the packages, set by build.mjs. */
+declare const COMMIT: string
+
 const animated = reatomBoolean(true, 'animated')
 /** The photo that keeps the transition name after the viewer closes. */
 const active = atom<null | Photo>(null, 'active')
@@ -98,8 +101,14 @@ const App = () => (
         <Thumb photo={photo} />
       ))}
     </main>
+    <footer>
+      Packages built from commit{' '}
+      <a href={`https://github.com/reatom/reatom/commit/${COMMIT}`}>{COMMIT.slice(0, 8)}</a> of pull request{' '}
+      <a href="https://github.com/reatom/reatom/pull/1461">#1461</a>
+    </footer>
     {viewer}
   </>
 )
 
 mount(document.getElementById('app')!, <App />)
+document.documentElement.dataset.ready = COMMIT

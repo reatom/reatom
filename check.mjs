@@ -1,22 +1,14 @@
-// Usage: node check.mjs <folder with playwright> <page address, or "local"> <folder for screenshots>
+// Usage: node check.mjs <folder with playwright> <"public" or "local"> <folder for screenshots>
+// "local" opens the same public address, but gives the preview host the local index.html.
 import { mkdirSync, readFileSync } from 'node:fs'
-import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
-import { extname, join, resolve } from 'node:path'
-const [playwright, address, shots] = process.argv.slice(2)
+import { join, resolve } from 'node:path'
+const [playwright, mode, shots] = process.argv.slice(2)
 const { chromium, webkit, devices } = createRequire(resolve(playwright, 'package.json'))('playwright')
 mkdirSync(shots, { recursive: true })
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' }
-const server = createServer((request, response) => {
-  try {
-    const path = request.url.split('?')[0]
-    const file = join(import.meta.dirname, path === '/' ? 'index.html' : path)
-    response.setHeader('content-type', types[extname(file)] ?? 'text/plain')
-    response.end(readFileSync(file))
-  } catch { response.writeHead(404).end() }
-})
-await new Promise((done) => server.listen(0, '127.0.0.1', done))
-const url = address === 'local' ? `http://127.0.0.1:${server.address().port}/` : address
+const url = 'https://htmlpreview.github.io/?https://github.com/reatom/reatom/blob/explore/css-transitions/index.html'
+const file = readFileSync(join(import.meta.dirname, 'index.html'), 'utf8')
+const served = []
 let failed = 0
 const check = (name, ok, detail = '') => { if (!ok) failed++; console.log(ok ? 'ok  ' : 'FAIL', name, detail) }
 
@@ -25,6 +17,13 @@ async function visit(name, browser, options, before) {
   const page = await context.newPage()
   const errors = []
   page.on('pageerror', (error) => errors.push(String(error)))
+  if (mode === 'local') {
+    await page.route('https://raw.githubusercontent.com/**', (route) =>
+      route.fulfill({ body: file, contentType: 'text/plain; charset=utf-8', headers: { 'access-control-allow-origin': '*' } }))
+  }
+  page.on('response', async (response) => {
+    if (response.url().startsWith('https://raw.githubusercontent.com/')) served.push((await response.text()) === file)
+  })
   if (before) await page.addInitScript(before)
   // Records every native transition with the first frame of the picture.
   await page.addInitScript(() => {
@@ -39,6 +38,7 @@ async function visit(name, browser, options, before) {
         const all = document.getAnimations()
         const group = all.find((a) => a.effect.pseudoElement === '::view-transition-group(photo)')
         entry.names = all.map((a) => a.effect.pseudoElement)
+        entry.durations = ['photo', 'root'].map((name) => getComputedStyle(document.documentElement, `::view-transition-group(${name})`).animationDuration).join()
         entry.from = parseFloat(group?.effect.getKeyframes()[0].width)
         if (window.hold) for (const a of all) { a.pause(); a.currentTime = window.hold }
       }, (error) => (entry.error = error.name))
@@ -47,9 +47,6 @@ async function visit(name, browser, options, before) {
     }
   })
   await page.goto(url)
-  const pass = page.getByText('Open the page', { exact: true })
-  await page.waitForTimeout(address === 'local' ? 0 : 1500)
-  if (await pass.count()) await pass.click()
   await page.locator('html[data-ready]').waitFor({ timeout: 30000 })
   return { page, context, errors, name }
 }
@@ -66,6 +63,8 @@ const phases = {
     const thumb = await page.locator('.thumb img').nth(2).evaluate((e) => e.getBoundingClientRect().width)
     await open(page, 2); await settled(page, 1)
     check('open: picture starts from the small one', Math.abs((await page.evaluate(() => log[0].from)) - thumb) < 1)
+    const durations = await page.evaluate(() => log[0].durations)
+    check('open: the styles of cssTransition are active', durations === '0.42s,0.32s', durations)
     await page.screenshot({ path: join(shots, 'phone-open.png') })
     check('open: focus is on Close', await page.evaluate(() => document.activeElement.textContent.trim() === 'Close'))
     await page.keyboard.press('Escape'); await settled(page, 2)
@@ -119,7 +118,7 @@ const phases = {
   },
   async desktop(browser) {
     const v = await visit('desktop', browser, { viewport: { width: 1280, height: 800 }, colorScheme: 'dark' }); const { page } = v
-    await page.screenshot({ path: join(shots, 'desktop-list.png') })
+    await page.screenshot({ path: join(shots, 'desktop-list.png'), fullPage: true })
     await open(page, 4); await settled(page, 1); await page.screenshot({ path: join(shots, 'desktop-open.png') })
     await done(v)
   },
@@ -130,7 +129,10 @@ await Promise.all([...Object.values(phases).map((run) => run(chrome)), (async ()
   const thumb = await page.locator('.thumb img').first().evaluate((e) => e.getBoundingClientRect().width)
   await open(page); await settled(page, 1)
   check('WebKit: picture starts from the small one', Math.abs((await page.evaluate(() => log[0].from)) - thumb) < 1)
+  await page.locator('.viewer button').tap(); await settled(page, 2)
+  check('WebKit: closes again', (await viewer(page).count()) === 0)
   await done(v)
 })()].map((p) => p.catch((error) => check('run', false, error.message))))
-await chrome.close(); await safari.close(); server.close()
+check('the host serves this index.html', served.length > 0 && served.every(Boolean), `${served.length} loads`)
+await chrome.close(); await safari.close()
 process.exitCode = failed ? 1 : 0
