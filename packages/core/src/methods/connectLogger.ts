@@ -157,10 +157,10 @@ let lastLogExt: unknown
  * and Node.js. Private atoms (those with names starting with `_` or containing
  * `._`) are not logged.
  *
- * It is safe to call it again, for example when a widget is built again: each
- * update is still logged once. A new `match` is used for later calls of `log`
- * and for atoms and actions created after it. Existing atoms and actions keep
- * the filter from their creation.
+ * It is safe to call it again, for example when a widget is built again: the
+ * new logger replaces the previous one, so new atoms and actions are logged
+ * once. The new `match` is used for them and for later calls of `log`. Existing
+ * atoms and actions keep the filter from their creation.
  *
  * @example
  *   connectLogger()

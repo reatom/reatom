@@ -204,6 +204,13 @@ test('a filter also covers waiting logs and an own action named LOG', () => {
 
   expect(groupSpy).not.toHaveBeenCalled()
 
+  // the own action also keeps a filter that shows it
+  const visible = action((value: string) => [value], 'LOG')
+  connectLogger({ match: () => false })
+  visible('public')
+  notify()
+  expect(groupSpy).toHaveBeenCalledTimes(1)
+
   vi.restoreAllMocks()
 })
 
