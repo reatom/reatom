@@ -595,10 +595,10 @@ describe('fieldArray own state in form aggregates', () => {
     )
     const step = reatomFieldSet({ tags: form.fields.tags }, 'arrayStep')
 
-    const submit = wrap(form.submit().catch(noop))
+    const submit = form.submit().catch(noop)
     await wrap(sleep())
     step.validation.trigger()
-    await submit
+    await wrap(submit)
 
     expect(onSubmit).not.toHaveBeenCalled()
     expect(form.submit.error()?.message).toBe('invalid')
@@ -626,13 +626,13 @@ describe('fieldArray own state in form aggregates', () => {
     const stepA = reatomFieldSet({ a: form.fields.a }, 'arrayStepA')
     const stepB = reatomFieldSet({ b: form.fields.b }, 'arrayStepB')
 
-    const submit = wrap(form.submit().catch(noop))
+    const submit = form.submit().catch(noop)
     await wrap(sleep(5))
     stepB.validation.trigger()
     await wrap(sleep(5))
     error = 'invalid'
     stepA.validation.trigger()
-    await submit
+    await wrap(submit)
 
     expect(onSubmit).not.toHaveBeenCalled()
     expect(form.submit.error()?.message).toBe('invalid')
@@ -764,7 +764,7 @@ describe('fieldArray own state in form aggregates', () => {
       },
     )
 
-    const submit = wrap(form.submit())
+    const submit = form.submit()
     await wrap(sleep())
     reatomFieldSet({ tags }).validation.trigger()
     await wrap(submit)
@@ -793,7 +793,7 @@ describe('fieldArray own state in form aggregates', () => {
       },
     )
 
-    const submit = wrap(form.submit().catch(noop))
+    const submit = form.submit().catch(noop)
     await wrap(sleep())
     tags.create('bad')
     await wrap(submit)
@@ -868,7 +868,7 @@ describe('fieldArray own state in form aggregates', () => {
 
     tags.create('reatom')
     await wrap(sleep())
-    const submit = wrap(form.submit().catch(noop))
+    const submit = form.submit().catch(noop)
     await wrap(sleep())
     reatomFieldSet({ tags }).validation.trigger()
     await wrap(submit)
