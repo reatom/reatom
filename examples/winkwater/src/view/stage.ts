@@ -36,9 +36,10 @@ import { Bloom } from './bloom.ts'
 import { Critters } from './critters.ts'
 import { Land, shadeCorners } from './land.ts'
 import { aim, mix, Pen, v3 } from './shapes.ts'
+import { Quality } from './quality.ts'
 import { Sky } from './sky.ts'
 import { makeMaterials, soul, SPOTS } from './soul.ts'
-import { Wink } from './wink.ts'
+import { SPOUT, Wink } from './wink.ts'
 
 const Y = new THREE.Vector3(0, 1, 0)
 /** One swipe over the whole width of a phone is half a turn. */
@@ -113,6 +114,7 @@ export class Stage {
   private readonly sun = new THREE.DirectionalLight('#fff0d4', 3.1)
   private readonly materials: Record<string, THREE.Material>
   private readonly sky: Sky
+  readonly quality: Quality
   /** The land of the last garden. It takes the longest to build. */
   private land: { level: Garden['level']; object: THREE.Group } | null = null
   private readonly marker: THREE.Mesh<
@@ -200,7 +202,6 @@ export class Stage {
       antialias: true,
       powerPreference: 'high-performance',
     })
-    this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1))
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = THREE.PCFShadowMap
     this.renderer.toneMapping = THREE.NeutralToneMapping
@@ -212,8 +213,10 @@ export class Stage {
     this.butterfly = new Butterfly(this.materials)
     this.critters = new Critters(this.materials)
     this.sun.castShadow = true
-    this.sun.shadow.mapSize.set(2048, 2048)
+    this.quality = new Quality(this.renderer, this.sun, () => this.resize())
     this.sun.shadow.normalBias = 0.04
+    this.sun.shadow.radius = 3.5
+    this.sun.shadow.intensity = 0.72
     this.sun.shadow.bias = -0.0006
     this.marker = new THREE.Mesh(
       new THREE.RingGeometry(0.26, 0.36, 40).rotateX(-Math.PI / 2),
@@ -792,7 +795,9 @@ export class Stage {
   private buildGoal() {
     const { level } = this.game!
     this.flower = new Bloom(this.materials)
-    this.flower.root.position.set(...add(level.pot, [0, 0.5, 0]))
+    // A little away from Wink, so no petal touches the can.
+    const away = scale(add(level.pot, level.goal, -1), 0.14)
+    this.flower.root.position.set(...add(add(level.pot, away), [0, 0.5, 0]))
     this.world.add(this.flower.root)
     const homes = level.blocks.flatMap((b) => (b.type === 'g' ? [b.at] : []))
     this.critters.load(homes.length ? homes : [level.pot])
@@ -1250,9 +1255,7 @@ export class Stage {
     const won = game.won()
     this.wonTime = won ? this.wonTime + dt : 0
     if (!game.held()) {
-      if (won)
-        game.drift(dt * 16 * Math.min(1, Math.max(0, this.wonTime - 1.6)))
-      else game.settle(dt)
+      if (!won) game.settle(dt)
     }
     const { look: wanted, view, close, warmth } = game.seen()
     const [turn, lift] = [
@@ -1285,7 +1288,7 @@ export class Stage {
     this.placeWater(dt)
     this.placeWink(dt)
     // The flower opens when the water arrives.
-    const wet = this.isTitle || (won && this.wonTime > 0.9)
+    const wet = this.isTitle || (won && this.wonTime > 1.15)
     this.bloom += (Number(wet) - this.bloom) * Math.min(1, dt * 3.2)
     if (this.isTitle) this.bloom = 1
     const over = Math.sin(this.bloom * Math.PI) * 0.12
@@ -1314,14 +1317,17 @@ export class Stage {
       // A drop falls with every step.
       const at = this.wink.root.position
       const isWet = this.spots
-        .slice(1, 9)
+        .slice(1, 8)
         .some((s) => s.to && s.at.distanceTo(at) < 0.85)
-      if (!isWet) this.grow(1 + (this.trail++ % 8), at, 1.45, 2)
+      if (!isWet) this.grow(1 + (this.trail++ % 7), at, 1.45, 2)
       const joint = game.links().find((l) => l.kind === 'joint')
-      if (joint && state.view && !this.spots[0].to)
-        this.grow(0, v3(joint.from).lerp(v3(joint.to), 0.5), 3.4, 4.5)
-      if (game.won() && this.wonTime > 0.9)
-        this.grow(9, v3(add(level.pot, [0, 0.5, 0])), 16, 5.5)
+      if (joint && state.view && !this.spots[0].to) {
+        // Both sides of the gap wake up.
+        this.grow(0, v3(joint.from), 2.9, 3.6)
+        this.grow(8, v3(joint.to), 2.9, 3.6)
+      }
+      if (game.won() && this.wonTime > 1.15)
+        this.grow(9, v3(add(level.pot, [0, 0.5, 0])), 16, 3.6)
     }
     for (const [i, spot] of this.spots.entries()) {
       spot.r = Math.min(spot.to, spot.r + dt * spot.speed)
@@ -1538,8 +1544,10 @@ export class Stage {
         object.position.copy(home).addScaledVector(v3(DIRS[out]), reach)
         continue
       }
-      if (gate.way === 'stone') object.scale.y = 0.24 - 0.215 * gate.open
-      else
+      if (gate.way === 'stone') {
+        object.scale.y = 0.24 - 0.235 * gate.open
+        object.visible = gate.open < 0.97
+      } else
         for (const ball of object.children)
           if (ball !== gate.fall) ball.scale.setScalar(1 - 0.45 * gate.open)
       const heat = open
@@ -1672,7 +1680,9 @@ export class Stage {
         : bud
           ? DIRS[bud.out]
           : null
-      if (to) this.facing.copy(v3(to)).setY(0).normalize()
+      // The spout is at the side of the eye.
+      if (to)
+        this.facing.copy(v3(to)).setY(0).normalize().applyAxisAngle(Y, -SPOUT)
     }
     if (game.won() && this.wonTime > 0.15 && this.wonTime - dt <= 0.15)
       this.wink.pour()
@@ -1682,12 +1692,8 @@ export class Stage {
       // Wink shows the face to the player, a little from the side.
       const now = (Math.atan2(this.facing.x, this.facing.z) * 180) / Math.PI
       const off = turnBy(this.look.yaw, now)
-      // On the side of the flower, so the spout shows the way.
-      const pot = add(level.pot, level.blocks[state.at].at, -1)
-      const [right] = axesOf(this.look)
-      const to = this.look.yaw + (dot(pot, right) < 0 ? -34 : 34)
-      if (Math.abs(off) > 62 || Math.abs(turnBy(now, to)) > 58)
-        this.isTurning = true
+      const to = this.look.yaw - 12
+      if (Math.abs(off) > 34) this.isTurning = true
       if (this.isTurning) {
         const left = turnBy(now, to)
         this.isTurning = Math.abs(left) > 4

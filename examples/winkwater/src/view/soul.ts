@@ -24,6 +24,7 @@ const VERTEX = /* glsl */ `
   uniform vec3 uWind;
   uniform vec4 uSpots[${SPOTS}];
   varying float vDry, vFront;
+  varying vec2 vPlace;
   float lifeAt(vec3 p, out float front) {
     float life = uLife;
     front = 0.;
@@ -39,11 +40,18 @@ const VERTEX = /* glsl */ `
 const MOVE = /* glsl */ `
   #include <begin_vertex>
   vec3 place = (modelMatrix * vec4(mix(position, root, soul.z), 1.)).xyz;
+  vPlace = place.xz;
   float life = lifeAt(place, vFront);
+  // The light runs only over living things.
+  vFront *= max(soul.x, soul.z);
   vDry = (1. - life) * soul.x;
   // A flower opens a little too far and comes back.
   float open = smoothstep(.15, .85, life);
   open *= 1. + .35 * sin(open * 3.1416);
+  // Asleep, it is a small pale bud.
+  float asleep = 1. - open;
+  open = max(open, .34);
+  vDry = mix(vDry, asleep, soul.z);
   transformed = mix(transformed, root + (transformed - root) * open, soul.z);
   float gust = sin(uTime * 1.7 + place.x * 1.3 + place.z * .9) * .5
     + sin(uTime * 2.9 + place.x * 2.1 - place.z * 1.7) * .25;
@@ -53,7 +61,9 @@ const COLOUR = /* glsl */ `
   {
     float light = dot(diffuseColor.rgb, vec3(.25, .6, .15));
     vec3 dry = mix(vec3(.30, .19, .20), vec3(.93, .80, .55), smoothstep(.01, .5, light));
-    diffuseColor.rgb = mix(diffuseColor.rgb, dry, vDry * .86);
+    // Some old green stays in the grass: it sleeps.
+    float patches = .5 + .5 * sin(vPlace.x * 1.7 + 1.) * cos(vPlace.y * 2.1);
+    diffuseColor.rgb = mix(diffuseColor.rgb, dry, vDry * mix(.62, .84, patches));
     diffuseColor.rgb += vec3(.45, .5, .2) * vFront * .35;
   }`
 
@@ -71,7 +81,7 @@ const withSoul = <M extends THREE.Material>(
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\nvarying float vDry, vFront;',
+        '#include <common>\nvarying float vDry, vFront;\nvarying vec2 vPlace;',
       )
       .replace('#include <color_fragment>', COLOUR)
       .replace(

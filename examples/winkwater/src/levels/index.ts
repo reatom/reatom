@@ -10,7 +10,8 @@ import { stream } from './stream.ts'
 import { sun } from './sun.ts'
 import { wings } from './wings.ts'
 
-export const levels: readonly Level[] = [
+/** All gardens. A public page can show only the finished ones. */
+const all: readonly Level[] = [
   eye,
   stem,
   stream,
@@ -22,3 +23,5 @@ export const levels: readonly Level[] = [
   pond,
   bloom,
 ]
+const count = Number(import.meta.env?.VITE_GARDENS ?? all.length)
+export const levels = all.slice(0, count)

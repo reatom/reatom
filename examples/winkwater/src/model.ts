@@ -142,11 +142,6 @@ export const reatomGarden = (
     }))
   }, `${name}.settle`)
 
-  /** Around the finished garden. */
-  const drift = action((yaw: number) => {
-    look.set((from) => ({ ...from, yaw: from.yaw + yaw }))
-  }, `${name}.drift`)
-
   const movePart = action((id: string, value: number) => {
     const next = !won() && !step() && pullPart(level, state(), id, value)
     if (!next) return
@@ -297,7 +292,6 @@ export const reatomGarden = (
     turn,
     rest,
     settle,
-    drift,
     movePart,
     routeTo,
     walk,

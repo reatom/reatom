@@ -133,7 +133,7 @@ export class Bloom {
     for (const { object, lean, ring } of this.petals) {
       object.rotation.x =
         -0.16 - ring * 0.05 + breath + open * (lean + 0.22 + ring * 0.05)
-      object.scale.setScalar(0.8 + 0.42 * open)
+      object.scale.setScalar(0.78 + 0.3 * open)
     }
     for (const sepal of this.sepals) sepal.rotation.x = 0.2 + open * 1.3
     const tilt = Math.min(1, Math.max(0, open)) * 0.72

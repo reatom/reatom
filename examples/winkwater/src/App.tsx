@@ -31,6 +31,7 @@ const run = (canvas: HTMLCanvasElement) => {
   let last = performance.now()
   let id = 0
   const frame = wrap((now: number) => {
+    stage.quality.update(now - last)
     stage.update(Math.min(0.05, Math.max(0.001, (now - last) / 1000)))
     last = now
     stage.render()
@@ -89,7 +90,9 @@ const Play = () => {
               icon="next"
               label="Next"
               big
-              onPress={() => open((index + 1) % levels.length)}
+              onPress={() =>
+                index + 1 < levels.length ? open(index + 1) : screen.setTitle()
+              }
             />
           )
         }

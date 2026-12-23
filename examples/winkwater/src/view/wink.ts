@@ -6,6 +6,8 @@ const RED = '#f0452f'
 const BRASS = '#eeb043'
 const DARK = '#4a2f40'
 const HIP = 0.34
+/** The spout is at the side, so it never covers the eye. */
+export const SPOUT = 0.8
 const { PI, sin, cos } = Math
 
 /** Wink looks along +z. The feet are at the origin. */
@@ -62,25 +64,27 @@ export class Wink {
       RED,
       'gloss',
     )
-    pen.tube(
-      [
-        [0, 0.13, 0.24],
-        [0, 0.22, 0.47],
-        [0, 0.45, 0.6],
-        [0, 0.55, 0.66],
-      ],
-      0.058,
-      RED,
-      'gloss',
-    )
-    pen.rod(
-      0.06,
-      0.13,
-      0.13,
-      BRASS,
-      { p: [0, 0.6, 0.69], r: [0.6, 0, 0] },
-      'gloss',
-    )
+    pen.inside({ r: [0, SPOUT, 0] }, () => {
+      pen.tube(
+        [
+          [0, 0.13, 0.24],
+          [0, 0.22, 0.47],
+          [0, 0.45, 0.6],
+          [0, 0.55, 0.66],
+        ],
+        0.058,
+        RED,
+        'gloss',
+      )
+      pen.rod(
+        0.06,
+        0.13,
+        0.13,
+        BRASS,
+        { p: [0, 0.6, 0.69], r: [0.6, 0, 0] },
+        'gloss',
+      )
+    })
     // One eye.
     const eye = { p: [0, 0.46, 0.25], r: [PI / 2, 0, 0] }
     const dome = (r: number, n = 24) =>
@@ -96,29 +100,31 @@ export class Wink {
     })
     this.body.add(pen.build(materials))
 
+    // The pupil is a piece of the same ball as the white, a little larger. It
+    // turns around the middle of the ball, so it never sinks in.
     const look = new Pen()
     look.add(
-      dome(0.13),
+      new THREE.SphereGeometry(0.207, 24, 8, 0, 7, 0, 0.72).rotateX(PI / 2),
       '#22203c',
-      { r: [PI / 2, 0, 0], s: [1, 0.42, 1] },
+      {},
       'gloss',
     )
-    look.ball(
-      0.04,
-      '#ffffff',
-      { p: [-0.045, 0.05, 0.05], s: [1, 1, 0.5] },
-      'glow',
-      10,
-    )
-    look.ball(
-      0.018,
-      '#bdbdf0',
-      { p: [0.05, -0.05, 0.045], s: [1, 1, 0.5] },
-      'glow',
-      8,
-    )
+    const spark = (r: number, x: number, y: number, tint: string) =>
+      look.ball(
+        r,
+        tint,
+        { p: [x, y, Math.sqrt(0.205 ** 2 - x * x - y * y)] },
+        'glow',
+        9,
+      )
+    spark(0.036, -0.045, 0.055, '#ffffff')
+    spark(0.017, 0.055, -0.045, '#bdbdf0')
     this.pupil = look.build(materials)
-    this.body.add(this.pupil)
+    const ball = new THREE.Group()
+    ball.position.set(0, 0.46, 0.3)
+    ball.scale.z = 0.55
+    ball.add(this.pupil)
+    this.body.add(ball)
 
     const basin = new Pen()
     basin.add(
@@ -150,11 +156,18 @@ export class Wink {
       return { foot, shin, side }
     })
     this.drops = new THREE.Group()
-    for (let i = 0; i < 9; i++) {
+    for (let i = 0; i < 26; i++) {
       const drop = new Pen()
-      drop.ball(0.05, '#5fd0f2', { s: [1, 1.5, 1] }, 'glow', 8)
+      drop.ball(
+        0.062,
+        i % 4 ? '#4cc3f0' : '#c9f3ff',
+        { s: [1, 1.5, 1] },
+        'glow',
+        7,
+      )
       this.drops.add(drop.build(materials))
     }
+    this.drops.rotation.y = SPOUT
     this.root.add(this.body, this.drops)
     this.root.traverse((o) => (o.receiveShadow = false))
   }
@@ -222,24 +235,26 @@ export class Wink {
     this.body.position.y =
       HIP - 0.04 + breath + jump + Math.abs(sin(phase)) * 0.035 * this.gait
     this.body.rotation.set(
-      tilt,
+      tilt * cos(SPOUT),
       sin(this.shake * PI * 5) * 0.35 * this.shake,
-      sin(phase) * 0.06 * this.gait,
+      sin(phase) * 0.06 * this.gait - tilt * sin(SPOUT),
     )
     this.water.rotation.set(-tilt * 0.6, 0, -sin(phase) * 0.12 * this.gait)
+    // A stream in an arc, from the spout to the ground.
     this.drops.children.forEach((drop, i) => {
-      const age = this.pourTime - 0.28 - i * 0.05
-      const t = age > 0 ? (age % 0.45) / 0.45 : -1
-      drop.visible = t >= 0 && this.pourTime < 1.05
-      drop.position.set(sin(i * 9) * 0.04, 0.68 - t * t * 0.62, 0.86 + t * 0.12)
+      const age = this.pourTime - 0.26 - i * 0.018
+      const t = age > 0 ? (age % 0.47) / 0.47 : -1
+      drop.visible = t >= 0 && this.pourTime - t * 0.47 < 1.0
+      drop.position.set(
+        sin(i * 9) * 0.05 * (0.4 + t),
+        0.8 + t * 0.12 - t * t * 0.86,
+        0.8 + t * 0.4,
+      )
+      drop.scale.setScalar(0.7 + 0.5 * t)
     })
 
     const { x, y } = this.gaze
-    this.pupil.position.set(
-      x * 0.075,
-      0.46 + y * 0.065,
-      0.352 - (x * x + y * y) * 0.022,
-    )
+    this.pupil.rotation.set(-y * 0.34, x * 0.42, 0)
     if (this.blinkTime < 0 && this.time > this.blinkAt) this.blink()
     let closed = 0
     if (this.blinkTime >= 0) {
