@@ -221,6 +221,11 @@ export class Wink {
   joy(high = 1) {
     this.hop = high
   }
+  /** A new garden: nothing of the last one goes on. */
+  reset() {
+    this.pourTime = this.blinkTime = -1
+    this.hop = this.shake = this.gait = 0
+  }
   pour() {
     this.pourTime = 0
   }

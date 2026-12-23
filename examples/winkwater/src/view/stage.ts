@@ -353,7 +353,7 @@ export class Stage {
           0.48,
           0.1,
           COLORS.green,
-          { p: add(top, [0, 0.05, 0]) },
+          { p: add(top, [0, -0.05, 0]) },
           'matte',
           28,
         )
@@ -438,6 +438,7 @@ export class Stage {
     this.frame(states)
     this.look = level.look
     this.wonTime = this.bloom = 0
+    this.wink.reset()
     // Bees leave slowly only when the garden of the title breaks.
     if (!level.gap) this.intro = INTRO
     if (this.intro >= INTRO) this.life = 0
