@@ -672,12 +672,17 @@ export const withBaseField =
 
         validation.trigger.abort('change')
 
-        const { keepErrorOnChange, validateOnChange } = fieldOptions.value()
+        const { keepErrorOnChange, validateOnChange, shouldValidate } =
+          fieldOptions.value()
 
         if (!keepErrorOnChange) validation.errors.set([])
 
-        if (validating)
-          validation.merge({ triggered: false, validating: undefined })
+        // The result is gone, also for a checked value that came back in this tick.
+        if (validating || !keepErrorOnChange)
+          validation.merge({
+            triggered: !shouldValidate,
+            validating: undefined,
+          })
 
         if (!disabled() && validateOnChange) validation.trigger()
       }),

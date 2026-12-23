@@ -942,6 +942,126 @@ describe('submit during an async validation', () => {
     expect(onSubmit).toHaveBeenCalledTimes(3)
   })
 
+  describe('two changes in one tick that end with the checked value', () => {
+    const create = (
+      isAsync: boolean,
+      options: {
+        validateOnChange?: boolean
+        validateOnBlur?: boolean
+        keepErrorOnChange?: boolean
+      },
+    ) => {
+      const sent: Array<string> = []
+      const getError = (state: string) =>
+        state.includes('@') ? undefined : 'not an email'
+      const email = reatomField('', {
+        name: 'twice.email',
+        validate: ({ state }) =>
+          isAsync ? wrap(sleep()).then(() => getError(state)) : getError(state),
+      })
+      const form = reatomForm(
+        { email },
+        {
+          name: 'twice',
+          onSubmit: ({ email }) => void sent.push(email),
+          ...options,
+        },
+      )
+      const input = async (text: string) => {
+        email.change(text)
+        email.change(text.trim())
+        await wrap(sleep(5))
+      }
+      return { form, email, sent, input }
+    }
+
+    test.each([
+      [false, { validateOnChange: true }],
+      [true, { validateOnChange: true }],
+      [false, { validateOnChange: true, keepErrorOnChange: true }],
+      [false, { validateOnBlur: true }],
+      [false, { validateOnBlur: true, keepErrorOnChange: false }],
+      [true, { validateOnBlur: true, keepErrorOnChange: false }],
+      [false, { keepErrorOnChange: false }],
+    ])('keep an invalid value (async: %s, %o)', async (isAsync, options) => {
+      const { form, email, sent, input } = create(isAsync, options)
+      await wrap(input('ann'))
+      email.focus.out()
+      await wrap(sleep(5))
+      await wrap(form.submit().catch(noop))
+      expect(email.validation().error).toBe('not an email')
+
+      await wrap(input('ann '))
+      if (options.validateOnChange)
+        expect(email.validation().error).toBe('not an email')
+      email.focus.out()
+      await wrap(sleep(5))
+      if (options.validateOnBlur)
+        expect(email.validation().error).toBe('not an email')
+      await wrap(expect(form.submit()).rejects.toThrow('not an email'))
+      expect(sent).toEqual([])
+
+      await wrap(input('ann@site '))
+      await wrap(form.submit())
+      await wrap(input('ann@site  '))
+      await wrap(form.submit())
+      expect(sent).toEqual(['ann@site', 'ann@site'])
+    })
+
+    test.each([true, false])(
+      'follow `keepErrorOnChange: %s` for a server error',
+      async (keepErrorOnChange) => {
+        const { form, email, sent } = create(false, { keepErrorOnChange })
+        email.change('ann@site')
+        email.validation.trigger()
+        await wrap(sleep())
+        email.validation.errors.set([{ source: 'server', message: 'declined' }])
+
+        email.change('bob@site')
+        email.change('ann@site')
+        await wrap(sleep())
+        await wrap(form.submit().catch(noop))
+        expect(sent).toEqual(keepErrorOnChange ? [] : ['ann@site'])
+      },
+    )
+
+    test('keep the errors of a schema and of a validator without a field', async () => {
+      const validateBeforeSubmit = vi.fn(({ email }: { email: string }) => {
+        if (email === 'ann@blocked') throw new Error('blocked')
+      })
+      const onSubmit = vi.fn()
+      const form = reatomForm(
+        { email: '' },
+        {
+          name: 'twiceSchema',
+          schema: z.object({ email: z.string().includes('@') }),
+          validateOnChange: true,
+          validateBeforeSubmit,
+          onSubmit,
+        },
+      )
+      const { email } = form.fields
+      for (const [first, second] of [
+        ['ann', 'ann'],
+        ['ann ', 'ann'],
+      ] as const) {
+        email.change(first)
+        email.change(second)
+        await wrap(sleep(5))
+        expect(email.validation().error).toBeTruthy()
+        await wrap(expect(form.submit()).rejects.toThrow())
+      }
+      email.change('ann@blocked')
+      await wrap(expect(form.submit()).rejects.toThrow('blocked'))
+      email.change('ann@blocked ')
+      email.change('ann@blocked')
+      await wrap(sleep(5))
+      await wrap(expect(form.submit()).rejects.toThrow('blocked'))
+      expect(validateBeforeSubmit).toHaveBeenCalledTimes(2)
+      expect(onSubmit).not.toHaveBeenCalled()
+    })
+  })
+
   test('a value that comes back clears a server error', async () => {
     const name = reatomField('a', { name: 'back.name', validate: () => {} })
     const onSubmit = vi.fn()
