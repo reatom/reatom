@@ -916,6 +916,93 @@ describe('fieldArray own state in form aggregates', () => {
     )
   })
 
+  describe('an old schema error of an array', () => {
+    const setup = ({
+      validateTags,
+      validateTitle = (title) => (title ? undefined : 'required'),
+      ...options
+    }: {
+      validateTags?: (tags: unknown[]) => string | undefined
+      validateTitle?: (
+        title: string,
+        tags: FieldArrayAtom<string>,
+      ) => string | undefined
+      keepErrorOnChange?: boolean
+      validateOnBlur?: boolean
+    } = {}) => {
+      const tags = reatomFieldArray([] as string[], {
+        validate: ({ state }) => validateTags?.(state),
+      })
+      const title = reatomField('title', {
+        validate: ({ state }) => validateTitle(state, tags as any),
+      })
+      const form = reatomForm(
+        { tags, title },
+        {
+          ...options,
+          schema: z.object({
+            tags: z.array(z.string()).min(1, 'need tags'),
+            title: z.string(),
+          }),
+        },
+      )
+      return { form, tags, title }
+    }
+
+    test('does not stop a field that reads it after the array is corrected', async () => {
+      const { form, tags } = setup({
+        validateTitle: (_, tags) =>
+          tags.validation().error ? 'invalid tags' : undefined,
+      })
+      await wrap(form.submit().catch(noop))
+      tags.create('one')
+      await wrap(sleep())
+      await wrap(form.submit())
+
+      expect(form.submitted()).toBe(true)
+    })
+
+    test.each([false, true])(
+      'goes away with a change of the array, keepErrorOnChange: %s',
+      async (keepErrorOnChange) => {
+        const { form, tags, title } = setup({ keepErrorOnChange })
+        await wrap(form.submit().catch(noop))
+        expect(tags.validation().error).toBe('need tags')
+        tags.create('one')
+        title.change('')
+        await wrap(form.submit().catch(noop))
+
+        expect(form.submit.error()?.message).toBe('required')
+        expect(tags.validation().error).toBe(undefined)
+      },
+    )
+
+    test('does not hide a new error of the array', async () => {
+      const { form, tags } = setup({
+        validateTags: (tags) => (tags.length === 1 ? 'need two' : undefined),
+      })
+      await wrap(form.submit().catch(noop))
+      tags.create('one')
+      await wrap(sleep())
+      await wrap(form.submit().catch(noop))
+
+      expect(tags.validation().error).toBe('need two')
+    })
+
+    test('stays if a blur has placed it and the array was not checked', async () => {
+      const { form, tags, title } = setup({ validateOnBlur: true })
+      title.focus.out()
+      await wrap(sleep())
+      expect(tags.validation().error).toBe('need tags')
+      title.change('')
+      await wrap(sleep())
+      await wrap(form.submit().catch(noop))
+
+      expect(form.submit.error()?.message).toBe('required')
+      expect(tags.validation().error).toBe('need tags')
+    })
+  })
+
   test.each([false, true])(
     'an edit of a field while a submit waits for an array, async: %s',
     async (isAsync) => {

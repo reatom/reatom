@@ -35,7 +35,7 @@ import type {
   ValidationlessFieldSetAtom,
 } from './reatomFieldSet'
 import { reatomFieldSet } from './reatomFieldSet'
-import { _repeatArrayCheck } from './utils'
+import { _repeatArrayCheck, schemaErrorLists } from './utils'
 
 /**
  * Type for the form's submit action with async data extensions.
@@ -605,10 +605,9 @@ export function reatomForm<
           const fieldErrors = touched.get(field) ?? [
             ...field.validation.errors().filter((e) => e.source !== 'schema'),
           ]
-          fieldErrors.unshift({
-            source: 'schema',
-            message: issue.message,
-          })
+          const error = { source: 'schema', message: issue.message }
+          if (isFieldArrayAtom(field)) schemaErrorLists.set(error, field())
+          fieldErrors.unshift(error)
           touched.set(field, fieldErrors)
         }
       }

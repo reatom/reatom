@@ -40,8 +40,7 @@ import {
   withMiddleware,
   wrap,
 } from '../'
-import { isFieldArrayAtom } from './reatomFieldArray'
-import { toError } from './utils'
+import { schemaErrorLists, toError } from './utils'
 
 /**
  * Represents the focus-related state of a form field. Tracks whether the field
@@ -449,7 +448,7 @@ const runValidation = <State, Value = State>({
   value,
   focus,
   keepErrorDuringValidating,
-  keepSchemaErrors,
+  target,
   validateFn,
   validationAtom,
   caller,
@@ -461,7 +460,7 @@ const runValidation = <State, Value = State>({
   value: Value
   focus: FieldFocus
   keepErrorDuringValidating: boolean
-  keepSchemaErrors: boolean
+  target: Atom
   validateFn: BaseFieldExtOptions<State, Value>['validate']
 }) => {
   let promise
@@ -543,13 +542,12 @@ const runValidation = <State, Value = State>({
     validating?: FieldValidation['validating'],
     triggered = true,
   ) => {
-    if (keepSchemaErrors) {
-      const isSchema = ({ source }: FieldError) => source === 'schema'
-      errors = [
-        ...peek(validationAtom.errors).filter(isSchema),
-        ...errors.filter((error) => !isSchema(error)),
-      ]
-    }
+    // A submit checks an unchanged array again, but can stop before the schema.
+    const kept = peek(validationAtom.errors).filter(
+      (error) => schemaErrorLists.get(error) === peek(target),
+    )
+    if (kept.length)
+      errors = [...errors.filter((error) => !kept.includes(error)), ...kept]
 
     // Follow the async checks whose results we read. Only a circle can change
     // their inputs here.
@@ -853,8 +851,6 @@ export const withBaseField =
         trigger: action(() => {
           const validationState = validationTarget()
           const caller = top().pubs[0]!
-          // A submit can check an array again and stop before the schema runs.
-          const keepSchemaErrors = isFieldArrayAtom(target)
 
           // This call has aborted a running check, so it starts again.
           if (
@@ -879,7 +875,7 @@ export const withBaseField =
               caller,
               validationAtom: validationTarget,
               validationState,
-              keepSchemaErrors,
+              target,
               focus: focus(),
               state: getNormalizedState(state),
               value: getValue(state),
@@ -907,7 +903,7 @@ export const withBaseField =
                 caller,
                 validationAtom: validationTarget,
                 validationState,
-                keepSchemaErrors,
+                target,
                 ...validationArgs,
               })
               checked.add(_read(target)!)

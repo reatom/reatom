@@ -340,8 +340,8 @@ export const reatomFieldSet = <InitState extends FieldSetInitState>(
  * Validates a field array even if it is already `triggered`. The items of an
  * array can change without a change of the array itself, so `triggered` does
  * not prove that its last errors are still actual. Errors from other sources,
- * like a server response, are dropped for the same reason. Only the next run of
- * the form schema replaces its errors.
+ * like a server response, are dropped for the same reason. An error of the form
+ * schema stays until the list changes or the schema runs again.
  */
 const revalidateFieldArray = ({ disabled, validation }: FieldArrayAtom) => {
   if (disabled()) return
