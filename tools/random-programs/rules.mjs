@@ -130,11 +130,8 @@ export default {
       edits: [['if (isAsync) {', 'if (false) {']],
     },
     {
-      name: 'a check does not follow what it reads',
-      edits: [
-        ['isActual[i] ? refresh(pub) : pub', 'i ? refresh(pub) : pub'],
-        ['asyncChecks.has(reader) &&', ''],
-      ],
+      name: 'a check does not follow the other fields',
+      edits: [['const task = validateFn({', 'const task = peek(validateFn, {']],
     },
   ],
 }
