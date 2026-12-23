@@ -72,7 +72,8 @@ export interface PersistStorage<Snapshot = unknown, Options extends Rec = {}> {
   ): void | Promise<void>
   /**
    * Whether a cached record is still the stored one. Without it the cache is
-   * trusted until an event of `subscribe`. Only for a storage with a sync `get`.
+   * trusted until an event of `subscribe`. Only for a storage with a sync
+   * `get`.
    */
   isFresh?(
     options: Options & { key: string },
