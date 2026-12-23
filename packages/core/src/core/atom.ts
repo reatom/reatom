@@ -1072,7 +1072,7 @@ export function _cacheImpl(next: Fn, args: null | any[], direct: boolean): any {
       let changed =
         !Object.is(state, frame.state) || !Object.is(error, frame.error)
 
-      if ((push || !dirty) && changed) {
+      if ((push || !dirty) && subscribed && changed) {
         _mark(frame)
       }
 
