@@ -116,7 +116,7 @@ export async function play({ level, fps, events = [], stress = false }) {
   const mark = (name) => marks.push([frame, name])
   const sheet = document.createElement('canvas')
   sheet.width = 7 * 240
-  sheet.height = events.length * 320
+  sheet.height = events.length * 539
   const ctx = sheet.getContext('2d')
   const shots = new Map()
   events.forEach(([n, label], row) => {
@@ -210,13 +210,13 @@ export async function play({ level, fps, events = [], stress = false }) {
         window.draw()
         for (const [row, k, label] of shots.get(frame)) {
           const x = (k + 3) * 240,
-            y = row * 320
-          ctx.drawImage(s.canvas, 0, 146, 320, 400, x, y, 240, 300)
+            y = row * 539
+          ctx.drawImage(s.canvas, x, y, 240, 519)
           ctx.fillStyle = k ? '#203040' : '#a13618'
-          ctx.fillRect(x, y + 300, 240, 20)
+          ctx.fillRect(x, y + 519, 240, 20)
           ctx.fillStyle = 'white'
           ctx.font = '13px monospace'
-          ctx.fillText(frame + ' ' + label, x + 4, y + 315, 232)
+          ctx.fillText(frame + ' ' + label, x + 4, y + 534, 232)
         }
       }
     }
