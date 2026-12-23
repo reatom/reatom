@@ -475,52 +475,35 @@ export class Stage {
     return this.toScreen(add(spot.center, spot.normal, 0.05))
   }
 
-  /** Where to take a part, and where the finger goes for one notch. */
-  handleOnScreen(
-    id: string,
-    by = 1,
-  ): { from: [number, number]; to: [number, number] } {
+  /** Where a finger is after it moved a part by some notches. */
+  handleOnScreen(id: string, by: number): [number, number] {
     const view = this.views.find((v) => v.part.id === id)!
+    const mover = view.part.mover!
+    const turn = this.parentTurn(view)
     const p = this.handle(view)
-    const { mover } = view.part
-    const end = p.clone()
-    if (mover!.kind === 'slide') {
-      end.add(
-        v3(DIRS[mover!.dir!])
-          .multiplyScalar(by)
-          .applyQuaternion(this.parentTurn(view)),
+    if (mover.kind === 'slide') {
+      return this.toScreen(
+        p.add(v3(DIRS[mover.dir!]).multiplyScalar(by).applyQuaternion(turn)),
       )
-    } else {
-      const pivot = v3(mover!.pivot!).applyMatrix4(this.parentMatrix(view))
-      const axis = AXES[mover!.axis!]
-        .clone()
-        .applyQuaternion(this.parentTurn(view))
-      const arm = p.clone().sub(pivot)
-      arm.addScaledVector(axis, -arm.dot(axis))
-      if (arm.length() < 0.3) {
-        arm.copy(
-          mover!.axis === 'y'
-            ? new THREE.Vector3(0.5, 0, 0.5)
-            : new THREE.Vector3(0.6, 0.2, 0),
-        )
-        arm.addScaledVector(axis, -arm.dot(axis))
-      }
-      const from = pivot.clone().add(arm)
-      from.addScaledVector(axis, p.clone().sub(pivot).dot(axis))
-      end
-        .copy(from)
-        .sub(arm)
-        .add(arm.clone().applyAxisAngle(axis, (Math.PI / 2) * by))
-      return { from: this.toScreen(from), to: this.toScreen(end) }
     }
-    return { from: this.toScreen(p), to: this.toScreen(end) }
+    const pivot = v3(mover.pivot!).applyMatrix4(this.parentMatrix(view))
+    const axis = AXES[mover.axis!].clone().applyQuaternion(turn)
+    const arm = p.clone().sub(pivot)
+    const high = arm.dot(axis)
+    arm.addScaledVector(axis, -high)
+    if (arm.length() < 0.3) {
+      // The handle is the middle of the turn. Take the rim of it.
+      arm.set(0.6, 0.6, 0.6)
+      arm.addScaledVector(axis, -arm.dot(axis))
+    }
+    arm.applyAxisAngle(axis, (Math.PI / 2) * by)
+    return this.toScreen(pivot.addScaledVector(axis, high).add(arm))
   }
 
   /** The way of a finger that moves a part by one notch. */
   handlePath(id: string, by = 1): [number, number][] {
-    return Array.from(
-      { length: 19 },
-      (_, i) => this.handleOnScreen(id, (by * i) / 18).to,
+    return Array.from({ length: 19 }, (_, i) =>
+      this.handleOnScreen(id, (by * i) / 18),
     )
   }
 

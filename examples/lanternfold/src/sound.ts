@@ -24,7 +24,7 @@ export const wakeSound = () => {
   if (!context) {
     context = new AudioContext()
     master = context.createGain()
-    master.gain.value = on ? 0.55 : 0
+    master.gain.value = on ? 0.85 : 0
     const soft = context.createDynamicsCompressor()
     master.connect(soft).connect(context.destination)
     echo = context.createDelay(1)
@@ -45,7 +45,7 @@ export const wakeSound = () => {
 export const setSound = (value: boolean) => {
   on = value
   if (context)
-    master.gain.setTargetAtTime(value ? 0.55 : 0, context.currentTime, 0.08)
+    master.gain.setTargetAtTime(value ? 0.85 : 0, context.currentTime, 0.08)
 }
 
 export const setKey = (key: number) => {
@@ -153,14 +153,14 @@ export const play = {
   step(height: number) {
     tone({
       note: degree(Math.round(height)) - 12 + (Math.random() < 0.5 ? 0 : 7),
-      loud: 0.045,
+      loud: 0.11,
       long: 0.12,
       type: 'triangle',
       wet: 0.1,
     })
     tone({
       note: 96 + Math.random() * 4,
-      loud: 0.012,
+      loud: 0.022,
       long: 0.03,
       type: 'square',
       wet: 0,

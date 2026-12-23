@@ -1,6 +1,6 @@
 // @jsxRuntime classic
 // @jsx h
-import { effect } from '@reatom/core'
+import { effect, wrap } from '@reatom/core'
 import { h } from '@reatom/jsx'
 
 import { type Game, peeking } from '../model.ts'
@@ -14,8 +14,6 @@ const stage = () =>
  * a while, and the solver of the tests tells it where to go.
  */
 export const Hand = ({ game }: { game: Game }) => {
-  let from: [number, number] = [0, 0]
-  let to: [number, number] | null = null
   const wait = (el: HTMLElement) => {
     let start = 0
     let frame = 0
@@ -27,7 +25,10 @@ export const Hand = ({ game }: { game: Game }) => {
       const quiet = !peeking() && !game.won()
       clearTimeout(idle)
       if (quiet) {
-        idle = setTimeout(() => game.help(), game.moves() ? 25_000 : 5_500)
+        idle = setTimeout(
+          wrap(() => game.help()),
+          game.moves() ? 25_000 : 5_500,
+        )
       }
     }, 'hand.watch')
     const show = effect(() => {
@@ -38,23 +39,20 @@ export const Hand = ({ game }: { game: Game }) => {
         return
       }
       start = performance.now()
-      const draw = () => {
-        if (move.kind === 'walk') {
-          from = stage().spotOnScreen(move.to)
-          to = null
-        } else {
-          ;({ from, to } = stage().handleOnScreen(move.group, move.by))
-        }
+      const draw = wrap(() => {
         const t = ((performance.now() - start) / 1700) % 1
         const press = Math.min(1, t * 5) * Math.min(1, (1 - t) * 5)
-        const k = to ? Math.min(1, Math.max(0, (t - 0.2) / 0.55)) : 0
+        const k = Math.min(1, Math.max(0, (t - 0.2) / 0.55))
         const ease = k * k * (3 - 2 * k)
-        const x = from[0] + ((to?.[0] ?? from[0]) - from[0]) * ease
-        const y = from[1] + ((to?.[1] ?? from[1]) - from[1]) * ease
+        // The hand goes the way of a finger, also around a wheel.
+        const [x, y] =
+          move.kind === 'walk'
+            ? stage().spotOnScreen(move.to)
+            : stage().handleOnScreen(move.group, move.by * ease)
         el.style.opacity = String(press)
         el.style.transform = `translate(${x}px, ${y}px) scale(${1.25 - 0.25 * press})`
         frame = requestAnimationFrame(draw)
-      }
+      })
       draw()
     }, 'hand.show')
     return () => {
