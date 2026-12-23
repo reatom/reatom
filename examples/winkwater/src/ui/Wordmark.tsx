@@ -28,7 +28,7 @@ export const Wordmark = () => (
     aria-label="Winkwater"
     css={`
       margin: 0;
-      width: min(74vw, 340px);
+      width: min(74vw, 36vh, 340px);
       filter: drop-shadow(0 6px 10px rgba(40, 50, 110, 0.3));
       svg {
         width: 100%;

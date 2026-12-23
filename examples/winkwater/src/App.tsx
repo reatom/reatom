@@ -140,7 +140,7 @@ export const App = () => (
             flex-direction: column;
             align-items: center;
             justify-content: space-between;
-            padding: 12vh 20px 10vh;
+            padding: 9vh 20px 6vh;
           `}
         >
           <Wordmark />

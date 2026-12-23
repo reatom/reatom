@@ -890,14 +890,14 @@ export class Stage {
       // Wink or a flower can stand on it.
       y1 = Math.max(y1, y + 0.6 + 1.7 * up[1])
     }
+    // On the title there is room for the name.
+    const name = this.isTitle ? 1 : 1 - Math.min(1, this.intro / INTRO)
     const zoom = Math.min(
       76,
       (this.width - 24) / (x1 - x0),
-      (this.height - 210) / (y1 - y0),
+      (this.height - 210 - name * 130) / (y1 - y0),
     )
-    // On the title there is room for the name.
-    const name = this.isTitle ? 1 : 1 - Math.min(1, this.intro / INTRO)
-    const center = (y0 + y1) / 2 + (name * 62) / zoom
+    const center = (y0 + y1) / 2 + (name * this.height * 0.07) / zoom
     const shift = add(scale(right, (x0 + x1) / 2), up, center)
     return { zoom, shift }
   }
