@@ -176,9 +176,10 @@ export const reatomListFilter = <Node extends LLNode>(
   list.extend(
     withDisconnectHook((filter) => {
       const state = peek(filter) as undefined | Value
-      if (!state?.head) return
-      clearLL(state)
+      if (!state) return
       scheduleClear(state)
+      if (!state.head) return
+      clearLL(state)
       state.sourceVersion = -1
       // The next read must rebuild even when the source has stayed quiet.
       revision.set((value) => value + 1)
