@@ -13,6 +13,7 @@ import {
   wrap,
 } from '../'
 import {
+  type FieldArrayAtom,
   type FieldAtom,
   type FieldValidateOption,
   reatomField,
@@ -718,6 +719,78 @@ describe('fieldArray own state in form aggregates', () => {
     await wrap(form.submit())
     expect(onSubmit).toHaveBeenCalledTimes(1)
     expect(form.validation().errors).toEqual([])
+  })
+
+  test('submit waits for an item check that the array has started again', async () => {
+    const onSubmit = vi.fn()
+    const tags: FieldArrayAtom<string, FieldAtom<string>> = reatomFieldArray(
+      ['bad'],
+      {
+        create: (tag: string) =>
+          reatomField(tag, {
+            validate: async () => {
+              tags.validation().error
+              await wrap(sleep(5))
+              return 'invalid'
+            },
+          }),
+        validate: async () => {
+          await wrap(sleep(1))
+        },
+      },
+    )
+    const form = reatomForm({ tags }, { onSubmit })
+
+    await wrap(form.submit().catch(noop))
+
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(form.submit.error()?.message).toBe('invalid')
+  })
+
+  test('a fieldset trigger does not cancel the schema run of a submit', async () => {
+    const onSubmit = vi.fn()
+    const validate = vi.fn(async (value: unknown) => {
+      await wrap(sleep(5))
+      return { value: value as { tags: string[] } }
+    })
+    const tags = reatomFieldArray(['reatom'])
+    const form = reatomForm(
+      { tags },
+      {
+        schema: { '~standard': { version: 1, vendor: 'test', validate } },
+        onSubmit,
+      },
+    )
+
+    const submit = wrap(form.submit())
+    await wrap(sleep())
+    reatomFieldSet({ tags }).validation.trigger()
+    await wrap(submit)
+
+    expect(onSubmit).toHaveBeenCalledTimes(1)
+    expect(validate).toHaveBeenCalledTimes(1)
+  })
+
+  test('an old error of a corrected array does not block submit', async () => {
+    const onSubmit = vi.fn()
+    const tags = reatomFieldArray(new Array<string>(), {
+      keepErrorDuringValidating: true,
+      validate: async ({ state }) => {
+        await wrap(sleep(5))
+        return state.length ? undefined : 'empty'
+      },
+    })
+    const form = reatomForm({ tags }, { onSubmit })
+    await wrap(form.submit().catch(noop))
+    expect(form.submit.error()?.message).toBe('empty')
+
+    tags.create('reatom')
+    const submit = wrap(form.submit().catch(noop))
+    await wrap(sleep())
+    reatomFieldSet({ tags }).validation.trigger()
+    await wrap(submit)
+
+    expect(onSubmit).toHaveBeenCalledTimes(1)
   })
 
   describe('a validator that reads the validation of its form', () => {

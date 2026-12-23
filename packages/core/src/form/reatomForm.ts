@@ -530,10 +530,12 @@ export function reatomForm<
     if (schema) {
       field.validation.trigger.extend(
         withCallHook(() => {
-          // The form validation runs the schema itself. It triggers arrays every
-          // time, so they would always abort and repeat that run.
-          if (!isCausedBy(isFieldArrayAtom(field) ? triggerValidation : submit))
-            triggerSchemaValidation()
+          // The form validation runs the schema itself. An array is triggered
+          // every time, so it would always abort and repeat that run.
+          const isOwnRun = isFieldArrayAtom(field)
+            ? isCausedBy(triggerValidation) || triggerValidation.pending() > 0
+            : isCausedBy(submit)
+          if (!isOwnRun) triggerSchemaValidation()
         }),
       )
     }
@@ -629,35 +631,18 @@ export function reatomForm<
 
   const origTriggerValidation = fieldSet.validation.trigger
   const triggerValidation = action(async () => {
-    const { errors, validating } = origTriggerValidation()
-    if (validating) {
-      // `validating` has only the async errors, add the ones that are ready.
-      // The schema runs again below, its old errors must not stop it.
-      const syncError = errors.find(
-        ({ source, field }) =>
-          (!schema || source !== 'schema') && !field.validation().validating,
-      )
-      const asyncErrors = (await wrap(validating)).errors
-      let error: FieldError | undefined = syncError ?? asyncErrors[0]
-
-      // Another trigger, for example of a fieldset with the same array, can
-      // replace the validation that was awaited. Wait for the new one too.
-      const findPendingArray = () =>
-        fieldSet
-          .fieldArraysList()
-          .find((array) => !array.disabled() && array.validation().validating)
-      for (let array; (array = findPendingArray());)
-        await wrap(array.validation().validating)
-
-      error ??= fieldSet
-        .validation()
-        .errors.find(
-          ({ source, field }) =>
-            source === 'validation' && isFieldArrayAtom(field),
-        )
-
-      if (error) throw new Error(error.message)
-    } else if (errors.length) throw new Error(errors[0]!.message)
+    let status = origTriggerValidation()
+    while (status.validating) {
+      await wrap(status.validating)
+      // An edit, a reset or another submit can abort a check, then it starts again.
+      status = fieldSet.validation()
+      if (!status.triggered) status = origTriggerValidation()
+    }
+    // The schema runs again below, its old errors must not stop it.
+    const error = status.errors.find(
+      ({ source }) => !schema || source !== 'schema',
+    )
+    if (error) throw new Error(error.message)
 
     let state: any
 
