@@ -1,7 +1,6 @@
 // @jsxRuntime classic
 // @jsx h
 import { h } from '@reatom/jsx'
-import { levels } from '../levels/index.ts'
 import { lit, play, screen } from '../model.ts'
 import { play as sounds } from '../sound.ts'
 import { Icon } from './icons.tsx'
@@ -82,15 +81,9 @@ export const Title = () => (
           0 0 0 10px rgba(255, 216, 118, 0.22),
           0 0 60px rgba(255, 216, 118, 0.55);
         animation: beat 2.4s ease-in-out infinite;
-        @keyframes beat {
-          50% {
-            transform: scale(1.06);
-          }
-        }
       `}
     >
       <Icon name="play" size={52} />
     </button>
   </section>
 )
-void levels

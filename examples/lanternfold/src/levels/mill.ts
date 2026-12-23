@@ -35,7 +35,7 @@ const land = new PartBuilder('land')
   .deco('wheel', [5, 1.1, 6.35])
 
 const fall = new PartBuilder('fall', {
-  fold: foldAlong([5, 0.5, 5], [5, 5.5, 5], 0, -5),
+  fold: foldAlong([5, 1, 5], [5, 5.5, 5], 0, -5),
   foldWhen: closed,
 })
   .fill([5, 1, 5], [5, 4, 5], { side: 'brick' })
@@ -56,6 +56,7 @@ const gutter = new PartBuilder('gutter', {
   .water([3, 0, 0], ['+x', '-x'], 2)
   .water([2, 0, 0], ['+x', '-x'], 2)
   .water([1, 0, 0], ['+x', '-x'], 2)
+  .deco('knob', [2, -0.1, 0.5], { dir: '+z', size: 1.15 })
 
 const lift = new PartBuilder('lift', {
   mover: { kind: 'slide', dir: '+y', min: 0, max: 4, start: 0, auto: true },

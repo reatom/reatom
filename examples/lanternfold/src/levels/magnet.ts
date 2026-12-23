@@ -34,7 +34,7 @@ for (let x = 1; x <= 3; x++) {
 }
 
 const dial = new PartBuilder('dial', {
-  mover: { kind: 'turn', axis: 'z', pivot: [2, 2, 4], start: 2, pop: 0.45 },
+  mover: { kind: 'turn', axis: 'z', pivot: [2, 2, 4], start: 3, pop: 0.45 },
 })
   .fill([1, 1, 4], [3, 3, 4], { tone: 2 })
   .fill([2, 1, 4], [2, 2, 4], { tone: 2, magnet: ['+z'] })

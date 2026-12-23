@@ -10,11 +10,14 @@ import {
   moonPhase,
   peeking,
   play,
+  reveal,
+  revealing,
   screen,
   sound,
 } from '../model.ts'
 import { play as sounds, setKey, setSound, wakeSound } from '../sound.ts'
 import { Stage } from '../view/stage.ts'
+import { GlobalStyles } from './GlobalStyles.tsx'
 import { Hand } from './Hand.tsx'
 import { Hud } from './Hud.tsx'
 import { Lanterns } from './Lanterns.tsx'
@@ -49,12 +52,16 @@ const run = (canvas: HTMLCanvasElement) => {
     if (won()) {
       stage.robot.joy()
       sounds.win()
-      finish(game())
+      const done = game()
+      peek(() => {
+        finish(done)
+        void reveal(done)
+      })
     } else if (found().length) sounds.spark()
     else if (pressed().length) sounds.plate()
   }, 'stage.events')
   const view = effect(() => {
-    stage.peekTo = peeking() ? 1 : 0
+    stage.peekTo = peeking() || revealing() ? 1 : 0
     stage.moon = moonPhase()
     setSound(sound())
   }, 'stage.view')
@@ -114,6 +121,7 @@ export const App = () => (
       }
     `}
   >
+    <GlobalStyles />
     <canvas ref={run} />
     {() => screen() === 'play' && <Hud game={game()} />}
     {() => screen() === 'play' && <Hand game={game()} />}

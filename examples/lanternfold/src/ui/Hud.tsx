@@ -8,6 +8,7 @@ import {
   peeking,
   play,
   restart,
+  revealing,
   screen,
   sound,
 } from '../model.ts'
@@ -22,11 +23,12 @@ const Intro = ({ game }: { game: Game }) => {
     <div
       css={`
         position: absolute;
-        top: calc(env(safe-area-inset-top) + 86px);
-        inset-inline: 24px;
+        bottom: 0;
+        inset-inline: 0;
+        padding: 90px 76px calc(env(safe-area-inset-bottom) + 24px);
+        background: linear-gradient(transparent, rgba(28, 26, 72, 0.62) 60%);
         text-align: center;
         pointer-events: none;
-        text-shadow: 0 2px 18px rgba(28, 26, 72, 0.7);
         animation: intro 5.5s ease both;
         h2 {
           margin: 0 0 6px;
@@ -41,22 +43,11 @@ const Intro = ({ game }: { game: Game }) => {
           text-wrap: balance;
         }
         @media (orientation: landscape) and (max-height: 560px) {
-          inset-inline: 24px 66%;
+          inset: 0 62% 0 0;
+          padding: 90px 16px 0 24px;
+          background: none;
+          text-shadow: 0 2px 18px rgba(28, 26, 72, 0.7);
           text-align: start;
-        }
-        @keyframes intro {
-          0% {
-            opacity: 0;
-            transform: translateY(10px);
-          }
-          12%,
-          78% {
-            opacity: 1;
-            transform: none;
-          }
-          100% {
-            opacity: 0;
-          }
         }
       `}
     >
@@ -104,12 +95,6 @@ const Won = () => {
         @media (orientation: landscape) and (max-height: 560px) {
           inset-inline: auto 24px;
           bottom: calc(env(safe-area-inset-bottom) + 20px);
-        }
-        @keyframes rise {
-          from {
-            opacity: 0;
-            transform: translateY(40px);
-          }
         }
       `}
     >
@@ -166,17 +151,19 @@ export const Hud = ({ game }: { game: Game }) => (
     </nav>
     <Intro game={game} />
     {() =>
-      peeking() && (
+      (peeking() || revealing()) && (
         <p
           css={`
             position: absolute;
             inset-inline: 24px;
-            bottom: calc(env(safe-area-inset-bottom) + 40px);
+            top: calc(env(safe-area-inset-top) + 88px);
             margin: 0;
+            animation: show 0.6s ease-out both;
             text-align: center;
             font-size: 20px;
             font-weight: 800;
             text-shadow: 0 2px 18px rgba(28, 26, 72, 0.8);
+            text-wrap: balance;
           `}
         >
           {words.peekOn}

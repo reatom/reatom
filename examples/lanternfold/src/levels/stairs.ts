@@ -18,6 +18,8 @@ const BACK: Record<string, Dir> = {
   '+z': '-z',
 }
 const RISE = 1 / 6
+/** A cat sleeps on the short way up. The other way goes down and around. */
+const CAT = 14
 
 const at: Vec[] = [[0, 0, 0]]
 for (const dir of WAY) at.push(next(at.at(-1)!, dir))
@@ -53,27 +55,31 @@ for (let i = 0; i < STEPS; i++) {
     1.4,
     {
       tone: part === flight ? 2 : 0,
-      exits: i === 5 ? ['-x'] : i === 17 ? ['+x'] : [],
-      taken: i === 11,
+      exits: i === 11 ? ['-z'] : i === 17 ? ['+x'] : [],
+      taken: i === CAT,
     },
   )
 }
 flight.deco('knob', [-2, 0.35, 0.5], { dir: '+z', size: 1.2 })
-ring.deco('cat', [2, 2.5, -3])
+ring.deco('cat', next(at[CAT]!, '+y', 0.5 + (CAT + 1) * RISE))
 
 const land = new PartBuilder('land')
-  .path([-4, 1, -2])
-  .stair([-5, 2, -2], '-x')
-  .stair([-6, 3, -2], '-x')
-  .path([-7, 3, -2])
-  .stair([-7, 4, -3], '-z')
-  .stair([-7, 5, -4], '-z')
-  .path([-7, 5, -5])
-  .fill([-7, -9, -5], [-7, 4, -4])
-  .fill([-7, -9, -3], [-7, 3, -3])
-  .fill([-7, -9, -2], [-7, 2, -2])
-  .fill([-6, -9, -2], [-6, 2, -2])
-  .fill([-5, -9, -2], [-5, 1, -2])
+  .path([2, 2, -4])
+  .stair([1, 3, -4], '-x')
+  .stair([0, 4, -4], '-x')
+  .path([-1, 4, -4])
+  .stair([-1, 5, -5], '-z')
+  .stair([-1, 6, -6], '-z')
+  .path([-1, 6, -7])
+  // Nothing hangs lower than this: the ring must stay in full view.
+  .fill([-1, 4, -7], [-1, 5, -6])
+  .fill([-1, 4, -5], [-1, 4, -5])
+  .fill([-1, 3, -4], [0, 3, -4])
+  .fill([1, 2, -4], [1, 2, -4])
+  .deco('root', [-1, 3.5, -7])
+  .deco('root', [-1, 3.5, -6])
+  .deco('root', [-1, 3.5, -5])
+  .deco('root', [-1, 2.5, -4])
   .path([4, 3, 2], [5, 3, 2])
   .face([5, 3, 2], '+y', 'goal')
   .fill([5, -9, 2], [5, 2, 2])
@@ -81,9 +87,9 @@ const land = new PartBuilder('land')
 export const stairs: Level = {
   id: 'stairs',
   groups: [land.part, ring.part, flight.part],
-  start: { at: [-7, 5, -5], look: '+z' },
+  start: { at: [-1, 6, -7], look: '+z' },
   goal: { at: [5, 3, 2] },
-  sparks: [{ at: at[9]! }],
+  sparks: [{ at: at[13]! }],
   mood: violet,
   key: 9,
   text: {

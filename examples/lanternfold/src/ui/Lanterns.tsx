@@ -120,12 +120,6 @@ const Lantern = ({ index }: { index: number }) => {
           background: #fff2a8;
           box-shadow: 0 0 10px #ffe66b;
         }
-        @keyframes call {
-          50% {
-            transform: translateY(-5px);
-            box-shadow: 0 0 26px rgba(255, 227, 161, 0.6);
-          }
-        }
       `}
     >
       <i />

@@ -30,6 +30,14 @@ export interface Step {
   ms: number
 }
 
+export interface Joint {
+  from: number
+  to: number
+  /** Ports that seem to touch. */
+  out: number
+  in: number
+}
+
 const STEP_MS = 235
 
 /** Everything that happens in one level, without a single pixel. */
@@ -79,6 +87,8 @@ export const reatomGame = (level: Level, name = `game.${level.id}`) => {
   const walking = reatomBoolean(false, `${name}.walking`)
   const found = atom<readonly number[]>([], `${name}.found`)
   const won = reatomBoolean(false, `${name}.won`)
+  /** False joints that the robot went over: here is the trick. */
+  const crossed = atom<readonly Joint[]>([], `${name}.crossed`)
   const hint = atom<Move | null>(null, `${name}.hint`)
   /** Someone touched the level: the first lesson is over. */
   const moves = atom(0, `${name}.moves`)
@@ -130,6 +140,10 @@ export const reatomGame = (level: Level, name = `game.${level.id}`) => {
       step.set({ from: at(), edge, start, ms })
       await wrap(sleep(Math.max(0, clock - performance.now())))
       if (!alive) return
+      if (!edge.real) {
+        const joint = { from: at(), to: edge.to, out: edge.out, in: edge.in }
+        crossed.set((list) => [...list, joint])
+      }
       at.set(edge.to)
       step.set(null)
       arrive(edge.to)
@@ -196,6 +210,7 @@ export const reatomGame = (level: Level, name = `game.${level.id}`) => {
     walking,
     found,
     won,
+    crossed,
     hint,
     moves,
     canReach,
@@ -230,6 +245,16 @@ export const sound = reatomBoolean(true, 'sound').extend(
 /** The camera leaves its place, and the trick falls apart. */
 export const peeking = reatomBoolean(false, 'peeking')
 
+/** The same after a win, for a moment: what was it, really? */
+export const revealing = reatomBoolean(false, 'revealing')
+export const reveal = action(async (done: Game) => {
+  await wrap(sleep(2000))
+  if (game() !== done || peeking()) return
+  revealing.setTrue()
+  await wrap(sleep(5200))
+  if (game() === done) revealing.setFalse()
+}, 'reveal')
+
 const run = atom(0, 'run')
 let last: Game | undefined
 export const game = computed(() => {
@@ -247,6 +272,7 @@ export const isOpen = (index: number) =>
 
 export const play = action((index: number) => {
   peeking.setFalse()
+  revealing.setFalse()
   levelIndex.set(index)
   run.set((n) => n + 1)
   screen.setPlay()
@@ -254,6 +280,7 @@ export const play = action((index: number) => {
 
 export const restart = action(() => {
   peeking.setFalse()
+  revealing.setFalse()
   run.set((n) => n + 1)
 }, 'restart')
 

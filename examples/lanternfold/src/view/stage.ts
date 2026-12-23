@@ -3,7 +3,6 @@ import * as THREE from 'three'
 import type { Part } from '../engine/build.ts'
 import {
   add,
-  depth,
   DIRS,
   dot,
   graphOf,
@@ -50,6 +49,19 @@ interface View {
   home: THREE.Matrix4
 }
 
+const BEAD = new THREE.SphereGeometry(0.075, 12, 10)
+const BEAD_PAINT = new THREE.MeshBasicMaterial({
+  color: '#ffe58f',
+  transparent: true,
+  depthTest: false,
+})
+
+interface Grab {
+  view: View
+  onHandle: boolean
+  point: THREE.Vector3
+}
+
 export interface StageEvents {
   onStep?: (height: number, bend: boolean) => void
   onNotch?: (part: string, value: number) => void
@@ -78,14 +90,17 @@ export class Stage {
   private readonly events: StageEvents
   private readonly center = new THREE.Vector3()
   private bounds = { x0: -4, x1: 4, y0: -4, y1: 4 }
-  /** Depth of the middle of the level: the point to turn around. */
-  private deep = 0
+  /** What the camera turns around when it shows the trick. */
+  private readonly middle = new THREE.Vector3()
+  private reach = 5
   private zoom = 1
   private width = 1
   private height = 1
   private peek = 0
   peekTo = 0
   private peekYaw = 0
+  private peekTime = 0
+  private readonly gaps = new THREE.Group()
   private litTo = 0
   private flash = 0
   moon = 0
@@ -97,6 +112,8 @@ export class Stage {
     startX: number
     startY: number
     angle: number
+    /** Height of the finger along the axis of the turn. */
+    high: number
     moved: boolean
     onHandle: boolean
     ready: boolean
@@ -194,7 +211,7 @@ export class Stage {
     this.sparks = points()
     this.swarm = points()
     this.scene.add(this.sparks, this.swarm, this.glow)
-    this.scene.add(this.lamp)
+    this.scene.add(this.lamp, this.gaps)
 
     canvas.addEventListener('pointerdown', this.down)
     canvas.addEventListener('pointermove', this.move)
@@ -266,8 +283,7 @@ export class Stage {
     const { bounds } = this
     bounds.x0 = bounds.y0 = Infinity
     bounds.x1 = bounds.y1 = -Infinity
-    let deep = 0
-    let count = 0
+    const space = new THREE.Box3()
     const everywhere = level.groups.flatMap((group) => {
       const { mover } = group
       if (!mover) return [game.graph()]
@@ -281,8 +297,7 @@ export class Stage {
     })
     for (const { center, active } of everywhere.flatMap((g) => g.spots)) {
       if (!active) continue
-      deep += depth(center)
-      count++
+      space.expandByPoint(v3(center))
       const [x, y] = project(center)
       bounds.x0 = Math.min(bounds.x0, x - 1)
       bounds.x1 = Math.max(bounds.x1, x + 1)
@@ -298,7 +313,8 @@ export class Stage {
         bounds.y0 = Math.min(bounds.y0, y - 1.7)
       }
     }
-    this.deep = deep / count
+    space.getCenter(this.middle)
+    this.reach = space.getSize(new THREE.Vector3()).length() / 2 + 1
     shared.uMist.value = level.mist ?? bounds.y0 + 0.4
     const frame = level.frame
     if (frame?.pad) {
@@ -310,7 +326,7 @@ export class Stage {
     bounds.y0 += frame?.y ?? 0
     bounds.y1 += frame?.y ?? 0
 
-    this.buildLamp(game)
+    this.buildLamp()
     this.motes.length = 0
     for (const spot of game.sparks) {
       this.motes.push({ seed: spot, free: 0 })
@@ -339,7 +355,7 @@ export class Stage {
     this.update(0)
   }
 
-  private buildLamp(game: Game) {
+  private buildLamp() {
     this.lamp.clear()
     this.lamp.matrixAutoUpdate = false
     const material = blockMaterial()
@@ -394,7 +410,6 @@ export class Stage {
     )
     this.lampLight.frustumCulled = false
     this.lamp.add(post, this.lampLight)
-    void game
   }
 
   /** Keys of the false joints, to notice when a new one appears. */
@@ -433,13 +448,19 @@ export class Stage {
       .set(0, 0, 0)
       .addScaledVector(right, middle[0])
       .addScaledVector(up, middle[1] + shift)
-      .addScalar(this.deep)
     this.aimCamera()
   }
 
   private aimCamera() {
     const { camera } = this
-    const zoom = this.zoom * (1 - 0.3 * this.peek) * (0.94 + 0.06 * this.intro)
+    const wide = Math.min(
+      this.width / 2 / this.reach,
+      (this.height - this.inset.top - 90) / 2 / this.reach,
+      this.zoom,
+    )
+    const zoom =
+      (this.zoom + (wide - this.zoom) * this.peek) * (0.94 + 0.06 * this.intro)
+    const center = this.center.clone().lerp(this.middle, this.peek)
     camera.left = -this.width / 2 / zoom
     camera.right = this.width / 2 / zoom
     camera.top = this.height / 2 / zoom
@@ -452,10 +473,9 @@ export class Stage {
       Math.cos(yaw) * Math.cos(pitch),
     )
     if (this.peek === 0) dir.copy(VIEW)
-    // The robot is a good point to turn around: it is part of the picture.
-    camera.position.copy(this.center).addScaledVector(dir, 100)
+    camera.position.copy(center).addScaledVector(dir, 100)
     camera.up.set(0, 1, 0)
-    camera.lookAt(this.center)
+    camera.lookAt(center)
     camera.updateProjectionMatrix()
     camera.updateMatrixWorld()
     shared.uUp.value.set(0, 1, 0).applyQuaternion(camera.quaternion)
@@ -515,15 +535,18 @@ export class Stage {
     return new THREE.Quaternion().setFromRotationMatrix(this.parentMatrix(view))
   }
 
-  /** The crank or knob of a part, or its middle. */
+  /** The crank or knob of a part, or the top of its far end. */
   private handle(view: View) {
-    const deco = view.part.decor.find(
-      (d) => d.kind === 'crank' || d.kind === 'knob',
-    )
-    const p = deco
-      ? v3(deco.at)
-      : v3(view.part.blocks[Math.floor(view.part.blocks.length / 2)]!.at)
-    return p.applyMatrix4(view.object.matrix)
+    const { decor, blocks, mover } = view.part
+    const knob = decor.find((d) => d.kind === 'crank' || d.kind === 'knob')
+    if (knob) return v3(knob.at).applyMatrix4(view.object.matrix)
+    const pivot = v3(mover!.pivot ?? blocks[0]!.at)
+    const away = (at: Vec) => v3(at).distanceTo(pivot)
+    const end = blocks.reduce((a, b) => (away(b.at) > away(a.at) ? b : a))
+    const face = mover!.kind === 'turn' ? AXES[mover!.axis!] : Y
+    return v3(end.at)
+      .addScaledVector(face, 0.5)
+      .applyMatrix4(view.object.matrix)
   }
 
   private rayTo(x: number, y: number) {
@@ -544,6 +567,7 @@ export class Stage {
     const grabbed = this.pick(x, y)
     if (grabbed && !grabbed.view.part.mover!.auto) {
       const { view, onHandle } = grabbed
+      const high = this.heightOf(view, grabbed.point)
       this.drag = {
         view,
         id: event.pointerId,
@@ -552,7 +576,8 @@ export class Stage {
         startY: y,
         x,
         y,
-        angle: this.angleAt(view, x, y),
+        high,
+        angle: this.angleAt(view, x, y, high),
         moved: false,
         onHandle,
         ready: false,
@@ -567,7 +592,7 @@ export class Stage {
   }
 
   /** The part under the finger. Small fingers get some room. */
-  private pick(x: number, y: number): { view: View; onHandle: boolean } | null {
+  private pick(x: number, y: number): Grab | null {
     let close: View | null = null
     let distance = 44
     for (const view of this.views) {
@@ -581,7 +606,9 @@ export class Stage {
         close = view
       }
     }
-    if (close) return { view: close, onHandle: true }
+    if (close) {
+      return { view: close, onHandle: true, point: this.handle(close) }
+    }
     this.rayTo(x, y)
     const hits = this.raycaster.intersectObjects(
       this.views.map((v) => v.mesh),
@@ -592,11 +619,24 @@ export class Stage {
     while (view && !view.part.mover) {
       view = this.views.find((v) => v.part.id === view!.part.parent)
     }
-    return view && !view.part.mover!.auto ? { view, onHandle: false } : null
+    return view && !view.part.mover!.auto
+      ? { view, onHandle: false, point: hits[0]!.point }
+      : null
+  }
+
+  /** Where a point is along the axis of a turn, from the pivot. */
+  private heightOf(view: View, point: THREE.Vector3) {
+    const mover = view.part.mover!
+    if (mover.kind !== 'turn') return 0
+    const pivot = v3(mover.pivot!).applyMatrix4(this.parentMatrix(view))
+    const axis = AXES[mover.axis!]
+      .clone()
+      .applyQuaternion(this.parentTurn(view))
+    return point.clone().sub(pivot).dot(axis)
   }
 
   /** Angle of the finger around the axis, seen in the plane of the turn. */
-  private angleAt(view: View, x: number, y: number) {
+  private angleAt(view: View, x: number, y: number, high: number) {
     const mover = view.part.mover!
     if (mover.kind !== 'turn') return 0
     const parent = this.parentMatrix(view)
@@ -605,9 +645,8 @@ export class Stage {
       .clone()
       .applyQuaternion(this.parentTurn(view))
       .normalize()
-    // The plane goes through the handle, where the finger seems to be.
-    const anchor = this.handle(view)
-    pivot.addScaledVector(axis, anchor.sub(pivot).dot(axis))
+    // The plane goes through the point that the finger holds.
+    pivot.addScaledVector(axis, high)
     const ray = this.rayTo(x, y)
     const k = pivot.clone().sub(ray.origin).dot(axis) / ray.direction.dot(axis)
     const p = ray.origin.clone().addScaledVector(ray.direction, k).sub(pivot)
@@ -643,14 +682,33 @@ export class Stage {
       if (game.step()) return
       drag.ready = true
       drag.from = drag.view.live
-      drag.angle = this.angleAt(drag.view, x, y)
+      drag.angle = this.angleAt(drag.view, x, y, drag.high)
       drag.x = x
       drag.y = y
       model.busy.setTrue()
     }
     const mover = drag.view.part.mover!
-    if (mover.kind === 'turn') {
-      const angle = this.angleAt(drag.view, x, y)
+    const hinge =
+      mover.kind === 'turn' &&
+      mover.min !== undefined &&
+      mover.max! - mover.min === 1
+    if (hinge) {
+      // A small child pulls it straight to where it has to be. That is fine.
+      const a = this.handleOnScreen(
+        drag.view.part.id,
+        mover.min! - drag.view.live,
+      )
+      const b = this.handleOnScreen(
+        drag.view.part.id,
+        mover.max! - drag.view.live,
+      )
+      const cx = b[0] - a[0]
+      const cy = b[1] - a[1]
+      drag.from += ((x - drag.x) * cx + (y - drag.y) * cy) / (cx * cx + cy * cy)
+      drag.x = x
+      drag.y = y
+    } else if (mover.kind === 'turn') {
+      const angle = this.angleAt(drag.view, x, y, drag.high)
       let by = angle - drag.angle
       if (by > Math.PI) by -= Math.PI * 2
       if (by < -Math.PI) by += Math.PI * 2
@@ -862,7 +920,11 @@ export class Stage {
     }
     this.flash = Math.max(0, this.flash - dt * 2.2)
 
-    if (game.won()) this.litTo = 1
+    if (game.won() && !this.litTo) {
+      this.litTo = 1
+      // Shows its happy face.
+      this.facing = [0, 0, 1]
+    }
     const lit = shared.uLit
     lit.value += Math.max(-dt, Math.min(dt * 0.55, this.litTo - lit.value))
     this.intro += (1 - this.intro) * Math.min(1, dt * 2.6)
@@ -871,9 +933,9 @@ export class Stage {
     const before = this.peek
     this.peek += (this.peekTo - this.peek) * Math.min(1, dt * 4.5)
     if (Math.abs(this.peekTo - this.peek) < 0.003) this.peek = this.peekTo
-    if (this.peek > 0) {
-      this.peekYaw = Math.sin(time * 0.55) * 0.95 + 0.25
-    }
+    this.peekTime = this.peek > 0 ? this.peekTime + dt : 0
+    this.peekYaw = Math.sin(this.peekTime * 0.95) * 0.95
+    this.placeGaps()
     shared.uFoldOn.value = this.peek > 0 ? 0 : 1
     if (before !== this.peek || this.peek > 0 || this.intro < 0.999)
       this.aimCamera()
@@ -897,6 +959,48 @@ export class Stage {
     this.marker.visible = this.markerLife > 0
     this.marker.scale.setScalar(0.7 + 0.6 * (1 - this.markerLife))
     ;(this.marker.material as THREE.MeshBasicMaterial).opacity = this.markerLife
+  }
+
+  /**
+   * Beads between the two edges of a false joint. They lie along the view, so
+   * the player sees one point, until the camera leaves its place.
+   */
+  private placeGaps() {
+    const game = this.game!
+    this.gaps.visible = this.peek > 0
+    if (!this.gaps.visible) {
+      if (this.gaps.children.length) this.gaps.clear()
+      return
+    }
+    if (!this.gaps.children.length) {
+      const { edges, spots } = game.graph()
+      const joints = game.crossed().length
+        ? game.crossed()
+        : edges.flatMap((list, from) =>
+            list
+              .filter((e) => !e.real && from < e.to)
+              .map((e) => ({ from, to: e.to, out: e.out, in: e.in })),
+          )
+      const unique = new Map(
+        joints.map((j) => [[j.from, j.to].sort().join(), j]),
+      )
+      for (const joint of unique.values()) {
+        const a = v3(spots[joint.from]!.ports[joint.out]!.mid)
+        const b = v3(spots[joint.to]!.ports[joint.in]!.mid)
+        const count = Math.round(a.distanceTo(b) * 2.2)
+        for (let i = 0; i <= count; i++) {
+          const bead = new THREE.Mesh(BEAD, BEAD_PAINT)
+          bead.position.copy(a).lerp(b, i / count)
+          bead.renderOrder = 6
+          this.gaps.add(bead)
+        }
+      }
+    }
+    BEAD_PAINT.opacity = this.peek
+    const time = shared.uTime.value
+    this.gaps.children.forEach((bead, i) =>
+      bead.scale.setScalar(1 + 0.45 * Math.sin(time * 6 - i * 0.7)),
+    )
   }
 
   private landed(view: View) {
@@ -1003,18 +1107,10 @@ export class Stage {
     const game = this.game!
     const goal = game.graph().spots[game.goal]!
     const view = this.views.find((v) => v.part.id === goal.spot.group)!
-    const normal = v3(goal.spot.normal)
-    const m = this.lamp.matrix
-      .makeRotationFromQuaternion(
-        new THREE.Quaternion().setFromUnitVectors(Y, normal),
-      )
-      .setPosition(v3(goal.spot.center))
-      .premultiply(view.object.matrix)
-    if (this.peek === 0 && goal.fold) {
-      m.premultiply(
-        new THREE.Matrix4().makeTranslation(goal.fold, goal.fold, goal.fold),
-      )
-    }
+    // The post stays behind the robot, however the floor under it turns.
+    const at = v3(goal.spot.center).applyMatrix4(view.object.matrix)
+    if (this.peek === 0) at.addScalar(goal.fold)
+    const m = this.lamp.matrix.makeTranslation(at)
     this.lamp.matrixWorldNeedsUpdate = true
     const color = (this.lampLight.material as THREE.MeshBasicMaterial).color
     color.set('#63658f').lerp(new THREE.Color('#fff0b0'), Math.min(1, lit * 3))

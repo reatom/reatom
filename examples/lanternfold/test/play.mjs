@@ -150,8 +150,10 @@ async function playLevels(list) {
       if (count === 6) await shot(`${index + 1}-middle`)
     }
     if (state.won) {
-      await wait(2600)
+      await wait(1900)
       await shot(`${index + 1}-won`)
+      await wait(2600)
+      await shot(`${index + 1}-truth`)
       console.log(
         `✔ ${index + 1}. ${titles[index]}: ${count} gestures, ${((Date.now() - started) / 1000).toFixed(0)} s`,
       )

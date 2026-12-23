@@ -23,7 +23,7 @@ const pillar = new PartBuilder('pillar', {
 })
   .fill([4, 0, 4], [4, 3, 4], { tone: 2, side: 'plain' })
   .path([4, 4, 4], [4, 4, 4], { tone: 2, top: 'grip' })
-  .deco('knob', [4, 4, 4.5], { dir: '+z' })
+  .deco('knob', [4, 3, 4.5], { dir: '+z', size: 1.15 })
 
 export const triangle: Level = {
   id: 'triangle',
