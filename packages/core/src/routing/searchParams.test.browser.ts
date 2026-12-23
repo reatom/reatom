@@ -298,3 +298,40 @@ test('inactive subpath should not affect mutated atoms', async () => {
   expect(urlAtom().pathname).toBe('/other')
   expect(urlAtom().search).toBe('?test=3')
 })
+
+test.each([undefined, '/list'])(
+  'a write after a navigation is not lost when nobody reads the atom (path: %s)',
+  async (path) => {
+    const filter = atom('').extend(withSearchParams('filter', { path }))
+    expect(filter()).toBe('')
+
+    urlAtom.go('/list')
+    await wrap(sleep())
+    filter.set('new')
+    await wrap(sleep())
+    expect(filter()).toBe('new')
+    expect(urlAtom().search).toBe('?filter=new')
+  },
+)
+
+test('each write gets to the URL when nobody reads the atom', async () => {
+  const filter = atom('').extend(withSearchParams('filter'))
+  for (const value of ['a', 'b', 'c']) {
+    filter.set(value)
+    await wrap(sleep())
+    expect(urlAtom().search).toBe(`?filter=${value}`)
+  }
+})
+
+test('an unread write does not come back after the URL drops it', async () => {
+  const filter = atom('').extend(withSearchParams('filter', { path: '/list' }))
+  urlAtom.go('/list')
+  await wrap(sleep())
+  filter.set('new')
+  await wrap(sleep())
+
+  urlAtom.go('/list')
+  await wrap(sleep())
+  expect(filter()).toBe('')
+  expect(urlAtom().searchParams.get('filter')).not.toBe('new')
+})
