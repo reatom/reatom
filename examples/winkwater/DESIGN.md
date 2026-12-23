@@ -20,36 +20,36 @@ The screen shows the name of the game and icons. It shows no other text.
 2. **Water makes things grow, and grown things stay.** Nothing that has grown can be removed.
 3. **Flowers look at the player.** The light comes from the side of the player.
 
-| Object             | Rule                                                                                           |
-| ------------------ | ---------------------------------------------------------------------------------------------- |
-| Cloud              | One cloud. It rains into the spring of the garden, and after the win it leads to the next one  |
-| Stone path         | For feet. Flat gates                                                                           |
-| Channel            | For water. A bare gutter without stone, round gates. Too narrow for feet                       |
-| Bud at a gate      | Wink pours, and it grows to the gate that it touches in the picture                            |
-| Pool with a leaf   | Water that arrives lifts the leaf. When the water stops, the leaf sinks slowly                 |
-| Cup flower         | Catches water and keeps it. It gives it away when its other side is joined                     |
-| Fern               | Drinks once and becomes a floor                                                                |
-| Bamboo, lotus      | The finger pulls the bamboo and turns the lotus                                                |
-| Orange stripes     | Only on handles that the finger can move. Nothing else has them                                |
-| Sunflower          | Turns to the player in quarters. When Wink stands on it, it bends and stays                    |
-| Butterfly          | Lives when its halves join. It opens the closed flower in the path, and the petals are a floor |
-| Dandelion          | Holds a dry garden. After the win it flies away                                                |
-| Bees and ladybirds | Come only into green gardens                                                                   |
-| Wind               | The speed of the finger. It bends grass and moves no part                                      |
+| Object              | Rule                                                                                                   |
+| ------------------- | ------------------------------------------------------------------------------------------------------ |
+| Cloud               | One cloud. It rains into the spring of the garden, and after the win it leads to the next one          |
+| Stone path          | For feet. Flat gates                                                                                   |
+| Channel             | For water. A bare gutter without stone, round gates. Too narrow for feet                               |
+| Bud at a water gate | The joint works at once. Water that runs over it makes the bud grow, and the stem stays after the turn |
+| Pool with a leaf    | Water that arrives lifts the leaf. When the water stops, the leaf sinks slowly                         |
+| Cup flower          | Catches water and keeps it. It gives it away when its other side is joined                             |
+| Fern                | Drinks once and becomes a floor                                                                        |
+| Bamboo, lotus       | The finger pulls the bamboo and turns the lotus                                                        |
+| Orange stripes      | Only on handles that the finger can move. Nothing else has them                                        |
+| Sunflower           | Turns to the player in quarters. When Wink stands on it, it bends and stays                            |
+| Butterfly           | Lives when its halves join. It opens the closed flower in the path, and the petals are a floor         |
+| Dandelion           | Holds a dry garden. After the win it flies away                                                        |
+| Bees and ladybirds  | Come only into green gardens                                                                           |
+| Wind                | The speed of the finger. It bends grass and moves no part                                              |
 
 Dry gardens are pale, not yellow, so orange stays free for the handles.
 
 ## Mechanics
 
-| #   | Mechanic                                                      | From | New idea                            | Risk   |
-| --- | ------------------------------------------------------------- | ---- | ----------------------------------- | ------ |
-| 1   | Stem: a watered bud keeps a joint after the turn              | A    | Store a view                        | Middle |
-| 2   | Stream: water runs over joints and lifts Wink                 | A    | Join a way for something else       | Low    |
-| 3   | Reflection: the missing wing is in the water                  | A    | The partner is not a real object    | Middle |
-| 4   | Cup and fern: water waits while the view changes              | B    | Save now, use later                 | Middle |
-| 5   | Butterfly: join a figure, not a road                          | A    | Partly new                          | Low    |
-| 6   | Sunflower: the turn moves a part, the weight of Wink stops it | A    | The look is a tool                  | High   |
-| 7   | Bamboo and lotus: lift and turn                               | A    | None. They change which views exist | Low    |
+| #   | Mechanic                                                                   | From | New idea                            | Risk   |
+| --- | -------------------------------------------------------------------------- | ---- | ----------------------------------- | ------ |
+| 1   | Stem: water that crosses a joint leaves a stem, which stays after the turn | A    | Store a view                        | Middle |
+| 2   | Stream: water runs over joints and lifts Wink                              | A    | Join a way for something else       | Low    |
+| 3   | Reflection: the missing wing is in the water                               | A    | The partner is not a real object    | Middle |
+| 4   | Cup and fern: water waits while the view changes                           | B    | Save now, use later                 | Middle |
+| 5   | Butterfly: join a figure, not a road                                       | A    | Partly new                          | Low    |
+| 6   | Sunflower: the turn moves a part, the weight of Wink stops it              | A    | The look is a tool                  | High   |
+| 7   | Bamboo and lotus: lift and turn                                            | A    | None. They change which views exist | Low    |
 
 Prototypes came first for 1, 4 and 6. Three new players tested them, each one mechanic, from pictures only. They are AI agents, not children.
 
@@ -63,18 +63,24 @@ What changed after them: a grown stem is shown from the side for two seconds. A 
 
 ## Levels
 
-| #   | New idea                          | Moment                                                    |
-| --- | --------------------------------- | --------------------------------------------------------- |
-| 1   | What touches in the picture joins | Two islands are one, and after the win they are apart     |
-| 2   | Stem                              | The turn after the pouring: a small bud is a long bridge  |
-| 3   | Stream                            | The water rises under Wink                                |
-| 4   | Bamboo                            | Wink rides up through the picture                         |
-| 5   | Cup and fern                      | The cup carries its water into another view               |
-| 6   | A stem and a joint in one stream  | The water runs over three islands                         |
-| 7   | Sunflower                         | It looks at the player                                    |
-| 8   | Butterfly of two halves           | Two halves become one living animal                       |
-| 9   | Reflection                        | A wing leaves the water                                   |
-| 10  | The order: lift, grow, join       | The largest flower opens, then ten gardens are one flower |
+| #   | New idea                                                         | Moment                                                    |
+| --- | ---------------------------------------------------------------- | --------------------------------------------------------- |
+| 1   | What touches in the picture joins                                | Two islands are one, and after the win they are apart     |
+| 2   | Stream                                                           | The water rises under Wink                                |
+| 3   | Stem: one stream over two gaps that never close in the same view | After the turn the stem still carries the water           |
+| 4   | Bamboo                                                           | Wink rides up through the picture                         |
+| 5   | Cup and fern                                                     | The cup carries its water into another view               |
+| 6   | A stem and a joint in one stream                                 | The water runs over three islands                         |
+| 7   | Sunflower                                                        | It looks at the player                                    |
+| 8   | Butterfly of two halves                                          | Two halves become one living animal                       |
+| 9   | Reflection                                                       | A wing leaves the water                                   |
+| 10  | The order: lift, grow, join                                      | The largest flower opens, then ten gardens are one flower |
+
+Garden 1 is one island, cut in two, and one half is moved along the line of one view. From there the whole island closes: path, grass, earth and a flower arch. The title shows it whole and green. After "play" the garden turns, breaks and falls asleep.
+
+## What a person changed
+
+A person played the prototype and asked: "Why grow something if it is already connected?" In that version, a joint with a bud was closed until Wink watered it. This broke the first rule of the game. Now every joint works at once. Growing is no task: it happens when water crosses the joint. Stems exist only for water, because feet do not need them.
 
 ## What the critics changed
 

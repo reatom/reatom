@@ -24,7 +24,7 @@ export const bloom = level('bloom', {
     one([5, 6, -4], 'g'),
   ],
   ends: [
-    water('bud', [0, 0, 0], '+x', { bud: true, stand: [0, 0, -1] }),
+    water('bud', [0, 0, 0], '+x', { bud: true }),
     water('b', [4, 0, 2], '-x', { part: 'bamboo' }),
     water('c', [5, 0, 1], '-z', { part: 'bamboo' }),
     water('d', [2, 4, -3], '+z'),

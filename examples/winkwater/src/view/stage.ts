@@ -72,9 +72,7 @@ interface Gate {
 }
 interface Stem {
   id: string
-  object: THREE.Group
-  leaves: THREE.Object3D[]
-  pipe?: WaterStem
+  pipe: WaterStem
   grown: number
 }
 interface Wet {
@@ -180,8 +178,6 @@ export class Stage {
   private lean = Infinity
   /** Seconds since a finger touched the sunflower. */
   private nod = Infinity
-  /** Seconds since a drop fell beside a bud. */
-  private missTime = Infinity
   private time = 0
   private wonTime = 0
   private press: {
@@ -400,23 +396,18 @@ export class Stage {
     this.look = level.look
     this.wonTime = this.bloom = 0
     this.lastView = null
-    this.lean = this.missTime = this.nod = Infinity
+    this.lean = this.nod = Infinity
     this.facing.set(1, 0, 0)
     this.resize()
     this.placePieces(10)
     this.placeWink(0)
 
     // Only what the drawing must start at the right moment.
-    const poured = effect(() => {
-      if (game.pouring()) this.wink.pour()
-    }, 'stage.pour')
     const missed = effect(() => {
       if (!game.misses()) return
       this.wink.no()
-      if (peek(game.pouring)) this.missTime = 0
     }, 'stage.miss')
     this.unsubscribe = () => {
-      poured.unsubscribe()
       missed.unsubscribe()
     }
   }
@@ -551,7 +542,6 @@ export class Stage {
       const glow = new THREE.MeshBasicMaterial({ color: COLORS.gate })
       const object = new THREE.Group()
       object.position.set(...edge)
-      object.userData.home = object.position.clone()
       if (e.bud) {
         const pen = new Pen()
         pen.ball(
@@ -804,49 +794,16 @@ export class Stage {
     for (const spot of this.spots) Object.assign(spot, { r: 0, to: 0 })
   }
 
-  /** Leaves along the line of the look. */
+  /** A stem along the line of the look. */
   private growStem(id: string): Stem {
     const { level, state } = this.game!
     const { ends } = place(level, state())
     const [a, b] = [id, state().stems[id]].map((e) =>
       ends.find((x) => x.id === e)!,
     )
-    if (a.way === 'water') {
-      const pipe = new WaterStem(a.edge, b.edge, this.materials)
-      this.world.add(pipe.root)
-      return { id, object: pipe.root, leaves: [], pipe, grown: 0 }
-    }
-    const gap = add(b.edge, a.edge, -1)
-    const long = Math.hypot(...gap)
-    const count = Math.max(2, Math.round(long / 0.4))
-    // A leaf is as deep as this part of the way. It does not go into a block.
-    const free = Math.min(0.4, 0.28 / Math.hypot(gap[0], gap[2]))
-    const at = (i: number) => free + ((1 - 2 * free) * i) / (count - 1)
-    const object = new THREE.Group()
-    const leaves = Array.from({ length: count }, (_, i) => {
-      const pen = new Pen()
-      pen.add(
-        new THREE.SphereGeometry(0.5, 16, 8),
-        (k) => mix('#4a9d48', '#b4e868', k),
-        { s: [0.96, 0.1, 0.54] },
-      )
-      pen.rod(0.05, 0.05, 0.42, '#4f9a45', {
-        p: [0.32, -0.06, 0],
-        r: [Math.PI / 2, 0, 0],
-      })
-      pen.rod(0.05, 0.05, 0.42, '#4f9a45', {
-        p: [-0.32, -0.06, 0],
-        r: [Math.PI / 2, 0, 0],
-      })
-      const leaf = pen.build(this.materials)
-      leaf.position.set(...add(a.edge, gap, at(i)))
-      leaf.position.y -= 0.03
-      leaf.rotation.y = Math.atan2(gap[0], gap[2])
-      object.add(leaf)
-      return leaf
-    })
-    this.world.add(object)
-    return { id, object, leaves, grown: 0 }
+    const pipe = new WaterStem(a.edge, b.edge, this.materials)
+    this.world.add(pipe.root)
+    return { id, pipe, grown: 0 }
   }
 
   /** The space of the garden, also with moved parts. */
@@ -911,14 +868,10 @@ export class Stage {
   stemErrors() {
     const { level, state } = this.game!
     const { ends } = place(level, state())
-    return this.stems.map(({ id, pipe, leaves, grown }) => {
+    return this.stems.map(({ id, pipe, grown }) => {
       if (grown < 1) return 0
-      const edge = v3(ends.find((e) => e.id === state().stems[id])!.edge)
-      const tip = (pipe?.tip ?? leaves.at(-1)!).getWorldPosition(
-        new THREE.Vector3(),
-      )
-      // The last leaf stops a little before the block.
-      return Math.max(0, tip.distanceTo(edge) - (pipe ? 0 : 0.75))
+      const edge = ends.find((e) => e.id === state().stems[id])!.edge
+      return pipe.tip.getWorldPosition(new THREE.Vector3()).distanceTo(v3(edge))
     })
   }
 
@@ -1145,14 +1098,6 @@ export class Stage {
   spotOnScreen(tile: number) {
     return this.toScreen(this.floorOf(tile))
   }
-  budOnScreen(id: string) {
-    const gate = this.gates.find((g) => g.id === id)!
-    return this.toScreen(
-      gate.object
-        .getWorldPosition(new THREE.Vector3())
-        .addScaledVector(Y, 0.15),
-    )
-  }
   /** The way of a finger that turns the garden, as far as a thumb can go. */
   swipePath(yaw: number, pitch: number): [[number, number], [number, number]] {
     const { width, height } = this
@@ -1167,7 +1112,6 @@ export class Stage {
   /** Where a finger goes for a move, from 0 to 1. */
   pathOf(move: Move): (k: number) => [number, number] {
     if (move.kind === 'walk') return () => this.spotOnScreen(move.to)
-    if (move.kind === 'pour') return () => this.budOnScreen(move.bud)
     if (move.kind === 'part') return this.handlePath(move.id, move.value)
     const now = this.game!.look()
     let [yaw, pitch] = [60, 0]
@@ -1188,13 +1132,6 @@ export class Stage {
     const game = this.game!
     const { level } = game
     if (game.won() || this.intro < INTRO) return
-    let bud: { id: string; far: number } | null = null
-    for (const gate of this.gates) {
-      if (!gate.bud || game.state().stems[gate.id]) continue
-      const [bx, by] = this.budOnScreen(gate.id)
-      const far = Math.hypot(bx - x, by - y)
-      if (far < 30 && far < (bud?.far ?? 99)) bud = { id: gate.id, far }
-    }
     let best: { tile: number; far: number } | null = null
     const consider = (tile: number, [sx, sy]: [number, number]) => {
       const reachable = game.routeTo(tile) ? 0 : 12
@@ -1215,10 +1152,6 @@ export class Stage {
         this.nod = 0
         return
       }
-    }
-    if (bud && bud.far < (aimed?.far ?? 99)) {
-      void game.water(bud.id)
-      return
     }
     if (!aimed) return
     const good = !!game.routeTo(aimed.tile)
@@ -1421,25 +1354,9 @@ export class Stage {
         if (stem.grown > 0.5 && this.lean > LEAN) this.lean = 0
       }
       busy ||= stem.grown < 1 || this.lean < LEAN
-      if (stem.pipe) {
-        const k = stem.grown * (2 - stem.grown)
-        stem.object.scale.set(
-          Math.min(1, k * 2),
-          Math.max(0.001, k),
-          Math.min(1, k * 2),
-        )
-        // The water follows the tip.
-        stem.pipe.water.visible = stem.grown === 1
-      }
-      stem.leaves.forEach((leaf, i) => {
-        const k = Math.min(
-          1,
-          Math.max(0, stem.grown * (stem.leaves.length + 2) - i) / 2,
-        )
-        leaf.scale.setScalar(
-          Math.max(0.001, k * (1 + 0.5 * Math.sin(k * Math.PI))),
-        )
-      })
+      const k = stem.grown * (2 - stem.grown)
+      const wide = Math.min(1, k * 2)
+      stem.pipe.root.scale.set(wide, Math.max(0.001, k), wide)
     }
     for (const fern of this.ferns) {
       const to = Number(!!state.grown[fern.id])
@@ -1520,7 +1437,6 @@ export class Stage {
   private placeGates(dt: number, close: number | null, warmth: number) {
     const game = this.game!
     const state = game.state()
-    this.missTime += dt
     const beat = 0.5 + 0.5 * Math.sin(this.time * 5)
     const joined = new Set(game.links().flatMap((l) => l.gates ?? []))
     const near = close === null ? undefined : game.views()[close]
@@ -1536,12 +1452,6 @@ export class Stage {
         const here = isNear && !!state.view
         object.scale.setScalar(1 + k * 0.12 + (here ? 0.16 * beat : 0))
         object.rotation.z = Math.sin(this.time * 22) * 0.09 * k
-        // It reaches out for a gate, finds nothing and comes back.
-        const reach =
-          Math.sin(Math.min(1, this.missTime / 1.1) * Math.PI) ** 2 * 0.55
-        const { out } = game.level.ends.find((e) => e.id === id)!
-        const home = object.userData.home as THREE.Vector3
-        object.position.copy(home).addScaledVector(v3(DIRS[out]), reach)
         continue
       }
       if (gate.way === 'stone') {
@@ -1671,24 +1581,16 @@ export class Stage {
       }
       ahead.y = 0
       if (ahead.lengthSq() > 1e-6) this.facing.copy(ahead.normalize())
-    } else if (game.pouring() || (game.won() && this.wonTime < 1.9)) {
-      const bud = level.ends.find(
-        (e) => e.bud && e.stand && same(e.stand, level.blocks[state.at].at),
-      )
-      const to = game.won()
-        ? add(level.pot, level.goal, -1)
-        : bud
-          ? DIRS[bud.out]
-          : null
+    } else if (game.won() && this.wonTime < 1.9) {
+      const to = add(level.pot, level.goal, -1)
       // The spout is at the side of the eye.
-      if (to)
-        this.facing.copy(v3(to)).setY(0).normalize().applyAxisAngle(Y, -SPOUT)
+      this.facing.copy(v3(to)).setY(0).normalize().applyAxisAngle(Y, -SPOUT)
     }
     if (game.won() && this.wonTime > 0.15 && this.wonTime - dt <= 0.15)
       this.wink.pour()
     if (game.won() && this.wonTime > 1.7 && this.wonTime - dt <= 1.7)
       this.wink.joy()
-    if (!step && !game.pouring() && (!game.won() || this.wonTime > 1.9)) {
+    if (!step && (!game.won() || this.wonTime > 1.9)) {
       // Wink shows the face to the player, a little from the side.
       const now = (Math.atan2(this.facing.x, this.facing.z) * 180) / Math.PI
       const off = turnBy(this.look.yaw, now)

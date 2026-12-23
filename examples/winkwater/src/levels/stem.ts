@@ -1,22 +1,29 @@
-import { level, one, row, stone } from './build.ts'
+import { level, one, row, water } from './build.ts'
 
-/** A watered bud keeps a joint after the turn. */
+/**
+ * One stream over two gaps that never close in the same view. Water makes the
+ * bud grow, and the stem holds the first gap after the turn.
+ */
 export const stem = level('stem', {
-  start: [-1, 0, 0],
-  goal: [9, 0, -3],
-  pot: [9, 0, -4],
-  look: { yaw: 5, pitch: 27 },
+  start: [0, 4, 2],
+  goal: [2, 6, 2],
+  pot: [3, 6, 2],
+  look: { yaw: 5, pitch: 26 },
+  parts: { lily: { kind: 'lily', rise: 2 } },
   blocks: [
-    row([-1, 0, 0], [0, 0, 0]),
-    row([4, 3, 3], [5, 3, 3]),
-    one([5, 3, 2]),
-    row([9, 0, -1], [9, 0, -3]),
-    one([9, 0, -4], 'g'),
+    one([-1, 0, 0], 'w', { spring: true }),
+    one([0, 0, 0], 'w'),
+    one([3, 2, -2], 'w'),
+    one([0, 4, 1], 'w'),
+    one([0, 4, 2], 'o'),
+    one([0, 4, 2], 'p', { part: 'lily' }),
+    row([1, 6, 2], [2, 6, 2]),
+    one([3, 6, 2], 'g'),
   ],
   ends: [
-    stone('bud', [0, 0, 0], '+x', { bud: true, stand: [0, 0, 0] }),
-    stone('b', [4, 3, 3], '-x'),
-    stone('c', [5, 3, 2], '-z'),
-    stone('d', [9, 0, -1], '+z'),
+    water('a', [0, 0, 0], '+x', { bud: true }),
+    water('b', [3, 2, -2], '-x'),
+    water('c', [3, 2, -2], '+z'),
+    water('d', [0, 4, 1], '-z'),
   ],
 })

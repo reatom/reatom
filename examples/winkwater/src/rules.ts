@@ -48,10 +48,8 @@ export interface End {
   out: Side
   way: Way
   part?: string
-  /** A closed bud. It joins only after it grew. */
+  /** A bud sits here. Water that runs over the joint makes it grow. */
   bud?: boolean
-  /** Where Wink waters the bud. */
-  stand?: Vec
 }
 
 /** Half of a butterfly. `mirror` means that only its reflection counts. */
@@ -507,8 +505,6 @@ export const linksOf = (level: Level, s: State): Link[] => {
   for (const [bud, to] of Object.entries(s.stems)) join('stem', bud, to)
   for (const { kind, a, b } of jointsNow(level, s)) {
     if (kind === 'wings') continue
-    // A bud is closed. Only water opens it.
-    if ([a, b].some((id) => ends.find((e) => e.id === id)!.bud)) continue
     join('joint', a, b)
   }
   return links
@@ -567,6 +563,13 @@ export const settle = (level: Level, before: State): State => {
   }
   const springs = level.blocks.flatMap((b, i) => (b.spring ? [i] : []))
   const { reached, cups } = reachOf(level, links, springs)
+  // Water runs over a joint: its bud drinks, and the stem stays.
+  for (const { a, b, kind, gates } of links) {
+    if (kind !== 'joint' || !reached.has(a) || !reached.has(b)) continue
+    const bud = gates!.find((id) => level.ends.find((e) => e.id === id)!.bud)
+    if (!bud) continue
+    s.stems = { ...s.stems, [bud]: gates!.find((id) => id !== bud)! }
+  }
   drink(reached)
   s.wet = [...reached].some((i) => level.blocks[i].type === 'o')
   for (const cup of cups) s.cups = { ...s.cups, [cup]: true }
@@ -648,30 +651,12 @@ export const pullPart = (
   })
 }
 
-/** The bud that Wink can water here, and the gate that it touches now. */
-export const budAt = (level: Level, s: State) => {
-  for (const { a, b } of jointsNow(level, s)) {
-    const bud = level.ends.find((e) => e.bud && (e.id === a || e.id === b))
-    if (bud) return { bud, to: bud.id === a ? b : a }
-  }
-  return null
-}
-export const pour = (level: Level, s: State): State | null => {
-  const found = budAt(level, s)
-  if (!found || !same(level.blocks[s.at].at, found.bud.stand!)) return null
-  return settle(level, {
-    ...s,
-    stems: { ...s.stems, [found.bud.id]: found.to },
-  })
-}
-
 export type Move =
   | { kind: 'turn'; to: Vec }
   /** Away from a view, so that something that it holds lets go. */
   | { kind: 'away' }
   | { kind: 'walk'; to: number }
   | { kind: 'part'; id: string; value: number }
-  | { kind: 'pour'; bud: string }
 
 export const movesOf = (level: Level, s: State) => {
   const out: { move: Move; next: State }[] = []
@@ -702,9 +687,6 @@ export const movesOf = (level: Level, s: State) => {
         out.push({ move: { kind: 'part', id, value: next.parts[id] }, next })
     }
   }
-  const next = pour(level, s)
-  if (next)
-    out.push({ move: { kind: 'pour', bud: budAt(level, s)!.bud.id }, next })
   return out
 }
 

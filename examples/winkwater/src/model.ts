@@ -11,7 +11,6 @@ import {
 
 import { levels } from './levels/index.ts'
 import {
-  budAt,
   faceTo,
   goalOf,
   type Level,
@@ -20,7 +19,6 @@ import {
   type Look,
   type Move,
   PITCH,
-  pour as pourAt,
   pull,
   pullPart,
   same,
@@ -63,7 +61,6 @@ export const reatomGarden = (
   const step = atom<Step | null>(null, `${name}.step`)
   const target = atom<number | null>(null, `${name}.target`)
   const walking = reatomBoolean(false, `${name}.walking`)
-  const pouring = reatomBoolean(false, `${name}.pouring`)
   const won = reatomBoolean(false, `${name}.won`)
   const hint = atom<Move | null>(null, `${name}.hint`)
   /** How many tries in a row changed nothing. */
@@ -176,7 +173,7 @@ export const reatomGarden = (
   }
 
   const walk = action(async (to: number) => {
-    if (won() || pouring() || !isLive()) return
+    if (won() || !isLive()) return
     hint.set(null)
     deeds.set((n) => n + 1)
     target.set(to)
@@ -210,34 +207,13 @@ export const reatomGarden = (
     walking.setFalse()
   }, `${name}.walk`)
 
-  /** The bud grows, or the drop falls beside it. */
-  const water = action(async (bud: string) => {
-    const end = level.ends.find((e) => e.id === bud)!
-    if (won() || pouring() || !isLive() || state().stems[bud]) return
-    const stand = level.blocks.findIndex((b) => same(b.at, end.stand!))
-    if (state().at !== stand) await wrap(walk(stand))
-    if (!isLive() || state().at !== stand || walking()) return
-    hint.set(null)
-    deeds.set((n) => n + 1)
-    pouring.setTrue()
-    await wrap(sleep(700))
-    if (!isLive()) return
-    const next = budAt(level, state()) && pourAt(level, state())
-    if (next) {
-      misses.set(0)
-      state.set(next)
-    } else misses.set((n) => n + 1)
-    await wrap(sleep(500))
-    pouring.setFalse()
-  }, `${name}.water`)
-
   const miss = action(() => {
     misses.set((n) => n + 1)
   }, `${name}.miss`)
 
   /** Shows the next move. */
   const help = action(async () => {
-    while (isLive() && (walking() || pouring() || loose() || busy()))
+    while (isLive() && (walking() || loose() || busy()))
       await wrap(sleep(WAIT_MS))
     if (won() || !isLive()) return
     misses.set(0)
@@ -281,7 +257,6 @@ export const reatomGarden = (
     step,
     target,
     walking,
-    pouring,
     won,
     hint,
     misses,
@@ -295,7 +270,6 @@ export const reatomGarden = (
     movePart,
     routeTo,
     walk,
-    water,
     miss,
     help,
   }

@@ -13,8 +13,8 @@ import { wings } from './wings.ts'
 /** All gardens. A public page can show only the finished ones. */
 const all: readonly Level[] = [
   eye,
-  stem,
   stream,
+  stem,
   bamboo,
   cup,
   pipe,

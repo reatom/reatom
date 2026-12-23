@@ -49,11 +49,9 @@ for (const level of levels) {
       'views',
     )
     if (level.ends.some((e) => e.bud)) {
-      assert.equal(
-        without((m) => m.kind === 'pour'),
-        null,
-        'water',
-      )
+      // Without buds the same garden cannot be won: a joint does not stay.
+      const ends = level.ends.map((e) => ({ ...e, bud: false }))
+      assert.equal(solve({ ...level, ends }).moves, null, 'stem')
     }
     for (const id of Object.keys(level.parts)) {
       const { moves } = solve(

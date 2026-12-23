@@ -79,7 +79,7 @@ const play = async (index) => {
     gestures++
     const [first] = state.path
     await touch('touchStart', first)
-    if (state.kind !== 'walk' && state.kind !== 'pour') {
+    if (state.kind !== 'walk') {
       const off = () => ((Math.random() - 0.5) * +args.miss * size.width) / 190
       const [ox, oy] = [off(), off()]
       for (const [k, [x, y]] of state.path.entries()) {
@@ -103,10 +103,6 @@ const play = async (index) => {
     if (far > 0.01) problems.push(`a stem ends ${far.toFixed(2)} tiles away`)
     if (lost) problems.push(`${lost} objects without a place`)
     await shot(state.kind)
-    if (state.kind === 'pour') {
-      await wait(2000)
-      await shot('grown')
-    }
   }
   await wait(2200)
   await shot('won')

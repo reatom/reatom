@@ -128,6 +128,39 @@ const stream = (): Level => {
     ends: [water('a', [0, 0, 0], '+x'), water('b', b, '-x')],
   })
 }
+/** One stream over two gaps that never close in the same view. */
+const stem = (): Level => {
+  const b = over([0, 0, 0], '+x', gapFor('+x'))
+  const out = pick(['+x', '+z', '-z'] as const)
+  const c = out === '+x' ? add(b, [1, 0, 0]) : b
+  const d = over(c, out, gapFor(out))
+  const pool = add(d, DIRS[out])
+  const side = pick(SIDES.filter((s) => s !== back(out)))
+  const up = add(add(pool, DIRS[side]), [0, 2, 0])
+  return level('stem', {
+    start: pool,
+    goal: add(up, DIRS[side]),
+    pot: add(up, DIRS[side], 2),
+    look: { yaw: 0, pitch: 30 },
+    parts: { lily: { kind: 'lily', rise: 2 } },
+    blocks: [
+      one([-1, 0, 0], 'w', { spring: true }),
+      one([0, 0, 0], 'w'),
+      row(b, c, 'w'),
+      one(d, 'w'),
+      one(pool, 'o'),
+      one(pool, 'p', { part: 'lily' }),
+      row(up, add(up, DIRS[side])),
+      one(add(up, DIRS[side], 2), 'g'),
+    ],
+    ends: [
+      water('a', [0, 0, 0], '+x', { bud: true }),
+      water('b', b, '-x'),
+      water('c', c, out),
+      water('d', d, back(out)),
+    ],
+  })
+}
 /** A stem and a joint in one stream. With `lift`, the bamboo comes first. */
 const pipe = (lift: boolean): Level => {
   const part = lift ? { part: 'bamboo' } : {}
@@ -170,7 +203,7 @@ const pipe = (lift: boolean): Level => {
       one(add(up, DIRS[s2], 2), 'g'),
     ],
     ends: [
-      water('bud', [0, 0, 0], '+x', { bud: true, stand }),
+      water('bud', [0, 0, 0], '+x', { bud: true }),
       water('b', low(n1), '-x', part),
       water('c', low(n3), o2, part),
       water('d', b1, back(o2)),
@@ -199,6 +232,7 @@ const kinds: Record<string, () => Level> = {
   cup,
   sun,
   stream,
+  stem,
   pipe: () => pipe(false),
   bloom: () => pipe(true),
 }
@@ -222,13 +256,13 @@ for (const end = Date.now() + +seconds * 1000; Date.now() < end; tried++) {
   const seen = approach(l, r)
   if (seen < 0.5) continue
   // Every idea of the garden must be necessary.
-  const need = ['turn', ...(l.ends.some((e) => e.bud) ? ['pour'] : [])]
+  const need = ['turn']
   if (need.some((k) => solve(l, undefined, (m) => m.kind === k).moves)) continue
   if (kind === 'bloom' && solve(l, undefined, (m) => m.kind === 'part').moves)
     continue
   if (
     l.parts.lily &&
-    kind !== 'stream' &&
+    !['stream', 'stem'].includes(kind) &&
     solve(l, startOf(l), (_, s) => l.blocks[s.at].part === 'lily').moves
   )
     continue
