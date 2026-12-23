@@ -35,6 +35,8 @@ export const reatomListFilter = <Node extends LLNode>(
   }
   const target = computed((previous?: Value): Value => {
     revision()
+    // The disconnect hook unlinked this state, so no consumer can continue from it.
+    if (previous?.sourceVersion === -1) previous = undefined
     const input = source()
     const test = isAtom(predicate) ? predicate() : predicate
     if (
