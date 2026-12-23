@@ -5,6 +5,9 @@ import type { Item } from './model.ts'
 
 const record = atom<ServerRecord | null>(null, 'record')
 
+/** Each frame is a page of its own, so closing it is like closing a tab. */
+const second = atom(false, 'second')
+
 const load = async () => {
   const response = await wrap(fetch('/sync/record'))
   record.set(await wrap(response.json()))
@@ -46,6 +49,7 @@ export const Overview = ({ clients }: { clients: string[] }) => (
       {clients.map((client) => (
         <iframe title={client} src={`/?client=${client}`} />
       ))}
+      {() => second() && <iframe title="ann, tab 2" src="/?client=ann" />}
     </div>
     <Server />
     <ol>
@@ -73,12 +77,12 @@ export const Overview = ({ clients }: { clients: string[] }) => (
         changes are still there.
       </li>
       <li>
-        <b>Two tabs.</b> Open{' '}
-        <a href="/?client=ann" target="_blank">
-          a second tab of Ann
-        </a>
-        , turn it offline, change something and close it. Ann's other tab sends
-        the change with its next exchange.
+        <b>Two tabs.</b>{' '}
+        <button on:click={() => second.set((open) => !open)}>
+          {() => (second() ? 'Close' : 'Open')} a second tab of Ann
+        </button>{' '}
+        Turn both her tabs offline, change something in each, and close the
+        second one. Her first tab sends both changes when it is online again.
       </li>
     </ol>
   </main>
