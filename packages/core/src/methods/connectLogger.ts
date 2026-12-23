@@ -131,7 +131,7 @@ const initLog = () =>
     }, 'LOG.label'),
   }))
 
-export let log = /* @__PURE__ */ initLog()
+export let log = /* @__PURE__ */ _createGlobal('connectLogger_log', initLog)
 
 let connectLoggerScratch = _createGlobal(
   'connectLoggerScratch',

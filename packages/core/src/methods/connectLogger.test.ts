@@ -157,6 +157,14 @@ test('a widget that is built again logs each update once', () => {
   vi.restoreAllMocks()
 })
 
+test('two copies of the package on one page share the log', async () => {
+  const secondCopy = './connectLogger?copy'
+  const copy = await wrap(import(/* @vite-ignore */ secondCopy))
+
+  expect(copy.connectLogger).not.toBe(connectLogger)
+  expect(copy.log).toBe(log)
+})
+
 test('an action that calls notify() inside itself is logged once it returns', () => {
   const groupSpy = vi
     .spyOn(console, 'groupCollapsed')
