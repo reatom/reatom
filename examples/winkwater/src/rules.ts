@@ -148,8 +148,11 @@ const SUN_WIDTH = 33
 export const quarterOf = (yaw: number) => ((Math.round(yaw / 90) % 4) + 4) % 4
 const partOf = (level: Level, kind: Part['kind']) =>
   Object.keys(level.parts).find((id) => level.parts[id].kind === kind)
-export const blockAt = (level: Level, at: Vec, part?: string) =>
-  level.blocks.findIndex((b) => same(b.at, at) && (!part || b.part === part))
+/** The floor at a place. The leaf of a pool is on the same place as the pool. */
+export const blockAt = (level: Level, at: Vec) => {
+  const floor = level.blocks.findIndex((b) => b.type === 'p' && same(b.at, at))
+  return floor < 0 ? level.blocks.findIndex((b) => same(b.at, at)) : floor
+}
 
 // ------------------------------------------------------------------- the pose
 
