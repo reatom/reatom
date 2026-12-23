@@ -7,7 +7,15 @@ import {
   STACK,
 } from '@reatom/core'
 import { afterEach, expect, test } from 'vitest'
-import { createApp, effectScope, nextTick, watchEffect } from 'vue'
+import {
+  createApp,
+  createSSRApp,
+  effectScope,
+  h,
+  nextTick,
+  watchEffect,
+} from 'vue'
+import { renderToString } from 'vue/server-renderer'
 
 import { createReatomVue, reatomRef, useAction } from './index'
 
@@ -93,5 +101,21 @@ test('a ref without a provider follows the context of the caller', () => {
   b.run(() => (ref.value = 8))
   expect([a.run(count), b.run(count)]).toEqual([1, 8])
   b.run(stop)
+  scope.stop()
+})
+
+test('a ref of a module shows each server request its own state', async () => {
+  const count = atom(0, 'count')
+  const scope = effectScope()
+  const ref = scope.run(() => reatomRef(count))!
+
+  const pages = [11, 22].map((state) =>
+    context.start(() => {
+      count.set(state)
+      const app = createSSRApp({ render: () => h('p', String(ref.value)) })
+      return renderToString(app)
+    }),
+  )
+  expect(await Promise.all(pages)).toEqual(['<p>11</p>', '<p>22</p>'])
   scope.stop()
 })
