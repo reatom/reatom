@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 
+import { isCalm } from './look.ts'
 import { mix, Pen, randomOf } from './shapes.ts'
 
 const FRAGMENT = /* glsl */ `
@@ -20,6 +21,10 @@ const FRAGMENT = /* glsl */ `
   }
   void main() {
     vec3 c = mix(mix(low, middle, smoothstep(.16, .55, at.y)), top, smoothstep(.5, 1.02, at.y));
+${
+  isCalm
+    ? ''
+    : `
     // Light comes over the shoulder of the player.
     vec2 q = vec2(at.x, at.y * aspect) - vec2(.02, 1.06 * aspect);
     float d = length(q), a = atan(q.y, q.x);
@@ -29,6 +34,8 @@ const FRAGMENT = /* glsl */ `
     c += vec3(1., .9, .7) * ray * .12 * exp(-d * .7) * smoothstep(.06, .25, d);
     float high = fbm(vec2(at.x * 2.2 + 3., at.y * aspect * 6.));
     c = mix(c, vec3(1.), smoothstep(.52, .86, high) * .38 * smoothstep(.35, .7, at.y));
+`
+}
     // The sea of clouds.
     for (int i = 0; i < 4; i++) {
       float k = float(i);
@@ -36,28 +43,46 @@ const FRAGMENT = /* glsl */ `
       float puff = fbm(vec2(at.x * (3.2 + k * .6) + k * 9., k * 3.)) * .14;
       float m = smoothstep(0., .012 + .004 * k, line + puff - .045 - at.y);
       vec3 cloud = mix(far, near, clamp((at.y - line + .1) * 7., 0., 1.));
-      c = mix(c, mix(cloud, low, .42 - k * .11), m * .96);
+      c = mix(c, mix(cloud, low, .42 - k * .11), m * ${isCalm ? '.35' : '.96'});
     }
     gl_FragColor = vec4(c, 1.);
   }`
 
 /** Asleep, and awake. */
-const MOODS = {
+const CALM = {
   dry: {
-    top: '#6f86bd',
-    middle: '#c9b9d2',
-    low: '#ffdcb8',
-    near: '#fff0e2',
-    far: '#e3b3a8',
+    top: '#7d6b9e',
+    middle: '#d79aa6',
+    low: '#ffd9b8',
+    near: '#ffe6d0',
+    far: '#f3b9a6',
   },
   green: {
-    top: '#2f86d6',
-    middle: '#a4d8f4',
-    low: '#ffeccb',
-    near: '#ffffff',
-    far: '#f2c3b2',
+    top: '#4f8fae',
+    middle: '#a9d6cf',
+    low: '#fdf0d2',
+    near: '#fff8e6',
+    far: '#cfe3cf',
   },
 }
+const MOODS = isCalm
+  ? CALM
+  : {
+      dry: {
+        top: '#6f86bd',
+        middle: '#c9b9d2',
+        low: '#ffdcb8',
+        near: '#fff0e2',
+        far: '#e3b3a8',
+      },
+      green: {
+        top: '#2f86d6',
+        middle: '#a4d8f4',
+        low: '#ffeccb',
+        near: '#ffffff',
+        far: '#f2c3b2',
+      },
+    }
 
 /**
  * The sky is painted once for each size of the screen, so it costs only one
@@ -127,6 +152,7 @@ export class Sky {
       object.traverse((o) => {
         o.castShadow = o.receiveShadow = false
       })
+      object.visible = !isCalm
       this.root.add(object)
       return { object, x, y, far }
     })

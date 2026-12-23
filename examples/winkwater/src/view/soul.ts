@@ -5,6 +5,8 @@
  */
 import * as THREE from 'three'
 
+import { isCalm } from './look.ts'
+
 export const SPOTS = 10
 export const soul = {
   uTime: { value: 0 },
@@ -60,7 +62,11 @@ const COLOUR = /* glsl */ `
   #include <color_fragment>
   {
     float light = dot(diffuseColor.rgb, vec3(.25, .6, .15));
-    vec3 dry = mix(vec3(.30, .19, .20), vec3(.93, .80, .55), smoothstep(.01, .5, light));
+    vec3 dry = ${
+      isCalm
+        ? 'mix(vec3(.42, .22, .30), vec3(.88, .62, .52), smoothstep(.05, .6, light))'
+        : 'mix(vec3(.30, .19, .20), vec3(.93, .80, .55), smoothstep(.01, .5, light))'
+    };
     // Some old green stays in the grass: it sleeps.
     float patches = .5 + .5 * sin(vPlace.x * 1.7 + 1.) * cos(vPlace.y * 2.1);
     diffuseColor.rgb = mix(diffuseColor.rgb, dry, vDry * mix(.62, .84, patches));
@@ -142,6 +148,7 @@ export const makeMaterials = (): Record<string, THREE.Material> => {
   const both = { ...lit, side: THREE.DoubleSide }
   return {
     land: withSoul(new THREE.MeshLambertMaterial(lit), 0.12),
+    calm: withSoul(new THREE.MeshLambertMaterial(lit), 0),
     matte: withSoul(new THREE.MeshLambertMaterial(lit), 0.22),
     leaf: withSoul(new THREE.MeshLambertMaterial(both), 0.25, 0.1),
     petal: withSoul(new THREE.MeshLambertMaterial(both), 0.12, 0.1),

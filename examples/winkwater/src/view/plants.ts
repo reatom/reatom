@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 
 import { add, type Vec } from '../rules.ts'
+import { isCalm } from './look.ts'
 import { aim, mix, type Pen, randomOf } from './shapes.ts'
 
 const { PI, sin, cos } = Math
@@ -37,6 +38,31 @@ const TREES = [
   ['#4c9c3e', '#cfe95e'],
 ]
 export const tree = (pen: Pen, at: Vec, high: number, seed: number) => {
+  if (isCalm) {
+    pen.alive = 0
+    pen.rod(
+      0.045,
+      0.035,
+      high * 0.6,
+      '#9a6a78',
+      { p: add(at, [0, high * 0.3, 0]) },
+      'calm',
+      8,
+    )
+    pen.alive = 1
+    const [dark, light] = [
+      ['#5fa88f', '#a8dcb0'],
+      ['#e08a8a', '#ffc9b8'],
+    ][seed % 2]
+    pen.ball(
+      0.36,
+      grade(dark, light),
+      { p: add(at, [0, high * 0.82, 0]), s: [1, 1.45, 1] },
+      'calm',
+      20,
+    )
+    return
+  }
   const r = randomOf(seed)
   const [dark, light] = TREES[seed % 4]
   pen.inside({ p: at, r: [0, r() * 6, 0] }, () => {
@@ -68,6 +94,17 @@ export const tree = (pen: Pen, at: Vec, high: number, seed: number) => {
   })
 }
 export const bush = (pen: Pen, at: Vec, seed: number) => {
+  if (isCalm) {
+    pen.alive = 1
+    pen.ball(
+      0.3,
+      grade('#5fa88f', '#a8dcb0'),
+      { p: add(at, [0, 0.12, 0]) },
+      'calm',
+      16,
+    )
+    return
+  }
   const r = randomOf(seed)
   pen.alive = 1
   pen.sway = 0.25
