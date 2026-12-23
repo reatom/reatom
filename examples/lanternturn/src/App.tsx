@@ -93,7 +93,14 @@ const Play = () => {
         onHelp={() => void current.help()}
         onNext={() => (last ? screen.setMap() : open(index + 1))}
       />
-      {() => (current.won() ? <Caption>{words.apart}</Caption> : null)}
+      {() =>
+        current.won() ? (
+          // The full moon is as bright as the letters.
+          <div css="p { text-shadow: 0 0 5px #2c2b5e, 0 0 12px #2c2b5e, 0 2px 20px #2c2b5e; }">
+            <Caption>{words.apart}</Caption>
+          </div>
+        ) : null
+      }
       <Guide game={current} first={index === 0} />
     </div>
   )
