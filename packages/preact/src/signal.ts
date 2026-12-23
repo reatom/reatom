@@ -127,7 +127,7 @@ export function withPreact<Target extends Atom>(): Ext<
       (STACK.length === 0 ||
         (STACK.length === 1 &&
           STACK[0] === globalFrame &&
-          !_getFrame(target, globalFrame.root)))
+          !_getFrame(target, STACK[0]!.root)))
         ? frame.run(target)
         : target()
 
