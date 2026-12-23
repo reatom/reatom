@@ -785,6 +785,7 @@ describe('fieldArray own state in form aggregates', () => {
     expect(form.submit.error()?.message).toBe('empty')
 
     tags.create('reatom')
+    await wrap(sleep())
     const submit = wrap(form.submit().catch(noop))
     await wrap(sleep())
     reatomFieldSet({ tags }).validation.trigger()
