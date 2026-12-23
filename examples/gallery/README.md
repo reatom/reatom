@@ -59,6 +59,7 @@ cd examples/gallery
 
 # Install dependencies from the workspace root
 pnpm install
+pnpm --filter "{.}^..." build # local Reatom packages
 ```
 
 ### Development

@@ -1,5 +1,4 @@
-import { ArrayFieldItem, experimental_fieldArray, FieldAtom, FormFieldArrayAtom, reatomForm, withField } from "../src";
-import { reatomBoolean, connectLogger, wrap } from "@reatom/core";
+import { ArrayFieldItem, experimental_fieldArray, FieldAtom, FieldArrayAtom, reatomForm, withField, reatomBoolean, connectLogger, wrap } from "@reatom/core";
 import { createRoot } from "react-dom/client";
 import { PropsWithChildren, useSyncExternalStore } from 'react';
 import { useFormField } from "./use-form-field";
@@ -96,7 +95,8 @@ function AddressesField() {
 			city: '',
 			country: '',
 			street: '',
-			phoneNumbers: [],
+			// `create` types a nested field array as the atom, not as its items
+			phoneNumbers: [] as never,
 			tags: []
 		})
 	}
@@ -152,7 +152,7 @@ function AddressField({ model }: { model: AddressFieldType }) {
 	)
 }
 
-function TagsField({ model }: { model: FormFieldArrayAtom<string, string> }) {
+function TagsField({ model }: { model: FieldArrayAtom<string, string> }) {
 	const fieldArray = useSyncExternalStore(model.array.subscribe, model.array);
 	const createField = wrap(model.create);
 	const removeField = wrap(model.remove);

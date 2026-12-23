@@ -101,7 +101,7 @@ export const LoginForm = reatomComponent(() => {
 })
 ```
 
-This is a simple example, but note that since we have each field as separate atoms, we can create a separate component for each of them and it would be highly optimized and flexible. You can check out a live example in [StackBlitz](https://stackblitz.com/github/reatom/reatom/tree/v1001/examples/react-search).
+This is a simple example, but note that since we have each field as separate atoms, we can create a separate component for each of them and it would be highly optimized and flexible. You can check out a live example in [StackBlitz](https://stackblitz.com/github/reatom/reatom/tree/v1001/examples/form).
 
 For native DOM JSX, see the [JSX reference — Forms](/reference/jsx#forms).
 

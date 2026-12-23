@@ -24,7 +24,7 @@
     "@vitest/browser": "^5.1.2",
     "@vitest/browser-playwright": "^5.1.2",
     "axe-core": "^4.14.1",
-    "kahraman": "catalog:",
+    "kahraman": "0.5.3",
     "playwright": "^1.66.1",
     "storybook": "11.1.0",
     "typescript": "^7.1.2",

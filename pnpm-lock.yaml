@@ -361,7 +361,7 @@ importers:
         specifier: ^4.14.1
         version: 4.14.1
       kahraman:
-        specifier: 'catalog:'
+        specifier: 0.5.3
         version: 0.5.3(storybook@11.1.0(@types/react@19.3.4)(prettier@3.10.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))
       playwright:
         specifier: ^1.66.1
@@ -453,7 +453,7 @@ importers:
         specifier: ^5.1.2
         version: 5.1.2(msw@3.0.13(@types/node@26.6.12)(graphql@16.13.1)(typescript@7.1.2)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.44.1)(tsx@4.23.16)(yaml@2.9.1)))(playwright@1.66.1)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.44.1)(tsx@4.23.16)(yaml@2.9.1))(vitest@5.1.2)
       kahraman:
-        specifier: 'catalog:'
+        specifier: 0.5.3
         version: 0.5.3(storybook@11.1.0(@types/react@19.3.4)(prettier@3.10.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))
       playwright:
         specifier: ^1.66.1
@@ -487,7 +487,7 @@ importers:
         specifier: ^8.4.5
         version: 8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.44.1)(tsx@4.23.16)(yaml@2.9.1)
       vitest:
-        specifier: 'catalog:'
+        specifier: ^5.1.2
         version: 5.1.2(@types/node@26.6.12)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@31.3.0)(msw@3.0.13(@types/node@26.6.12)(graphql@16.13.1)(typescript@7.1.2)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.44.1)(tsx@4.23.16)(yaml@2.9.1)))(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.44.1)(tsx@4.23.16)(yaml@2.9.1))
 
   examples/react-persist-web:
@@ -564,7 +564,7 @@ importers:
         specifier: ^6.4.0
         version: 6.4.0(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.44.1)(tsx@4.23.16)(yaml@2.9.1))
       '@vitest/browser-playwright':
-        specifier: 'catalog:'
+        specifier: ^5.1.2
         version: 5.1.2(msw@3.0.13(@types/node@26.6.12)(graphql@16.13.1)(typescript@7.1.2)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.44.1)(tsx@4.23.16)(yaml@2.9.1)))(playwright@1.66.1)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.44.1)(tsx@4.23.16)(yaml@2.9.1))(vitest@5.1.2)
       typescript:
         specifier: ^7.1.2
@@ -573,7 +573,7 @@ importers:
         specifier: ^8.4.5
         version: 8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.44.1)(tsx@4.23.16)(yaml@2.9.1)
       vitest:
-        specifier: 'catalog:'
+        specifier: ^5.1.2
         version: 5.1.2(@types/node@26.6.12)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@31.3.0)(msw@3.0.13(@types/node@26.6.12)(graphql@16.13.1)(typescript@7.1.2)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.44.1)(tsx@4.23.16)(yaml@2.9.1)))(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.44.1)(tsx@4.23.16)(yaml@2.9.1))
 
   examples/reatom-jsx-dnd:
@@ -649,7 +649,7 @@ importers:
         version: 19.3.1(react@19.3.1)
     devDependencies:
       '@types/node':
-        specifier: 'catalog:'
+        specifier: ^26.6.12
         version: 26.6.12
       '@types/react':
         specifier: ^19.3.4

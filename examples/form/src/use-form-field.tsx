@@ -1,6 +1,5 @@
 import { ChangeEvent, useCallback, useSyncExternalStore } from "react";
-import { FieldValidation, FieldAtom } from "../src";
-import { wrap } from "@reatom/core";
+import { FieldValidation, FieldAtom, wrap } from "@reatom/core";
 
 type BaseGetInputProps = {
 	onBlur: () => void;
