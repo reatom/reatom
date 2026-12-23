@@ -14,13 +14,24 @@ const yard = new PartBuilder('yard', {
   .face([-3, 6, 0], '+y', 'goal')
   .fill([-3, 0, 0], [-3, 5, 0])
   .deco('disc', [0, -0.5, 0], { size: 4.2 })
+  .deco('tree', [3.2, -0.5, -1.6])
+  .deco('tree', [2.6, -0.5, -2.4], { size: 1.35 })
+  .deco('bush', [3.4, -0.5, -0.7])
+  .deco('tree', [-2.6, -0.5, -2.5], { size: 1.2 })
+  .deco('bush', [-1.9, -0.5, -3.1])
+  .deco('tree', [2.4, -0.5, 2.7])
+  .deco('mushroom', [1.7, -0.5, 3.1], { size: 1.3 })
+  .deco('mushroom', [2, -0.5, 3.4])
+  .face([2, 0, 1], '+x', 'door')
+  .face([-1, 0, 3], '+z', 'door')
+  .face([-3, 0, 0], '+x', 'door')
 
 export const carousel: Level = {
   id: 'carousel',
   groups: [yard.part],
   start: { at: [-1, 0, 0], look: '+x' },
   goal: { at: [-3, 6, 0] },
-  sparks: [],
+  sparks: [{ at: [-1, 4, 2] }],
   frame: { pad: 0.9 },
   mood: violet,
   key: 4,

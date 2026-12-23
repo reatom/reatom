@@ -14,7 +14,7 @@ export class Mesher {
   private fold: number[] = []
   private seed: number[] = []
 
-  private readonly foldAt: (p: Vec) => number
+  private foldAt: (p: Vec) => number
 
   constructor(foldAt: (p: Vec) => number = () => 0) {
     this.foldAt = foldAt
@@ -35,6 +35,17 @@ export class Mesher {
     this.paint.push(paint)
     this.fold.push(this.foldAt(p))
     this.seed.push(seed)
+  }
+
+  /**
+   * Draws with another fold. A fold along a pillar takes away the depth between
+   * the pillar and the things on it, so they need their own.
+   */
+  withFold(foldAt: (p: Vec) => number, draw: () => void) {
+    const before = this.foldAt
+    this.foldAt = foldAt
+    draw()
+    this.foldAt = before
   }
 
   /** A side of a box. `uv.y` counts down from the top edge. */
@@ -187,7 +198,9 @@ export const partGeometry = (part: Part) => {
           ? 'magnet'
           : (block.paint?.[dir] ?? 'plain')
         const look =
-          paint === 'plain' && hasWindow(block.at, dir, filled)
+          paint === 'plain' &&
+          block.tone !== 2 &&
+          hasWindow(block.at, dir, filled)
             ? 'window'
             : paint
         if (look !== 'none') mesh.quad(dir, min, max, block.tone, look, seed)
@@ -216,7 +229,14 @@ export const partGeometry = (part: Part) => {
       channel(mesh, block.at, block.open!, block.tone)
     }
   }
-  for (const item of part.decor) decorate(mesh, item)
+  const { fold } = part
+  for (const item of part.decor) {
+    const own = fold ? fold(item.at) + 0.5 : 0
+    mesh.withFold(
+      fold && item.kind === 'fall' ? (p) => fold(p) + 0.1 : () => own,
+      () => decorate(mesh, item),
+    )
+  }
   return mesh.build()
 }
 

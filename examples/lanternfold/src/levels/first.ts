@@ -37,6 +37,7 @@ export const first: Level = {
   groups: [land.part, arm.part],
   start: { at: [-1, -2, 4], look: '+z' },
   goal: { at: [2, 5, 0] },
+  sparks: [{ at: [6, 3, 0] }],
   mood: peach,
   key: 0,
   text: {
