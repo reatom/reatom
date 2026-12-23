@@ -517,8 +517,10 @@ test('stale subscribed records do not overwrite fresher local writes', () => {
   const unsubscribe = target.subscribe(() => {})
   notify()
 
+  // Take the time before the write, so that the clock can't catch up with it.
+  const staleRecord = createRecord('stale', { timestamp: Date.now() - 1 })
   target.set('fresh')
-  emitStoredRecord?.(createRecord('stale', { timestamp: Date.now() - 1 }))
+  emitStoredRecord?.(staleRecord)
 
   unsubscribe()
   expect(target()).toBe('fresh')
