@@ -3,8 +3,10 @@ import * as THREE from 'three'
 
 import {
   add,
+  type Dir,
   DIRS,
   type PlacedSpot,
+  route,
   scale,
   type Vec,
 } from '../../lanternfold/src/engine/world.ts'
@@ -31,10 +33,15 @@ export interface TurnEvents {
   onPet?: () => void
 }
 
-/** A path end that waits for another one. */
+/**
+ * A gate at the end of a path. It stands in the way until the path goes on. So
+ * a floor that only lies behind another one never looks like a way.
+ */
 interface EndMark {
   mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>
   views: number[]
+  /** 0 is a closed gate, 1 is a line of light in the floor. */
+  open: number
 }
 
 /** Draws one level and turns it under the finger. */
@@ -73,6 +80,9 @@ export class TurnStage {
   private flash = 0
   private lastView: number | null = null
   private climb = 0
+  private trail: number[] = []
+  private trailTime = -1
+  private readonly spark: THREE.Sprite
   moon = 1
   private press: { id: number; x: number; y: number; far: boolean } | null =
     null
@@ -94,7 +104,7 @@ export class TurnStage {
     this.robot.material.transparent = true
     setOwnTones()
 
-    const { post, light } = makeLamp()
+    const { post, light } = makeLamp(0.24)
     this.lampLight = light
     this.lamp.add(post, light)
     this.glow = new THREE.Sprite(
@@ -107,6 +117,10 @@ export class TurnStage {
       }),
     )
     this.glow.renderOrder = 5
+    this.spark = new THREE.Sprite(this.glow.material.clone())
+    this.spark.scale.setScalar(1.1)
+    this.spark.renderOrder = 5
+    this.spark.visible = false
     this.marker = new THREE.Mesh(
       new THREE.RingGeometry(0.26, 0.36, 40).rotateX(-Math.PI / 2),
       new THREE.MeshBasicMaterial({ transparent: true, depthTest: false }),
@@ -118,6 +132,7 @@ export class TurnStage {
       this.robot.root,
       this.lamp,
       this.glow,
+      this.spark,
       this.marker,
     )
 
@@ -160,16 +175,21 @@ export class TurnStage {
 
     this.ends = level.ends.map(({ at, out }, index): EndMark => {
       const d = DIRS[out]
+      // Its origin is the floor, so it sinks when it gets lower.
       const mesh = new THREE.Mesh(
-        new THREE.BoxGeometry(d[0] ? 0.13 : 0.86, 0.05, d[2] ? 0.13 : 0.86),
+        new THREE.BoxGeometry(
+          d[0] ? 0.1 : 0.76,
+          1,
+          d[2] ? 0.1 : 0.76,
+        ).translate(0, 0.5, 0),
         new THREE.MeshBasicMaterial(),
       )
-      mesh.position.copy(v3(add(add(at, d, 0.44), [0, 0.52, 0])))
+      mesh.position.copy(v3(add(add(at, d, 0.44), [0, 0.501, 0])))
       this.world.add(mesh)
       const views = game.views.flatMap((view, i) =>
         view.joints.some((j) => j.far === index || j.near === index) ? [i] : [],
       )
-      return { mesh, views }
+      return { mesh, views, open: 0 }
     })
 
     this.facing.copy(v3(DIRS[level.start.look ?? '+x']))
@@ -185,7 +205,9 @@ export class TurnStage {
   private kerbs({ level, graphs }: TurnGame) {
     const mesh = new Mesher()
     for (const { spot, ports, active } of graphs.still.spots) {
-      if (!active || spot.kind !== 'face') continue
+      if (!active) continue
+      if (spot.kind === 'stair') cheeks(mesh, spot.block.at, spot.block.up!)
+      if (spot.kind !== 'face') continue
       ports.forEach((port, i) => {
         if (graphs.still.edges[spot.id]!.some((e) => e.out === i)) return
         const isEnd = level.ends.some(
@@ -223,7 +245,7 @@ export class TurnStage {
     this.renderer.getDrawingBufferSize(shared.uScreen.value)
     // The same zoom from every side, so only the finger moves the picture.
     const side = Math.min(this.width, (this.height - 150) * 0.9)
-    this.zoom = Math.min(80, side / (this.reach * 2 + 0.4))
+    this.zoom = Math.min(80, side / (this.reach * 2 + 1))
     this.aim(this.game!.seen().look)
   }
 
@@ -368,6 +390,7 @@ export class TurnStage {
     if (view !== this.lastView) {
       if (view !== null) {
         this.flash = 1
+        this.showWay(view)
         this.events.onJoin?.()
       } else this.events.onPart?.()
       this.lastView = view
@@ -377,21 +400,18 @@ export class TurnStage {
 
     // The ends that belong to the closest view get warm before they meet.
     const beat = 0.5 + 0.5 * Math.sin(time * 4)
-    for (const { mesh, views } of this.ends) {
+    for (const end of this.ends) {
+      const { mesh, views } = end
       const mine = close !== null && views.includes(close)
-      const heat = mine ? warmth ** 2 : 0
+      const free = view !== null && views.includes(view)
+      const heat = free ? 1 : mine ? warmth ** 2 * 0.7 : 0
+      end.open += (Number(free) - end.open) * Math.min(1, dt * 11)
+      mesh.scale.y = 0.24 - 0.215 * end.open
       mesh.material.color
-        .set('#d9a55f')
-        .lerp(
-          HOT,
-          Math.min(
-            1,
-            0.25 + heat * 0.75 + (view === close && mine ? 0.3 * beat : 0),
-          ),
-        )
-      mesh.scale.y =
-        1 + heat * 2.5 + (mine && view !== null ? this.flash * 3 : 0)
+        .set('#d98c4a')
+        .lerp(HOT, Math.min(1, heat * (0.8 + 0.2 * beat)))
     }
+    this.placeTrail(dt)
 
     const lit = shared.uLit
     lit.value += Math.max(
@@ -407,6 +427,51 @@ export class TurnStage {
     this.marker.visible = this.markerLife > 0
     this.marker.scale.setScalar(0.7 + 0.6 * (1 - this.markerLife))
     this.marker.material.opacity = this.markerLife
+  }
+
+  /** A light runs from the robot over the new joint: this is a way now. */
+  private showWay(view: number) {
+    const game = this.game!
+    const graph = game.graph()
+    this.trail = []
+    for (const { far, near } of game.views[view]!.joints) {
+      for (const end of [far, near]) {
+        const { at } = game.level.ends[end]!
+        const spot = graph.spots.find(
+          (s) => s.active && s.spot.block.at.join() === at.join(),
+        )!
+        const way = route(graph, game.at(), spot.spot.id)
+        if (way && way.length > this.trail.length) this.trail = way
+      }
+    }
+    this.trail.unshift(game.at())
+    this.trailTime = this.trail.length > 1 ? 0 : -1
+  }
+
+  private placeTrail(dt: number) {
+    const { spark, trail } = this
+    const game = this.game!
+    if (this.trailTime < 0 || game.view() === null) {
+      this.trailTime = -1
+      spark.visible = false
+      return
+    }
+    this.trailTime += dt * 6.5
+    const i = Math.floor(this.trailTime)
+    if (i >= trail.length - 1) {
+      this.trailTime = -1
+      return
+    }
+    const { spots, edges } = game.graph()
+    const [a, b] = [spots[trail[i]!]!, spots[trail[i + 1]!]!]
+    const edge = edges[a.spot.id]!.find((e) => e.to === b.spot.id)
+    if (!edge) return
+    const k = this.trailTime - i
+    const [out, into] = [a.ports[edge.out]!.mid, b.ports[edge.in]!.mid]
+    if (k < 0.5) spark.position.copy(v3(a.center)).lerp(v3(out), k * 2)
+    else spark.position.copy(v3(into)).lerp(v3(b.center), k * 2 - 1)
+    spark.position.y += 0.25
+    spark.visible = true
   }
 
   private placeRobot(dt: number, look: Look) {
@@ -489,6 +554,33 @@ export class TurnStage {
     this.clear()
     this.material.dispose()
     this.renderer.dispose()
+  }
+}
+
+/**
+ * Side walls of a stair. From behind, steps are only a row of teeth. A straight
+ * wall on both sides shows from everywhere that it is a stair.
+ */
+const cheeks = (mesh: Mesher, at: Vec, up: Dir) => {
+  const way = v3(DIRS[up])
+  const side = way.clone().cross(Y)
+  const shape = new THREE.Shape([
+    new THREE.Vector2(-0.512, -0.5),
+    new THREE.Vector2(0.512, -0.5),
+    new THREE.Vector2(0.512, 0.628),
+    new THREE.Vector2(0.25, 0.628),
+    new THREE.Vector2(-0.512, -0.13),
+  ])
+  for (const k of [-1, 1]) {
+    // The shape lies in the plane of the way up, and its thickness is the side.
+    const wall = new THREE.ExtrudeGeometry(shape, {
+      depth: 0.112,
+      bevelEnabled: false,
+    })
+    const place = new THREE.Matrix4()
+      .makeBasis(way, Y, side)
+      .setPosition(v3(at).addScaledVector(side, k > 0 ? 0.4 : -0.512))
+    mesh.solid(wall, place, 1)
   }
 }
 const HOT = new THREE.Color('#ffe9a0')

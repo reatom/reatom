@@ -3,25 +3,28 @@ import * as THREE from 'three'
 import { Mesher, place } from './mesh.ts'
 import { blockMaterial, OWN } from './shader.ts'
 
-/** A post with a hook at the back corner of a tile, and the lantern on it. */
-export const makeLamp = () => {
+/**
+ * A post with a hook, and the lantern on it. The lantern hangs over the middle
+ * of the tile and the post stands `back` behind it, on both axes.
+ */
+export const makeLamp = (back = 0.4) => {
   const material = blockMaterial()
   const iron = OWN + 7
   const m = new Mesher()
   // A post with a hook at the back corner of the tile.
   m.solid(
     new THREE.CylinderGeometry(0.035, 0.05, 2.2, 12),
-    place([-0.4, 1.1, -0.4]),
+    place([-back, 1.1, -back]),
     iron,
   )
   m.solid(
     new THREE.CylinderGeometry(0.1, 0.13, 0.12, 16),
-    place([-0.4, 0.06, -0.4]),
+    place([-back, 0.06, -back]),
     iron,
   )
   m.solid(
-    new THREE.TorusGeometry(0.283, 0.032, 10, 20, Math.PI),
-    place([-0.2, 2.18, -0.2], 1, [0, -Math.PI / 4, 0]),
+    new THREE.TorusGeometry(back / Math.SQRT2, 0.032, 10, 20, Math.PI),
+    place([-back / 2, 2.18, -back / 2], 1, [0, -Math.PI / 4, 0]),
     iron,
   )
   m.solid(
