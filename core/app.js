@@ -3,8 +3,11 @@ const ROUNDS = 15
 
 const page = document.querySelector('#page')
 const params = new URLSearchParams(location.search)
-const pr = params.get('pr')
-const control = params.has('control')
+// `core/<number>.html` holds everything in one file and passes it here. Without it,
+// the page reads the number from its address, as `core/index.html?pr=<number>` did.
+const embedded = window.preview
+const pr = embedded?.pr ?? params.get('pr')
+const control = embedded ? location.hash === '#control' : params.has('control')
 
 const repo = 'https://github.com/reatom/reatom'
 const packageUrl = (name, commit) => `https://pkg.pr.new/${name}@${commit}`
@@ -16,6 +19,16 @@ function h(tag, props, ...children) {
   return element
 }
 const link = (href, text) => h('a', { href }, text)
+const pageLink = (number, text) => link(embedded?.pageUrl(number) ?? `?pr=${number}`, text)
+/** Switches between the real builds and the same build on every side. */
+const controlLink = (text) =>
+  embedded
+    ? h('button', { className: 'link', onclick: toggleControl }, text)
+    : link(control ? `?pr=${pr}` : `?pr=${pr}&control`, text)
+function toggleControl() {
+  location.hash = control ? '' : 'control'
+  location.reload()
+}
 const pause = () => new Promise((resolve) => setTimeout(resolve))
 const median = (values) => values.toSorted((a, b) => a - b)[values.length >> 1]
 
@@ -46,7 +59,7 @@ async function start() {
     return
   }
 
-  const scenarioUrl = new URL(`prs/${pr}.js`, import.meta.url).href
+  const scenarioUrl = embedded?.scenarioUrl ?? new URL(`prs/${pr}.js`, import.meta.url).href
   const { default: config } = await import(scenarioUrl)
   // The control runs the first build on every side: it shows the noise.
   const builds = control
@@ -84,8 +97,8 @@ async function start() {
         : 'the artifacts of each pull request',
       '. ',
       control
-        ? link(`?pr=${pr}`, 'Compare the real builds')
-        : link(`?pr=${pr}&control`, 'Run the same build on every side'),
+        ? controlLink('Compare the real builds')
+        : controlLink('Run the same build on every side'),
       control ? '.' : timed ? ' to see how large the noise is.' : ' as a control.',
     ),
     h('div', { className: 'bar' }, status, again),
@@ -137,7 +150,7 @@ async function start() {
 
   const frames = await Promise.all(
     builds.map(async (build) => {
-      const frame = h('iframe', { src: 'frame.html', title: build.label })
+      const frame = h('iframe', { src: embedded?.frameUrl ?? 'frame.html', title: build.label })
       if (config.demoHeight) frame.style.height = config.demoHeight
       const loaded = new Promise((resolve) => (frame.onload = resolve))
       framesBox.append(h('figure', {}, h('figcaption', {}, `${build.label} ${short(build.commit)}`), frame))
@@ -193,7 +206,7 @@ async function start() {
       const heading = h(
         'th',
         { colSpan: builds.length + 1, className: 'group' },
-        link(`?pr=${group.number}`, `#${group.number}`),
+        pageLink(group.number, `#${group.number}`),
         ` ${group.title}`,
       )
       results.append(h('tr', {}, heading))

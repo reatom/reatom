@@ -1,49 +1,34 @@
-// Opens every preview in its own clean browser session and waits for the result.
+// Opens the previews on htmlpreview.github.io, each in its own clean browser session.
 // Usage: PLAYWRIGHT=<folder with playwright in node_modules> \
-//   node scripts/check.mjs <base address> <folder for screenshots> [core/1426 gallery/1431 ...]
+//   node scripts/check.mjs [--local] <folder for screenshots> [core/1426 gallery/1431 ...]
+// `--local` gives htmlpreview the files of this checkout instead of the pushed ones.
+// BROWSER=webkit uses WebKit with an iPhone profile. A name with `#control` is allowed.
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdirSync, readdirSync } from 'node:fs'
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join, resolve } from 'node:path'
 
-const [base, shots, ...only] = process.argv.slice(2)
-const { chromium } = createRequire(resolve(process.env.PLAYWRIGHT, 'package.json'))('playwright')
+const args = process.argv.slice(2)
+const local = args[0] === '--local' && args.shift()
+const [shots, ...only] = args
+const playwright = createRequire(resolve(process.env.PLAYWRIGHT, 'package.json'))('playwright')
+const engine = process.env.BROWSER ?? 'chromium'
 const root = join(import.meta.dirname, '..')
+const branch = 'explore/previews'
+const address = (name) => {
+  const [path, hash] = name.split('#')
+  return `https://htmlpreview.github.io/?https://github.com/reatom/reatom/blob/${branch}/${path}.html${hash ? `#${hash}` : ''}`
+}
 const pages = ['core', 'gallery'].flatMap((kind) =>
-  readdirSync(join(root, kind, 'prs')).map((file) => `${kind}/${file.replace('.js', '')}`),
+  readdirSync(join(root, kind))
+    .filter((file) => /^\d+.*\.html$/.test(file))
+    .map((file) => `${kind}/${file.replace('.html', '')}`),
 )
 mkdirSync(shots, { recursive: true })
-const browser = await chromium.launch()
+const browser = await playwright[engine].launch()
 
 const text = async (locator) => (await locator.innerText()).replace(/\s+/g, ' ').trim()
-
-const sandbox = base.includes('stackblitz.com')
-
-/** Opens a page and returns its frame: the top one, or the one inside the sandbox. */
-async function visit(page, path) {
-  if (!sandbox) {
-    await page.goto(base + path)
-    // The public host shows its own page first. A visitor has to click it too.
-    const pass = page.getByText('Open the page', { exact: true })
-    if (await pass.count()) {
-      await pass.click()
-      await page.locator('#bar button, #results').first().waitFor()
-    }
-    return page.mainFrame()
-  }
-  const address = `${base}?view=preview&initialPath=${encodeURIComponent(path)}`
-  for (let attempt = 1; attempt <= 4; attempt++) {
-    await page.goto(address)
-    // The first import of a commit can hang, and a reload helps.
-    for (let i = 0; i < 35; i++) {
-      await page.waitForTimeout(1000)
-      const frame = page.frames().find((f) => f !== page.mainFrame() && /\/(core|gallery)\/index\.html/.test(f.url()))
-      if (frame && (await frame.locator('#bar button, #results').count().catch(() => 0))) return frame
-    }
-  }
-  throw new Error('The sandbox did not start')
-}
 
 const sha256 = (data) => createHash('sha256').update(data).digest('hex')
 
@@ -59,8 +44,10 @@ async function verifyBuilds(page, pr, control) {
   session.on('Runtime.executionContextCreated', ({ context }) =>
     frameOf.set(context.id, context.auxData.frameId),
   )
+  // The page also makes the frame and the scenarios from blob addresses.
+  const own = await page.evaluate(() => [preview.frameUrl, preview.scenarioUrl])
   session.on('Debugger.scriptParsed', ({ scriptId, url, executionContextId }) => {
-    if (!url.startsWith('blob:')) return
+    if (!url.startsWith('blob:') || own.includes(url)) return
     const frame = frameOf.get(executionContextId)
     parsed.set(frame, [...(parsed.get(frame) ?? []), scriptId])
   })
@@ -89,13 +76,12 @@ async function verifyBuilds(page, pr, control) {
 }
 
 async function checkCore(page, pr, control) {
-  const app = await visit(page, `/core/index.html?pr=${pr}${control ? '&control' : ''}`)
-  const done = app.getByRole('status').filter({ hasText: /^Done/ })
-  await done.or(app.getByRole('alert')).waitFor({ timeout: 90_000 })
-  const rows = [await text(app.getByRole('status'))]
-  for (const row of await app.locator('#results tr, #proof tr').all()) rows.push(await text(row))
+  const done = page.getByRole('status').filter({ hasText: /^Done/ })
+  await done.or(page.getByRole('alert')).waitFor({ timeout: 90_000 })
+  const rows = [await text(page.getByRole('status'))]
+  for (const row of await page.locator('#results tr').all()) rows.push(await text(row))
   // Ask the frames, and do not trust the text of the page.
-  const frames = page.frames().filter((frame) => frame.url().endsWith('frame.html'))
+  const frames = page.frames().filter((frame) => frame.parentFrame() === page.mainFrame())
   const own = await Promise.all(
     frames.map((frame) =>
       frame.evaluate(() => {
@@ -104,19 +90,18 @@ async function checkCore(page, pr, control) {
       }),
     ),
   )
-  const steps = app.locator('#steps button')
+  const steps = page.locator('#steps')
   if (await steps.count()) {
     const screens = async () =>
       (await Promise.all(frames.map((frame) => text(frame.locator('#root'))))).join(' | ')
-    const order = JSON.parse(await app.locator('#steps').getAttribute('data-order'))
-    for (const name of order) {
-      await app.locator('#steps').getByRole('button', { name, exact: true }).click()
+    for (const name of JSON.parse(await steps.getAttribute('data-order'))) {
+      await steps.getByRole('button', { name, exact: true }).click()
       await page.waitForTimeout(900)
       rows.push(`after "${name}": ${await screens()}`)
     }
   }
   rows.push(`frames: ${frames.length}, separate globals: ${new Set(own.map(([p]) => p)).size}`)
-  if (!sandbox) rows.push(...(await verifyBuilds(page, pr, control)))
+  if (engine === 'chromium') rows.push(...(await verifyBuilds(page, pr, control)))
   return { rows, ok: await done.isVisible() }
 }
 
@@ -154,10 +139,9 @@ async function checkGallery(page, pr) {
 }
 
 let failed = false
-// Three at once: a sandbox runs a whole server in its page.
 const queue = only.length ? only : pages
 await Promise.all(
-  Array.from({ length: 3 }, async () => {
+  Array.from({ length: 4 }, async () => {
     for (let name; (name = queue.shift()); ) await checkPage(name)
   }),
 )
@@ -165,24 +149,42 @@ await browser.close()
 process.exitCode = failed ? 1 : 0
 
 async function checkPage(name) {
-  const [kind, pr, control] = name.split('/')
-  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } })
+  const [kind, file] = name.split('#')[0].split('/')
+  const profile =
+    engine === 'webkit' ? playwright.devices['iPhone 15'] : { viewport: { width: 1280, height: 900 } }
+  const context = await browser.newContext(profile)
   const page = await context.newPage()
   const problems = []
-  // The page of the host before or around the preview logs problems of its own.
-  const report = (text, url) =>
-    !/^https:\/\/([\w-]+\.)*(stackblitz\.com|staticblitz\.com|w-credentialless-staticblitz\.com|ethicalads\.io)\//.test(url) &&
-    problems.push(`${text} ${url}`)
   page.on('console', (message) => {
-    if (['error', 'warning'].includes(message.type())) report(`${message.type()}: ${message.text()}`, message.location().url)
+    if (['error', 'warning'].includes(message.type())) problems.push(`${message.type()}: ${message.text()} ${message.location().url}`)
   })
   page.on('pageerror', (error) => problems.push(`page error: ${error.message}`))
-  page.on('response', (r) => r.status() >= 400 && report(r.status(), r.url()))
-  const check = kind === 'core' ? checkCore : checkGallery
-  const result = await check(page, pr, control).catch((error) => ({ rows: [error.message], ok: false }))
+  page.on('response', (r) => r.status() >= 400 && problems.push(`${r.status()} ${r.url()}`))
+  if (local) {
+    const raw = `https://raw.githubusercontent.com/reatom/reatom/${branch}/`
+    await page.route(`${raw}**`, (route) =>
+      route.fulfill({
+        body: readFileSync(join(root, route.request().url().slice(raw.length))),
+        contentType: 'text/plain; charset=utf-8',
+        headers: { 'access-control-allow-origin': '*' },
+      }),
+    )
+  }
+  const started = Date.now()
+  const result = await page
+    .goto(address(name))
+    .then(() => (kind === 'core' ? checkCore(page, file, name.endsWith('#control')) : checkGallery(page, file)))
+    .catch((error) => ({ rows: [error.message], ok: false }))
   const ok = result.ok && !problems.length
   failed ||= !ok
-  await page.screenshot({ path: join(shots, `${name.replaceAll('/', '-')}.png`), fullPage: !sandbox })
-  console.log([`== ${name}: ${ok ? 'ok' : 'FAILED'}`, ...result.rows, ...problems].join('\n  '))
+  const shot = `${name.replaceAll(/[/#]/g, '-')}${engine === 'webkit' ? '-iphone' : ''}`
+  await page.screenshot({ path: join(shots, `${shot}.png`), fullPage: kind === 'core' })
+  if (kind === 'core') {
+    const cells = await page.locator('#results td').evaluateAll((all) =>
+      all.filter(({ className }) => className).map((cell) => `${cell.className}: ${cell.innerText.replace(/\s+/g, ' ')}`),
+    )
+    writeFileSync(join(shots, `${shot}.json`), JSON.stringify(cells, null, 1))
+  }
+  console.log([`== ${name}: ${ok ? 'ok' : 'FAILED'}, ${((Date.now() - started) / 1000).toFixed(0)} s`, ...result.rows, ...problems].join('\n  '))
   await context.close()
 }
