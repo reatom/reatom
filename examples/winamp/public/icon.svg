@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="face" cy=".35" r=".7">
+      <stop stop-color="#324560"/>
+      <stop offset="1" stop-color="#050711"/>
+    </radialGradient>
+    <linearGradient id="metal" x2=".28" y2="1">
+      <stop stop-color="#fff5df"/>
+      <stop offset=".34" stop-color="#bbdbff"/>
+      <stop offset=".5" stop-color="#546683"/>
+      <stop offset=".51" stop-color="#243144"/>
+      <stop offset=".8" stop-color="#92aecd"/>
+      <stop offset="1" stop-color="#fff5df"/>
+    </linearGradient>
+    <linearGradient id="bolt" x2=".35" y2="1">
+      <stop stop-color="#fff8b2"/>
+      <stop offset=".52" stop-color="#ffad26"/>
+      <stop offset="1" stop-color="#ff620a"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#face)" d="M0 0h512v512H0z"/>
+  <g stroke-linejoin="round" transform="translate(18 18) scale(.93)">
+    <path fill="#101620" stroke="url(#metal)" stroke-width="26" d="M256 68 444 256 256 444 68 256Z"/>
+    <path fill="url(#bolt)" stroke="#0a0d14" stroke-width="15" d="M388 91 135 267 223 278 124 421 388 234 289 223Z"/>
+  </g>
+</svg>

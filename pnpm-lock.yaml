@@ -728,6 +728,9 @@ importers:
         specifier: ^6.3.0
         version: 6.3.0
     devDependencies:
+      playwright:
+        specifier: ^1.66.1
+        version: 1.66.1
       typescript:
         specifier: ^7.1.2
         version: 7.1.2

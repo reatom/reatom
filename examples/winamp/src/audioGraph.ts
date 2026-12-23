@@ -6,6 +6,7 @@ import {
   getEqualizerGains,
   preamp,
 } from './equalizer'
+import { createControlSounds } from './metal/sounds'
 
 export const analyser = atom<AnalyserNode | null>(null, 'analyser')
 
@@ -41,6 +42,7 @@ export function createAudioGraph(element: HTMLAudioElement) {
   }, 'syncEqualizer')
 
   return {
+    sounds: createControlSounds(context),
     resume: () => context.resume(),
     dispose() {
       sync.unsubscribe()

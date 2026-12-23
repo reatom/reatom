@@ -224,6 +224,13 @@ void main() {
     // The narrow reflection follows the grain of the metal and breaks up on ribs.
     vec3 miss = reflect(-l,n) - eye;
     float strip = exp(-dot(miss * vec3(90.,11.,30.),miss));
+    vec2 play = p - vec2(231.5,974.5);
+    if (abs(play.x) < 61. && abs(play.y) < 55.5) {
+      vec2 tangent = vec2(-play.y,play.x) / max(length(play),1.);
+      float across = dot(tangent,miss.xy);
+      float spun = exp(-85. * across * across - 2. * dot(miss,miss));
+      strip = mix(strip,1.4 * spun,smoothstep(4.,12.,-box(play,vec2(61.,55.5),15.)));
+    }
     float reflection = .13 * pow(spec,24.) + (.29 + .32 * flash) * pow(spec,185.) + .42 * strip;
     if (grip > 0.) {
       // The broad lamp and its narrow upright edge sweep across the ribs.

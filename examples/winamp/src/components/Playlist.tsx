@@ -2,6 +2,7 @@ import { atom, computed, effect } from '@reatom/core'
 
 import {
   clearQueue,
+  controlSounds,
   cycleRepeat,
   formatClock,
   openFiles,
@@ -14,6 +15,7 @@ import {
   trackDuration,
   trackTitle,
 } from '../model'
+import { offlineStatus } from '../offline'
 import { isFileSystemAccessSupported } from '../scanFolder'
 import { inPicture, togglePicture } from '../windowControls'
 
@@ -31,6 +33,7 @@ const symbols = {
   shuffle:
     'M3 6h2c6 0 7 12 13 12h3m-3-3 3 3-3 3M3 18h2q2 0 4-3m5-7q2-2 4-2h3m-3-3 3 3-3 3',
   repeat: 'M3 11V9q0-3 3-3h14m-3-3 3 3-3 3M21 13v2q0 3-3 3H4m3-3-3 3 3 3',
+  sounds: 'M3 9h4l5-4v14l-5-4H3zM16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14',
   picture: 'M3 5h18v14H3zM12 12h6v4h-6z',
   restore: 'M4 10a9 9 0 1 1 2 8M4 4v6h6M12 8v5l3 2',
   clear: 'M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7',
@@ -151,6 +154,7 @@ export const Playlist = () => {
       <div class="playlist-actions">
         {actions.map(({ id, caption, label }) => (
           <button
+            data-menu={id}
             title={label}
             aria-label={label}
             aria-expanded={() => menu() === id}
@@ -229,6 +233,17 @@ export const Playlist = () => {
                 {repeatMode}
               </strong>
             </button>
+            <button
+              aria-label="Control sounds"
+              aria-pressed={controlSounds}
+              on:click={() => controlSounds.set((enabled) => !enabled)}
+            >
+              <MenuIcon name="sounds" />
+              Control sounds
+              <strong class:enabled={controlSounds}>
+                {() => (controlSounds() ? 'On' : 'Off')}
+              </strong>
+            </button>
             <hr />
             {window.documentPictureInPicture && (
               <button
@@ -261,6 +276,7 @@ export const Playlist = () => {
               <MenuIcon name="clear" />
               Clear playlist
             </button>
+            {offlineStatus && <output class="offline">{offlineStatus}</output>}
           </div>
         )
       }
