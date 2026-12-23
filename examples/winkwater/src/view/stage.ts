@@ -203,6 +203,7 @@ export class Stage {
     this.renderer = new THREE.WebGLRenderer({
       canvas,
       antialias: true,
+      stencil: true,
       powerPreference: 'high-performance',
     })
     this.renderer.shadowMap.enabled = true
@@ -409,6 +410,8 @@ export class Stage {
     this.frame(states)
     this.look = level.look
     this.wonTime = this.bloom = 0
+    // Bees leave slowly only when the garden of the title breaks.
+    if (this.intro >= INTRO) this.life = 0
     this.lastView = null
     this.lean = this.nod = Infinity
     this.facing.set(1, 0, 0)
@@ -860,8 +863,10 @@ export class Stage {
     for (const c of this.cells) {
       const p = add(c, [middle.x, middle.y, middle.z], -1)
       const [x, y] = [dot(p, right), dot(p, up)]
-      x0 = Math.min(x0, x - 0.75)
-      x1 = Math.max(x1, x + 0.75)
+      // The flower is wider than its block.
+      const wide = same(c, this.game!.level.pot) ? 1.25 : 0.75
+      x0 = Math.min(x0, x - wide)
+      x1 = Math.max(x1, x + wide)
       y0 = Math.min(y0, y - 1.2)
       // Wink or a flower can stand on it.
       y1 = Math.max(y1, y + 0.6 + 1.7 * up[1])
@@ -1161,8 +1166,9 @@ export class Stage {
     for (const { id, way } of tiles.values()) {
       if (way === 'stone') consider(id, this.spotOnScreen(id))
     }
-    const pot = v3(add(level.pot, [0, 1.2, 0]))
-    consider(game.goal, this.toScreen(pot))
+    // The whole flower is a place to tap, from the pot to the petals.
+    for (const high of [0.7, 1.3, 1.9, 2.4])
+      consider(game.goal, this.toScreen(v3(add(level.pot, [0, high, 0]))))
     const aimed = best as { tile: number; far: number } | null
     if (this.sunHead) {
       const face = this.sunHead.getWorldPosition(new THREE.Vector3())
@@ -1224,7 +1230,7 @@ export class Stage {
     const aside = Math.sin(Math.min(1, this.lean / LEAN) * Math.PI) ** 2
     const before = this.introLook(dt)
     if (before) this.look = before
-    this.aim({ ...this.look, yaw: this.look.yaw + 24 * aside })
+    this.aim({ ...this.look, yaw: this.look.yaw + 34 * aside })
     if (!before) game.rest(isThere && view !== null)
 
     const state = game.state()
@@ -1311,17 +1317,32 @@ export class Stage {
         .slice(1, 8)
         .some((s) => s.to && s.at.distanceTo(at) < 0.85)
       if (!isWet) this.grow(1 + (this.trail++ % 7), at, 1.45, 2)
-      const joint = game.links().find((l) => l.kind === 'joint')
-      if (joint && state.view && !this.spots[0].to) {
-        // Both sides of the gap wake up.
-        this.grow(0, v3(joint.from), 2.9, 3.6)
-        this.grow(8, v3(joint.to), 2.9, 3.6)
+      // The nearer the view, the more both ends wake up.
+      const { close, warmth } = game.seen()
+      const near = close === null ? undefined : game.views()[close]?.joints[0]
+      if (near && near.kind !== 'wings') {
+        const { ends } = place(level, state)
+        const r = state.view ? 2.9 : 0.95 + warmth * 1.8
+        for (const [index, id] of [
+          [0, near.a],
+          [8, near.b],
+        ] as const) {
+          const spot = this.spots[index]
+          const { edge } = ends.find((e) => e.id === id)!
+          const isHere = spot.at.distanceTo(v3(edge)) < 0.01
+          // What was joined stays green.
+          if (isHere && spot.to >= 2.9) continue
+          spot.at.set(...edge)
+          spot.r = isHere ? spot.r : 0
+          Object.assign(spot, { to: warmth > 0.05 ? r : 0, speed: 3.6 })
+        }
       }
       if (game.won() && this.wonTime > 1.15)
         this.grow(9, v3(add(level.pot, [0, 0.5, 0])), 16, 3.6)
     }
     for (const [i, spot] of this.spots.entries()) {
-      spot.r = Math.min(spot.to, spot.r + dt * spot.speed)
+      const step = dt * spot.speed
+      spot.r += Math.max(-step, Math.min(step, spot.to - spot.r))
       soul.uSpots.value[i].set(spot.at.x, spot.at.y, spot.at.z, spot.r)
     }
     const k = Math.min(1, this.intro / INTRO)
@@ -1365,6 +1386,12 @@ export class Stage {
     }
   }
 
+  /** The water has arrived, also on the screen. */
+  private isPoolFull() {
+    const { blocks } = this.game!.level
+    return this.wets.some((w) => blocks[w.tile].type === 'o' && w.fill > 0.6)
+  }
+
   private placePieces(dt: number) {
     const game = this.game!
     const { level } = game
@@ -1377,7 +1404,7 @@ export class Stage {
         part.kind === 'sun'
           ? piece.live + turnBy(piece.live * 90, state.q * 90) / 90
           : part.kind === 'lily'
-            ? Number(state.wet) * part.rise
+            ? Number(state.wet && this.isPoolFull()) * part.rise
             : part.kind === 'boat'
               ? piece.live +
                 turnBy(piece.live * 90, state.parts[piece.id!] * 90) / 90
@@ -1389,7 +1416,8 @@ export class Stage {
         piece.live += Math.sign(gap) * Math.min(Math.abs(gap), by)
       else if (!isHeld) piece.live = to
       const moving = isHeld || piece.live !== to
-      if (part.kind === 'lily') busy ||= moving
+      if (part.kind === 'lily')
+        busy ||= moving || (state.wet && piece.live < part.rise)
       else loose ||= moving
       const { object } = piece
       if (part.kind === 'sun' || part.kind === 'boat') {
@@ -1712,7 +1740,7 @@ const axesOf = ({ yaw, pitch }: Look): [Vec, Vec] => {
 }
 /** Wink is as large as the path allows. */
 const WINK = 1.3
-const LEAN = 1.9
+const LEAN = 2.8
 /** Seconds of the turn that breaks the garden. */
 const INTRO = 3
 const HOT = new THREE.Color('#fff3b8')

@@ -184,6 +184,7 @@ export const reatomGarden = (
   const isOpen = computed(
     () =>
       !walking() &&
+      !busy() &&
       !won() &&
       isLive() &&
       links() &&

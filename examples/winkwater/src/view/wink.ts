@@ -169,7 +169,43 @@ export class Wink {
     }
     this.drops.rotation.y = SPOUT
     this.root.add(this.body, this.drops)
-    this.root.traverse((o) => (o.receiveShadow = false))
+    // Behind an island a soft shape shows where Wink is. Each point of the
+    // screen gets it only once, so it stays flat.
+    const ghost = new THREE.MeshBasicMaterial({
+      color: '#ff5a40',
+      transparent: true,
+      opacity: 0.42,
+      depthFunc: THREE.GreaterDepth,
+      depthWrite: false,
+      stencilWrite: true,
+      stencilRef: 1,
+      stencilFunc: THREE.NotEqualStencilFunc,
+      stencilZPass: THREE.ReplaceStencilOp,
+    })
+    const own = new Map<THREE.Material, THREE.Material>()
+    const meshes: THREE.Mesh[] = []
+    this.root.traverse((o) => {
+      o.receiveShadow = false
+      if (o instanceof THREE.Mesh && !this.drops.getObjectById(o.id))
+        meshes.push(o)
+    })
+    for (const mesh of meshes) {
+      const shape = new THREE.Mesh(mesh.geometry, ghost)
+      shape.renderOrder = 2
+      mesh.add(shape)
+      // Wink comes after the ghost, so the ghost never lies on Wink.
+      const material = mesh.material as THREE.Material
+      let mine = own.get(material)
+      if (!mine) {
+        mine = material.clone()
+        mine.onBeforeCompile = material.onBeforeCompile
+        mine.customProgramCacheKey = material.customProgramCacheKey
+        mine.transparent = true
+        own.set(material, mine)
+      }
+      mesh.material = mine
+      mesh.renderOrder = 3
+    }
   }
 
   /** The eye closes for a moment, like a camera. */

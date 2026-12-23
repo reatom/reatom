@@ -82,6 +82,16 @@ Garden 1 is one island, cut in two, and one half is moved along the line of one 
 
 A person played the prototype and asked: "Why grow something if it is already connected?" In that version, a joint with a bud was closed until Wink watered it. This broke the first rule of the game. Now every joint works at once. Growing is no task: it happens when water crosses the joint. Stems exist only for water, because feet do not need them.
 
+A fourth new player tested this version, gardens 1 to 3, from pictures only. All three were solved without asking for a hint. Garden 3 got 4 of 5 for "understood" and 5 of 5 for "fun".
+
+| What the player did not understand                     | Repair                                                     |
+| ------------------------------------------------------ | ---------------------------------------------------------- |
+| No sign of progress while turning                      | Both ends of a gap turn green as the look comes nearer     |
+| The way is open, but nothing says that a tap is needed | Drops of water run to the flower, then the hand taps on it |
+| A tap on the flower did not work in garden 2           | The whole flower can be tapped                             |
+| The fountain rose before the water arrived             | It waits for the water                                     |
+| Wink was lost behind islands                           | A soft shape shows Wink through them                       |
+
 ## What the critics changed
 
 | Problem                                                        | Repair                                                                                                   |
