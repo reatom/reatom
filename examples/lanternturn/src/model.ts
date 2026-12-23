@@ -11,18 +11,20 @@ import {
   compile,
   type Edge,
   findSpot,
+  normalize,
   route,
+  type State,
 } from '../../lanternfold/src/engine/world.ts'
+import { canMove } from '../../lanternfold/src/engine/solver.ts'
 import { levels, type TurnLevel } from './levels/index.ts'
 import {
-  graphFrom,
   type Look,
   pull,
+  scenesOf,
   type Seen,
   solveTurns,
   type TurnMove,
   turnBy,
-  viewsOf,
 } from './views.ts'
 
 export interface Step {
@@ -41,13 +43,34 @@ export const reatomTurnGame = (
   name = `turn.${level.id}`,
 ) => {
   const compiled = compile(level)
-  const views = viewsOf(compiled, level)
-  // The levels do not move, so every graph is known before the game begins.
-  const graphs = {
-    still: graphFrom(compiled, level, null),
-    views: views.map((view) => graphFrom(compiled, level, view)),
-  }
+  const scenes = scenesOf(compiled, level)
   const goal = findSpot(compiled.spots, level.goal).id
+
+  const parts = level.groups.flatMap(({ id, mover }) => {
+    if (!mover) return []
+    return {
+      id,
+      mover,
+      /** Snapped pose. A turn counts on after a full circle. */
+      value: atom(mover.start, `${name}.${id}.value`),
+      /** Where it came to rest on the screen. `null`: a finger holds it. */
+      shown: atom<number | null>(mover.start, `${name}.${id}.shown`),
+    }
+  })
+  type TurnPart = (typeof parts)[number]
+  const state = computed<State>(
+    () =>
+      Object.fromEntries(
+        parts.map((p) => [p.id, normalize(p.mover, p.value())]),
+      ),
+    `${name}.state`,
+  )
+  const still = computed(
+    () => parts.every((p) => p.shown() === p.value()),
+    `${name}.still`,
+  )
+  /** Which views exist depends on the parts. */
+  const scene = computed(() => scenes(state()), `${name}.scene`)
 
   /** Where the finger wants the camera. */
   const look = atom<Look>(level.look, `${name}.look`)
@@ -59,22 +82,45 @@ export const reatomTurnGame = (
   const won = reatomBoolean(false, `${name}.won`)
   const hint = atom<TurnMove | null>(null, `${name}.hint`)
   const turned = atom(0, `${name}.turned`)
+  const pulled = atom(0, `${name}.pulled`)
 
   /** The view under the feet, while the robot goes over a false joint. */
   const crossing = atom<number | null>(null, `${name}.crossing`)
 
-  /** The camera. Nothing tears the picture while the robot is on the joint. */
+  /**
+   * The camera. Nothing tears the picture while the robot is on the joint, and
+   * nothing joins while a part is on its way.
+   */
   const seen = computed<Seen>(() => {
+    const { views } = scene()
     const feet = crossing()
-    if (feet === null) return pull(look(), views)
-    return { look: views[feet]!.look, view: feet, close: feet, warmth: 1 }
+    if (feet !== null) {
+      return { look: views[feet]!.look, view: feet, close: feet, warmth: 1 }
+    }
+    return still()
+      ? pull(look(), views)
+      : { look: look(), view: null, close: null, warmth: 0 }
   }, `${name}.seen`)
   const view = computed(() => seen().view, `${name}.view`)
-  /** What looks connected now. It follows from the view alone. */
+  /** What looks connected now. It follows from the parts and the view. */
   const graph = computed(() => {
     const now = view()
-    return now === null ? graphs.still : graphs.views[now]!
+    return now === null ? scene().still : scene().graphs[now]!
   }, `${name}.graph`)
+
+  /** A part waits for the robot to finish its step. Then the robot rides. */
+  const mayPull = (part: TurnPart) =>
+    !won() && !step() && canMove(compiled, scene().still, at(), part.id)
+  const pullPart = action((part: TurnPart, notches: number) => {
+    const { mover, value } = part
+    const { min = -Infinity, max = Infinity } = mover
+    const to = Math.max(min, Math.min(max, value() + notches))
+    const next = scenes({ ...state(), [part.id]: normalize(mover, to) })
+    if (!mayPull(part) || !next.still.spots[at()]!.active) return
+    hint.set(null)
+    pulled.set((n) => n + 1)
+    value.set(to)
+  }, `${name}.pullPart`)
 
   const turn = action((yaw: number, pitch: number) => {
     const [low, high] = level.pitch
@@ -94,7 +140,7 @@ export const reatomTurnGame = (
       return
     }
     if (close === null || shown === look()) return
-    const to = views[close]!.look
+    const to = scene().views[close]!.look
     const k = Math.min(1, dt * 7)
     look.set((from) => ({
       yaw: from.yaw + turnBy(from.yaw, to.yaw) * k,
@@ -113,6 +159,7 @@ export const reatomTurnGame = (
     walking.setTrue()
     let clock = performance.now()
     while (isLive()) {
+      while (isLive() && !still()) await wrap(sleep(SWING_MS))
       const aim = target()
       if (aim === null || aim === at()) break
       const now = graph()
@@ -144,16 +191,20 @@ export const reatomTurnGame = (
   }, `${name}.walk`)
 
   const help = action(async () => {
-    while (isLive() && walking()) await wrap(sleep(SWING_MS))
+    while (isLive() && (walking() || !still())) await wrap(sleep(SWING_MS))
     if (won() || !isLive()) return
-    hint.set(solveTurns(graphs, at(), goal, view())?.[0] ?? null)
+    const from = { state: state(), at: at(), view: view() }
+    hint.set(solveTurns(compiled, level, scenes, from, goal)?.[0] ?? null)
   }, `${name}.help`)
 
   return {
     level,
     compiled,
-    views,
-    graphs,
+    scenes,
+    scene,
+    parts,
+    state,
+    still,
     goal,
     look,
     held,
@@ -167,6 +218,9 @@ export const reatomTurnGame = (
     won,
     hint,
     turned,
+    pulled,
+    mayPull,
+    pullPart,
     crossing,
     turn,
     settle,

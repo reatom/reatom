@@ -1,0 +1,219 @@
+// One finger has three jobs: turn the scene, move a part, walk. These tests
+// use real touch events and check that only the right thing happens.
+//
+//   pnpm dev --port 5299 &
+//   node test/touch.mjs [url]
+import assert from 'node:assert/strict'
+
+import { chromium } from 'playwright'
+
+const url = process.argv[2] ?? 'http://localhost:5299/'
+const browser = await chromium.launch({
+  args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'],
+})
+const open = async (id, size = { width: 390, height: 844 }) => {
+  const context = await browser.newContext({
+    viewport: size,
+    deviceScaleFactor: 2,
+    hasTouch: true,
+    isMobile: true,
+  })
+  const page = await context.newPage()
+  const errors = []
+  page.on('pageerror', (e) => errors.push(String(e)))
+  await page.goto(url)
+  await page.waitForFunction(() => window.lanternturn, null, {
+    timeout: 30_000,
+  })
+  await page.evaluate((id) => {
+    const { levels, open } = window.lanternturn
+    open(levels.findIndex((l) => l.id === id))
+  }, id)
+  await page.waitForTimeout(400)
+  const client = await context.newCDPSession(page)
+  const touch = (type, ...points) =>
+    client.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: points.map(([x, y]) => ({ x, y })),
+    })
+  const ask = (code, arg) =>
+    page.evaluate(
+      ([code, arg]) =>
+        new Function('stage', 'g', 'arg', code)(
+          window.lanternturn.stage,
+          window.lanternturn.game(),
+          arg,
+        ),
+      [code, arg],
+    )
+  const wait = (ms) => page.waitForTimeout(ms)
+  const drag = async (path, end = 'touchEnd') => {
+    await touch('touchStart', path[0])
+    for (const p of path) {
+      await touch('touchMove', p)
+      await wait(12)
+    }
+    await touch(end)
+    await wait(500)
+  }
+  return {
+    page,
+    ask,
+    touch,
+    wait,
+    drag,
+    errors,
+    look: (yaw, pitch) =>
+      ask('g.look.set(arg)', { yaw, pitch }).then(() => wait(60)),
+    get: () =>
+      ask(
+        'return { yaw: g.look().yaw, pitch: g.look().pitch, value: g.parts[0]?.value(), at: g.at(), view: g.view(), still: g.still() }',
+      ),
+    path: (by) => ask('return stage.handlePath("boat", arg)', by),
+    spot: (at) =>
+      ask(
+        'return stage.spotOnScreen(g.compiled.spots.find((s) => s.block.at.join() === arg && s.face === "+y").id)',
+        at,
+      ),
+  }
+}
+
+const tests = {
+  'the wheel turns the boat and not the scene, from every side': async () => {
+    const t = await open('ferry')
+    let hidden = 0
+    for (let yaw = -170; yaw < 180; yaw += 35) {
+      for (const pitch of [20, 38, 56]) {
+        await t.look(yaw, pitch)
+        const before = await t.get()
+        const by = yaw % 2 ? 1 : -1
+        const path = await t.path(by)
+        // Another building may stand in front of the wheel.
+        const free = await t.ask(
+          'return stage.pick(...arg)?.piece.part.id === "boat"',
+          path[0],
+        )
+        if (!free) {
+          hidden++
+          continue
+        }
+        await t.drag(path)
+        const after = await t.get()
+        const name = `yaw ${yaw}, pitch ${pitch}`
+        assert.equal(after.value, before.value + by, name)
+        assert.ok(Math.abs(after.yaw - before.yaw) < 9, `${name}: scene turned`)
+      }
+    }
+    assert.ok(hidden <= 4, `${hidden} sides hide the wheel`)
+    return t
+  },
+
+  'a swipe beside the boat turns the scene and not the boat': async () => {
+    const t = await open('ferry')
+    const before = await t.get()
+    await t.drag(
+      Array.from({ length: 16 }, (_, i) => [90 + i * 12, 700 - i * 2]),
+    )
+    const after = await t.get()
+    assert.equal(after.value, before.value)
+    assert.ok(Math.abs(after.yaw - before.yaw) > 40)
+    return t
+  },
+
+  'the robot rides, and the camera stays': async () => {
+    const t = await open('ferry')
+    await t.ask(
+      'g.at.set(g.compiled.spots.find((s) => s.block.at.join() === "5,2,3" && s.face === "+y").id)',
+    )
+    await t.look(-20, 38)
+    const [x0, y0] = await t.spot('5,2,3')
+    await t.drag(await t.path(1))
+    const after = await t.get()
+    const [x1, y1] = await t.spot('5,2,3')
+    assert.equal(after.value, 4)
+    assert.ok(
+      Math.hypot(x1 - x0, y1 - y0) > 25,
+      'the boat did not take it along',
+    )
+    const [rx, ry] = await t.ask(
+      'return stage.toScreen(stage.robot.root.position.clone())',
+    )
+    assert.ok(Math.hypot(rx - x1, ry - y1) < 8, 'the robot is not on the boat')
+    return t
+  },
+
+  'a cancelled pull changes nothing': async () => {
+    const t = await open('ferry')
+    const before = await t.get()
+    await t.drag(await t.path(1), 'touchCancel')
+    await t.wait(400)
+    const after = await t.get()
+    assert.equal(after.value, before.value)
+    assert.ok(after.still)
+    return t
+  },
+
+  'a boat that lands in the right view joins, without a jump': async () => {
+    const t = await open('ferry')
+    // Five degrees beside the view, which exists only for the next pose.
+    await t.look(38, 31)
+    assert.equal((await t.get()).view, null)
+    await t.ask(
+      'window.jumps = []; let last = { ...stage.look }; const f = () => { const l = stage.look; window.jumps.push(Math.hypot(l.yaw - last.yaw, l.pitch - last.pitch)); last = { ...l }; requestAnimationFrame(f) }; f()',
+    )
+    await t.drag(await t.path(-1))
+    await t.wait(500)
+    assert.notEqual((await t.get()).view, null)
+    const worst = await t.ask('return Math.max(...window.jumps)')
+    assert.ok(worst < 2.5, `the camera jumped ${worst}° in one frame`)
+    return t
+  },
+
+  'a turn during a false step waits for the robot': async () => {
+    const t = await open('proto')
+    await t.look(27, 42)
+    await t.wait(300)
+    const to = await t.ask('return stage.spotOnScreen(g.scene().ends[2].spot)')
+    await t.touch('touchStart', to)
+    await t.touch('touchEnd')
+    await t.page.waitForFunction(
+      () => window.lanternturn.game().crossing() !== null,
+    )
+    await t.touch('touchStart', [90, 700])
+    for (let i = 1; i < 14; i++) await t.touch('touchMove', [90 + i * 16, 700])
+    const during = await t.ask(
+      'return { crossing: g.crossing(), yaw: g.seen().look.yaw, step: !!g.step() }',
+    )
+    if (during.crossing !== null) assert.ok(Math.abs(during.yaw - 26.57) < 0.1)
+    await t.touch('touchEnd')
+    await t.wait(900)
+    const { at } = await t.get()
+    const block = await t.ask('return g.compiled.spots[arg].block.at', at)
+    assert.ok(block[1] === 0 || block[1] === 2, 'the robot stands on a floor')
+    assert.equal(await t.ask('return g.walking()'), false)
+    return t
+  },
+
+  'small phone: the wheel is still big enough': async () => {
+    const t = await open('ferry', { width: 320, height: 568 })
+    const before = await t.get()
+    await t.drag(await t.path(1))
+    assert.equal((await t.get()).value, before.value + 1)
+    return t
+  },
+}
+const results = await Promise.all(
+  Object.entries(tests).map(async ([name, run]) => {
+    try {
+      const { errors } = await run()
+      assert.deepEqual(errors, [])
+      console.log(`✔ ${name}`)
+      return true
+    } catch (error) {
+      console.log(`✖ ${name}\n  ${error.message}`)
+      return false
+    }
+  }),
+)
+await browser.close()
+process.exit(results.every(Boolean) ? 0 : 1)

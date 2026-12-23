@@ -70,18 +70,22 @@ const playLevels = async (list) => {
     await shot(`${index + 1}-start`)
     let gestures = 0
     let view = 0
+    let part = 0
     let state
     for (let i = 0; i < 60; i++) {
       state = await page.evaluate(() => {
         const { stage, game } = window.lanternturn
         const g = game()
         if (g.won()) return { won: true }
-        if (g.walking()) return {}
+        if (g.walking() || !g.still()) return {}
         g.help()
         const move = g.hint()
         if (!move) return { stuck: true }
         if (move.kind === 'walk') return { tap: stage.spotOnScreen(move.to) }
-        const to = g.views[move.view].look
+        if (move.kind === 'part') {
+          return { part: stage.handlePath(move.id, move.by), id: move.id }
+        }
+        const to = g.scene().views[move.view].look
         const from = g.look()
         const yaw = ((((to.yaw - from.yaw) % 360) + 540) % 360) - 180
         return { yaw, pitch: to.pitch - from.pitch }
@@ -93,6 +97,27 @@ const playLevels = async (list) => {
         await wait(50)
         await touch('touchEnd')
         await wait(pace)
+      } else if (state.part) {
+        gestures++
+        const before = await page.evaluate(
+          () => window.lanternturn.game().look().yaw,
+        )
+        await touch('touchStart', state.part[0])
+        for (const p of state.part) {
+          await touch('touchMove', p)
+          await wait(16)
+        }
+        await touch('touchEnd')
+        await wait(400)
+        const after = await page.evaluate(
+          () => window.lanternturn.game().look().yaw,
+        )
+        if (Math.abs(after - before) > 9) {
+          problems.push(
+            `level ${index + 1}: the pull of ${state.id} turned the scene`,
+          )
+        }
+        await shot(`${index + 1}-part-${++part}`)
       } else if (state.yaw !== undefined) {
         gestures++
         const off = () => (Math.random() - 0.5) * 2 * (+args.miss / Math.SQRT2)

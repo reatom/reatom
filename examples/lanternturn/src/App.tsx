@@ -35,6 +35,8 @@ const run = (canvas: HTMLCanvasElement) => {
     onPart: () => sounds.snap(),
     onNo: () => sounds.no(),
     onPet: () => sounds.hello(),
+    onNotch: (value) => sounds.notch(value),
+    onLand: () => sounds.snap(),
   })
   // For the tests and the curious.
   Object.assign(window, { lanternturn: { stage, game, levels, open } })
@@ -143,7 +145,18 @@ export const App = () => (
     <GlobalStyles />
     <style>{SWIPE}</style>
     <canvas ref={run} />
-    {() => (game().turned() < 25 ? <Swipe /> : null)}
+    {() => (game().turned() < 25 && !game().parts.length ? <Swipe /> : null)}
+    <nav css="right: auto; left: 14px; display: flex; gap: 10px;">
+      {levels.map((level, i) => (
+        <RoundButton
+          label={level.text[language].title}
+          aria-pressed={() => String(levelIndex() === i) as 'true'}
+          on:click={() => open(i)}
+        >
+          <b css="font-size: 21px">{i + 1}</b>
+        </RoundButton>
+      ))}
+    </nav>
     <nav>
       <RoundButton label={words.restart} on:click={() => open(levelIndex())}>
         <Icon name="again" />
@@ -152,7 +165,7 @@ export const App = () => (
     <section>
       {() => {
         const { level, won, turned } = game()
-        if (won() || turned() > 60) return null
+        if (won() || turned() > 90) return null
         const { title, line } = level.text[language]
         return (
           <div>

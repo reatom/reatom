@@ -3,6 +3,7 @@
  * the screen in exactly one direction: along the line between them. This makes
  * the search for joints exact. Nobody has to try all angles.
  */
+import { canMove } from '../../lanternfold/src/engine/solver.ts'
 import {
   add,
   type Compiled,
@@ -14,8 +15,14 @@ import {
   type Graph,
   graphOf,
   type LevelShape,
+  movePoint,
+  normalize,
+  poses,
   same,
   scale,
+  startState,
+  type State,
+  turnVec,
   type Vec,
 } from '../../lanternfold/src/engine/world.ts'
 
@@ -23,6 +30,8 @@ import {
 export interface End {
   at: Vec
   out: Dir
+  /** The part that carries it. Without one, it stands still. */
+  group?: string
 }
 
 export interface Look {
@@ -37,6 +46,8 @@ export interface TurnShape extends LevelShape {
   pitch: readonly [number, number]
   /** Where the camera begins. */
   look: Look
+  /** Every joint that the level wants: poses of the parts, and two ends. */
+  wanted: { state: State; ends: readonly [number, number] }[]
 }
 
 const RAD = Math.PI / 180
@@ -81,27 +92,75 @@ export interface View {
   reach: number
 }
 
-const edgeOf = ({ at, out }: End): Vec =>
-  add(add(at, DIRS['+y'], 0.5), DIRS[out], 0.5)
+/** An end where it is now. Parts take their ends along. */
+export interface PlacedEnd {
+  spot: number
+  port: number
+  center: Vec
+  edge: Vec
+  out: Vec
+}
+
+export const placeEnds = (
+  compiled: Compiled,
+  level: TurnShape,
+  state: State,
+): PlacedEnd[] => {
+  const at = poses(level, state)
+  return level.ends.map((end) => {
+    const spot = findSpot(compiled.spots, end)
+    const port = spot.ports.findIndex((p) => same(p.out, DIRS[end.out]))
+    const pose = at.get(spot.group)!
+    return {
+      spot: spot.id,
+      port,
+      center: movePoint(pose, spot.center),
+      edge: movePoint(pose, spot.ports[port]!.mid),
+      out: turnVec(pose, spot.ports[port]!.out),
+    }
+  })
+}
+
+interface Space {
+  group: string
+  min: Vec
+  max: Vec
+}
+
+/** All blocks where they are now. */
+export const placeBlocks = (
+  compiled: Compiled,
+  level: TurnShape,
+  state: State,
+): Space[] => {
+  const at = poses(level, state)
+  return [...compiled.boxes].flatMap(([group, boxes]) =>
+    boxes.map((box) => {
+      const a = movePoint(at.get(group)!, box.min)
+      const b = movePoint(at.get(group)!, box.max)
+      const pick = (f: typeof Math.min) =>
+        [f(a[0], b[0]), f(a[1], b[1]), f(a[2], b[2])] as Vec
+      return { group, min: pick(Math.min), max: pick(Math.max) }
+    }),
+  )
+}
 
 /** Is anything in front of the point, seen along `d`? */
-const isCovered = ({ boxes }: Compiled, p: Vec, d: Vec) => {
-  for (const list of boxes.values()) {
-    for (const { min, max } of list) {
-      let enter = 0.01
-      let leave = Infinity
-      for (let i = 0; i < 3 && enter < leave; i++) {
-        if (Math.abs(d[i]!) < 1e-9) {
-          if (p[i]! <= min[i]! || p[i]! >= max[i]!) leave = -1
-          continue
-        }
-        const a = (min[i]! - p[i]!) / d[i]!
-        const b = (max[i]! - p[i]!) / d[i]!
-        enter = Math.max(enter, Math.min(a, b))
-        leave = Math.min(leave, Math.max(a, b))
+const isCovered = (blocks: Space[], p: Vec, d: Vec) => {
+  for (const { min, max } of blocks) {
+    let enter = 0.01
+    let leave = Infinity
+    for (let i = 0; i < 3 && enter < leave; i++) {
+      if (Math.abs(d[i]!) < 1e-9) {
+        if (p[i]! <= min[i]! || p[i]! >= max[i]!) leave = -1
+        continue
       }
-      if (leave - enter > 1e-3) return true
+      const a = (min[i]! - p[i]!) / d[i]!
+      const b = (max[i]! - p[i]!) / d[i]!
+      enter = Math.max(enter, Math.min(a, b))
+      leave = Math.min(leave, Math.max(a, b))
     }
+    if (leave - enter > 1e-3) return true
   }
   return false
 }
@@ -109,25 +168,30 @@ const isCovered = ({ boxes }: Compiled, p: Vec, d: Vec) => {
 const PLACES = [-0.45, -0.25, 0, 0.25, 0.45]
 
 /** How much of the floor of an end tile is on the screen. */
-export const shown = (compiled: Compiled, { at }: End, d: Vec) => {
+const shown = (blocks: Space[], { center }: PlacedEnd, d: Vec) => {
   let count = 0
   for (const x of PLACES) {
     for (const z of PLACES) {
-      const p = add(at, [x, 0.51, z])
-      if (!isCovered(compiled, p, d)) count++
+      if (!isCovered(blocks, add(center, [x, 0.01, z]), d)) count++
     }
   }
   return count / PLACES.length ** 2
 }
 
 /** Every pair of ends that can ever meet. The list is complete. */
-export const allJoints = (compiled: Compiled, level: TurnShape): Joint[] => {
+export const allJoints = (
+  compiled: Compiled,
+  level: TurnShape,
+  state: State = startState(level),
+): Joint[] => {
   const joints: Joint[] = []
-  const { ends, pitch } = level
+  const { pitch } = level
+  const ends = placeEnds(compiled, level, state)
+  const blocks = placeBlocks(compiled, level, state)
   for (const [i, a] of ends.entries()) {
     for (const [k, b] of ends.entries()) {
-      if (k <= i || !same(DIRS[a.out], scale(DIRS[b.out], -1))) continue
-      const way = add(edgeOf(b), edgeOf(a), -1)
+      if (k <= i || !same(a.out, scale(b.out, -1))) continue
+      const way = add(b.edge, a.edge, -1)
       const length = Math.hypot(...way)
       if (length < 1e-6) continue
       // The higher edge is the one that is closer to the viewer.
@@ -139,8 +203,8 @@ export const allJoints = (compiled: Compiled, level: TurnShape): Joint[] => {
       const verdict =
         look.pitch < pitch[0] || look.pitch > pitch[1]
           ? 'out of reach'
-          : shown(compiled, a, direction) > 0.99 &&
-              shown(compiled, b, direction) > 0.99
+          : shown(blocks, a, direction) > 0.99 &&
+              shown(blocks, b, direction) > 0.99
             ? 'joined'
             : 'hidden'
       joints.push({ far, near, gap, look, verdict })
@@ -149,9 +213,13 @@ export const allJoints = (compiled: Compiled, level: TurnShape): Joint[] => {
   return joints
 }
 
-export const viewsOf = (compiled: Compiled, level: TurnShape): View[] => {
+export const viewsOf = (
+  compiled: Compiled,
+  level: TurnShape,
+  state: State = startState(level),
+): View[] => {
   const views: View[] = []
-  for (const joint of allJoints(compiled, level)) {
+  for (const joint of allJoints(compiled, level, state)) {
     if (joint.verdict !== 'joined') continue
     const reach = Math.hypot(...joint.gap)
     const direction = scale(joint.gap, 1 / reach)
@@ -224,21 +292,43 @@ export const pull = (raw: Look, views: View[]): Seen => {
 
 // ------------------------------------------------------------------ the graph
 
-/** Real floors, and the false joints of the view that holds. */
-export const graphFrom = (
+/** What the player can do for one pose of the parts. */
+export interface Scene {
+  state: State
+  views: View[]
+  ends: PlacedEnd[]
+  /** Ends where two parts really touch. */
+  docked: ReadonlySet<number>
+  /** Without a view, and for each view. */
+  still: Graph
+  graphs: Graph[]
+}
+
+export const sceneOf = (
   compiled: Compiled,
   level: TurnShape,
-  view: View | null,
-): Graph => {
-  const { spots, edges } = graphOf(compiled, {})
-  const all: Edge[][] = edges.map((list) => list.filter((e) => e.real))
-  for (const { far, near } of view?.joints ?? []) {
-    const [a, b] = [level.ends[far]!, level.ends[near]!].map((end) => {
-      const spot = findSpot(compiled.spots, { at: end.at })
-      const port = spot.ports.findIndex((p) => same(p.out, DIRS[end.out]))
-      return { spot: spot.id, port }
-    }) as [{ spot: number; port: number }, { spot: number; port: number }]
-    const join = (from: typeof a, to: typeof a) =>
+  state: State,
+): Scene => {
+  const views = viewsOf(compiled, level, state)
+  const ends = placeEnds(compiled, level, state)
+  const { spots, edges } = graphOf(compiled, state)
+  const isEnd = (spot: number, port: number) =>
+    ends.findIndex((e) => e.spot === spot && e.port === port)
+  const docked = new Set<number>()
+  // Two parts that touch are joined only through their gates.
+  const real = edges.map((list, from) =>
+    list.filter((e) => {
+      if (!e.real) return false
+      if (spots[from]!.spot.group === spots[e.to]!.spot.group) return true
+      const [a, b] = [isEnd(from, e.out), isEnd(e.to, e.in)]
+      if (a === -1 || b === -1) return false
+      docked.add(a).add(b)
+      return true
+    }),
+  )
+  const graphs = views.map((view): Graph => {
+    const all: Edge[][] = real.map((list) => [...list])
+    const join = (from: PlacedEnd, to: PlacedEnd) =>
       all[from.spot]!.push({
         to: to.spot,
         out: from.port,
@@ -246,62 +336,111 @@ export const graphFrom = (
         real: false,
         bend: false,
       })
-    join(a, b)
-    join(b, a)
+    for (const { far, near } of view.joints) {
+      join(ends[far]!, ends[near]!)
+      join(ends[near]!, ends[far]!)
+    }
+    return { spots, edges: all }
+  })
+  return { state, views, ends, docked, still: { spots, edges: real }, graphs }
+}
+
+/** Scenes for all poses, each made once. */
+export const scenesOf = (compiled: Compiled, level: TurnShape) => {
+  const known = new Map<string, Scene>()
+  return (state: State): Scene => {
+    const key = JSON.stringify(state)
+    let scene = known.get(key)
+    if (!scene) known.set(key, (scene = sceneOf(compiled, level, state)))
+    return scene
   }
-  return { spots, edges: all }
 }
 
 export type TurnMove =
-  { kind: 'turn'; view: number } | { kind: 'walk'; to: number }
+  | { kind: 'turn'; view: number }
+  | { kind: 'walk'; to: number }
+  | { kind: 'part'; id: string; by: 1 | -1; value: number }
 
-/** The way with the fewest turns. Without `views` nobody turns anything. */
+export interface Position {
+  state: State
+  at: number
+  view: number | null
+}
+
+/**
+ * The way with the fewest turns and pulls. The options take one of the two
+ * away, which shows whether a level needs both.
+ */
 export const solveTurns = (
-  graphs: { still: Graph; views: Graph[] },
-  from: number,
+  compiled: Compiled,
+  level: TurnShape,
+  scenes: (state: State) => Scene,
+  from: Position,
   goal: number,
-  start: number | null = null,
+  options: {
+    views?: boolean
+    parts?: boolean
+    visit?: (position: Position) => void
+  } = {},
 ): TurnMove[] | null => {
-  interface Item {
-    at: number
-    view: number | null
+  const { views = true, parts = true, visit } = options
+  interface Item extends Position {
     back: Item | null
     move: TurnMove | null
   }
   const seen = new Set<string>()
-  let now: Item[] = [{ at: from, view: start, back: null, move: null }]
+  const movers = level.groups.filter((g) => g.mover)
+  let now: Item[] = [{ ...from, back: null, move: null }]
   while (now.length) {
     const later: Item[] = []
     for (const item of now) {
-      const key = `${item.at}|${item.view}`
+      const key = `${item.at}|${item.view}|${JSON.stringify(item.state)}`
       if (seen.has(key)) continue
       seen.add(key)
+      visit?.(item)
       if (item.at === goal) {
         const moves: TurnMove[] = []
-        for (let i: Item | null = item; i?.move; i = i.back)
+        for (let i: Item | null = item; i?.move; i = i.back) {
           moves.unshift(i.move)
+        }
         return moves.filter(
-          (m, i) => m.kind === 'turn' || moves[i + 1]?.kind !== 'walk',
+          (m, i) => m.kind !== 'walk' || moves[i + 1]?.kind !== 'walk',
         )
       }
-      const graph = item.view === null ? graphs.still : graphs.views[item.view]!
+      const scene = scenes(item.state)
+      const graph = item.view === null ? scene.still : scene.graphs[item.view]!
       for (const { to } of graph.edges[item.at]!) {
-        now.push({
-          at: to,
-          view: item.view,
-          back: item,
-          move: { kind: 'walk', to },
+        now.push({ ...item, at: to, back: item, move: { kind: 'walk', to } })
+      }
+      if (views) {
+        scene.views.forEach((_, view) => {
+          if (view === item.view) return
+          later.push({
+            ...item,
+            view,
+            back: item,
+            move: { kind: 'turn', view },
+          })
         })
       }
-      graphs.views.forEach((_, view) => {
-        if (view === item.view) return
-        later.push({
-          at: item.at,
-          view,
-          back: item,
-          move: { kind: 'turn', view },
-        })
-      })
+      if (!parts) continue
+      for (const { id, mover } of movers) {
+        if (!canMove(compiled, scene.still, item.at, id)) continue
+        for (const by of [1, -1] as const) {
+          const value = normalize(mover!, item.state[id]! + by)
+          if (value === item.state[id]) continue
+          const state = { ...item.state, [id]: value }
+          if (!scenes(state).still.spots[item.at]!.active) continue
+          // The camera stays, but the old joint is gone. A new one may be there.
+          later.push({
+            state,
+            at: item.at,
+            view: null,
+            back: item,
+            move: { kind: 'part', id, by, value },
+          })
+        }
+      }
     }
     now = later
   }

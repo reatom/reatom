@@ -66,6 +66,10 @@ export const proto: TurnLevel = {
   ],
   pitch: [14, 62],
   look: { yaw: -70, pitch: 34 },
+  wanted: [
+    { state: {}, ends: [0, 1] },
+    { state: {}, ends: [2, 3] },
+  ],
   mood: grey,
   key: 0,
   text: {
@@ -80,4 +84,52 @@ export const proto: TurnLevel = {
   },
 }
 
-export const levels: TurnLevel[] = [proto]
+// A boat with one gate. It takes the robot in through a view, turns with it,
+// and lets it out through another view. So a view and a part need each other.
+const shore = new PartBuilder('shore')
+  .path([-2, 0, 0], [0, 0, 0])
+  .path([5, 4, -1], [5, 4, -2])
+  .stair([4, 5, -2], '-x')
+  .fill([4, 4, -2], [3, 4, -2])
+  .path([3, 5, -2])
+  .face([3, 5, -2], '+y', 'goal')
+for (const [x, y, z] of [
+  [-2, 0, 0],
+  [-1, 0, 0],
+  [5, 4, -1],
+  [4, 4, -2],
+  [3, 4, -2],
+] as const) {
+  shore.deco('root', [x, y - 0.5, z])
+}
+const boat = new PartBuilder('boat', {
+  mover: { kind: 'turn', axis: 'y', pivot: [4, 2, 3], start: 3 },
+})
+  .path([4, 2, 3], [5, 2, 3], { tone: 0 })
+  .deco('root', [4, 1.4, 3])
+
+export const ferry: TurnLevel = {
+  id: 'ferry',
+  groups: [shore.part, boat.part],
+  start: { at: [-2, 0, 0], look: '+x' },
+  goal: { at: [3, 5, -2] },
+  ends: [
+    { at: [0, 0, 0], out: '+x' },
+    { at: [5, 2, 3], out: '+x', group: 'boat' },
+    { at: [5, 4, -1], out: '+z' },
+  ],
+  pitch: [16, 60],
+  look: { yaw: -60, pitch: 38 },
+  wanted: [
+    { state: { boat: 2 }, ends: [0, 1] },
+    { state: { boat: 1 }, ends: [1, 2] },
+  ],
+  mood: grey,
+  key: 5,
+  text: {
+    en: { title: 'The ferry', line: 'Turn the boat. Then find the view.' },
+    ru: { title: 'Паром', line: 'Поверни лодку. Потом найди взгляд.' },
+  },
+}
+
+export const levels: TurnLevel[] = [proto, ferry]

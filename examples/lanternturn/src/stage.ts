@@ -1,17 +1,20 @@
 import { wrap } from '@reatom/core'
 import * as THREE from 'three'
 
+import type { Part } from '../../lanternfold/src/engine/build.ts'
 import {
   add,
   type Dir,
   DIRS,
+  normalize,
   type PlacedSpot,
   route,
   scale,
   type Vec,
 } from '../../lanternfold/src/engine/world.ts'
 import { glowTexture, makeLamp } from '../../lanternfold/src/view/lamp.ts'
-import { Mesher, partGeometry } from '../../lanternfold/src/view/mesh.ts'
+import { notchesOf } from '../../lanternfold/src/view/gesture.ts'
+import { Mesher, partGeometry, place } from '../../lanternfold/src/view/mesh.ts'
 import { Robot } from '../../lanternfold/src/view/robot.ts'
 import {
   blockMaterial,
@@ -21,7 +24,7 @@ import {
   skyMaterial,
 } from '../../lanternfold/src/view/shader.ts'
 import type { TurnGame } from './model.ts'
-import { directionOf, type Look } from './views.ts'
+import { directionOf, type Look, turnBy } from './views.ts'
 
 const v3 = (v: Vec) => new THREE.Vector3(...v)
 const Y = new THREE.Vector3(0, 1, 0)
@@ -31,6 +34,8 @@ export interface TurnEvents {
   onPart?: () => void
   onNo?: () => void
   onPet?: () => void
+  onNotch?: (value: number) => void
+  onLand?: () => void
 }
 
 /**
@@ -38,10 +43,28 @@ export interface TurnEvents {
  * a floor that only lies behind another one never looks like a way.
  */
 interface EndMark {
+  index: number
   mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>
-  views: number[]
   /** 0 is a closed gate, 1 is a line of light in the floor. */
   open: number
+}
+
+/** Something rigid on the screen. */
+interface Piece {
+  part: Part
+  model?: TurnGame['parts'][number]
+  object: THREE.Group
+  /** Pose on the screen. It runs after the value of the model. */
+  live: number
+}
+
+interface Pull {
+  piece: Piece
+  from: number
+  angle: number
+  /** Height of the finger along the axis. */
+  high: number
+  notch: number
 }
 
 /** Draws one level and turns it under the finger. */
@@ -71,6 +94,11 @@ export class TurnStage {
   private markerLife = 0
   private game: TurnGame | null = null
   private ends: EndMark[] = []
+  private pieces: Piece[] = []
+  private readonly raycaster = new THREE.Raycaster()
+  /** The camera as it is drawn. It follows the model without a jump. */
+  private look: Look = { yaw: 0, pitch: 35 }
+  private glide = false
   private readonly middle = new THREE.Vector3()
   private reach = 5
   private width = 1
@@ -84,8 +112,16 @@ export class TurnStage {
   private trailTime = -1
   private readonly spark: THREE.Sprite
   moon = 1
-  private press: { id: number; x: number; y: number; far: boolean } | null =
-    null
+  private press: {
+    id: number
+    x: number
+    y: number
+    startX: number
+    startY: number
+    far: boolean
+    grab: { piece: Piece; point: THREE.Vector3 } | null
+    pull: Pull | null
+  } | null = null
 
   constructor(canvas: HTMLCanvasElement, events: TurnEvents = {}) {
     this.canvas = canvas
@@ -146,34 +182,42 @@ export class TurnStage {
   load(game: TurnGame) {
     this.clear()
     this.game = game
-    const { level, graphs } = game
+    const { level } = game
+    const { still } = game.scene()
     setMood(level.mood)
     shared.uLit.value = 0
     shared.uFoldOn.value = 0
     shared.uMist.value = -60
     shared.uCall.value = 0
 
-    const add3 = (geometry: THREE.BufferGeometry) => {
-      const mesh = new THREE.Mesh(geometry, this.material)
-      mesh.frustumCulled = false
-      this.world.add(mesh)
-    }
-    for (const part of level.groups) add3(partGeometry(part))
-    add3(this.kerbs(game))
+    this.pieces = level.groups.map((part): Piece => {
+      const object = new THREE.Group()
+      const add3 = (geometry: THREE.BufferGeometry) => {
+        const mesh = new THREE.Mesh(geometry, this.material)
+        mesh.frustumCulled = false
+        object.add(mesh)
+      }
+      add3(partGeometry(part))
+      add3(this.kerbs(game, part.id))
+      if (part.mover) add3(wheel(part.mover.pivot!))
+      this.world.add(object)
+      const model = game.parts.find((p) => p.id === part.id)
+      return { part, model, object, live: model?.value() ?? 0 }
+    })
 
     const box = new THREE.Box3()
-    for (const { center, active } of graphs.still.spots) {
+    for (const { center, active } of still.spots) {
       if (active) box.expandByPoint(v3(center))
     }
     box.getCenter(this.middle)
     this.reach = 0
-    for (const { center, active } of graphs.still.spots) {
+    for (const { center, active } of still.spots) {
       if (active) {
         this.reach = Math.max(this.reach, v3(center).distanceTo(this.middle))
       }
     }
 
-    this.ends = level.ends.map(({ at, out }, index): EndMark => {
+    this.ends = level.ends.map(({ at, out, group }, index): EndMark => {
       const d = DIRS[out]
       // Its origin is the floor, so it sinks when it gets lower.
       const mesh = new THREE.Mesh(
@@ -185,11 +229,9 @@ export class TurnStage {
         new THREE.MeshBasicMaterial(),
       )
       mesh.position.copy(v3(add(add(at, d, 0.44), [0, 0.501, 0])))
-      this.world.add(mesh)
-      const views = game.views.flatMap((view, i) =>
-        view.joints.some((j) => j.far === index || j.near === index) ? [i] : [],
-      )
-      return { mesh, views, open: 0 }
+      const home = this.pieces.find((p) => p.part.id === group)
+      ;(home?.object ?? this.world).add(mesh)
+      return { index, mesh, open: 0 }
     })
 
     this.facing.copy(v3(DIRS[level.start.look ?? '+x']))
@@ -197,19 +239,23 @@ export class TurnStage {
     this.flash = 0
     this.markerLife = 0
     this.press = null
+    this.look = game.seen().look
+    this.glide = false
     this.resize()
     this.update(0)
   }
 
   /** Low walls on every side that never joins. An end has none. */
-  private kerbs({ level, graphs }: TurnGame) {
+  private kerbs({ level, scene }: TurnGame, group: string) {
+    const { still } = scene()
     const mesh = new Mesher()
-    for (const { spot, ports, active } of graphs.still.spots) {
-      if (!active) continue
+    for (const { spot, active } of still.spots) {
+      if (!active || spot.group !== group) continue
       if (spot.kind === 'stair') cheeks(mesh, spot.block.at, spot.block.up!)
       if (spot.kind !== 'face') continue
-      ports.forEach((port, i) => {
-        if (graphs.still.edges[spot.id]!.some((e) => e.out === i)) return
+      // In the coordinates of the part, so they go along with it.
+      spot.ports.forEach((port, i) => {
+        if (still.edges[spot.id]!.some((e) => e.out === i)) return
         const isEnd = level.ends.some(
           (e) =>
             e.at.join() === spot.block.at.join() &&
@@ -234,6 +280,7 @@ export class TurnStage {
     })
     for (const { mesh } of this.ends) mesh.material.dispose()
     this.ends = []
+    this.pieces = []
     this.world.clear()
   }
 
@@ -246,7 +293,7 @@ export class TurnStage {
     // The same zoom from every side, so only the finger moves the picture.
     const side = Math.min(this.width, (this.height - 150) * 0.9)
     this.zoom = Math.min(80, side / (this.reach * 2 + 1))
-    this.aim(this.game!.seen().look)
+    this.aim(this.look)
   }
 
   private aim(look: Look) {
@@ -276,10 +323,22 @@ export class TurnStage {
   private readonly down = wrap((event: PointerEvent) => {
     if (!this.game || this.press) return
     this.canvas.setPointerCapture?.(event.pointerId)
-    this.press = { id: event.pointerId, ...this.local(event), far: false }
+    const { x, y } = this.local(event)
+    const grab = this.pick(x, y)
+    this.press = {
+      id: event.pointerId,
+      x,
+      y,
+      startX: x,
+      startY: y,
+      far: false,
+      grab,
+      pull: null,
+    }
     this.game.held.setTrue()
   })
 
+  /** The finger on a part moves the part. Everywhere else it turns the scene. */
   private readonly move = wrap((event: PointerEvent) => {
     const { press, game } = this
     if (!game || press?.id !== event.pointerId) return
@@ -289,25 +348,152 @@ export class TurnStage {
     // A small slide is still a tap.
     if (!press.far && Math.hypot(dx, dy) < 9) return
     press.far = true
+    if (press.grab) {
+      const { piece, point } = press.grab
+      if (!press.pull) {
+        // The robot finishes its step first.
+        if (game.step()) {
+          game.target.set(null)
+          press.x = x
+          press.y = y
+          return
+        }
+        if (!game.mayPull(piece.model!)) {
+          this.release()
+          this.events.onNo?.()
+          this.robot.no()
+          return
+        }
+        game.target.set(null)
+        piece.model!.shown.set(null)
+        const high = point.y - this.pivotOf(piece).y
+        press.pull = {
+          piece,
+          from: piece.live,
+          high,
+          angle: this.angleAt(piece, press.x, press.y, high),
+          notch: Math.round(piece.live),
+        }
+      }
+      this.pullTo(press.pull, x, y, dx)
+    } else {
+      this.glide = false
+      // One swipe over the whole phone is half a turn.
+      game.turn((-dx / this.width) * 190, (dy / this.width) * 110)
+    }
     press.x = x
     press.y = y
-    // One swipe over the whole phone is half a turn.
-    game.turn((-dx / this.width) * 190, (dy / this.width) * 110)
   })
 
   private readonly up = wrap((event: PointerEvent) => {
     const { press, game } = this
     if (!game || press?.id !== event.pointerId) return
-    this.press = null
-    game.held.setFalse()
-    if (!press.far) this.tap(press.x, press.y)
+    this.release()
+    if (press.pull) {
+      const { piece } = press.pull
+      const { x, y } = this.local(event)
+      const swipe = Math.hypot(x - press.startX, y - press.startY)
+      const model = piece.model!
+      game.pullPart(model, notchesOf(piece.live - model.value(), swipe))
+    } else if (!press.far) this.tap(press.x, press.y)
   })
 
   private readonly cancel = wrap((event: PointerEvent) => {
-    if (this.press?.id !== event.pointerId) return
+    if (this.press?.id === event.pointerId) this.release()
+  })
+
+  /** Without a finger a part goes back to its last place. */
+  private release() {
     this.press = null
     this.game?.held.setFalse()
-  })
+  }
+
+  /** The part under the finger. Small fingers get some room. */
+  private pick(x: number, y: number) {
+    const near = [[0, 0]]
+    for (const far of [9, 18]) {
+      for (let i = 0; i < 8; i++) {
+        const a = (i * Math.PI) / 4
+        near.push([Math.cos(a) * far, Math.sin(a) * far])
+      }
+    }
+    const objects = this.pieces.map((p) => p.object)
+    for (const [i, [dx, dy]] of near.entries()) {
+      this.rayTo(x + dx!, y + dy!)
+      const [hit] = this.raycaster.intersectObjects(objects, true)
+      const piece = this.pieces.find(
+        (p) => hit && p.object.children.includes(hit.object),
+      )
+      if (piece?.model) return { piece, point: hit!.point }
+      // Right on another building: this finger does not mean the part.
+      if (i === 0 && piece) return null
+    }
+    return null
+  }
+
+  private rayTo(x: number, y: number) {
+    this.raycaster.setFromCamera(
+      new THREE.Vector2((x / this.width) * 2 - 1, 1 - (y / this.height) * 2),
+      this.camera,
+    )
+    return this.raycaster.ray
+  }
+
+  private pivotOf(piece: Piece) {
+    return v3(piece.part.mover!.pivot!)
+  }
+
+  /** Angle of the finger around the axis, in the plane that it touched. */
+  private angleAt(piece: Piece, x: number, y: number, high: number) {
+    const pivot = this.pivotOf(piece)
+    const ray = this.rayTo(x, y)
+    const k = (pivot.y + high - ray.origin.y) / ray.direction.y
+    const p = ray.origin.clone().addScaledVector(ray.direction, k).sub(pivot)
+    return Math.atan2(p.x, p.z)
+  }
+
+  private pullTo(pull: Pull, x: number, y: number, dx: number) {
+    const { piece, high } = pull
+    const angle = this.angleAt(piece, x, y, high)
+    let by = angle - pull.angle
+    if (by > Math.PI) by -= Math.PI * 2
+    if (by < -Math.PI) by += Math.PI * 2
+    pull.angle = angle
+    // Close to the pivot an angle says nothing. A swipe does.
+    const [px, py] = this.toScreen(
+      this.pivotOf(piece).add(new THREE.Vector3(0, high, 0)),
+    )
+    if (Math.hypot(x - px, y - py) < this.zoom * 0.7)
+      by = (dx / this.zoom) * 0.9
+    pull.from += by / (Math.PI / 2)
+    piece.live = pull.from
+    const notch = Math.round(pull.from)
+    if (notch !== pull.notch) {
+      pull.notch = notch
+      this.events.onNotch?.(normalize(piece.part.mover!, notch))
+    }
+  }
+
+  /** The way of a finger that turns a part by some notches, for the tests. */
+  handlePath(id: string, by: number): [number, number][] {
+    const piece = this.pieces.find((p) => p.part.id === id)!
+    const pivot = this.pivotOf(piece).add(new THREE.Vector3(0, WHEEL_LOW, 0))
+    const front = Math.atan2(
+      ...(([x, , z]) => [x, z] as const)(directionOf(this.look)),
+    )
+    return Array.from({ length: 21 }, (_, i) => {
+      const a = front + (Math.PI / 2) * by * (i / 20 - 0.5)
+      return this.toScreen(
+        pivot
+          .clone()
+          .add(
+            new THREE.Vector3(Math.sin(a), 0, Math.cos(a)).multiplyScalar(
+              WHEEL,
+            ),
+          ),
+      )
+    })
+  }
 
   private toScreen(p: THREE.Vector3): [number, number] {
     const v = p.clone().project(this.camera)
@@ -383,8 +569,11 @@ export class TurnStage {
     const { game } = this
     if (!game) return
     const time = (shared.uTime.value += dt)
+    this.placePieces(dt)
     if (!game.held()) game.settle(dt)
-    const { look, view, close, warmth } = game.seen()
+    const { look: wanted, view, close, warmth } = game.seen()
+    this.follow(wanted, dt)
+    const { look } = this
     this.aim(look)
 
     if (view !== this.lastView) {
@@ -400,17 +589,22 @@ export class TurnStage {
 
     // The ends that belong to the closest view get warm before they meet.
     const beat = 0.5 + 0.5 * Math.sin(time * 4)
+    const { views, docked } = game.scene()
+    const joins = (i: number | null, end: number) =>
+      i !== null &&
+      views[i]!.joints.some((j) => j.far === end || j.near === end)
     for (const end of this.ends) {
-      const { mesh, views } = end
-      const mine = close !== null && views.includes(close)
-      const free = view !== null && views.includes(view)
-      const heat = free ? 1 : mine ? warmth ** 2 * 0.7 : 0
+      const { mesh, index } = end
+      const free = game.still() && (docked.has(index) || joins(view, index))
+      const heat = free ? 1 : joins(close, index) ? warmth ** 2 * 0.7 : 0
       end.open += (Number(free) - end.open) * Math.min(1, dt * 11)
       mesh.scale.y = 0.24 - 0.215 * end.open
       mesh.material.color
         .set('#d98c4a')
         .lerp(HOT, Math.min(1, heat * (0.8 + 0.2 * beat)))
     }
+    const call = game.parts.length && !game.pulled() && !game.won() ? 1 : 0
+    shared.uCall.value += (call - shared.uCall.value) * Math.min(1, dt * 4)
     this.placeTrail(dt)
 
     const lit = shared.uLit
@@ -429,18 +623,62 @@ export class TurnStage {
     this.marker.material.opacity = this.markerLife
   }
 
+  private placePieces(dt: number) {
+    for (const piece of this.pieces) {
+      const { model, part, object } = piece
+      if (!model) continue
+      const before = piece.live
+      if (this.press?.pull?.piece !== piece) {
+        const gap = model.value() - piece.live
+        if (Math.abs(gap) < 0.002) {
+          piece.live = model.value()
+          if (model.shown() !== piece.live) {
+            // If this makes a view, the camera has to glide into it.
+            this.glide = true
+            model.shown.set(piece.live)
+            this.events.onLand?.()
+          }
+        } else {
+          const by = Math.max(Math.abs(gap) * Math.min(1, dt * 13), dt * 0.25)
+          piece.live += Math.sign(gap) * Math.min(Math.abs(gap), by)
+        }
+      }
+      const angle = (piece.live * Math.PI) / 2
+      const pivot = v3(part.mover!.pivot!)
+      object.rotation.y = angle
+      object.position.copy(pivot).sub(pivot.clone().applyAxisAngle(Y, angle))
+      object.updateMatrixWorld()
+      const game = this.game!
+      if (game.scene().still.spots[game.at()]!.spot.group === part.id) {
+        this.facing.applyAxisAngle(Y, ((piece.live - before) * Math.PI) / 2)
+      }
+    }
+  }
+
+  /**
+   * The camera follows the model at once. Only when a part lands right in a
+   * view it would jump, so then it glides.
+   */
+  private follow({ yaw, pitch }: Look, dt: number) {
+    const turn = turnBy(this.look.yaw, yaw)
+    const lift = pitch - this.look.pitch
+    if (Math.hypot(turn, lift) < 0.05) this.glide = false
+    const k = this.glide ? Math.min(1, dt * 11) : 1
+    this.look =
+      k === 1
+        ? { yaw, pitch }
+        : { yaw: this.look.yaw + turn * k, pitch: this.look.pitch + lift * k }
+  }
+
   /** A light runs from the robot over the new joint: this is a way now. */
   private showWay(view: number) {
     const game = this.game!
     const graph = game.graph()
     this.trail = []
-    for (const { far, near } of game.views[view]!.joints) {
+    const { views, ends } = game.scene()
+    for (const { far, near } of views[view]!.joints) {
       for (const end of [far, near]) {
-        const { at } = game.level.ends[end]!
-        const spot = graph.spots.find(
-          (s) => s.active && s.spot.block.at.join() === at.join(),
-        )!
-        const way = route(graph, game.at(), spot.spot.id)
+        const way = route(graph, game.at(), ends[end]!.spot)
         if (way && way.length > this.trail.length) this.trail = way
       }
     }
@@ -479,7 +717,9 @@ export class TurnStage {
     const { spots } = game.graph()
     const step = game.step()
     const from = spots[step?.from ?? game.at()]!
-    const position = v3(from.center)
+    // It rides with the part under it.
+    const piece = this.pieces.find((p) => p.part.id === from.spot.group)!
+    const position = v3(from.spot.center).applyMatrix4(piece.object.matrixWorld)
     let climb = 0
     if (step) {
       const to = spots[step.edge.to]!
@@ -557,6 +797,33 @@ export class TurnStage {
   }
 }
 
+/** A wheel under a part: it looks the same from every side. */
+const WHEEL = 1.12
+const WHEEL_LOW = -0.62
+const wheel = (pivot: Vec) => {
+  const mesh = new Mesher()
+  const [x, y, z] = pivot
+  mesh.solid(
+    new THREE.TorusGeometry(WHEEL, 0.085, 12, 56),
+    place([x, y + WHEEL_LOW, z], 1, [Math.PI / 2, 0, 0]),
+    2,
+  )
+  for (let i = 0; i < 8; i++) {
+    const a = (i * Math.PI) / 4
+    mesh.solid(
+      new THREE.SphereGeometry(0.19, 18, 14),
+      place([x + Math.sin(a) * WHEEL, y + WHEEL_LOW, z + Math.cos(a) * WHEEL]),
+      2,
+    )
+  }
+  mesh.solid(
+    new THREE.CylinderGeometry(WHEEL, WHEEL * 0.7, 0.12, 40),
+    place([x, y + WHEEL_LOW, z]),
+    1,
+  )
+  return mesh.build()
+}
+
 /**
  * Side walls of a stair. From behind, steps are only a row of teeth. A straight
  * wall on both sides shows from everywhere that it is a stair.
@@ -577,10 +844,10 @@ const cheeks = (mesh: Mesher, at: Vec, up: Dir) => {
       depth: 0.112,
       bevelEnabled: false,
     })
-    const place = new THREE.Matrix4()
+    const matrix = new THREE.Matrix4()
       .makeBasis(way, Y, side)
       .setPosition(v3(at).addScaledVector(side, k > 0 ? 0.4 : -0.512))
-    mesh.solid(wall, place, 1)
+    mesh.solid(wall, matrix, 1)
   }
 }
 const HOT = new THREE.Color('#ffe9a0')

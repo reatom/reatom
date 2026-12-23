@@ -18,6 +18,7 @@ import {
 } from '../engine/world.ts'
 import type { Game } from '../model.ts'
 import { Mesher, partGeometry, place, wheelGeometry } from './mesh.ts'
+import { notchesOf } from './gesture.ts'
 import { glowTexture, makeLamp } from './lamp.ts'
 import { Robot } from './robot.ts'
 import {
@@ -578,14 +579,10 @@ export class Stage {
     this.press = null
     if (press.drag) {
       const { live, part, model } = press.grab!.view
-      // A short pull means one notch. Nobody has to finish the whole turn.
       const { x, y } = this.local(event)
       const swipe = Math.hypot(x - press.x, y - press.y)
       const way = live - model!.value()
-      const notches =
-        Math.abs(way) < 1
-          ? Math.sign(way) * Number(Math.abs(way) > (swipe > 26 ? 0.05 : 0.2))
-          : Math.round(way)
+      const notches = notchesOf(way, swipe)
       const { min = -Infinity, max = Infinity } = part.mover!
       // `+ 0` makes a zero of a negative zero.
       const value = Math.max(min, Math.min(max, model!.value() + notches)) + 0

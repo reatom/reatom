@@ -4,7 +4,8 @@
 //    on the order of drawing. So every picture is drawn twice, the second time
 //    in the opposite order, and both must be equal.
 // 2. Seams: in every view that joins, the floor must go on over the edge. The
-//    colours on both sides of the edge are read from the picture.
+//    colours on both sides of the edge are read from the picture, in the middle
+//    of the path: a kerb in front may hide a strip at the side.
 //
 //   pnpm dev --port 5299 &
 //   node test/picture.mjs [url]
@@ -40,9 +41,13 @@ for (let level = 0; level < count; level++) {
       gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
       return pixels
     }
+    let turned = false
     const flip = () => {
-      world.children.reverse()
-      world.children.forEach((mesh, i) => {
+      const meshes = []
+      world.traverse((o) => o.isMesh && meshes.push(o))
+      turned = !turned
+      if (turned) meshes.reverse()
+      meshes.forEach((mesh, i) => {
         mesh.renderOrder = i
         const { attributes, index } = mesh.geometry
         for (const a of index ? [index] : Object.values(attributes)) {
@@ -82,64 +87,84 @@ for (let level = 0; level < count; level++) {
     }
 
     const flicker = []
-    const [low, high] = g.level.pitch
-    // Odd steps, so that no face is seen exactly from its side.
-    for (let yaw = -179; yaw < 180; yaw += 11) {
-      for (const k of [0.05, 0.45, 0.95]) {
-        const pitch = low + (high - low) * k
-        const { differ, where } = at({ yaw, pitch })
-        // A few pixels on the edge of a face are no flicker.
-        if (differ > 12) flicker.push([yaw, Math.round(pitch), differ, where])
-      }
-    }
-
     const seams = []
-    for (const [i, view] of g.views.entries()) {
-      // The gates of this view are open, as in the game.
-      stage.ends.forEach(({ mesh, views }) => {
-        mesh.scale.y = views.includes(i) ? 0.025 : 0.24
-      })
-      const { pixels } = at(view.look)
-      for (const { far, near } of view.joints) {
-        const sides = [far, near].map((e) => {
-          const { at, out } = g.level.ends[e]
-          const sign = out[0] === '+' ? 1 : -1
-          const colours = []
-          for (const deep of [0.22, 0.3, 0.4]) {
-            for (const side of [-0.3, -0.15, 0, 0.15, 0.3]) {
-              const along = sign * (0.5 - deep)
-              const p = stage.middle.clone()
-              p.set(
-                at[0] + (out[1] === 'x' ? along : side),
-                at[1] + 0.5,
-                at[2] + (out[1] === 'z' ? along : side),
-              )
-              const [x, y] = stage.toScreen(p)
-              const px = Math.round((x / stage.width) * w)
-              const py = Math.round((1 - y / stage.height) * h)
-              const o = (py * w + px) * 4
-              colours.push([pixels[o], pixels[o + 1], pixels[o + 2]])
-            }
-          }
-          return colours
+    let joined = 0
+    const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+    const poses = g.parts.length ? [0, 1, 2, 3] : [0]
+    for (const pose of poses) {
+      if (g.parts.length) {
+        others.forEach((c) => (c.visible = true))
+        g.parts[0].value.set(pose)
+        await wait(700)
+        others.forEach((c) => (c.visible = false))
+      }
+      const [low, high] = g.level.pitch
+      // Odd steps, so that no face is seen exactly from its side.
+      for (let yaw = -179; yaw < 180; yaw += poses.length > 1 ? 23 : 11) {
+        for (const k of [0.05, 0.45, 0.95]) {
+          const pitch = low + (high - low) * k
+          const { differ, where } = at({ yaw, pitch })
+          // A few pixels on the edge of a face are no flicker.
+          if (differ > 12) flicker.push([yaw, Math.round(pitch), differ, where])
+        }
+      }
+
+      for (const [i, view] of g.scene().views.entries()) {
+        joined++
+        // The gates of this view are open, as in the game.
+        stage.ends.forEach(({ mesh, index }) => {
+          const mine = view.joints.some(
+            (j) => j.far === index || j.near === index,
+          )
+          mesh.scale.y = mine ? 0.025 : 0.24
         })
-        const all = sides.flat()
-        const middle = [0, 1, 2].map(
-          (c) => all.map((p) => p[c]).sort((a, b) => a - b)[all.length >> 1],
-        )
-        const odd = all.filter(
-          (p) => Math.max(...p.map((v, c) => Math.abs(v - middle[c]))) > 26,
-        ).length
-        if (odd) seams.push({ view: i, odd, of: all.length })
+        const { pixels } = at(view.look)
+        for (const { far, near } of view.joints) {
+          const sides = [far, near].map((e) => {
+            const { center, out } = g.scene().ends[e]
+            const colours = []
+            for (const deep of [0.22, 0.3, 0.4]) {
+              for (const side of [-0.2, -0.1, 0, 0.1, 0.2]) {
+                const along = 0.5 - deep
+                const p = stage.middle.clone()
+                p.set(
+                  center[0] + out[0] * along + out[2] * side,
+                  center[1],
+                  center[2] + out[2] * along + out[0] * side,
+                )
+                const [x, y] = stage.toScreen(p)
+                const px = Math.round((x / stage.width) * w)
+                const py = Math.round((1 - y / stage.height) * h)
+                const o = (py * w + px) * 4
+                colours.push([pixels[o], pixels[o + 1], pixels[o + 2]])
+              }
+            }
+            return colours
+          })
+          const all = sides.flat()
+          const middle = [0, 1, 2].map(
+            (c) => all.map((p) => p[c]).sort((a, b) => a - b)[all.length >> 1],
+          )
+          const odd = all.filter(
+            (p) => Math.max(...p.map((v, c) => Math.abs(v - middle[c]))) > 26,
+          ).length
+          if (odd) seams.push({ view: i, odd, of: all.length })
+        }
       }
     }
     others.forEach((c) => (c.visible = true))
-    return { id: g.level.id, flicker, seams, views: g.views.length }
+    return {
+      id: g.level.id,
+      flicker,
+      seams,
+      views: joined,
+      poses: poses.length,
+    }
   }, level)
   const good = !result.flicker.length && !result.seams.length
   if (!good) bad++
   console.log(
-    `${good ? '✔' : '✖'} ${result.id}: 99 pictures from all sides, ${result.views} joined views`,
+    `${good ? '✔' : '✖'} ${result.id}: pictures from all sides in ${result.poses} poses, ${result.views} joined views`,
   )
   if (result.flicker.length) {
     const worst = result.flicker.sort((a, b) => b[2] - a[2]).slice(0, 5)
