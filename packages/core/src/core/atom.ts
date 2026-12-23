@@ -725,7 +725,7 @@ function subscribe(this: AtomLike, userCb?: Fn, errorCb?: Fn) {
   let errored = initError !== undefined
 
   let active = true
-  let lastCall = isActionSubscription && frame.state.at(-1)
+  let nextCall = isActionSubscription && frame.state.length
 
   let listener = () => {
     if (!active) return
@@ -735,13 +735,14 @@ function subscribe(this: AtomLike, userCb?: Fn, errorCb?: Fn) {
       let changed = isActionSubscription || !Object.is(frame.state, this())
       if ((changed || errored) && userCb) {
         errored = false
+        // cleanup empties the previous frame at the end of each batch
+        if (isActionSubscription && !frame.state.length) nextCall = 0
         let frameSnapshot = (frame = _getFrame(this, parentFrame.root)!)
         let state = frame.state
 
         if (isActionSubscription) {
-          // each call runs the listener, so skip the calls of the previous run
-          for (let i = state.lastIndexOf(lastCall) + 1; i < state.length; i++) {
-            let call = (lastCall = state[i])
+          while (nextCall < state.length) {
+            let call = state[nextCall++]
             _enqueue(() => {
               if (active) frame.run(userCb, call.payload, call.params)
             }, 'effect')

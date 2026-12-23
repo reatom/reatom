@@ -1,3 +1,6 @@
+import { setFlagsFromString } from 'node:v8'
+import { runInNewContext } from 'node:vm'
+
 import { catalog, expect, subscribe, test, vi } from 'test'
 
 import { withAbort } from '../extensions'
@@ -173,6 +176,34 @@ test('a subscriber added by an abort handler receives the next calls', () => {
   notify()
 
   expect(seen).toEqual([3, 2])
+})
+
+test('a subscriber does not keep a delivered payload', async () => {
+  setFlagsFromString('--expose-gc')
+  const gc: () => void = runInNewContext('gc')
+  const act = action((payload: object) => payload, 'act')
+  const call = () => {
+    const payload = {}
+    act(payload)
+    return new WeakRef(payload)
+  }
+
+  const unsubscribeEarly = act.subscribe(() => {})
+  const ref = call()
+  // this subscriber has a call in the history from the start
+  const unsubscribeLate = act.subscribe(() => {})
+  notify()
+
+  for (let i = 0; i < 5; i++) {
+    await new Promise((resolve) => setTimeout(resolve))
+    gc()
+  }
+  const retained = ref.deref()
+
+  // the subscriptions must be alive during the check
+  unsubscribeEarly()
+  unsubscribeLate()
+  expect(retained).toBe(undefined)
 })
 
 test('unsubscribe in a callback cancels the rest of the batch', () => {
