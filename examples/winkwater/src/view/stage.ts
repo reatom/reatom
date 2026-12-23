@@ -123,6 +123,8 @@ export class Stage {
   private lastView: Vec | null = null
   /** Seconds since a stem has grown. The picture leans aside and shows it. */
   private lean = Infinity
+  /** Seconds since a finger touched the sunflower. */
+  private nod = Infinity
   /** Seconds since a drop fell beside a bud. */
   private missTime = Infinity
   private time = 0
@@ -284,7 +286,7 @@ export class Stage {
     this.look = level.look
     this.wonTime = this.bloom = 0
     this.lastView = null
-    this.lean = this.missTime = Infinity
+    this.lean = this.missTime = this.nod = Infinity
     this.facing.set(1, 0, 0)
     this.resize()
     this.placePieces(10)
@@ -570,7 +572,8 @@ export class Stage {
         )
       })
       const group = head.build(this.materials)
-      group.position.set(x + 0.62, y + 0.35, z)
+      group.position.set(x + 0.86, y + 0.3, z - 0.1)
+
       pieceOf(id).add(group)
       this.sunHead = group
     }
@@ -923,6 +926,14 @@ export class Stage {
     const pot = v3(add(level.pot, [0, 1.2, 0]))
     consider(game.goal, this.toScreen(pot))
     const aimed = best as { tile: number; far: number } | null
+    if (this.sunHead) {
+      const face = this.sunHead.getWorldPosition(new THREE.Vector3())
+      const [fx, fy] = this.toScreen(face.addScaledVector(Y, 1.05))
+      if (Math.hypot(fx - x, fy - y) < Math.min(26, aimed?.far ?? 99)) {
+        this.nod = 0
+        return
+      }
+    }
     if (bud && bud.far < (aimed?.far ?? 99)) {
       void game.water(bud.id)
       return
@@ -1084,6 +1095,11 @@ export class Stage {
       this.sunHead.rotation.z = strain
         ? Math.sin(this.time * 26) * 0.025 * Math.abs(strain)
         : Math.sin(this.time * 1.7) * 0.03
+      // Touched, it looks left and right and nods.
+      this.nod += dt
+      const k = Math.max(0, 1 - this.nod / 1.2)
+      this.sunHead.rotation.y += Math.sin(this.nod * 11) * 0.12 * k
+      this.sunHead.rotation.x = Math.abs(Math.sin(this.nod * 8)) * 0.35 * k
       this.sunHead.scale.y +=
         ((rides ? 0.86 : 1) - this.sunHead.scale.y) * Math.min(1, dt * 9)
     }
