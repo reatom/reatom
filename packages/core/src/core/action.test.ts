@@ -187,6 +187,55 @@ test('a call made by a callback does not change the context of the next calls', 
   ])
 })
 
+test('a call made by a callback waits for the calls of other actions', () => {
+  const first = action((n: number) => n, 'first')
+  const second = action(() => {}, 'second')
+  const log: Array<number | string> = []
+  first.subscribe((n) => {
+    log.push(n)
+    if (n === 1) {
+      second()
+      first(3)
+    }
+  })
+  second.subscribe(() => log.push('second'))
+
+  first(1)
+  first(2)
+  notify()
+
+  expect(log).toEqual([1, 2, 'second', 3])
+})
+
+test('a throwing callback does not repeat a call in the next batch', () => {
+  const act = action((n: number) => n, 'act').extend(
+    withMiddleware(() => (next, n) => {
+      if (n === 1) next(0)
+      return next(n)
+    }),
+  )
+  const seen: number[] = []
+  act.subscribe((n) => {
+    seen.push(n)
+    if (n < 2) throw new Error('callback')
+  })
+  const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const consoleLog = vi.spyOn(console, 'log').mockImplementation(() => {})
+
+  try {
+    act(1)
+    notify()
+    act(2)
+    notify()
+    expect(consoleError).toHaveBeenCalledTimes(2)
+  } finally {
+    consoleError.mockRestore()
+    consoleLog.mockRestore()
+  }
+
+  expect(seen).toEqual([0, 1, 2])
+})
+
 test('a new subscriber does not receive the calls before it', () => {
   const act = action((n: number) => n, 'act')
   const removed = subscribe(act)

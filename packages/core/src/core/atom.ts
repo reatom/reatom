@@ -726,7 +726,6 @@ function subscribe(this: AtomLike, userCb?: Fn, errorCb?: Fn) {
 
   let active = true
   let nextCall = isActionSubscription && frame.state.length
-  let calls: ActionState = []
 
   let listener = () => {
     // an unsubscribed listener still updates the atom for the other subscribers
@@ -743,13 +742,19 @@ function subscribe(this: AtomLike, userCb?: Fn, errorCb?: Fn) {
         let state = frame.state
 
         if (isActionSubscription) {
-          while (nextCall < state.length) calls.push(state[nextCall++])
-          // Each call runs the listener. The first effect delivers all calls,
-          // the others continue if a callback throws.
+          // each call runs the listener, the first run takes all new calls
+          let calls: ActionState = state.slice(nextCall)
+          nextCall = state.length
           _enqueue(() => {
-            let call
-            while ((call = calls.shift())) {
-              if (active) frame.run(userCb, call.payload, call.params)
+            for (let { payload, params } of calls) {
+              try {
+                if (active) frame.run(userCb, payload, params)
+              } catch (error) {
+                // the queue reports the error, the next calls are not lost
+                _enqueue(() => {
+                  throw error
+                }, 'effect')
+              }
             }
           }, 'effect')
         } else {
