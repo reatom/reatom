@@ -2,6 +2,8 @@
 
 A small puzzle game for a phone. The moon went out. Pim, a robot with magnet feet, lights the lanterns one by one. The buildings are impossible, and one rule holds everywhere: **if two floors look connected, they are connected**.
 
+**[Play it](https://htmlpreview.github.io/?https://github.com/reatom/reatom/blob/t3/perspective-puzzle-game-self-organised/examples/lanternfold/live.html)**, best on a phone.
+
 - **Tap** a place to go there.
 - **Drag** a coloured part to turn or pull it. A tap on a wheel moves it by one notch.
 - **The eye** moves the camera and shows how the trick really works.
@@ -39,6 +41,10 @@ pnpm test            # every level can be solved, only with an illusion, from an
 pnpm dev --port 5199 # then, in another terminal:
 pnpm test:play       # plays all levels with real touches, then clumsy ones
 ```
+
+## The public link
+
+The link above always opens the newest tested version. [`live.html`](live.html) names the commit that starts. After a change: push it, open the link with `#commit=` and the new commit at the end, play, and then write this commit into `tested` in `live.html`.
 
 ## A new level
 
