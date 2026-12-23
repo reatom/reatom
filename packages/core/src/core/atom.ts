@@ -426,17 +426,20 @@ export let EXTENSIONS = reatomRuntime.extensions as Array<Ext>
 
 let namedSeq = _createGlobal('namedCounter', () => ({ n: 0 }))
 
-// `STACK` and `setParamsSlot` are used by every atom call. They start as local
-// literals and are replaced only when another copy of the library has already
-// shared its own. An ahead-of-time compiler can't track a value that was read
-// from `globalThis`, but it knows the shape of a literal. For the same reason
-// the keys are static here, unlike in `_createGlobal`.
+// Different bundles of the library on one page ("microfrontends") share these
+// three objects: the first bundle publishes its own, the next ones take them.
+// The local literals only show the shape to an ahead-of-time compiler, which
+// can't track a value that was read from `globalThis`.
+export let STACK: Array<Frame> = []
+STACK = (reatomRuntime.stackFrames ??= STACK) as typeof STACK
+
 let setParamsSlot = { current: null as null | unknown[] }
-if (reatomRuntime.setParamsSlot === undefined) {
-  reatomRuntime.setParamsSlot = setParamsSlot
-} else {
-  setParamsSlot = reatomRuntime.setParamsSlot as typeof setParamsSlot
-}
+setParamsSlot = (reatomRuntime.setParamsSlot ??=
+  setParamsSlot) as typeof setParamsSlot
+
+/** `single` is true while only the default context exists, see `_getFrame` */
+let contextMode = { single: false }
+contextMode = (reatomRuntime.contextMode ??= contextMode) as typeof contextMode
 
 let anonymousAtomNames = _createGlobal('anonymousAtomNames', () => ({
   enabled: false,
@@ -447,23 +450,11 @@ export let __GLOBAL_ATOMS = _createGlobal<Array<AtomLike>>(
   () => [],
 )
 
-export let STACK: Array<Frame> = []
-if (reatomRuntime.stackFrames === undefined) {
-  reatomRuntime.stackFrames = STACK
-} else {
-  STACK = reatomRuntime.stackFrames as typeof STACK
-}
-
 /**
  * A copy of the library of an earlier 1001.x version shares the stack too, and
  * its frames have no `meta`.
  */
 let getMeta = (frame: Frame): AtomMeta => frame.meta ?? frame.atom.__reatom
-
-// Only the module that creates context can enter single-context mode.
-// Each additional copy calls the shared context.start() at module load,
-// which also disables the fast path in the original copy.
-let singleContext = false
 
 /* A simple "push‐run‐pop" callstack management */
 export function run<I extends any[], O>(
@@ -481,12 +472,12 @@ export function run<I extends any[], O>(
 
 /**
  * @private Reads The frame of the atom for the passed root. While only the
- *   default context exists (`singleContext`) frames live exclusively on the
- *   atom meta and the store WeakMap is bypassed entirely. Once a second context
- *   is started the store becomes the source of truth; frames written during the
- *   fast mode are lazily backfilled from the meta cache.
+ *   default context exists (`contextMode.single`) frames live exclusively on
+ *   the atom meta and the store WeakMap is bypassed entirely. Once a second
+ *   context is started the store becomes the source of truth; frames written
+ *   during the fast mode are lazily backfilled from the meta cache.
  *
- *   Hot code paths inline the `singleContext ? meta._frame : _getFrame(...)`
+ *   Hot code paths inline the `contextMode.single ? meta._frame : _getFrame(...)`
  *   check to avoid the function call in the common case.
  */
 export function _getFrame<State, Params extends any[], Payload>(
@@ -494,7 +485,7 @@ export function _getFrame<State, Params extends any[], Payload>(
   root: RootState,
 ): undefined | Frame<State, Params, Payload> {
   let meta = target.__reatom
-  if (singleContext) return meta._frame as Frame<State, Params, Payload>
+  if (contextMode.single) return meta._frame as Frame<State, Params, Payload>
 
   let frame = root.store.get(target)
   // In case a new context was started, while the old one still used
@@ -509,7 +500,7 @@ export function _getFrame<State, Params extends any[], Payload>(
 /** @private write A frame to the atom meta cache and, if needed, the store */
 export function _setFrame(frame: Frame): void {
   let meta = getMeta(frame)
-  if (singleContext) {
+  if (contextMode.single) {
     meta._frame = frame
   } else {
     // a frame written during the fast mode exists only in the meta cache -
@@ -562,7 +553,9 @@ export function _mark(frame: Frame) {
 
     if (meta !== undefined) {
       let subFrame = (
-        singleContext ? meta._frame : _getFrame(sub as AtomLike, frame.root)
+        contextMode.single
+          ? meta._frame
+          : _getFrame(sub as AtomLike, frame.root)
       )!
 
       if (meta.processing > 0) {
@@ -882,7 +875,7 @@ export function _isPubsChanged(
 
     // try to reduce extra atom calls
     let pubFreshFrame = (
-      singleContext ? meta._frame : _getFrame(pubAtom, frame.root)
+      contextMode.single ? meta._frame : _getFrame(pubAtom, frame.root)
     )!
 
     if (meta.processing > 0 && Object.is(pubFreshFrame.state, pubState)) {
@@ -903,7 +896,7 @@ export function _isPubsChanged(
         pubFreshError = error as Frame['error']
       }
       pubFreshFrame = (
-        singleContext ? meta._frame : _getFrame(pubAtom, frame.root)
+        contextMode.single ? meta._frame : _getFrame(pubAtom, frame.root)
       )!
       pubFreshError = pubFreshFrame.error
     }
@@ -924,7 +917,7 @@ export function _isPubsChanged(
 
         // try to reduce extra atom calls
         let pubFreshFrameJ = (
-          singleContext
+          contextMode.single
             ? getMeta(pubFrameJ)._frame
             : _getFrame(pubFrameJ.atom, frame.root)
         )!
@@ -1272,7 +1265,7 @@ export let createAtom: {
 
       let topFrame = top()
       let frame = (
-        singleContext ? meta._frame : _getFrame(target, topFrame.root)
+        contextMode.single ? meta._frame : _getFrame(target, topFrame.root)
       ) as undefined | Frame<State>
 
       if (frame === undefined) {
@@ -1453,7 +1446,7 @@ export let context = _createGlobal('context', (): ContextAtom => {
   result.count = 0
 
   result.start = (cb = top) => {
-    singleContext = ++result.count === 1
+    contextMode.single = ++result.count === 1
 
     let frame: RootFrame = {
       error: null,
