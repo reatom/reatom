@@ -1,4 +1,4 @@
-import type { AtomLike, Ext } from '../core'
+import type { GenericExt } from '../core'
 import { atom, withMiddleware } from '../core'
 import { noop, sleep } from '../utils'
 
@@ -29,10 +29,7 @@ export interface CssTransitionTarget {
  * @see {@link cssTransition} For the styles of the animation
  */
 export let withCssTransition =
-  <Target extends AtomLike>(
-    delay?: number,
-    target?: Element | CssTransitionTarget,
-  ): Ext<Target> =>
+  (delay?: number, target?: Element | CssTransitionTarget): GenericExt =>
   (source) => {
     let seen = atom(
       () => new WeakSet<Promise<unknown>>(),
@@ -56,17 +53,17 @@ export let withCssTransition =
 
     return source.extend(
       // The outermost place sees the final promise, e.g. the one of `withAbort`.
-      withMiddleware<Target>(
+      withMiddleware(
         () =>
           function withCssTransition(next, ...params) {
             let start = performance.now()
-            // @ts-ignore
             let state = next(...params)
             let promise = source.__reatom.reactive
               ? state
               : (state as any[]).at(-1)?.payload
 
-            // `processing` is a read during the computation, not the final promise
+            // `withAsync` reads the source during its computation, before `withAbort`
+            // replaces the promise, so skip that read
             if (
               promise instanceof Promise &&
               !source.__reatom.processing &&
