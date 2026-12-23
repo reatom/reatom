@@ -167,3 +167,54 @@ test('take in an aborted frame rejects with the abort without an unhandled rejec
     process.off('unhandledRejection', listener)
   }
 })
+
+test('take map reads and changes atoms after an async target settles', async () => {
+  const name = 'takeAsyncMapContext'
+  const quantity = atom(3, `${name}.quantity`)
+  const total = atom(0, `${name}.total`)
+  const price = computed(async () => {
+    await wrap(sleep())
+    return 10
+  }, `${name}.price`).extend(withAsyncData())
+
+  const result = await wrap(
+    Promise.race([
+      take(price, (value) => total.set(value * quantity())),
+      sleep(50).then(() => 'timeout'),
+    ]),
+  )
+
+  expect(result).toBe(30)
+  expect(total()).toBe(30)
+})
+
+test('take map does not run after an abort', async () => {
+  const name = 'takeAsyncMapAbort'
+  const request = Promise.withResolvers<number>()
+  const price = computed(() => request.promise, `${name}.price`)
+  const map = vi.fn()
+  const run = action(async () => {
+    await wrap(take(price, map))
+  }, `${name}.run`).extend(withAbort())
+
+  run().catch(noop)
+  await wrap(sleep())
+  run.abort()
+  request.resolve(10)
+  await wrap(sleep())
+
+  expect(map).toBeCalledTimes(0)
+})
+
+test('take rejects when map throws after an async target settles', async () => {
+  const price = computed(async () => 10, 'takeAsyncMapError.price')
+
+  const result = Promise.race([
+    take(price, () => {
+      throw new Error('map failed')
+    }),
+    sleep(50),
+  ])
+
+  await expect(wrap(result)).rejects.toThrow('map failed')
+})
