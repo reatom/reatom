@@ -246,10 +246,14 @@ export function withSearchParams<T = string>(
         let frame = top()
         let isWrite =
           !fromUrl.has(frame) || !Object.is(fromUrl.get(frame), state)
+        // The URL that was known at the time of the write.
+        let known = frame.pubs[1]
+        let knownUrl = known?.pubs[1]?.state as undefined | URL
         if (
           isWrite &&
-          // A later navigation in the same tick wins.
-          frame.pubs[1]?.state === searchParamsAtom() &&
+          // A later navigation in the same tick wins, a write of another param does not.
+          known?.state[key] === searchParamsAtom()[key] &&
+          knownUrl?.pathname === urlAtom().pathname &&
           isSubpath(urlAtom().pathname, path)
         ) {
           // Not `state`: only the last of several writes gets to the URL.
