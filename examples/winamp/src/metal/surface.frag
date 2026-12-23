@@ -8,6 +8,7 @@ uniform vec2 sliders;
 uniform float levels[11];
 uniform vec2 pressed;
 uniform float pressure;
+uniform float playing;
 uniform float height;
 
 vec3 sampleSkin(vec2 p) {
@@ -111,6 +112,7 @@ void main() {
       vec2 local = p - vec2(97. + key * 134.5, 974.5);
       float cap = box(local, vec2(61.,55.5), 15.);
       float travel = key == pressed.x ? pressure : 0.;
+      if (key == 1.) travel = max(travel, .2 * playing);
       z = plate(box(p - vec2(361.,975.), vec2(344.,69.), 13.));
       z -= 4. * (1. - smoothstep(1.,6.,cap));
       if (cap < 0.) {
@@ -123,13 +125,36 @@ void main() {
         float dip = arch.x * arch.y * (1. - unit.y) * (1. - unit.y) / 1.6875;
         dip *= dip;
         float face = 20. + crown - 6. * lip - 4.5 * dip;
-        face -= travel * (13. + local.y * .04);
+        // The skips rock outward. Play pivots at the top and stays lightly
+        // latched. Pause and Stop descend squarely on different springs.
+        float side = key == 0. ? -1. : key == 4. ? 1. : 0.;
+        float depth = side != 0. ? 10. + side * unit.x * 4.
+                    : key == 1. ? 11. + 4. * unit.y : key == 2. ? 8. : 13.;
+        vec2 stroke = travel * vec2(side * 3., key == 1. || key == 3. ? 6. : 3.);
+        face -= travel * depth;
         z = mix(z, face, smoothstep(0., 2.5, -cap));
         // Center the double arrows within the moving face, leaving the socket fixed.
         float shift = key == 0. ? 8.5 : key == 4. ? -6. : 0.;
         vec2 bend = vec2(-.016 * local.x, 1.5) * dip;
-        vec2 offset = vec2(shift,7. * travel - .45) * smoothstep(2.,19.,-cap);
+        vec2 offset = (vec2(shift,-.45) + stroke) * smoothstep(2.,19.,-cap);
+        if (key == 1.) offset += vec2(.11 * local.x,-2.) * smoothstep(8.,18.,-cap);
         metal = keyPaint(texel - offset - bend);
+        if (key == 1.) {
+          // Opposing studio reflections on a radially brushed silver face.
+          float radius = length(local - stroke);
+          vec2 radial = (local - stroke) / max(radius,1.);
+          float stripe = dot(radial,vec2(.55,.835));
+          float glint = exp(-12. * stripe * stripe);
+          vec3 spun = mix(vec3(.34,.45,.61),vec3(.83,.88,.94),1. - stripe * stripe);
+          spun += vec3(.24,.2,.14) * glint + .021 * sin(2.4 * radius);
+          spun += vec3(.39,.36,.33) * pow(abs(stripe),22.);
+          // Keep the triangle and its fine outline in the original paint.
+          vec2 mark = local - offset - bend;
+          float outline = max(-25.5 - mark.x,abs(mark.y + 1.5) - .57 * (31. - mark.x));
+          float finish = smoothstep(4.,12.,-cap) * smoothstep(-1.5,.5,outline);
+          finish *= smoothstep(.18,.44,metal.r);
+          metal = mix(metal,spun,.94 * finish);
+        }
         metal *= 1. - .15 * dip;
 
         // The graphite is painted directly on the curved face.
