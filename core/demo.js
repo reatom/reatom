@@ -27,7 +27,7 @@ export function draw(core, root, create) {
     Object.entries(app.steps).map(([name, step]) => [
       name,
       async () => {
-        frame.run(step)
+        await frame.run(step)
         await pause(20)
         show()
       },
