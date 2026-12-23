@@ -1,7 +1,7 @@
 import { catalog, expect, test, vi } from 'test'
 
 import { withAsyncData } from '../async'
-import { action, type Atom, atom, computed, notify } from '../core'
+import { action, type Atom, atom, computed, context, notify } from '../core'
 import { withAbort, withSuspenseInit } from '../extensions'
 import { identity, isAbort, noop, sleep, throwAbort } from '../utils'
 import { take } from './take'
@@ -166,4 +166,75 @@ test('take in an aborted frame rejects with the abort without an unhandled rejec
   } finally {
     process.off('unhandledRejection', listener)
   }
+})
+
+test('take map reads and changes atoms after an async target settles', async () => {
+  const name = 'takeAsyncMapContext'
+  const quantity = atom(3, `${name}.quantity`)
+  const total = atom(0, `${name}.total`)
+  const price = computed(async () => {
+    await wrap(sleep())
+    return 10
+  }, `${name}.price`).extend(withAsyncData())
+
+  const result = await wrap(
+    Promise.race([
+      take(price, (value) => total.set(value * quantity())),
+      sleep(50).then(() => 'timeout'),
+    ]),
+  )
+
+  expect(result).toBe(30)
+  expect(total()).toBe(30)
+})
+
+test('take map does not run after an abort', async () => {
+  const name = 'takeAsyncMapAbort'
+  const request = Promise.withResolvers<number>()
+  const price = computed(() => request.promise, `${name}.price`)
+  const map = vi.fn()
+  const run = action(async () => {
+    await wrap(take(price, map))
+  }, `${name}.run`).extend(withAbort())
+
+  run().catch(noop)
+  await wrap(sleep())
+  run.abort()
+  request.resolve(10)
+  await wrap(sleep())
+
+  expect(map).toBeCalledTimes(0)
+})
+
+test('take with a map waits for the next value if the first request fails', async () => {
+  const name = 'takeRetry'
+  const data = atom(
+    Promise.reject<number>(new Error('offline')),
+    `${name}.data`,
+  )
+
+  const result = take(data, (value) => value * 10)
+  await wrap(sleep())
+  data.set(Promise.resolve(2))
+
+  expect(await wrap(Promise.race([result, sleep(50)]))).toBe(20)
+})
+
+test('take settles after a context reset', async () => {
+  const name = 'takeReset'
+  const request = Promise.withResolvers<number>()
+  const data = atom<Promise<number>>(request.promise, `${name}.data`)
+  const factor = atom(1, `${name}.factor`)
+  factor.set(10)
+
+  const mapped = take(data, (value) => value * factor())
+  const plain = take(data)
+  data.set(request.promise.then((value) => value))
+  notify()
+  context.reset()
+  request.resolve(2)
+
+  const results = Promise.all([mapped, plain])
+  // `map` reads the new state: `factor` is 1 again
+  expect(await Promise.race([results, sleep(50)])).toEqual([2, 2])
 })
