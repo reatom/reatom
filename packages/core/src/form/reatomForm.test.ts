@@ -6,6 +6,7 @@ import {
   type Atom,
   atom,
   computed,
+  isConnected,
   noop,
   notify,
   reatomBoolean,
@@ -1116,6 +1117,330 @@ describe('submit during an async validation', () => {
   })
 })
 
+describe('a validator that reads a validation', () => {
+  const LIMIT = 20 // a check that repeats without an end must fail, not hang
+  const reads = {
+    'its own validation': (form: any) => form.fields.end.validation(),
+    'its own errors': (form: any) => form.fields.end.validation.errors(),
+    'the validation of the form': (form: any) => form.validation().triggered,
+    'the validation of another field': (form: any) =>
+      form.fields.start.validation(),
+  }
+  const setup = (
+    read: (form: any) => unknown,
+    isAsync: boolean,
+    options: { validateOnChange?: boolean; validateOnBlur?: boolean },
+  ) => {
+    let checks = 0
+    const isLate = (state: number) =>
+      state < form.fields.start() ? 'late' : undefined
+    const form: any = reatomForm(
+      {
+        start: reatomField(3, 'start'),
+        end: reatomField(1, {
+          name: 'end',
+          validate: ({ state }: { state: number }): any => {
+            if (++checks > LIMIT) return undefined
+            read(form)
+            const error = isLate(state)
+            return isAsync ? wrap(sleep()).then(() => error) : error
+          },
+        }),
+      },
+      { name: 'form', ...(options as object) },
+    )
+    return { form, count: () => checks }
+  }
+  const cases = Object.entries(reads).flatMap(([name, read]) =>
+    [false, true].flatMap((isAsync) =>
+      [false, true].map((isSubscribed) => ({
+        name: `${name}, async: ${isAsync}, subscribed: ${isSubscribed}`,
+        read,
+        isAsync,
+        isSubscribed,
+      })),
+    ),
+  )
+
+  describe.each(cases)('$name', ({ read, isAsync, isSubscribed }) => {
+    const start = (options: object = {}) => {
+      const result = setup(read, isAsync, options)
+      if (isSubscribed) result.form.validation.subscribe(() => {})
+      return result
+    }
+    const submit = (form: any) => void form.submit().catch(noop)
+
+    test.each([
+      { value: 2, errors: 1 },
+      { value: 5, errors: 0 },
+    ])('checks the value $value', async ({ value, errors }) => {
+      const expectErrors = (form: any) =>
+        expect(form.fields.end.validation.errors()).toHaveLength(errors)
+
+      const onSubmit = start()
+      onSubmit.form.fields.end.change(value)
+      submit(onSubmit.form)
+      await wrap(sleep(10))
+      expect(onSubmit.count()).toBe(1)
+
+      const onLaterSubmit = start()
+      onLaterSubmit.form.fields.end.change(value)
+      await wrap(sleep())
+      submit(onLaterSubmit.form)
+      await wrap(sleep(10))
+      expect(onLaterSubmit.count()).toBe(1)
+      expectErrors(onLaterSubmit.form)
+
+      const onDoubleClick = start()
+      onDoubleClick.form.fields.end.change(value)
+      submit(onDoubleClick.form)
+      submit(onDoubleClick.form)
+      await wrap(sleep(10))
+      expect(onDoubleClick.count()).toBeLessThanOrEqual(2)
+
+      const onChange = start({ validateOnChange: true })
+      onChange.form.fields.end.change(value)
+      await wrap(sleep(10))
+      expect(onChange.count()).toBe(1)
+      expectErrors(onChange.form)
+
+      const onBlur = start({ validateOnBlur: true })
+      onBlur.form.fields.end.change(value)
+      onBlur.form.fields.end.focus.in()
+      onBlur.form.fields.end.focus.out()
+      await wrap(sleep(10))
+      expect(onBlur.count()).toBe(1)
+      expectErrors(onBlur.form)
+    })
+  })
+
+  test('is checked again when another value that it reads changes', async () => {
+    const { form, count } = setup(
+      reads['the validation of the form'],
+      false,
+      {},
+    )
+    form.validation.subscribe(() => {})
+    form.fields.end.validation.trigger()
+    await wrap(sleep())
+    expect(form.fields.end.validation().error).toBe('late')
+    form.fields.start.set(0)
+    await wrap(sleep())
+    expect(form.fields.end.validation().error).toBe(undefined)
+    expect(count()).toBe(2)
+  })
+
+  test.each([
+    ['the form, sync', false, 3, (form: any) => form.validation()],
+    ['the form, async', true, 2, (form: any) => form.validation()],
+    [
+      'each other, async',
+      true,
+      2,
+      (form: any, other: string) => form.fields[other].validation(),
+    ],
+  ])('two fields that read %s', async (_, isAsync, count, read) => {
+    let checks = 0
+    const create = (name: string, other: string) =>
+      reatomField('', {
+        name,
+        validate: (): any => {
+          if (++checks <= LIMIT) read(form, other)
+          return isAsync ? wrap(sleep()).then(() => 'wrong') : 'wrong'
+        },
+      })
+    const form: any = reatomForm(
+      { first: create('first', 'second'), second: create('second', 'first') },
+      'form',
+    )
+    form.validation.subscribe(() => {})
+    form.submit().catch(noop)
+    await wrap(sleep(10))
+    // A sync check runs again for the new result of the other field.
+    expect(checks).toBe(count)
+    expect(form.validation().errors).toHaveLength(2)
+  })
+
+  test('a circle of three async fields', async () => {
+    let checks = 0
+    const create = (name: string, next: string) =>
+      reatomField('', {
+        name,
+        validate: (): any => {
+          if (++checks <= LIMIT) {
+            form.fields[name].validation()
+            form.fields[next].validation()
+          }
+          return wrap(sleep()).then(() => 'wrong')
+        },
+      })
+    const form: any = reatomForm(
+      { a: create('a', 'b'), b: create('b', 'c'), c: create('c', 'a') },
+      'form',
+    )
+    form.submit().catch(noop)
+    await wrap(sleep(10))
+    expect(checks).toBeLessThan(6)
+    expect(form.validation().errors).toHaveLength(3)
+  })
+
+  test.each([
+    [false, false],
+    [false, true],
+    [true, false],
+  ])('fields with rules for each other, async: %s, %s', async (...isAsync) => {
+    let checks = 0
+    const onSubmit = vi.fn(async () => {})
+    const give = (index: number, error?: string): any =>
+      isAsync[index] ? wrap(sleep()).then(() => error) : error
+    const create = () => {
+      const form: any = reatomForm(
+        {
+          a: reatomField(1, {
+            name: 'a',
+            validate: ({ state }) => {
+              const { b } = form.fields
+              const isLate =
+                ++checks <= LIMIT && b.validation().triggered && state < b()
+              return give(0, isLate ? 'late' : undefined)
+            },
+          }),
+          b: reatomField(2, {
+            name: 'b',
+            validate: () => {
+              const isFirst =
+                ++checks <= LIMIT && !form.fields.a.validation().triggered
+              return give(1, isFirst ? 'a first' : undefined)
+            },
+          }),
+        },
+        { name: 'form', onSubmit },
+      )
+      return form
+    }
+    const form = create()
+    form.fields.a.validation.trigger()
+    await wrap(sleep(5))
+    form.fields.b.validation.trigger()
+    await wrap(sleep(10))
+    await wrap(expect(form.submit()).rejects.toThrow('late'))
+    expect(onSubmit).toBeCalledTimes(0)
+    expect(checks).toBeLessThan(10)
+  })
+
+  test('a circle of two async fields and a sync one keeps its rules', async () => {
+    let checks = 0
+    const onSubmit = vi.fn(async () => {})
+    const isDone = (name: string) =>
+      ++checks > LIMIT * 2 || form.fields[name].validation().triggered
+    const form: any = reatomForm(
+      {
+        a: reatomField(1, {
+          name: 'a',
+          validate: async ({ state }) =>
+            isDone('b') && state < form.fields.b() ? 'late' : undefined,
+        }),
+        b: reatomField(2, {
+          name: 'b',
+          validate: async () => (isDone('c') ? undefined : 'wait'),
+        }),
+        c: reatomField(3, {
+          name: 'c',
+          validate: () => (isDone('a') ? undefined : 'wait'),
+        }),
+      },
+      { name: 'form', onSubmit },
+    )
+    for (const name of ['c', 'a', 'b']) {
+      form.fields[name].validation.trigger()
+      await wrap(sleep(4))
+    }
+    await wrap(expect(form.submit()).rejects.toThrow('late'))
+    expect(onSubmit).toBeCalledTimes(0)
+    expect(checks).toBeLessThan(LIMIT)
+  })
+
+  test('follows the validation of another field through a computed', async () => {
+    const first: FieldAtom<string> = reatomField('', {
+      name: 'first',
+      validate: () => (isReady() ? undefined : 'wait for the second'),
+    })
+    const form = reatomForm(
+      {
+        first,
+        second: reatomField('', { name: 'second', validate: () => undefined }),
+      },
+      'form',
+    )
+    const isReady = computed(
+      (): boolean => form.validation().triggered,
+      'isReady',
+    )
+    first.validation.trigger()
+    await wrap(sleep())
+    expect(first.validation().error).toBe('wait for the second')
+    form.fields.second.validation.trigger()
+    await wrap(sleep())
+    expect(first.validation().error).toBe(undefined)
+  })
+
+  test('follows a value next to its own validation, until an abort', async () => {
+    let checks = 0
+    const start = reatomField(1, 'start')
+    const limit = computed(
+      () => (end.validation().validating ? 0 : start()),
+      'limit',
+    )
+    const end: FieldAtom<number> = reatomField(2, {
+      name: 'end',
+      validate: ({ state }) => {
+        if (++checks > LIMIT) return undefined
+        return state < limit() ? 'late' : undefined
+      },
+    })
+    const onSubmit = vi.fn(async () => {})
+    const form = reatomForm({ start, end }, { name: 'form', onSubmit })
+    end.validation.trigger()
+    await wrap(sleep())
+    start.set(3)
+    await wrap(sleep())
+    await wrap(expect(form.submit()).rejects.toThrow('late'))
+    expect(onSubmit).toBeCalledTimes(0)
+    expect(checks).toBe(2)
+
+    expect(isConnected(limit)).toBe(true)
+    end.validation.trigger.abort('test')
+    await wrap(sleep())
+    for (const each of [limit, start, end.validation])
+      expect(isConnected(each)).toBe(false)
+  })
+})
+
+test('a double click with a validator that reads the form keeps the error', async () => {
+  let checks = 0
+  const onSubmit = vi.fn(async () => {})
+  const form: any = reatomForm(
+    {
+      email: reatomField('taken', {
+        name: 'email',
+        validate: async () => {
+          if (++checks <= 20) form.validation()
+          await wrap(sleep())
+          return 'taken'
+        },
+      }),
+    },
+    { name: 'form', onSubmit },
+  )
+  form.validation.subscribe(() => {})
+  form.submit().catch(noop)
+  form.submit().catch(noop)
+  await wrap(sleep(10))
+  expect(onSubmit).not.toHaveBeenCalled()
+  expect(form.fields.email.validation().error).toBe('taken')
+  expect(checks).toBe(2)
+})
+
 describe('validation that reads another field stays reactive', () => {
   const setup = (password: string, isAsync: boolean) => {
     const passwordField = reatomField(password)
@@ -1347,4 +1672,35 @@ describe('validation that reads another field stays reactive', () => {
     expect(onSubmit).not.toHaveBeenCalled()
     expect(form.submit.error()?.message).toBe('mismatch')
   })
+
+  for (const isAsync of [false, true])
+    for (const isSubscribed of [false, true])
+      test(`a validator that reads its form and returns an error, async: ${isAsync}, subscribed: ${isSubscribed}`, async () => {
+        const other = reatomField('')
+        const validate = vi.fn((): any => {
+          if (validate.mock.calls.length > 60)
+            throw new Error('Too many checks')
+          form.validation()
+          const error = other() ? undefined : 'invalid'
+          return isAsync ? wrap(sleep()).then(() => error) : error
+        })
+        const onSubmit = vi.fn()
+        const form = reatomForm(
+          { other, field: reatomField('', { validate }) },
+          { onSubmit },
+        )
+        if (isSubscribed) form.validation.subscribe()
+
+        for (let i = 0; i < 3; i++) await wrap(form.submit().catch(noop))
+        await wrap(sleep(5))
+        expect(validate.mock.calls.length).toBeLessThan(10)
+        expect(onSubmit).not.toHaveBeenCalled()
+        expect(form.submit.error()?.message).toBe('invalid')
+
+        other.change('new')
+        await wrap(form.submit())
+        await wrap(sleep(5))
+        expect(validate.mock.calls.length).toBeLessThan(15)
+        expect(onSubmit).toHaveBeenCalledTimes(1)
+      })
 })
