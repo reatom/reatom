@@ -16,7 +16,7 @@ Some examples need code that is not on npm yet, so they start only from the work
 - `chat`, `gallery` and `react-search` use `@reatom/admin` or `@reatom/opentelemetry`;
 - `reatom-jsx-dnd` and `reatom-jsx-tree` use list helpers that the latest `@reatom/core` release does not have.
 
-The `stackblitz` start command in some manifests leaves out TypeScript, because StackBlitz cannot install version 7.1.
+The `stackblitz` start command in some manifests leaves out TypeScript, because the online editor cannot install version 7.1.
 
 Examples use the root `pnpm-lock.yaml` in the monorepo. Per-example `pnpm-lock.yaml` files should not be committed.
 
