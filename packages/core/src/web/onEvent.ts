@@ -147,10 +147,15 @@ export const onEvent: {
     }, name),
   )
 
-  target.addEventListener(type, listener, {
-    ...options,
-    signal: listenerController.signal,
-  })
+  // Not by the `signal` option: with a few listeners on one target, Node.js 22
+  // and 24 can forget to remove them after a garbage collection
+  let listenerOptions = { ...options, signal: undefined }
+  listenerController.signal.addEventListener(
+    'abort',
+    () => target.removeEventListener(type, listener, listenerOptions),
+    { once: true },
+  )
+  target.addEventListener(type, listener, listenerOptions)
 
   return unsubscribe
 }

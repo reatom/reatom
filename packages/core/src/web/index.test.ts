@@ -1,3 +1,6 @@
+import { setFlagsFromString } from 'node:v8'
+import { runInNewContext } from 'node:vm'
+
 import { expect, test, vi } from 'test'
 
 import { atom } from '../core'
@@ -63,4 +66,20 @@ test('onEvent unsubscribe and external abort only remove their own listeners', (
   expect(manual).toHaveBeenCalledTimes(1)
   expect(linked).toHaveBeenCalledTimes(1)
   expect(sibling).toHaveBeenCalledTimes(2)
+})
+
+test('onEvent unsubscribe works after a garbage collection', async () => {
+  setFlagsFromString('--expose-gc')
+  const gc = runInNewContext('gc') as () => void
+  const target = new EventTarget()
+  const cb = vi.fn()
+  const unsubscribe = onEvent(target, 'ping', cb)
+  onEvent(target, 'pong', () => {})
+
+  await wrap(sleep())
+  gc()
+  unsubscribe()
+  target.dispatchEvent(new Event('ping'))
+
+  expect(cb).toBeCalledTimes(0)
 })
