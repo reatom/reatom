@@ -18,6 +18,8 @@ import { game, levelIndex, open } from './model.ts'
 import { TurnStage } from './stage.ts'
 
 const SWIPE = `
+  @keyframes tap { 0%, 100% { transform: scale(1.15); } 45% { transform: scale(0.92); } }
+  @keyframes ring { 0%, 40% { opacity: 0; transform: scale(0.4); } 50% { opacity: 1; } 100% { opacity: 0; transform: scale(1.5); } }
   @keyframes swipe {
     0% { opacity: 0; transform: translateX(-120px); }
     15% { opacity: 1; transform: translateX(-120px); }
@@ -94,6 +96,52 @@ const Swipe = () => (
   </div>
 )
 
+/** Taps the place where the first joined way goes. */
+const Tap = ({ spot }: { spot: number }) => {
+  const follow = (el: HTMLElement) => {
+    let id = 0
+    const place = wrap(() => {
+      const [x, y] = theStage().spotOnScreen(spot)
+      el.style.transform = `translate(${x - 13}px, ${y - 4}px)`
+      id = requestAnimationFrame(place)
+    })
+    place()
+    return () => cancelAnimationFrame(id)
+  }
+  return (
+    <div
+      ref={follow}
+      aria-hidden="true"
+      css={`
+        position: absolute;
+        left: 0;
+        top: 0;
+        pointer-events: none;
+        filter: drop-shadow(0 4px 8px rgba(40, 20, 70, 0.45));
+        i {
+          position: absolute;
+          left: -11px;
+          top: -20px;
+          width: 48px;
+          height: 48px;
+          border: 3px solid #fff6d8;
+          border-radius: 50%;
+          animation: ring 1.1s ease-out infinite;
+        }
+        svg {
+          transform-origin: 13px 4px;
+          animation: tap 1.1s ease-in-out infinite;
+        }
+      `}
+    >
+      <i />
+      <HandIcon />
+    </div>
+  )
+}
+const theStage = () =>
+  (window as unknown as { lanternturn: { stage: TurnStage } }).lanternturn.stage
+
 export const App = () => (
   <main
     on:pointerdown={() => wakeSound()}
@@ -145,7 +193,15 @@ export const App = () => (
     <GlobalStyles />
     <style>{SWIPE}</style>
     <canvas ref={run} />
-    {() => (game().turned() < 25 && !game().parts.length ? <Swipe /> : null)}
+    {() => {
+      const spot = game().cue()
+      return spot === null || game().won() ? null : <Tap spot={spot} />
+    }}
+    {() =>
+      game().turned() < 25 && game().view() === null && !game().parts.length ? (
+        <Swipe />
+      ) : null
+    }
     <nav css="right: auto; left: 14px; display: flex; gap: 10px;">
       {levels.map((level, i) => (
         <RoundButton

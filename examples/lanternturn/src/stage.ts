@@ -95,6 +95,8 @@ export class TurnStage {
   private game: TurnGame | null = null
   private ends: EndMark[] = []
   private pieces: Piece[] = []
+  /** Bent arrows at the wheels. They stay on the side of the viewer. */
+  private arrows: THREE.Mesh[] = []
   private readonly raycaster = new THREE.Raycaster()
   /** The camera as it is drawn. It follows the model without a jump. */
   private look: Look = { yaw: 0, pitch: 35 }
@@ -217,6 +219,14 @@ export class TurnStage {
       }
     }
 
+    this.arrows = level.groups.flatMap(({ mover }) => {
+      if (!mover) return []
+      const mesh = new THREE.Mesh(bentArrow(), ARROW)
+      mesh.position.copy(v3(mover.pivot!)).y += WHEEL_LOW
+      mesh.frustumCulled = false
+      this.world.add(mesh)
+      return mesh
+    })
     this.ends = level.ends.map(({ at, out, group }, index): EndMark => {
       const d = DIRS[out]
       // Its origin is the floor, so it sinks when it gets lower.
@@ -603,6 +613,14 @@ export class TurnStage {
         .set('#d98c4a')
         .lerp(HOT, Math.min(1, heat * (0.8 + 0.2 * beat)))
     }
+    // They show the way of the first pull, and then they go.
+    ARROW.opacity +=
+      (Number(!game.pulled()) * 0.95 - ARROW.opacity) * Math.min(1, dt * 5)
+    for (const arrow of this.arrows) {
+      arrow.visible = ARROW.opacity > 0.02
+      arrow.rotation.y =
+        (look.yaw * Math.PI) / 180 + Math.sin(time * 2.2) * 0.22
+    }
     const call = game.parts.length && !game.pulled() && !game.won() ? 1 : 0
     shared.uCall.value += (call - shared.uCall.value) * Math.min(1, dt * 4)
     this.placeTrail(dt)
@@ -698,6 +716,8 @@ export class TurnStage {
     const i = Math.floor(this.trailTime)
     if (i >= trail.length - 1) {
       this.trailTime = -1
+      // The light stops where the finger should go, the first time.
+      if (!game.crossed() && !game.walking()) game.cue.set(trail.at(-1)!)
       return
     }
     const { spots, edges } = game.graph()
@@ -795,6 +815,34 @@ export class TurnStage {
     this.material.dispose()
     this.renderer.dispose()
   }
+}
+
+const ARROW = new THREE.MeshBasicMaterial({
+  color: '#fff0bd',
+  transparent: true,
+  opacity: 0,
+})
+/** An arrow with two heads along the rim, in front of the viewer. */
+const bentArrow = () => {
+  const mesh = new Mesher()
+  const reach = WHEEL + 0.46
+  const half = 0.62
+  mesh.solid(
+    new THREE.TorusGeometry(reach, 0.055, 10, 32, half * 2),
+    place([0, 0, 0], 1, [Math.PI / 2, 0, Math.PI / 2 - half]),
+    0,
+  )
+  for (const k of [-1, 1]) {
+    const a = k * (half + 0.09)
+    mesh.solid(
+      new THREE.ConeGeometry(0.17, 0.32, 14),
+      new THREE.Matrix4()
+        .makeRotationY(a)
+        .multiply(place([0, 0, reach], 1, [0, 0, (-k * Math.PI) / 2])),
+      0,
+    )
+  }
+  return mesh.build()
 }
 
 /** A wheel under a part: it looks the same from every side. */

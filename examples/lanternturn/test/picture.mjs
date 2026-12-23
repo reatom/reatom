@@ -34,7 +34,9 @@ for (let level = 0; level < count; level++) {
     const others = scene.children.filter((c) => c !== world && c.visible)
     others.forEach((c) => (c.visible = false))
     stage.flash = 0
+    // A see-through arrow is no building.
     const draw = () => {
+      stage.arrows.forEach((arrow) => (arrow.visible = false))
       renderer.clear()
       renderer.render(scene, stage.camera)
       const pixels = new Uint8Array(w * h * 4)

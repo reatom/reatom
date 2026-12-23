@@ -83,6 +83,10 @@ export const reatomTurnGame = (
   const hint = atom<TurnMove | null>(null, `${name}.hint`)
   const turned = atom(0, `${name}.turned`)
   const pulled = atom(0, `${name}.pulled`)
+  /** False joints that the robot went over in this level. */
+  const crossed = atom(0, `${name}.crossed`)
+  /** A place to tap: the first way over a joint is open. */
+  const cue = atom<number | null>(null, `${name}.cue`)
 
   /** The view under the feet, while the robot goes over a false joint. */
   const crossing = atom<number | null>(null, `${name}.crossing`)
@@ -118,6 +122,7 @@ export const reatomTurnGame = (
     const next = scenes({ ...state(), [part.id]: normalize(mover, to) })
     if (!mayPull(part) || !next.still.spots[at()]!.active) return
     hint.set(null)
+    cue.set(null)
     pulled.set((n) => n + 1)
     value.set(to)
   }, `${name}.pullPart`)
@@ -125,6 +130,7 @@ export const reatomTurnGame = (
   const turn = action((yaw: number, pitch: number) => {
     const [low, high] = level.pitch
     hint.set(null)
+    cue.set(null)
     turned.set((n) => n + Math.abs(yaw) + Math.abs(pitch))
     look.set((now) => ({
       yaw: now.yaw + yaw,
@@ -154,6 +160,7 @@ export const reatomTurnGame = (
   const walk = action(async (to: number) => {
     if (won() || !isLive()) return
     hint.set(null)
+    cue.set(null)
     target.set(to)
     if (walking()) return
     walking.setTrue()
@@ -176,6 +183,7 @@ export const reatomTurnGame = (
       step.set({ from: at(), edge, start, ms })
       await wrap(sleep(Math.max(0, clock - performance.now())))
       if (!isLive()) break
+      if (!edge.real) crossed.set((n) => n + 1)
       at.set(edge.to)
       step.set(null)
       crossing.set(null)
@@ -219,6 +227,8 @@ export const reatomTurnGame = (
     hint,
     turned,
     pulled,
+    crossed,
+    cue,
     mayPull,
     pullPart,
     crossing,
