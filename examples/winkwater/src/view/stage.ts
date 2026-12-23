@@ -121,6 +121,10 @@ export class Stage {
   zoom = 40
   private readonly facing = new THREE.Vector3(1, 0, 0)
   private lastView: Vec | null = null
+  /** Seconds since a stem has grown. The picture leans aside and shows it. */
+  private lean = Infinity
+  /** Seconds since a drop fell beside a bud. */
+  private missTime = Infinity
   private time = 0
   private wonTime = 0
   private press: { id: number; x: number; y: number; far: boolean } | null =
@@ -280,6 +284,7 @@ export class Stage {
     this.look = level.look
     this.wonTime = this.bloom = 0
     this.lastView = null
+    this.lean = this.missTime = Infinity
     this.facing.set(1, 0, 0)
     this.resize()
     this.placePieces(10)
@@ -290,7 +295,9 @@ export class Stage {
       if (game.pouring()) this.wink.pour()
     }, 'stage.pour')
     const missed = effect(() => {
-      if (game.misses()) this.wink.no()
+      if (!game.misses()) return
+      this.wink.no()
+      if (peek(game.pouring)) this.missTime = 0
     }, 'stage.miss')
     this.unsubscribe = () => {
       poured.unsubscribe()
@@ -428,6 +435,7 @@ export class Stage {
       const glow = new THREE.MeshBasicMaterial({ color: COLORS.gate })
       const object = new THREE.Group()
       object.position.set(...edge)
+      object.userData.home = object.position.clone()
       if (e.bud) {
         const pen = new Pen()
         pen.ball(
@@ -678,6 +686,9 @@ export class Stage {
     const gap = add(b.edge, a.edge, -1)
     const long = Math.hypot(...gap)
     const count = Math.max(2, Math.round(long / 0.4))
+    // A leaf is as deep as this part of the way. It does not go into a block.
+    const free = Math.min(0.4, 0.28 / Math.hypot(gap[0], gap[2]))
+    const at = (i: number) => free + ((1 - 2 * free) * i) / (count - 1)
     const object = new THREE.Group()
     const leaves = Array.from({ length: count }, (_, i) => {
       const pen = new Pen()
@@ -695,7 +706,7 @@ export class Stage {
         r: [Math.PI / 2, 0, 0],
       })
       const leaf = pen.build(this.materials)
-      leaf.position.set(...add(a.edge, gap, (i + 0.5) / count))
+      leaf.position.set(...add(a.edge, gap, at(i)))
       leaf.position.y -= 0.03
       leaf.rotation.y = Math.atan2(gap[0], gap[2])
       object.add(leaf)
@@ -966,7 +977,9 @@ export class Stage {
     this.look = isThere
       ? { ...wanted }
       : { yaw: this.look.yaw + turn * k, pitch: this.look.pitch + lift * k }
-    this.aim(this.look)
+    this.lean = game.held() ? Infinity : this.lean + dt
+    const aside = Math.sin(Math.min(1, this.lean / LEAN) * Math.PI) ** 2
+    this.aim({ ...this.look, yaw: this.look.yaw + 24 * aside })
     game.rest(isThere && view !== null)
 
     const state = game.state()
@@ -1032,8 +1045,11 @@ export class Stage {
         this.stems.push(this.growStem(id))
     }
     for (const stem of this.stems) {
-      stem.grown = Math.min(1, stem.grown + dt / 0.9)
-      busy ||= stem.grown < 1
+      if (stem.grown < 1) {
+        stem.grown = Math.min(1, stem.grown + dt / 0.9)
+        if (stem.grown > 0.5 && this.lean > LEAN) this.lean = 0
+      }
+      busy ||= stem.grown < 1 || this.lean < LEAN
       stem.leaves.forEach((leaf, i) => {
         const k = Math.min(
           1,
@@ -1076,6 +1092,7 @@ export class Stage {
   private placeGates(dt: number, close: number | null, warmth: number) {
     const game = this.game!
     const state = game.state()
+    this.missTime += dt
     const beat = 0.5 + 0.5 * Math.sin(this.time * 5)
     const joined = new Set(game.links().flatMap((l) => l.gates ?? []))
     const near = close === null ? undefined : game.views()[close]
@@ -1091,6 +1108,12 @@ export class Stage {
         const here = isNear && !!state.view
         object.scale.setScalar(1 + k * 0.12 + (here ? 0.16 * beat : 0))
         object.rotation.z = Math.sin(this.time * 22) * 0.09 * k
+        // It reaches out for a gate, finds nothing and comes back.
+        const reach =
+          Math.sin(Math.min(1, this.missTime / 1.1) * Math.PI) ** 2 * 0.55
+        const { out } = game.level.ends.find((e) => e.id === id)!
+        const home = object.userData.home as THREE.Vector3
+        object.position.copy(home).addScaledVector(v3(DIRS[out]), reach)
         continue
       }
       if (gate.way === 'stone') object.scale.y = 0.24 - 0.215 * gate.open
@@ -1244,6 +1267,7 @@ const axesOf = ({ yaw, pitch }: Look): [Vec, Vec] => {
     [-Math.sin(a) * Math.sin(b), Math.cos(b), -Math.cos(a) * Math.sin(b)],
   ]
 }
+const LEAN = 1.9
 const HOT = new THREE.Color('#fff3b8')
 const lookTo = (d: Vec): Look => ({
   yaw: (Math.atan2(d[0], d[2]) * 180) / Math.PI,

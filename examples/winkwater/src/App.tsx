@@ -69,9 +69,9 @@ const Play = () => {
         }
         i {
           display: inline-block;
-          width: 14px;
-          height: 14px;
-          margin: 19px 6px;
+          width: 10px;
+          height: 10px;
+          margin: 21px 4px;
           border-radius: 50%;
           background: rgba(52, 58, 92, 0.35);
         }
