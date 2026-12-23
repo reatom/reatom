@@ -86,6 +86,15 @@ const play = async (index) => {
     } else await wait(40)
     await touch('touchEnd')
     await wait(500)
+    // An object with an invalid place disappears without any error.
+    const lost = await page.evaluate(() => {
+      let count = 0
+      window.winkwater.stage.scene.traverse((o) => {
+        if (!o.matrixWorld.elements.every(Number.isFinite)) count++
+      })
+      return count
+    })
+    if (lost) problems.push(`${lost} objects without a place`)
     await shot(state.kind)
     if (state.kind === 'pour') {
       await wait(2000)

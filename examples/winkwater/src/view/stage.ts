@@ -1096,7 +1096,7 @@ export class Stage {
         ? Math.sin(this.time * 26) * 0.025 * Math.abs(strain)
         : Math.sin(this.time * 1.7) * 0.03
       // Touched, it looks left and right and nods.
-      this.nod += dt
+      this.nod = Math.min(1.2, this.nod + dt)
       const k = Math.max(0, 1 - this.nod / 1.2)
       this.sunHead.rotation.y += Math.sin(this.nod * 11) * 0.12 * k
       this.sunHead.rotation.x = Math.abs(Math.sin(this.nod * 8)) * 0.35 * k
