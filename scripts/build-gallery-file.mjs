@@ -58,15 +58,37 @@ const sampleFolder = readFileSync(join(folder, 'sample-folder.js'), 'utf8')
 // The host also rewrites the text "<script" inside the code.
 const script = (text) => `<script>${text.replace(/<(\/?script)/gi, '<\\$1')}</script>`
 
+// `gallery/prs/<pr>.js` can define an own photo folder, and one line of facts: `fact`
+// reads it from the page, `showAtoms` counts the atoms and actions of each image.
+const settingsFile = join(folder, 'prs', `${pr}.js`)
+const settings = existsSync(settingsFile) ? (await load(settingsFile)).default : {}
+const photos = settings.sample ? `window.sampleFolder = ${JSON.stringify(settings.sample)}` : ''
+const readFact = settings.fact
+  ? `const { fact } = { ${settings.fact} }
+  setInterval(() => { line.textContent = fact(document) }, 500)`
+  : settings.showAtoms
+    ? `addEventListener('message', ({ source, data }) => {
+    const counts = source === window && data.atomsPerImage
+    if (!counts) return
+    const total = counts.reduce((a, b) => a + b, 0)
+    line.textContent = counts.length + ' images created ' + total + ' atoms and actions: ' + Math.round(total / counts.length) + ' for each image'
+  })`
+    : ''
+const fact = readFact && `{
+  const line = document.getElementById('preview-fact')
+  ${readFact}
+}`
+
 // Names the commit on the page, because the address names only the branch.
 // The router of the gallery leaves only links with rel="external" to the browser.
 const repo = 'https://github.com/reatom/reatom'
 const live = (page) => `https://htmlpreview.github.io/?${repo}/blob/explore/previews/gallery/${page}.html`
 const other = before ? pr : `${pr}-before`
 const compared = before || existsSync(join(folder, `${other}.html`))
-const note = `<p id="preview-note"><a href="${repo}/pull/${pr}">#${pr}</a> ${before ? 'before' : 'after'}, <a href="${repo}/commit/${commit}">${commit.slice(0, 8)}</a>${
+const single = settings.builds?.length === 1 && settings.builds[0].label.toLowerCase()
+const note = `<p id="preview-note"><a href="${repo}/pull/${pr}">#${pr}</a> ${single || (before ? 'before' : 'after')}, <a href="${repo}/commit/${commit}">${commit.slice(0, 8)}</a>${
   compared ? ` · <a rel="external" href="${live(other)}">Show ${before ? 'after' : 'before'}</a>` : ''
-}</p>`
+}${settings.note ? `<br>${settings.note}` : ''}${fact ? '<br><span id="preview-fact">Press “Open folder” to count</span>' : ''}</p>`
 
 const file = join(folder, `${name}.html`)
 writeFileSync(file, `<!DOCTYPE html>
@@ -86,7 +108,7 @@ writeFileSync(file, `<!DOCTYPE html>
 <body>
 <div id="app"></div>
 ${note}
-${[keepAddress, sampleFolder, code].map(script).join('\n')}
+${[keepAddress, photos, sampleFolder, fact, code].filter(Boolean).map(script).join('\n')}
 </body>
 </html>
 `)

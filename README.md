@@ -3,14 +3,34 @@
 This branch holds runnable previews and nothing else. It has no pull request and
 is not meant to be merged. All results here are explorations.
 
+## Addresses
+
+Each preview is one self-contained file. Its public address is
+
+    https://htmlpreview.github.io/?https://github.com/reatom/reatom/blob/explore/previews/core/<number>.html
+    https://htmlpreview.github.io/?https://github.com/reatom/reatom/blob/explore/previews/gallery/<number>.html
+
+**Nobody renames or moves these files.** The addresses name the branch, stand in pull
+requests and in a discussion, and must stay the same for ever. A new version of a
+preview replaces the file. The page itself names the pinned commits of its builds.
+GitHub can serve the old file for about 5 minutes after a push.
+
+htmlpreview runs scripts as classic ones. It has no modules, no relative addresses and
+no query for the page, so only the built files work there.
+
+Links from before this change contain a commit of this branch and still work:
+`https://rawcdn.githack.com/reatom/reatom/<commit>/core/index.html?pr=<number>`. For
+them, `core/index.html`, `gallery/index.html` and `gallery/builds` stay. Do not use
+this form for new links: that host shows a page of its own first.
+
 ## Before / after page for `@reatom/core`
 
-`core/index.html?pr=<number>` runs the same scenarios on a base build and on the
+`core/<number>.html` runs the same scenarios on a base build and on the
 build of the pull request. Each build runs in its own iframe, because copies of
 `@reatom/core` 1001.x on one page share `globalThis.__REATOM`. An iframe downloads
 the package that CI published for a commit, checks the SHA-256 of `dist/index.js`,
-and imports exactly these bytes. `&control` runs the first build on every side and
-shows the noise.
+and imports exactly these bytes. A link on the page runs the first build on every side
+and shows the noise.
 
 Browser times are only a demonstration. The measurements are in the artifacts of
 the pull requests.
@@ -29,8 +49,14 @@ the pull requests.
    returns `steps`, the buttons that act on both sides, and `stop`. `demoOrder` lists
    the buttons that the check presses.
 
+3. Run `node scripts/build-core.mjs <number>`. It writes `core/<number>.html`. After a
+   change of `core/app.js`, `core/frame.js` or `style.css`, run it without a number.
+4. Check it, commit it with the source, and push. Other threads push here too: fetch and
+   rebase first, and never force.
+
 `core/prs/1462.js` runs the scenarios of several pull requests against one build. It
-imports their files, so a new pull request needs only its number there.
+imports their files, so a new pull request needs only its number there. Build it again
+when one of them changes.
 
 If a scenario leaves something behind in its side, set `reloadToRepeat: true`. Then
 “Run again” loads the page again.
@@ -40,48 +66,35 @@ CI publishes a commit only when it changes a package. For other base commits,
 
 ## Gallery previews
 
-`gallery/index.html?pr=<number>` shows builds from `gallery/builds/<commit>`, made by
-`scripts/build-gallery.sh` from a clean clone with the lockfile of that commit.
-`preview.html` in each build is its `index.html` with one more script,
-`gallery/sample-folder.js`. That script puts generated photos behind "Open folder"
-and counts atoms. The code of the pull request is not changed. A file in
-`gallery/prs` can also set `sample`, its own folder of photos, and `fact`, one line
-that is read from the page of the gallery.
-
-### One gallery in one file
-
 `node scripts/build-gallery-file.mjs <clean checkout of the commit> <number>` writes
-`gallery/<number>.html`: one build with the same generated photos. It opens at once and
-fills the tab. A note in the corner names the commit. For a comparison, build the base
-commit first with the name `<number>-before`: then both pages link to each other.
+`gallery/<number>.html`. The checkout needs the dependencies of this commit:
+`pnpm install --frozen-lockfile` and `pnpm --filter "gallery^..." run build`. The page is
+the production build with `gallery/sample-folder.js`, which puts generated photos behind
+"Open folder". The code of the pull request is not changed. A note in the corner names
+the commit. For a comparison, build the base commit first with the name
+`<number>-before`: then both pages link to each other.
 
-    https://htmlpreview.github.io/?https://github.com/reatom/reatom/blob/explore/previews/gallery/1428.html
+`gallery/prs/<number>.js` can set:
 
-This address names the branch, so it always shows the latest push. The host does not load
-modules, so the builds in `gallery/builds` do not run there. Links to a folder inside the
-gallery and developing RAW files do not work in these files.
+- `sample`: its own folder of photos;
+- `fact`: one line that is read from the page, or `showAtoms`: the number of atoms and
+  actions of each image;
+- `note`: a sentence for the corner.
+
+Links to a folder inside the gallery and developing RAW files do not work in these files.
+Safari has no storage for the photos in private tabs.
 
 ## Check
 
-`scripts/check.mjs` opens the previews in clean browser sessions, waits for the
-results and fails on console errors. For the core pages it also asks the debugger of
-the browser for the code that each iframe has parsed, and compares it with a separate
-download of the published package. Run it on the public address after each push:
-`node scripts/check.mjs https://rawcdn.githack.com/reatom/reatom/<commit> <folder>`.
+    PLAYWRIGHT=<folder with playwright> node scripts/check.mjs --local <folder> core/1434
+    PLAYWRIGHT=<folder with playwright> node scripts/check.mjs <folder>
 
-The public address of a page is
-
-    https://rawcdn.githack.com/reatom/reatom/<commit of this branch>/<path, for example core/index.html?pr=1434>
-
-It contains the commit of this branch, so a later push does not change what it shows.
-The host first shows its own page: click "Open the page".
-
-A second way without that click is
-`https://stackblitz.com/github/reatom/reatom/tree/<commit>?view=preview&initialPath=<encoded path>`.
-It shows the preview next to an editor, and the first opening can stay on "Cloning
-repo" until a reload.
-
-To run the previews locally: `node server.mjs`.
+It opens the real htmlpreview addresses in clean browser sessions, waits for the results
+and fails on console errors. `--local` gives htmlpreview the files of this checkout, so
+use it before a push. Without names it checks all pages. `BROWSER=webkit` uses WebKit
+with an iPhone profile. For the core pages in Chromium it also asks the debugger for the
+code that each iframe has parsed, and compares it with a separate download of the
+published package.
 
 ## Drizzlewink
 

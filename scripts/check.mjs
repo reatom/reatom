@@ -5,8 +5,9 @@
 // BROWSER=webkit uses WebKit with an iPhone profile. A name with `#control` is allowed.
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
 const args = process.argv.slice(2)
@@ -26,7 +27,7 @@ const pages = ['core', 'gallery'].flatMap((kind) =>
     .map((file) => `${kind}/${file.replace('.html', '')}`),
 )
 mkdirSync(shots, { recursive: true })
-const browser = await playwright[engine].launch()
+const browser = engine === 'chromium' && (await playwright.chromium.launch())
 
 const text = async (locator) => (await locator.innerText()).replace(/\s+/g, ' ').trim()
 
@@ -105,37 +106,21 @@ async function checkCore(page, pr, control) {
   return { rows, ok: await done.isVisible() }
 }
 
-async function checkGallery(page, pr) {
-  const app = await visit(page, `/gallery/index.html?pr=${pr}`)
-  const rows = []
-  const buttons = app.locator('#bar button')
-  let ok = true
-  await buttons.first().waitFor()
-  for (let i = 0; i < (await buttons.count()); i++) {
-    const button = buttons.nth(i)
-    await button.click()
-    // Wait for the selected build. The previous one stays on screen for a moment.
-    const commit = (await text(button)).split(' ').at(-1)
-    let gallery
-    for (let wait = 0; !gallery && wait < 150; wait++) {
-      await page.waitForTimeout(200)
-      gallery = page.frames().find((frame) => frame.url().includes(`/builds/${commit}`))
-    }
-    if (!gallery) throw new Error(`The build ${commit} did not open`)
-    const photos = gallery.locator('img[src^="blob:"]')
-    const open = gallery.getByRole('button', { name: /open folder/i }).first()
-    // The second build restores the folder that the first one opened.
-    await photos.first().or(open).first().waitFor({ timeout: 30_000 })
-    // The folder can be restored, and the button gone, between these two lines.
-    if (!(await photos.count())) await open.click({ timeout: 5000 }).catch(() => {})
-    await photos.nth(5).waitFor({ timeout: 60_000 })
-    await page.waitForTimeout(1500)
-    const loaded = await photos.evaluateAll((all) => all.filter((img) => img.naturalWidth > 0).length)
-    ok &&= loaded > 5
-    rows.push(`${await text(button)}: ${loaded} photos on screen. ${await text(app.locator('#atoms'))}`)
-    await page.screenshot({ path: join(shots, `gallery-${pr}-${i}.png`) })
-  }
-  return { rows, ok }
+async function checkGallery(page) {
+  const photos = page.locator('img[src^="blob:"]')
+  const count = () => photos.evaluateAll((all) => all.filter((img) => img.naturalWidth > 0).length)
+  await page.getByRole('button', { name: /open folder/i }).first().click()
+  await photos.nth(5).waitFor({ timeout: 60_000 })
+  await page.waitForTimeout(1500)
+  const opened = await count()
+  const rows = [`${opened} photos on screen. ${await text(page.locator('#preview-note'))}`]
+  // The gallery writes to the address. A reload must still find the file and the folder.
+  await page.reload()
+  await photos.nth(5).waitFor({ timeout: 60_000 })
+  await page.waitForTimeout(1500)
+  const reloaded = await count()
+  rows.push(`after a reload: ${reloaded} photos`)
+  return { rows, ok: opened > 5 && reloaded > 5 }
 }
 
 let failed = false
@@ -145,14 +130,18 @@ await Promise.all(
     for (let name; (name = queue.shift()); ) await checkPage(name)
   }),
 )
-await browser.close()
+if (browser) await browser.close()
 process.exitCode = failed ? 1 : 0
 
 async function checkPage(name) {
   const [kind, file] = name.split('#')[0].split('/')
-  const profile =
-    engine === 'webkit' ? playwright.devices['iPhone 15'] : { viewport: { width: 1280, height: 900 } }
-  const context = await browser.newContext(profile)
+  // WebKit gets a new profile on disk: its private sessions have no file storage.
+  const context = browser
+    ? await browser.newContext({ viewport: { width: 1280, height: 900 } })
+    : await playwright.webkit.launchPersistentContext(
+        mkdtempSync(join(tmpdir(), 'preview-check-')),
+        playwright.devices['iPhone 15'],
+      )
   const page = await context.newPage()
   const problems = []
   page.on('console', (message) => {

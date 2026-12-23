@@ -78,7 +78,14 @@
   }
 
   window.showDirectoryPicker = (options) =>
-    own && native ? native(options) : sampleFolder()
+    own && native
+      ? native(options)
+      : sampleFolder().catch((error) => {
+          // Safari has no file storage in private tabs. Without this, nothing happens.
+          const note = document.getElementById('preview-note')
+          note?.append(document.createElement('br'), 'This tab cannot store the photos. Open the page in a normal, not a private tab.')
+          throw error
+        })
 
   // Reatom reads its global extensions from here when it starts.
   const images = new Map()
