@@ -112,7 +112,7 @@ export let withAbort =
         strategy === 'last-in-win' &&
         !target.__reatom.reactive &&
         // a call must not abort the request that it is about to join
-        !(target as { cacheAtom?: CacheAtom }).cacheAtom?.isJoinable(params)
+        !(target as { cacheAtom?: CacheAtom }).cacheAtom?.isJoinable?.(params)
       ) {
         abortControllers(activeControllers, 'concurrent')
       }
