@@ -113,6 +113,7 @@ export default {
   title: '“Repeat password” is not checked again after two submits',
   summary:
     'Each form has a password and its repetition. Each button saves a form twice, changes the password, and saves again. 1: “Before” sends two different passwords. 2: “Before” says “mismatch” for two equal passwords, and never sends them. You can also type in the forms.',
+  state: 'Known defect of #1482, which this build contains: a form can loop if a validator reads form.validation() and returns an error. In repair.',
   artifact: 'https://github.com/reatom/reatom/pull/1485/artifacts/1',
   builds: [
     { label: 'Before', ...v1001['4d324083'] },

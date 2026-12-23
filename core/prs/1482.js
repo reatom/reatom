@@ -150,6 +150,7 @@ export default {
   title: 'A form sends a value that does not pass its check',
   summary:
     'There are two ways, and you can try both in the forms. 1: double-click “Sign up”. The server needs one second to check if the e-mail is free, and the second click comes while this check runs. 2: type “ann” and a space in the second form, and press “Subscribe”. Its input handler writes the text, and then the text without the space.',
+  state: 'Known defect in this build: a form can loop if a validator reads form.validation() and returns an error. In repair.',
   artifact: 'https://github.com/reatom/reatom/pull/1482/artifacts/1',
   builds: [
     { label: 'Before', ...v1001['4d324083'] },
