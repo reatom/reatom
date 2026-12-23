@@ -14,6 +14,8 @@ Examples use the root `pnpm-lock.yaml` in the monorepo. Per-example `pnpm-lock.y
 
 `examples/opentelemetry/` contains reference snippets only (no `package.json`).
 
+[`examples/drizzlewink/`](drizzlewink/README.md) is a perspective puzzle game with a Reatom model, a `@reatom/jsx` interface and a three.js view.
+
 ## Publishing with the docs
 
 `pnpm --filter @reatom/docs build` builds the local Reatom packages and bundles the [published examples](../docs/config/published-examples.ts) under `docs/dist/examples/`. The build stops if a declared Reatom dependency resolves outside this checkout's `packages/` directory.

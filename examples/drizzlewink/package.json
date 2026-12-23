@@ -1,0 +1,27 @@
+{
+  "name": "drizzlewink",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "test": "vitest run"
+  },
+  "stackblitz": {
+    "installDependencies": false,
+    "startCommand": "npm pkg delete devDependencies.typescript && npm install && npm run dev"
+  },
+  "dependencies": {
+    "@reatom/core": "1001.*.*",
+    "@reatom/jsx": "1001.*.*",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
+    "@types/three": "^0.188.0",
+    "vitest": "^5.1.2"
+  }
+}

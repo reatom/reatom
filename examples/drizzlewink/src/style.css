@@ -1,0 +1,793 @@
+/* Registered colors let the sky fade from one level to the next. */
+@property --sky-top {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #8c3b2a;
+}
+@property --sky-bottom {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #e59a45;
+}
+
+:root {
+  --cream: #fff6e2;
+  --ink: #1c1626;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+
+  /* Centres of the button rows, from the screen edge. */
+  --row-top: 50px;
+  --row-bottom: 54px;
+  --edge: 16px;
+  --circle: 52px;
+  --next: 80px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: #1c1626;
+}
+
+/* A pinch still zooms the page. A double tap and a pan do nothing. */
+main {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  touch-action: pinch-zoom;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+main[data-paused] * {
+  animation-play-state: paused !important;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.safe-area {
+  position: absolute;
+  visibility: hidden;
+  padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
+}
+
+/* Backdrop */
+
+.backdrop,
+.stage,
+.screen,
+.motif,
+.motif-group,
+.finale-sky {
+  position: absolute;
+  inset: 0;
+}
+
+.backdrop {
+  overflow: hidden;
+  background: linear-gradient(var(--sky-top), var(--sky-bottom));
+  transition:
+    --sky-top 900ms ease-out,
+    --sky-bottom 900ms ease-out;
+}
+
+.motif {
+  animation: fade-in 900ms ease-out both;
+}
+
+.motif i,
+.shower i {
+  position: absolute;
+  border-radius: 99px;
+}
+
+.motif-dust i {
+  height: 3px;
+  background: var(--accent);
+  opacity: 0.17;
+}
+.motif-dust .motif-group,
+.motif-fog .motif-group {
+  animation: drift 26s ease-in-out infinite alternate;
+}
+.motif-dust .motif-group:last-child,
+.motif-fog .motif-group:last-child {
+  animation-duration: 38s;
+  animation-direction: alternate-reverse;
+}
+
+.motif-star i {
+  background: #fff;
+}
+.motif-star .motif-group {
+  animation: twinkle 5s ease-in-out infinite alternate;
+}
+.motif-star .motif-group:last-child {
+  animation-direction: alternate-reverse;
+}
+
+.motif-fog i {
+  height: 26px;
+  background: #fff;
+  opacity: 0.09;
+  filter: blur(5px);
+}
+
+.motif-rain i {
+  width: 2px;
+  background: #fff;
+  opacity: 0.22;
+}
+.motif-rain .motif-group,
+.shower {
+  height: 200%;
+  animation: rainfall 3.6s linear infinite;
+}
+.motif-rain .motif-group:last-child {
+  animation-duration: 5.2s;
+}
+
+.motif-sun .motif-group {
+  inset: 42% auto auto 50%;
+  width: min(94vw, 94vh);
+  aspect-ratio: 1;
+  margin: calc(min(94vw, 94vh) / -2);
+  border-radius: 50%;
+  background: var(--accent);
+  opacity: 0.2;
+  animation: breathe 7s ease-in-out infinite alternate;
+}
+.motif-sun .motif-group:last-child {
+  width: min(72vw, 72vh);
+  margin: calc(min(72vw, 72vh) / -2);
+  animation-direction: alternate-reverse;
+}
+
+/* Finale */
+
+.rainbow {
+  --width: min(97vw, 78vh);
+  position: absolute;
+  left: calc(50% - var(--width) / 2);
+  top: calc(42% - var(--width) / 2);
+  width: var(--width);
+  fill: none;
+  stroke-width: 13.3;
+  opacity: 0.8;
+  mask: linear-gradient(#000 68%, transparent);
+}
+.rainbow path {
+  stroke-dasharray: 1 2;
+  animation: draw 1200ms ease-in-out both;
+}
+
+.cloud {
+  display: block;
+  width: 100%;
+  fill: #fff;
+}
+.cloud-bank {
+  position: absolute;
+  inset: calc(var(--safe-top) + 84px) 5% auto;
+}
+.cloud-bank span {
+  position: absolute;
+  width: calc(max(96px, 13vw) * var(--size));
+  translate: -50% 0;
+  animation: gather 900ms cubic-bezier(0.2, 0.8, 0.3, 1) both;
+}
+
+.shower {
+  position: absolute;
+  inset: 0 0 auto;
+  animation-duration: 2.2s;
+}
+.shower i {
+  width: 2.5px;
+  background: #eaf8ff;
+  opacity: 0.75;
+}
+.shower-front {
+  animation-duration: 1.7s;
+  pointer-events: none;
+}
+
+/* Stage */
+
+.stage {
+  transition: opacity 300ms ease-out;
+}
+.stage[data-hidden='true'] canvas {
+  visibility: hidden;
+}
+.stage canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: pinch-zoom;
+}
+
+.fallback {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 28px;
+}
+.fallback svg:not(.icon) {
+  width: min(42vw, 34vh);
+}
+
+/* Without a picture, the retry button is the only way forward. */
+.stage[data-failed='true'] ~ .title .button {
+  display: none;
+}
+
+/* Keyboard targets. Each one is centred on its place on the board. */
+.board-keys,
+.board-keys button {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+}
+.board-keys button {
+  width: 32px;
+  height: 32px;
+  margin: -16px;
+  border-radius: 50%;
+}
+.board-keys button:focus-visible {
+  outline-offset: 0;
+  box-shadow:
+    0 0 0 7px var(--ink),
+    inset 0 0 0 2px var(--ink);
+}
+
+/* Buttons */
+
+button {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font: inherit;
+  background: none;
+  cursor: pointer;
+  touch-action: pinch-zoom;
+  pointer-events: auto;
+}
+button:focus {
+  outline: none;
+}
+button:focus-visible {
+  outline: 4px solid var(--cream);
+  outline-offset: 3px;
+  box-shadow: 0 0 0 11px var(--ink);
+}
+
+.button {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--circle);
+  height: var(--circle);
+  border-radius: 50%;
+  color: var(--cream);
+  background: rgb(28 22 38 / 55%);
+  transition: scale 80ms ease-out;
+}
+.button > * {
+  grid-area: 1 / 1;
+}
+.button:active,
+.pot-button:active {
+  scale: 0.92;
+}
+
+.icon {
+  display: block;
+  width: 24px;
+  height: 24px;
+  overflow: visible;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.button-big,
+.button-next {
+  color: #b92c22;
+  background: var(--cream);
+}
+.button-big {
+  width: 96px;
+  height: 96px;
+}
+.button-big .icon {
+  width: 44px;
+  height: 44px;
+}
+.button-big path[d^='M-5 -8'] {
+  fill: currentColor;
+}
+.button-next {
+  width: var(--next);
+  height: var(--next);
+}
+.button-next .icon {
+  width: 38px;
+  height: 38px;
+}
+
+.hint-bob {
+  animation: bob 10s ease-in-out 60s infinite;
+}
+
+/* Screens */
+
+.screen {
+  pointer-events: none;
+  animation: fade-in 220ms ease-out both;
+}
+
+.corners {
+  position: absolute;
+  inset: calc(var(--safe-top) + var(--row-top) - var(--circle) / 2)
+    calc(var(--safe-right) + var(--edge)) auto
+    calc(var(--safe-left) + var(--edge));
+  display: flex;
+  justify-content: space-between;
+}
+
+.tools,
+.arrivals {
+  position: absolute;
+  inset: auto var(--safe-right)
+    calc(var(--safe-bottom) + var(--row-bottom) - var(--circle) / 2)
+    var(--safe-left);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+}
+.tools {
+  transition: visibility 0s;
+}
+.tools[data-complete='true'] {
+  visibility: hidden;
+  transition-delay: 1200ms;
+}
+.arrivals {
+  height: var(--circle);
+  /* Hidden controls get no taps and no focus. */
+  animation: arrive 420ms cubic-bezier(0.3, 1.5, 0.5, 1) 1200ms both;
+}
+.arrivals-finale {
+  animation-delay: 3200ms;
+}
+
+/* Title */
+
+.wordmark {
+  position: absolute;
+  top: calc(var(--safe-top) + 52px);
+  left: 50%;
+  width: min(80vw, 340px);
+  margin: 0;
+  translate: -50% 0;
+}
+.wordmark svg {
+  display: block;
+  overflow: visible;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.wordmark-edge {
+  stroke: var(--ink);
+  stroke-width: 20;
+}
+.wordmark-face {
+  stroke: var(--cream);
+  stroke-width: 12.5;
+}
+.wordmark-drop {
+  fill: #5cc6e8;
+  stroke: var(--ink);
+  stroke-width: 4;
+}
+.wordmark-lid {
+  transform-origin: 0 -11.3px;
+  scale: 1 0;
+  animation: wink 4.6s ease-in-out infinite;
+}
+.title .button {
+  position: absolute;
+  bottom: calc(var(--safe-bottom) + 52px);
+  left: calc(50% - 48px);
+}
+
+/* Level select */
+
+.shelves {
+  position: absolute;
+  inset: calc(var(--safe-top) + 92px) calc(var(--safe-right) + 12px)
+    calc(var(--safe-bottom) + 16px) calc(var(--safe-left) + 12px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-evenly;
+}
+.shelf {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  width: 100%;
+  max-width: 480px;
+  margin: 0;
+  padding: 0 6px 76px;
+  list-style: none;
+}
+.shelf::before,
+.shelf::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  left: 0;
+}
+/* Pale cap: the top of a path tile, then its front edge. */
+.shelf::before {
+  bottom: 54px;
+  height: 36px;
+  background: linear-gradient(var(--path-top) 24px, var(--path-left) 24px);
+  clip-path: polygon(
+    14px 0,
+    calc(100% - 14px) 0,
+    100% 24px,
+    100% 100%,
+    0 100%,
+    0 24px
+  );
+}
+.shelf::after {
+  bottom: 0;
+  height: 54px;
+  background:
+    linear-gradient(transparent 55%, rgb(0 0 0 / 18%)),
+    repeating-linear-gradient(
+      90deg,
+      var(--wall) 0 6px,
+      var(--rib) 6px 13px,
+      var(--wall) 13px 19px
+    );
+}
+.shelf li {
+  position: relative;
+  z-index: 1;
+}
+.pot-button {
+  position: relative;
+  display: block;
+  width: 100%;
+  border-radius: 18px;
+  transform-origin: 50% 92%;
+  transition: scale 80ms ease-out;
+}
+.pot-button:focus-visible {
+  outline-offset: -4px;
+  box-shadow: 0 0 0 3px var(--ink);
+}
+.pot-button:disabled {
+  cursor: default;
+}
+.pot {
+  display: block;
+  width: 100%;
+  overflow: visible;
+}
+.pot-stem {
+  fill: none;
+  stroke: #4f8f4a;
+  stroke-width: 4.5;
+  stroke-linecap: round;
+}
+.pot-dots {
+  fill: #fff0d0;
+}
+.pot-locked .pot-clay {
+  filter: brightness(0.5) saturate(0.5);
+}
+.pot-locked .pot-dots {
+  opacity: 0.75;
+}
+.pot-ring {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 3.5;
+  transform-origin: 40px 138px;
+  animation: pulse 1.6s ease-in-out infinite;
+}
+.pot-sprout {
+  transform-origin: 40px 104px;
+  animation: sway 2.4s ease-in-out infinite alternate;
+}
+.pot-cloud {
+  position: absolute;
+  top: -5%;
+  left: 18%;
+  width: 64%;
+  animation: float 3.2s ease-in-out infinite alternate;
+}
+
+/* Layouts. Keep the queries equal to the queries in ui/layout.ts. */
+
+@media (orientation: portrait) and (max-height: 599px) {
+  :root {
+    --row-top: 34px;
+    --row-bottom: 36px;
+    --edge: 12px;
+    --circle: 48px;
+    --next: 64px;
+  }
+  .wordmark {
+    top: calc(var(--safe-top) + 10px);
+    width: 226px;
+  }
+  .title .button {
+    bottom: calc(var(--safe-bottom) + 14px);
+  }
+  .cloud-bank {
+    top: calc(var(--safe-top) + 34px);
+  }
+  .cloud-bank span {
+    width: calc(74px * var(--size));
+  }
+  .shelves {
+    top: calc(var(--safe-top) + 62px);
+    bottom: calc(var(--safe-bottom) + 8px);
+  }
+}
+
+@media (orientation: landscape) {
+  /* The largest circle that keeps a margin in the 84px column. */
+  :root {
+    --next: 72px;
+  }
+  .corners,
+  .tools,
+  .arrivals {
+    top: var(--safe-top);
+    bottom: var(--safe-bottom);
+    width: 84px;
+    height: auto;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 20px;
+  }
+  .corners {
+    right: auto;
+    left: var(--safe-left);
+  }
+  .tools,
+  .arrivals {
+    right: var(--safe-right);
+    left: auto;
+  }
+  .arrivals {
+    flex-direction: column-reverse;
+  }
+
+  .wordmark {
+    top: calc(50% - min(17vw, 34vh) - 8px);
+    left: calc(var(--safe-left) + 24%);
+    width: min(36vw, 72vh, 420px);
+  }
+  .title .button {
+    bottom: auto;
+    top: calc(50% + min(8vw, 14vh));
+    left: calc(var(--safe-left) + 24% - 48px);
+  }
+
+  .rainbow {
+    --width: min(94vw, 150vh);
+    top: 9%;
+  }
+  .cloud-bank {
+    top: calc(var(--safe-top) - 8px);
+  }
+  .cloud-bank span {
+    width: calc(min(13vw, 28vh) * var(--size));
+  }
+
+  .select .corners {
+    top: calc(var(--safe-top) + 12px);
+    right: calc(var(--safe-right) + 16px);
+    bottom: auto;
+    left: calc(var(--safe-left) + 16px);
+    width: auto;
+    flex-direction: row;
+    justify-content: space-between;
+  }
+  .shelves {
+    inset: calc(var(--safe-top) + 72px) calc(var(--safe-right) + 16px)
+      calc(var(--safe-bottom) + 12px) calc(var(--safe-left) + 16px);
+    flex-direction: row;
+    align-items: end;
+    justify-content: center;
+  }
+  /* Two halves join into one long planter. */
+  .shelf {
+    max-width: clamp(192px, 219vh - 350px, 480px);
+  }
+  .shelf:first-child {
+    padding-right: 0;
+  }
+  .shelf:last-child {
+    padding-left: 0;
+  }
+  .shelf:first-child::before {
+    clip-path: polygon(14px 0, 100% 0, 100% 100%, 0 100%, 0 24px);
+  }
+  .shelf:last-child::before {
+    clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 24px, 100% 100%, 0 100%);
+  }
+}
+
+@media (orientation: landscape) {
+  main:has(.title) .fallback {
+    left: 46%;
+  }
+}
+@media (orientation: landscape) and (min-height: 600px) {
+  .shelves {
+    align-items: center;
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes arrive {
+  from {
+    visibility: hidden;
+    opacity: 0;
+    scale: 0.6;
+  }
+}
+@keyframes drift {
+  from {
+    transform: translateX(-3%);
+  }
+  to {
+    transform: translateX(4%);
+  }
+}
+@keyframes twinkle {
+  from {
+    opacity: 0.35;
+  }
+}
+@keyframes rainfall {
+  from {
+    transform: translateY(-50%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+@keyframes breathe {
+  to {
+    transform: scale(1.05);
+  }
+}
+@keyframes draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+@keyframes gather {
+  from {
+    opacity: 0;
+    transform: translate(var(--from), 30vh) scale(0.4);
+  }
+}
+@keyframes bob {
+  0%,
+  7%,
+  100% {
+    transform: none;
+  }
+  2% {
+    transform: translateY(-7px) rotate(-8deg);
+  }
+  4.500% {
+    transform: translateY(2px) rotate(6deg);
+  }
+}
+@keyframes wink {
+  0%,
+  92%,
+  100% {
+    scale: 1 0;
+  }
+  95%,
+  97% {
+    scale: 1 1;
+  }
+}
+@keyframes pulse {
+  50% {
+    transform: scale(1.12);
+    opacity: 0.55;
+  }
+}
+@keyframes sway {
+  from {
+    transform: rotate(-4deg);
+  }
+  to {
+    transform: rotate(4deg);
+  }
+}
+@keyframes float {
+  from {
+    transform: translateY(-2px);
+  }
+  to {
+    transform: translateY(3px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .motif,
+  .motif-group,
+  .screen,
+  .shower,
+  .rainbow path,
+  .cloud-bank span,
+  .hint-bob,
+  .wordmark-lid,
+  .pot-ring,
+  .pot-sprout,
+  .pot-cloud {
+    animation: none !important;
+  }
+  .arrivals {
+    animation-duration: 1ms;
+  }
+  .backdrop,
+  .stage,
+  .button,
+  .pot-button {
+    transition: none;
+  }
+}
