@@ -1,10 +1,11 @@
 import { expect, test } from 'test'
 
-import { action } from '../core'
+import { action, atom, computed } from '../core'
 import { withAbort } from '../extensions'
 import { wrap } from '../methods'
 import { noop, sleep } from '../utils'
 import { withAsync } from './withAsync'
+import { withAsyncData } from './withAsyncData'
 import {
   type AsyncStatusAbortedFulfill,
   type AsyncStatusAbortedPending,
@@ -464,4 +465,28 @@ test('reset directly after an answer', async () => {
   expect(fetchData.status()).toEqual(neverPending)
   await wrap(sleep())
   expect(fetchData.status()).toEqual(neverPending)
+})
+
+test('a computed that reads its own status runs once for each key', async () => {
+  let calls = 0
+  const id = atom(0, 'ownStatus.id')
+  const resource = computed(async () => {
+    // a circle could run without end
+    if (++calls > 20) throw new Error('too many calls')
+    const key = id()
+    if (key === 1) resource.status()
+    await wrap(sleep())
+    return key
+  }, 'ownStatus.resource').extend(withAsyncData({ status: true }))
+  resource.status.subscribe()
+
+  for (const key of [0, 1, 2]) {
+    id.set(key)
+    await wrap(resource())
+    await wrap(sleep())
+    expect(calls).toBe(key + 1)
+    expect(resource.pending()).toBe(0)
+    expect(resource.data()).toBe(key)
+    expect(resource.status().isFulfilled).toBe(true)
+  }
 })
