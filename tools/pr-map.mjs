@@ -9,6 +9,7 @@
  *
  *     node tools/pr-map.mjs --out /tmp/pr-map setup
  *     node tools/pr-map.mjs --out /tmp/pr-map check [--only 1377,1403]
+ *     node tools/pr-map.mjs --out /tmp/pr-map merge [--only 1377,1403]
  *     node tools/pr-map.mjs --out /tmp/pr-map pairs [--only 1377] [1342-1448]
  *     node tools/pr-map.mjs --out /tmp/pr-map prove
  *     node tools/pr-map.mjs --out /tmp/pr-map together 1333 1342 1377
@@ -297,7 +298,6 @@ const SHARED_FILES = /(^|\/)(index\.ts|pnpm-lock\.yaml|package\.json)$/
 const VERDICTS = {
   'works as it is': {
     1333: '93777f91',
-    1342: '3af593fa',
     1348: '1a69cf8a',
     1370: '86446d37',
     1377: '12b9d90f',
@@ -358,6 +358,7 @@ const VERDICTS = {
     1361: '66c70ff3',
   },
   'breaks a case': {
+    1342: '3af593fa',
     1425: '6f38a4e3',
   },
   'for an old branch': {
@@ -654,9 +655,17 @@ class Desk {
     }
     const first = await once()
     const label = kind ? `${name} ${kind}` : name
-    if (first.failed.length === 0) return { label, ...first }
+    // a browser run can stop early and report only a part of the tests
+    const known = files.length
+      ? 0
+      : ((load('base', 'suites') ?? []).find((suite) => suite.label === label)
+          ?.passed ?? 0)
+    if (first.failed.length === 0 && first.passed >= known)
+      return { label, ...first }
     // a second run separates a failure from a flaky test
     const second = await once()
+    if (second.passed + second.failed.length < known)
+      second.failed.push(`(only ${second.passed} of ${known} tests ran)`)
     return {
       label,
       ...second,
@@ -665,6 +674,7 @@ class Desk {
       failed: second.failed.filter(
         (id) =>
           first.failed.includes(id) ||
+          id.startsWith('(only ') ||
           first.failed.includes(`${id.split(' > ')[0]} (file)`) ||
           first.failed.includes('(suite did not start)'),
       ),
@@ -788,7 +798,7 @@ const pool = async (items, work) => {
   await Promise.all(
     Array.from({ length: JOBS }, async (_, index) => {
       const desk = new Desk(index ? 'wB' : 'wA')
-      for (let item; (item = queue.shift()) !== undefined; ) {
+      for (let item; (item = queue.shift()) !== undefined;) {
         const start = Date.now()
         try {
           await work(desk, item)
@@ -934,6 +944,23 @@ const sourceFiles = (result) =>
       !isTest(file) &&
       !SHARED_FILES.test(file),
   )
+
+/** Only merges, without tests: enough to find the pairs with `pairs`. */
+const merge = () => {
+  for (const pr of prs()) {
+    const wanted = only ? only.includes(pr.number) : pr.baseRefName === BASE
+    if (!wanted || load('pr', pr.number)?.head === pr.headRefOid) continue
+    const { conflicts, commit } = integrate(pr.number)
+    const files = commit ? changed(commit) : undefined
+    save('pr', pr.number, {
+      number: pr.number,
+      head: pr.headRefOid,
+      conflicts,
+      commit,
+      files,
+    })
+  }
+}
 
 /** Pairs of PRs that change the same source file: merge both, run the suites. */
 const pairs = async () => {
@@ -1092,4 +1119,4 @@ const table = () => {
 
 const signed = (value) => (value > 0 ? `+${value}` : String(value))
 
-await { setup, check, pairs, prove, together, table }[command]()
+await { setup, check, merge, pairs, prove, together, table }[command]()
