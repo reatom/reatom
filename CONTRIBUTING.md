@@ -49,11 +49,12 @@ Add needed dependencies by running `pnpm install` in the repository root. To add
 
 Agent skills for AI coding assistants live in [`skills/`](skills/). This is the only directory you should edit.
 
-| Path              | Role                                   |
-| ----------------- | -------------------------------------- |
-| `skills/`         | Canonical skill files (edit here)      |
-| `.cursor/skills/` | Symlink → `skills/` (Cursor discovery) |
-| `.agents/skills/` | Symlink → `skills/` (Codex discovery)  |
+| Path              | Role                                        |
+| ----------------- | ------------------------------------------- |
+| `skills/`         | Canonical skill files (edit here)           |
+| `.cursor/skills/` | Symlink → `skills/` (Cursor discovery)      |
+| `.agents/skills/` | Symlink → `skills/` (Codex discovery)       |
+| `.claude/skills/` | Symlink → `skills/` (Claude Code discovery) |
 
 Each skill has a `SKILL.md` entrypoint. Bundled reference docs use `REFERENCE.md` (not `README.md` or `summary.md`).
 

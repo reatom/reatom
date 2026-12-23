@@ -15,6 +15,7 @@ flowchart TD
   subgraph agentDirs ["Agent discovery — directory symlinks"]
     Cursor[".cursor/skills → ../skills"]
     Agents[".agents/skills → ../skills"]
+    Claude[".claude/skills → ../skills"]
   end
 
   subgraph external ["External readmes — file symlinks"]
@@ -26,17 +27,19 @@ flowchart TD
 
   SkillsTree --> Cursor
   SkillsTree --> Agents
+  SkillsTree --> Claude
   R --> Root
   R --> Docs
   R --> Core
   RJ --> JSX
 ```
 
-| Path              | Role                                       |
-| ----------------- | ------------------------------------------ |
-| `skills/`         | Canonical skill files — **only edit here** |
-| `.cursor/skills/` | Symlink → `skills/` (Cursor discovery)     |
-| `.agents/skills/` | Symlink → `skills/` (Codex discovery)      |
+| Path              | Role                                        |
+| ----------------- | ------------------------------------------- |
+| `skills/`         | Canonical skill files — **only edit here**  |
+| `.cursor/skills/` | Symlink → `skills/` (Cursor discovery)      |
+| `.agents/skills/` | Symlink → `skills/` (Codex discovery)       |
+| `.claude/skills/` | Symlink → `skills/` (Claude Code discovery) |
 
 | Symlink                            | Points to                        |
 | ---------------------------------- | -------------------------------- |
@@ -66,14 +69,15 @@ npx skills add reatom/reatom --skill kahraman
 npx skills add reatom/reatom --skill kahraman-reatom
 ```
 
-| Skill                                             | Bundled reference                                                  |
-| ------------------------------------------------- | ------------------------------------------------------------------ |
-| [`reatom`](reatom/SKILL.md)                       | `REFERENCE.md` — compact v1001 API reference                       |
-| [`reatom-async`](reatom-async/SKILL.md)           | `REFERENCE.md` — async flows, cancellation, sampling, and Suspense |
-| [`reatom-jsx`](reatom-jsx/SKILL.md)               | `REFERENCE.md` — `@reatom/jsx` package docs                        |
-| [`reatom-review`](reatom-review/SKILL.md)         | review checklist (loads `reatom` skill for API reference)          |
-| [`reatom-api-design`](reatom-api-design/SKILL.md) | API discovery, counterexamples and engineering with the Zen rubric |
-| [`reatom-rpc`](reatom-rpc/SKILL.md)               | Guarded RPC adapters and the proposed isomorphic action model      |
+| Skill                                             | Bundled reference                                                   |
+| ------------------------------------------------- | ------------------------------------------------------------------- |
+| [`reatom`](reatom/SKILL.md)                       | `REFERENCE.md` — compact v1001 API reference                        |
+| [`reatom-async`](reatom-async/SKILL.md)           | `REFERENCE.md` — async flows, cancellation, sampling, and Suspense  |
+| [`reatom-jsx`](reatom-jsx/SKILL.md)               | `REFERENCE.md` — `@reatom/jsx` package docs                         |
+| [`reatom-review`](reatom-review/SKILL.md)         | review checklist (loads `reatom` skill for API reference)           |
+| [`reatom-api-design`](reatom-api-design/SKILL.md) | API discovery, counterexamples and engineering with the Zen rubric  |
+| [`reatom-rpc`](reatom-rpc/SKILL.md)               | Guarded RPC adapters and the proposed isomorphic action model       |
+| [`team`](team/SKILL.md)                           | product-owner workflow that runs a task through a team of subagents |
 
 ## Executable specifications
 

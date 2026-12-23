@@ -4,7 +4,7 @@
 
 Agent skills live in [`skills/`](skills/).
 
-`.cursor/skills/` and `.agents/skills/` are directory symlinks to `skills/`, do not edit them directly.
+`.cursor/skills/`, `.agents/skills/` and `.claude/skills/` are directory symlinks to `skills/`, do not edit them directly.
 
 Several external readmes are file symlinks to skill references:
 
