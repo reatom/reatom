@@ -151,8 +151,11 @@ export function withPreact<Target extends Atom>(): Ext<
     Object.defineProperty(preact, 'value', {
       get() {
         let signalState = this[accessor]
+        let caller = STACK[STACK.length - 1]
+        // With two contexts a read without a context has no right answer.
+        if (caller && caller.root !== frame?.root) frame = undefined
         // Preact reads the signal again later, without a context, to update the DOM.
-        let state = frame && STACK.length === 0 ? frame.run(target) : target()
+        let state = frame && !caller ? frame.run(target) : target()
 
         if (!init) {
           init = true

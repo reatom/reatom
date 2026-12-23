@@ -470,3 +470,23 @@ test('a subscribed signal respects the context of the caller', () => {
   }
   expect(b.run(() => signal.value)).toBe(3)
 })
+
+test('a signal in two contexts throws for a read without a context', () => {
+  const count = atom(0, 'count')
+  const signal = toPreact(count)
+  const a = context.start()
+  const b = context.start()
+  a.run(() => count.set(10))
+
+  const disposeA = a.run(() => preactEffect(() => void signal.value))
+  expect(signal.value).toBe(10)
+
+  const disposeB = b.run(() => preactEffect(() => void signal.value))
+  expect(() => signal.value).toThrow('missing async stack')
+  b.run(disposeB)
+  a.run(disposeA)
+
+  const disposeAgain = b.run(() => preactEffect(() => void signal.value))
+  expect(signal.value).toBe(0)
+  b.run(disposeAgain)
+})
