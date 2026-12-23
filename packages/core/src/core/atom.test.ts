@@ -1,7 +1,7 @@
 import { catalog, expect, subscribe, test, vi } from 'test'
 
-import { withComputed } from '../extensions'
-import { reset } from '../methods'
+import { withComputed, withConnectHook } from '../extensions'
+import { effect, reset } from '../methods'
 import { identity } from '../utils'
 import {
   _read,
@@ -101,6 +101,39 @@ test('the last unsubscribe disconnects a dependency after its reset', () => {
   notify()
 
   expect(isConnected(source)).toBe(false)
+})
+
+test('an effect from before a context reset keeps new connections', () =>
+  context.start(() => {
+    const disconnect = vi.fn()
+    const isOn = atom(false, 'isOn')
+    const source = atom(0, 'source').extend(withConnectHook(() => disconnect))
+    const query = computed(() => isOn() && source(), 'query')
+    const old = effect(() => void query(), 'old')
+
+    isOn.set(true)
+    query()
+    context.reset()
+    source.subscribe()
+    notify()
+    old.unsubscribe()
+    notify()
+
+    expect(isConnected(source)).toBe(true)
+    expect(disconnect).not.toBeCalled()
+  }))
+
+test('an unsubscribe looks for each link only once', () => {
+  const source = atom(0, 'source')
+  const rows = Array.from({ length: 100 }, (_, i) =>
+    computed(() => source(), `row${i}`),
+  )
+  const off = computed(() => rows.map((row) => row()), 'table').subscribe()
+  source.set(1)
+
+  const search = vi.spyOn(_read(source)!.subs, 'lastIndexOf')
+  off()
+  expect(search).toBeCalledTimes(rows.length)
 })
 
 test('reading', () => {
