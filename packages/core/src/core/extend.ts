@@ -273,11 +273,11 @@ export let withTap = <Target extends AtomLike>(
   return withMiddleware(
     (target: Target) =>
       function withTap(next, ...params) {
-        let { state } = top()
+        let { state: prevState } = top()
         // @ts-expect-error
-        let nextState = next(...params)
-        cb(target, state, nextState)
-        return nextState
+        let state = next(...params)
+        cb(target, state, prevState)
+        return state
       },
   )
 }
