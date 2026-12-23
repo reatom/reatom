@@ -38,7 +38,7 @@ const fall = new PartBuilder('fall', {
   fold: foldAlong([5, 0.5, 5], [5, 5.5, 5], 0, -5),
   foldWhen: closed,
 })
-  .fill([5, 1, 5], [5, 4, 5])
+  .fill([5, 1, 5], [5, 4, 5], { side: 'brick' })
   .water([5, 5, 5], ['+x', '+z'])
   .deco('fall', [5, 0.5, 5.5], { size: 5 })
 

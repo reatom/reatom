@@ -1,0 +1,90 @@
+<!doctype html>
+<!--
+  Starts the game from the sources of one commit, without a build or a server
+  of its own. The commit comes from the address of this page:
+
+    https://rawcdn.githack.com/reatom/reatom/COMMIT/examples/lanternfold/live.html
+
+  esm.sh compiles the sources. All packages have exact versions.
+-->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#2c2b5e" />
+    <title>Lanternfold · Reatom JSX</title>
+    <style>
+      body {
+        margin: 0;
+        background: #2c2b5e;
+        color: #fff8e6;
+        font: 600 18px/1.4 ui-rounded, system-ui, sans-serif;
+      }
+      #wait {
+        position: fixed;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        text-align: center;
+        padding: 24px;
+      }
+      #wait::before {
+        content: '';
+        width: 44px;
+        height: 44px;
+        align-self: end;
+        border-radius: 50%;
+        background: #ffd876;
+        box-shadow: 0 0 40px #ffd876;
+        animation: beat 1.2s ease-in-out infinite alternate;
+      }
+      #wait p {
+        align-self: start;
+      }
+      @keyframes beat {
+        to {
+          transform: scale(0.7);
+          opacity: 0.5;
+        }
+      }
+      button {
+        font: inherit;
+        color: inherit;
+        border: 0;
+        background: none;
+        padding: 0;
+        cursor: pointer;
+        touch-action: manipulation;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <div id="wait"><p>Lanternfold</p></div>
+    <script type="module">
+      const packages = [
+        '@reatom/core@1001.3.0',
+        '@reatom/jsx@1001.3.0',
+        'three@0.188.0',
+      ]
+      const wait = document.getElementById('wait')
+      const [, owner, repo, commit] = location.pathname.split('/')
+      const start = () =>
+        import(
+          `https://esm.sh/gh/${owner}/${repo}@${commit}/examples/lanternfold/src/index.tsx?deps=${packages.join()}`
+        )
+      try {
+        // The first visitor of a new commit waits for the compiler.
+        await start().catch(
+          () => new Promise((resolve) => setTimeout(resolve, 4000)).then(start),
+        )
+        wait.remove()
+      } catch (error) {
+        wait.querySelector('p').textContent = `Could not start: ${error.message}`
+      }
+    </script>
+  </body>
+</html>
