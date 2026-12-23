@@ -726,7 +726,9 @@ function subscribe(this: AtomLike, userCb?: Fn, errorCb?: Fn) {
 
   let active = true
   // all calls before the cleanup of the history are one batch
-  let batch = { frame, next: isActionSubscription && frame.state.length }
+  let batch: { frame?: Frame; next: number } = {
+    next: isActionSubscription && frame.state.length,
+  }
 
   let listener = () => {
     // an unsubscribed listener still updates the atom for the other subscribers
@@ -739,7 +741,7 @@ function subscribe(this: AtomLike, userCb?: Fn, errorCb?: Fn) {
         errored = false
         // cleanup empties the previous frame at the end of each batch
         if (isActionSubscription && !frame.state.length) {
-          batch = { frame, next: 0 }
+          batch = { next: 0 }
         }
         let frameSnapshot = (frame = _getFrame(this, parentFrame.root)!)
         let state = frame.state

@@ -1,3 +1,6 @@
+import { setFlagsFromString } from 'node:v8'
+import { runInNewContext } from 'node:vm'
+
 import { catalog, expect, subscribe, test, vi } from 'test'
 
 import { withComputed } from '../extensions'
@@ -235,6 +238,32 @@ test('a subscriber added during a computation in another context stays live', ()
   notify()
 
   expect(seen).toEqual([0, 2, 3])
+})
+
+test('a subscriber does not keep the first state', async () => {
+  setFlagsFromString('--expose-gc')
+  const gc: () => void = runInNewContext('gc')
+  const state = atom<null | object>(null, 'state')
+  const init = () => {
+    const value = {}
+    state.set(value)
+    return new WeakRef(value)
+  }
+
+  const ref = init()
+  const unsubscribe = state.subscribe(() => {})
+  state.set(null)
+  notify()
+
+  for (let i = 0; i < 5; i++) {
+    await new Promise((resolve) => setTimeout(resolve))
+    gc()
+  }
+  const retained = ref.deref()
+
+  // the subscription must be alive during the check
+  unsubscribe()
+  expect(retained).toBe(undefined)
 })
 
 test('conditional deps duplication', () => {
