@@ -5,10 +5,7 @@ import type {
   Deatomize,
   FieldError,
   FieldFocus,
-  FieldValidation,
   Rec,
-  RecordAtom,
-  ValidationAtom,
 } from '../'
 import {
   action,
@@ -31,6 +28,7 @@ import {
   type FieldsAtomizeModel,
   reatomFieldsAtomize,
 } from './reatomFieldsAtomize'
+import { _repeatArrayCheck } from './utils'
 import { fieldInitFocus, isFieldAtom } from './withBaseField'
 
 /** Field validation error with a reference to the field where it occurred. */
@@ -342,29 +340,20 @@ export const reatomFieldSet = <InitState extends FieldSetInitState>(
  * Validates a field array even if it is already `triggered`. The items of an
  * array can change without a change of the array itself, so `triggered` does
  * not prove that its last errors are still actual. Errors from other sources,
- * like a form schema or a server response, are dropped for the same reason.
+ * like a server response, are dropped for the same reason. Only the next run of
+ * the form schema replaces its errors.
  */
 const revalidateFieldArray = ({ disabled, validation }: FieldArrayAtom) => {
   if (disabled()) return
 
-  if (validation.errors().some(({ source }) => source !== 'validation'))
-    validation.errors.set((errors) =>
-      errors.filter(({ source }) => source === 'validation'),
-    )
+  const isKept = ({ source }: FieldError) =>
+    source === 'validation' || source === 'schema'
+  if (!validation.errors().every(isKept))
+    validation.errors.set((errors) => errors.filter(isKept))
 
   if (validation().triggered) _repeatArrayCheck(validation)
   else validation.trigger()
 }
-
-/** @internal Runs the check of an array that is not changed itself. */
-export const _repeatArrayCheck = /* @__PURE__ */ action(
-  (validation: ValidationAtom) => {
-    const target = validation as unknown as RecordAtom<FieldValidation>
-    target.merge({ triggered: false })
-    validation.trigger()
-  },
-  'form.repeatArrayCheck',
-)
 
 const computeAllFieldsList = <InitState extends FieldsAtomizeInitState>(
   fields: FieldsAtomize<InitState> | FieldsAtomize<FieldsAtomizeInitState>,

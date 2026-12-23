@@ -830,31 +830,90 @@ describe('fieldArray own state in form aggregates', () => {
       expect(form.submit.error()?.message).toBe('empty')
     })
 
-  test('an old schema error of a reset array does not come back when another field stops the submit', async () => {
-    const tags = reatomFieldArray(['bad'])
-    const title = reatomField('title', {
-      validate: ({ state }) => (state ? undefined : 'required'),
-    })
-    const form = reatomForm(
-      { title, tags },
-      {
-        schema: z.object({
-          title: z.string(),
-          tags: z
-            .array(z.string())
-            .refine((all) => !all.includes('bad'), 'bad'),
-        }),
+  describe.each([
+    { name: 'without a check', validate: undefined },
+    { name: 'sync check', validate: () => undefined },
+    {
+      name: 'async check',
+      validate: async () => {
+        await wrap(sleep())
+      },
+    },
+  ])('a schema error of an array, $name', ({ validate }) => {
+    test.each([false, true])(
+      'stays when another field stops the submit, async schema: %s',
+      async (isAsync) => {
+        const tags = reatomFieldArray([] as string[], { validate })
+        const title = reatomField('title', {
+          validate: ({ state }) => (state ? undefined : 'required'),
+        })
+        const onSubmit = vi.fn()
+        const array = z.array(z.string())
+        const form = reatomForm(
+          { title, tags },
+          {
+            onSubmit,
+            schema: z.object({
+              title: z.string(),
+              tags: isAsync
+                ? array.refine(async (tags) => {
+                    await sleep()
+                    return tags.length
+                  }, 'need tags')
+                : array.min(1, 'need tags'),
+            }),
+          },
+        )
+        const messages = () => tags.validation.errors().map((e) => e.message)
+        await wrap(form.submit().catch(noop))
+        expect(messages()).toEqual(['need tags'])
+
+        title.change('')
+        await wrap(sleep())
+        const first = form.submit().catch(noop)
+        const second = form.submit().catch(noop)
+        await wrap(Promise.all([first, second]))
+        expect(form.submit.error()?.message).toBe('required')
+        expect(tags.validation().error).toBe('need tags')
+        expect(messages()).toEqual(['need tags'])
+
+        title.change('title')
+        tags.create('new')
+        await wrap(sleep())
+        await wrap(form.submit())
+        expect(onSubmit).toHaveBeenCalledTimes(1)
+        expect(messages()).toEqual([])
       },
     )
-    await wrap(form.submit().catch(noop))
-    expect(tags.validation().error).toBe('bad')
 
-    tags.reset(['good'])
-    title.change('')
-    await wrap(sleep())
-    await wrap(form.submit().catch(noop))
-    expect(form.submit.error()?.message).toBe('required')
-    expect(tags.validation().error).toBe(undefined)
+    test.each(['reset', 'clearErrors'] as const)(
+      'does not come back after %s when another field stops the submit',
+      async (way) => {
+        const tags = reatomFieldArray([] as string[], { validate })
+        const title = reatomField('title', {
+          validate: ({ state }) => (state ? undefined : 'required'),
+        })
+        const form = reatomForm(
+          { title, tags },
+          {
+            schema: z.object({
+              title: z.string(),
+              tags: z.array(z.string()).min(1, 'need tags'),
+            }),
+          },
+        )
+        await wrap(form.submit().catch(noop))
+        expect(tags.validation().error).toBe('need tags')
+
+        if (way === 'reset') tags.reset(['good'])
+        else tags.validation.clearErrors()
+        title.change('')
+        await wrap(sleep())
+        await wrap(form.submit().catch(noop))
+        expect(form.submit.error()?.message).toBe('required')
+        expect(tags.validation().error).toBe(undefined)
+      },
+    )
   })
 
   test.each([false, true])(

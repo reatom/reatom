@@ -40,6 +40,7 @@ import {
   withMiddleware,
   wrap,
 } from '../'
+import { isFieldArrayAtom } from './reatomFieldArray'
 import { toError } from './utils'
 
 /**
@@ -448,6 +449,7 @@ const runValidation = <State, Value = State>({
   value,
   focus,
   keepErrorDuringValidating,
+  keepSchemaErrors,
   validateFn,
   validationAtom,
   caller,
@@ -459,6 +461,7 @@ const runValidation = <State, Value = State>({
   value: Value
   focus: FieldFocus
   keepErrorDuringValidating: boolean
+  keepSchemaErrors: boolean
   validateFn: BaseFieldExtOptions<State, Value>['validate']
 }) => {
   let promise
@@ -540,6 +543,14 @@ const runValidation = <State, Value = State>({
     validating?: FieldValidation['validating'],
     triggered = true,
   ) => {
+    if (keepSchemaErrors) {
+      const isSchema = ({ source }: FieldError) => source === 'schema'
+      errors = [
+        ...peek(validationAtom.errors).filter(isSchema),
+        ...errors.filter((error) => !isSchema(error)),
+      ]
+    }
+
     // Follow the async checks whose results we read. Only a circle can change
     // their inputs here.
     const checks = new Set([check])
@@ -842,6 +853,8 @@ export const withBaseField =
         trigger: action(() => {
           const validationState = validationTarget()
           const caller = top().pubs[0]!
+          // A submit can check an array again and stop before the schema runs.
+          const keepSchemaErrors = isFieldArrayAtom(target)
 
           // This call has aborted a running check, so it starts again.
           if (
@@ -866,6 +879,7 @@ export const withBaseField =
               caller,
               validationAtom: validationTarget,
               validationState,
+              keepSchemaErrors,
               focus: focus(),
               state: getNormalizedState(state),
               value: getValue(state),
@@ -893,6 +907,7 @@ export const withBaseField =
                 caller,
                 validationAtom: validationTarget,
                 validationState,
+                keepSchemaErrors,
                 ...validationArgs,
               })
               checked.add(_read(target)!)

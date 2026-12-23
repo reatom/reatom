@@ -34,7 +34,8 @@ import type {
   FieldSetValidation,
   ValidationlessFieldSetAtom,
 } from './reatomFieldSet'
-import { reatomFieldSet, _repeatArrayCheck } from './reatomFieldSet'
+import { reatomFieldSet } from './reatomFieldSet'
+import { _repeatArrayCheck } from './utils'
 
 /**
  * Type for the form's submit action with async data extensions.
