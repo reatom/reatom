@@ -587,6 +587,8 @@ export function reatomForm<
     }),
   )
 
+  const lastSchemaResult = atom<unknown>(null, `${name}._lastSchemaResult`)
+
   const triggerSchemaValidation = action(() => {
     if (!schema) throw new Error('Triggering schema validation without schema')
 
@@ -594,6 +596,7 @@ export function reatomForm<
     const validation = schema['~standard'].validate(state)
 
     const placeErrors = (result: StandardSchemaV1.Result<SchemaState>) => {
+      lastSchemaResult.set(result)
       const touched = new Map<FieldAtom | FieldArrayAtom, FieldError[]>()
 
       if (result.issues) {
@@ -633,10 +636,16 @@ export function reatomForm<
   const origTriggerValidation = fieldSet.validation.trigger
   const triggerValidation = action(async () => {
     const isSchemaError = ({ source }: FieldError) => source === 'schema'
-    const arrays = fieldSet.fieldArraysList().map(({ validation }) => ({
-      validation,
-      schemaErrors: validation.errors().filter(isSchemaError),
-    }))
+    const schemaResult = lastSchemaResult()
+    // An array that was changed after its last check is not `triggered`.
+    const arrays = fieldSet
+      .fieldArraysList()
+      .filter(({ validation }) => validation().triggered)
+      .map((array) => ({
+        array,
+        state: array(),
+        schemaErrors: array.validation.errors().filter(isSchemaError),
+      }))
     let status = origTriggerValidation()
     while (status.validating) {
       await wrap(status.validating)
@@ -653,11 +662,15 @@ export function reatomForm<
       ({ source }) => !schema || source !== 'schema',
     )
     if (error) {
-      // The check of an array has removed the errors of the last schema run, and
-      // the schema does not run now.
-      for (const { validation, schemaErrors } of arrays)
-        if (schemaErrors.length && !validation.errors().some(isSchemaError))
-          validation.errors.set((errors) => [...schemaErrors, ...errors])
+      // The check of an unchanged array has removed the errors of the last schema
+      // run, and the schema does not run now.
+      if (schemaResult === lastSchemaResult())
+        for (const { array, state, schemaErrors } of arrays)
+          if (schemaErrors.length && array() === state)
+            array.validation.errors.set((errors) => [
+              ...schemaErrors,
+              ...errors.filter((error) => !isSchemaError(error)),
+            ])
       throw new Error(error.message)
     }
 

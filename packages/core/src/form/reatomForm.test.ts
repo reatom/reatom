@@ -864,6 +864,37 @@ describe('fieldArray own state in form aggregates', () => {
       expect(tags.validation.errors()).toEqual([])
     })
 
+  test('a schema error of a corrected array does not come back when another field stops the submit', async () => {
+    const tags = reatomFieldArray(new Array<string>(), {
+      keepErrorOnChange: false,
+    })
+    const form = reatomForm(
+      {
+        title: reatomField('title', {
+          validate: ({ state }) => (state ? undefined : 'required'),
+        }),
+        tags,
+      },
+      {
+        schema: z.object({
+          title: z.string(),
+          tags: z.array(z.string()).min(1, 'At least one tag'),
+        }),
+      },
+    )
+    await wrap(form.submit().catch(noop))
+    expect(tags.validation.errors()).toMatchObject([
+      { message: 'At least one tag' },
+    ])
+
+    form.fields.title.change('')
+    tags.create('reatom')
+    await wrap(form.submit().catch(noop))
+    await wrap(sleep())
+    expect(form.submit.error()?.message).toBe('required')
+    expect(tags.validation.errors()).toEqual([])
+  })
+
   test('an old error of a corrected array does not block submit', async () => {
     const onSubmit = vi.fn()
     const tags = reatomFieldArray(new Array<string>(), {
