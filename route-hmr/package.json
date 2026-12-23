@@ -9,7 +9,7 @@
     "@vitejs/plugin-react": "6.4.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "reatom-vite-after": "https://pkg.pr.new/@reatom/vite@de3327989dfa7babd73edbd827e87c0c481b494b",
+    "reatom-vite-after": "https://pkg.pr.new/@reatom/vite@71b45583b0b7c8d001192f18237ffa2009c096b3",
     "reatom-vite-before": "https://pkg.pr.new/@reatom/vite@6fd8028ee51c51cbba2b543b801cdc2f5d0e17c3",
     "vite": "8.4.5"
   }
