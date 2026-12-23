@@ -91,5 +91,13 @@ jobs:
         run: pnpm --filter @reatom/core run build
 
       # Not here yet: solid-js (needs #1240) and eslint-plugin (needs #1437).
-      - name: Run tests
-        run: pnpm --filter @reatom/admin --filter @reatom/lit --filter @reatom/preact --filter @reatom/vite --filter @reatom/vue --workspace-concurrency=2 --no-bail run test
+      - name: Run adapter tests
+        run: pnpm --filter @reatom/lit --filter @reatom/preact --filter @reatom/vite --filter @reatom/vue --no-bail run test
+
+      - name: Run admin tests
+        if: ${{ !cancelled() }}
+        run: pnpm --filter @reatom/admin run test:unit
+
+      - name: Run admin smoke stories
+        if: ${{ !cancelled() }}
+        run: pnpm --filter @reatom/admin run test:stories:smoke
