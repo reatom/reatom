@@ -34,6 +34,16 @@ test('last-in-win: abort propagation', async () => {
   expect(track).toBeCalledWith(3)
 })
 
+test('works with a `cacheAtom` of another extension', async () => {
+  const load = action(async (key: string) => key, 'foreignCache.load').extend(
+    withAbort(),
+    () => ({ cacheAtom: atom(new Map(), 'foreignCache.cacheAtom') }),
+  )
+
+  expect(await wrap(load('a'))).toBe('a')
+  expect(await wrap(load('b'))).toBe('b')
+})
+
 test('first-in-win', async () => {
   const name = 'firstInWin'
 

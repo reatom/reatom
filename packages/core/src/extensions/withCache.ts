@@ -50,6 +50,8 @@ export interface CacheAtom<Target extends AtomLike = AtomLike> extends MapAtom<
     [params: AtomParams<Target>, value: Awaited<ReturnType<Target>>]
   >
   deleteWithParams: Action<[params: AtomParams<Target>]>
+  /** @internal A call with these params would wait for a running request */
+  isJoinable: (params: AtomParams<Target>) => boolean
   options: WithCacheOptions
 }
 
@@ -236,6 +238,14 @@ export let withCache =
           return { cached: undefined, key: params }
         }
 
+    /** An aborted request has no answer to give, so do not join it. */
+    const findAlive: Find<Target> = (params) => {
+      const { cached, key } = find(params)
+      return cached?.promise && cached.controller.signal.aborted
+        ? { cached: { ...cached, promise: undefined }, key }
+        : { cached, key }
+    }
+
     const findLatestWithValue = (cache = peek(cacheAtom)) => {
       for (const cached of cache.values()) {
         if (
@@ -304,8 +314,7 @@ export let withCache =
       if (cached.promise) {
         if (
           !getShouldIgnoreAbort(cached.params) &&
-          (cached.controller.signal.aborted ||
-            cached.controller !== abortVar.get())
+          cached.controller !== abortVar.get()
         ) {
           return undefined
         }
@@ -458,6 +467,10 @@ export let withCache =
         })),
       )
       .extend(() => ({
+        isJoinable: (params: ThisParams) => {
+          const { cached } = findAlive(toCacheParams(params))
+          return !!cached?.promise && getShouldIgnoreAbort(cached.params)
+        },
         // TODO is it really needed?
         options: {
           ignoreAbort: ignoreAbortOption,
@@ -539,7 +552,7 @@ export let withCache =
             function withCacheAction(next, ...params) {
               const cacheParams = toCacheParams(params)
               const shouldSWR = getShouldSWR(cacheParams)
-              const { cached, key } = find(cacheParams)
+              const { cached, key } = findAlive(cacheParams)
 
               const cachedResult = getCachedResult(cached)
               if (cached?.promise && cachedResult) {
@@ -580,7 +593,7 @@ export let withCache =
           const controller = abortVar.get() ?? initialController
           const params = getReactiveParams(frame)
           const shouldSWR = getShouldSWR(params)
-          const { cached, key } = find(params)
+          const { cached, key } = findAlive(params)
           const cachedResult = getCachedResult(cached)
 
           if (cachedResult) {
