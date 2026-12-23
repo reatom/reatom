@@ -826,6 +826,44 @@ describe('fieldArray own state in form aggregates', () => {
       expect(form.submit.error()?.message).toBe('empty')
     })
 
+  for (const isAsync of [false, true])
+    test(`a schema error of an array stays when another field stops the submit, async: ${isAsync}`, async () => {
+      const onSubmit = vi.fn()
+      const tags = reatomFieldArray(new Array<string>(), {
+        validate: () =>
+          isAsync ? wrap(sleep()).then(() => undefined) : undefined,
+      })
+      const form = reatomForm(
+        {
+          title: reatomField('title', {
+            validate: ({ state }) => (state ? undefined : 'required'),
+          }),
+          tags,
+        },
+        {
+          schema: z.object({
+            title: z.string(),
+            tags: z.array(z.string()).min(1, 'At least one tag'),
+          }),
+          onSubmit,
+        },
+      )
+      await wrap(form.submit().catch(noop))
+
+      form.fields.title.change('')
+      await wrap(form.submit().catch(noop))
+      expect(form.submit.error()?.message).toBe('required')
+      expect(tags.validation.errors()).toMatchObject([
+        { message: 'At least one tag' },
+      ])
+
+      form.fields.title.change('new')
+      tags.create('reatom')
+      await wrap(form.submit())
+      expect(onSubmit).toHaveBeenCalledTimes(1)
+      expect(tags.validation.errors()).toEqual([])
+    })
+
   test('an old error of a corrected array does not block submit', async () => {
     const onSubmit = vi.fn()
     const tags = reatomFieldArray(new Array<string>(), {
