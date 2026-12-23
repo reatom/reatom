@@ -306,7 +306,8 @@ export const wheelGeometry = () => {
         0,
         0,
       ]),
-      i % 2 ? 2 : 0,
+      // Not the colour of the parts that a player can move.
+      i % 2 ? 1 : 0,
     )
     if (i % 2) continue
     mesh.solid(

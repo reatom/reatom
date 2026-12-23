@@ -659,10 +659,12 @@ export class Stage {
     if (press.drag) {
       const { live, part, model } = press.grab!.view
       // A short pull means one notch. Nobody has to finish the whole turn.
+      const { x, y } = this.local(event)
+      const swipe = Math.hypot(x - press.x, y - press.y)
       const way = live - model!.value()
       const notches =
         Math.abs(way) < 1
-          ? Math.sign(way) * Number(Math.abs(way) > 0.2)
+          ? Math.sign(way) * Number(Math.abs(way) > (swipe > 26 ? 0.05 : 0.2))
           : Math.round(way)
       const { min = -Infinity, max = Infinity } = part.mover!
       // `+ 0` makes a zero of a negative zero.
@@ -677,7 +679,12 @@ export class Stage {
       }
       return
     }
-    if (press.far) return
+    if (press.far) {
+      // A tap of a small child slides a little.
+      const { x, y } = this.local(event)
+      if (!press.grab) this.tap(x, y)
+      return
+    }
     if (press.grab?.onHandle) {
       const { model, part } = press.grab.view
       if (game.nudge(model!)) {

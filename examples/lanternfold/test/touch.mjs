@@ -153,6 +153,33 @@ const tests = {
     return t
   },
 
+  'a short swipe on the rim turns the carousel': async () => {
+    const t = await open('carousel')
+    const before = await t.value('yard')
+    await t.touch('touchStart', [184, 704])
+    for (let i = 1; i <= 12; i++) {
+      await t.touch('touchMove', [184 + (43 * i) / 12, 704 - (8 * i) / 12])
+    }
+    await t.touch('touchEnd')
+    await t.settled()
+    assert.equal(await t.value('yard'), before + 1)
+    return t
+  },
+
+  'a tap that slides still sends the robot': async () => {
+    const t = await open('first')
+    const [x, y] = await t.ask('return stage.spotOnScreen(game.at())')
+    const goal = await t.ask(
+      'return stage.spotOnScreen(game.compiled.spots.find((s) => s.block.at.join() === "0,0,0" && s.face === "+y").id)',
+    )
+    assert.ok(Math.hypot(goal[0] - x, goal[1] - y) > 50)
+    await t.touch('touchStart', [goal[0] - 14, goal[1] + 6])
+    await t.touch('touchMove', goal)
+    await t.touch('touchEnd')
+    await t.page.waitForFunction(() => window.lanternfold.game().walking())
+    return t
+  },
+
   'levels do not pile up in the memory of the GPU': async () => {
     const t = await open('mill')
     const count = () => t.ask('return stage.renderer.info.memory.geometries')
