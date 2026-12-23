@@ -67,9 +67,13 @@ async function verifyBuilds(page, pr, control) {
       const tar = execFileSync('curl', ['-sSfL', url], { maxBuffer: 1e8 })
       return sha256(execFileSync('tar', ['xzO', '-f', '-', 'package/dist/index.js'], { input: tar, maxBuffer: 1e8 }))
     })
+    // Built from the source: compare with the file on this branch.
+    for (const { file } of Object.values(build.built ?? {})) {
+      published.push(sha256(readFileSync(join(root, file))))
+    }
     const same = running.toSorted().join() === published.toSorted().join()
-    if (!same) throw new Error(`Side ${i + 1} runs ${running}, but ${published} is published`)
-    rows.push(`debugger, side ${i + 1}: runs ${running.map((hash) => hash.slice(0, 16)).join(' and ')}, the published build of ${(build.published ?? build.commit).slice(0, 8)}`)
+    if (!same) throw new Error(`Side ${i + 1} runs ${running}, but ${published} is expected`)
+    rows.push(`debugger, side ${i + 1}: runs ${running.map((hash) => hash.slice(0, 16)).join(' and ')}, the published build of ${(build.published ?? build.commit).slice(0, 8)}${build.built ? ` and the source build of ${build.commit.slice(0, 8)}` : ''}`)
   }
   if (rows.length !== builds.length) throw new Error(`${rows.length} iframes for ${builds.length} builds`)
   await session.detach()

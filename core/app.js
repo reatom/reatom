@@ -70,6 +70,7 @@ async function start() {
   const status = h('p', { className: 'status', role: 'status' }, 'Loading the builds…')
   const again = h('button', { disabled: true }, 'Run again')
   const timed = config.scenarios.some(({ time }) => time)
+  const builtNames = Object.keys(config.builds[0].built ?? {})
   const proof = h('tbody')
   const results = h('tbody')
   const framesBox = h('div', { id: 'frames', className: config.demo ? 'visible' : '' })
@@ -129,6 +130,14 @@ async function start() {
       {},
       'Each side is an iframe with its own global state. It downloads the package that CI published for the commit, compares its SHA-256 with the pinned one, and imports exactly these bytes. Then it checks that the scenarios use the module made from these bytes. If a check fails, the page shows an error and no results.',
     ),
+    builtNames.length
+      ? h(
+          'p',
+          {},
+          h('strong', {}, `${builtNames.join(' and ')} was built from the source for this page, and not taken from a published build. `),
+          'CI does not publish it. The file is a part of this page, and it goes through the same check.',
+        )
+      : null,
     h(
       'div',
       { className: 'scroll' },
@@ -138,7 +147,7 @@ async function start() {
         h(
           'thead',
           {},
-          h('tr', {}, ...['Side', 'Commit', 'Published package', 'SHA-256 of index.js'].map((text) => h('th', {}, text))),
+          h('tr', {}, ...['Side', 'Commit', 'Package', 'SHA-256 of the file'].map((text) => h('th', {}, text))),
         ),
         proof,
       ),
@@ -157,11 +166,18 @@ async function start() {
       await loaded
       const published = build.published ?? build.commit
       const info = await frame.contentWindow.loadBuild(
-        Object.entries(build.packages).map(([name, sha256]) => ({
-          name,
-          sha256,
-          url: packageUrl(name, published),
-        })),
+        [
+          ...Object.entries(build.packages).map(([name, sha256]) => ({
+            name,
+            sha256,
+            url: packageUrl(name, published),
+          })),
+          ...Object.entries(build.built ?? {}).map(([name, { file, sha256 }]) => ({
+            name,
+            sha256,
+            code: embedded.files[file],
+          })),
+        ],
         scenarioUrl,
       )
       return { build, published, window: frame.contentWindow, ...info }
@@ -170,21 +186,33 @@ async function start() {
   const isolated = new Set(frames.map((frame) => frame.runtime)).size === frames.length
   if (!isolated) throw new Error('Two sides share the global state of Reatom')
   proof.replaceChildren(
-    ...frames.flatMap(({ build, published }) =>
-      Object.entries(build.packages).map(([name, hash]) => h(
-        'tr',
-        {},
-        h('th', {}, build.label),
-        h('td', {}, link(`${repo}/commit/${build.commit}`, short(build.commit)), ` ${build.branch}`),
+    ...frames.flatMap(({ build, published }) => {
+      const row = (hash, ...source) =>
         h(
-          'td',
+          'tr',
           {},
-          link(packageUrl(name, published), `${name}@${short(published)}`),
-          published === build.commit ? null : h('small', {}, ` ${build.why}`),
+          h('th', {}, build.label),
+          h('td', {}, link(`${repo}/commit/${build.commit}`, short(build.commit)), ` ${build.branch}`),
+          h('td', {}, ...source),
+          h('td', {}, h('code', { title: hash }, hash.slice(0, 16)), ' as pinned'),
+        )
+      return [
+        ...Object.entries(build.packages).map(([name, hash]) =>
+          row(
+            hash,
+            link(packageUrl(name, published), `${name}@${short(published)}`),
+            published === build.commit ? null : h('small', {}, ` ${build.why}`),
+          ),
         ),
-        h('td', {}, h('code', { title: hash }, hash.slice(0, 16)), ' as pinned'),
-      )),
-    ),
+        ...Object.entries(build.built ?? {}).map(([name, { file, sha256 }]) =>
+          row(
+            sha256,
+            link(`${repo}/blob/explore/previews/${file}`, name),
+            h('small', {}, ` built from the source of ${short(build.commit)}`),
+          ),
+        ),
+      ]
+    }),
   )
 
   if (config.demo) {

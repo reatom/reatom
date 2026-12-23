@@ -61,6 +61,22 @@ when one of them changes.
 If a scenario leaves something behind in its side, set `reloadToRepeat: true`. Then
 “Run again” loads the page again.
 
+### Packages that CI does not publish
+
+CI publishes only `core`, `react`, `jsx` and `vite`. For another package:
+
+1. `scripts/build-package.sh <clean checkout> <commit> <package> <file>` builds one file
+   from the source of this commit with its lockfile, for example `lit index.js` or
+   `preact signal.js`. It writes `packages/<package>/<commit>/<file>` and prints the
+   SHA-256. Do it for the base and for the pull request.
+2. Name the file and the hash in `built` of each side, and use `sameCore` for the core of
+   a pull request that does not change it. See `core/prs/1469.js`.
+3. `libs` lists the modules whose exports the scenarios get. The library versions are
+   pinned in `core/frame.js`.
+
+For a new head, repeat step 1 for this commit, change the commit, the path and the hash,
+and build the page. The page says that the package was built from the source.
+
 CI publishes a commit only when it changes a package. For other base commits,
 `core/builds.js` names the published commit with the same `packages/core` tree.
 

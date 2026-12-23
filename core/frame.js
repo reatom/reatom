@@ -11,6 +11,17 @@
     'react-dom': 'https://esm.sh/*react-dom@19.3.1',
     'react-dom/client': 'https://esm.sh/*react-dom@19.3.1/client',
     scheduler: 'https://esm.sh/scheduler@0.28.0',
+    preact: 'https://esm.sh/preact@10.29.8',
+    'preact/hooks': 'https://esm.sh/*preact@10.29.8/hooks',
+    '@preact/signals-core': 'https://esm.sh/@preact/signals-core@1.15.0',
+    '@preact/signals': 'https://esm.sh/*@preact/signals@2.12.0',
+    // Lit names its own parts with open ranges, so they are pinned too.
+    ...Object.fromEntries(
+      ['', '/html.js', '/async-directive.js'].map((path) => [
+        `lit${path}`,
+        `https://esm.sh/lit@2.8.0${path}?deps=@lit/reactive-element@1.6.3,lit-element@3.3.3,lit-html@2.8.0`,
+      ]),
+    ),
   }
 
   const hex = (buffer) =>
@@ -33,14 +44,22 @@
     throw new Error(`${path} is not in the package`)
   }
 
-  /** Downloads a published package and returns its verified code as a blob URL. */
-  async function verified(url, pinned) {
-    const response = await fetch(url)
-    if (!response.ok) throw new Error(`${url} answered ${response.status}`)
-    const bytes = await unpack(response, 'package/dist/index.js')
+  /**
+   * Returns the verified code of a package as a blob URL. It downloads a published
+   * package from `url`. `code` is a file that was built from the source instead.
+   */
+  async function verified({ name, url, code, sha256: pinned }) {
+    let bytes
+    if (code === undefined) {
+      const response = await fetch(url)
+      if (!response.ok) throw new Error(`${url} answered ${response.status}`)
+      bytes = await unpack(response, 'package/dist/index.js')
+    } else {
+      bytes = new TextEncoder().encode(code)
+    }
     const hash = await sha256(bytes)
     if (hash !== pinned) {
-      throw new Error(`${url} has SHA-256 ${hash}, but ${pinned} is pinned`)
+      throw new Error(`${url ?? name} has SHA-256 ${hash}, but ${pinned} is pinned`)
     }
     return URL.createObjectURL(new Blob([bytes], { type: 'text/javascript' }))
   }
@@ -51,13 +70,13 @@
   let demo
   const running = new Map()
 
-  /** `packages`: [{ name, url, sha256 }] */
+  /** `packages`: [{ name, url or code, sha256 }] */
   window.loadBuild = async (packages, scenarioUrl) => {
     if (globalThis.__REATOM) throw new Error('Another Reatom copy is on this page')
     const imports = { ...libraries }
     await Promise.all(
-      packages.map(async ({ name, url, sha256 }) => {
-        imports[name] = await verified(url, sha256)
+      packages.map(async (item) => {
+        imports[item.name] = await verified(item)
       }),
     )
     const map = document.createElement('script')
@@ -75,6 +94,12 @@
       libs = { React: React.default, createRoot: dom.createRoot, reatomReact }
     }
     config = (await import(scenarioUrl)).default
+    // The exports of these modules go to the scenarios. A later module wins.
+    if (config.libs) {
+      const modules = []
+      for (const name of config.libs) modules.push(await import(name))
+      libs = Object.assign({}, ...modules)
+    }
     // The modules in use must be the ones that come from the verified bytes.
     for (const { name } of packages) {
       if ((await import(name)) !== (await import(imports[name]))) {

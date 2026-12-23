@@ -15,6 +15,9 @@ export const v1001 = {
   '4d324083': { ...base, commit: '4d32408397d8c219f8b9357d0972f1a9790a6cd6' },
 }
 
+/** A commit with the same `packages/core` as the base, so it uses the same published build. */
+export const sameCore = ({ published, why, packages }) => ({ published, why, packages })
+
 /** The same base with the React adapter, for pull requests that need it. */
 export const withReact = (build) => ({
   ...build,
