@@ -62,9 +62,10 @@ export const withReatomElement = <T extends Constructor<LitElement>>(
     }
 
     override disconnectedCallback(): void {
-      super.disconnectedCallback()
+      // First, because `super` may put the element back into the page.
       this.__unmount?.()
       this.__unmount = undefined
+      super.disconnectedCallback()
     }
   }
 }

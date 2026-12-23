@@ -177,3 +177,38 @@ test('keeps one subscription when lifecycle callbacks move the element', () =>
     await wrap(sleep())
     expect(isConnected(count)).toBe(false)
   }))
+
+test('keeps updating when an element puts itself back into the page', () =>
+  context.start(async () => {
+    const count = atom(0, 'count')
+    let move = false
+    customElements.define(
+      'returning-element',
+      withReatomElement(
+        class extends LitElement {
+          override disconnectedCallback() {
+            super.disconnectedCallback()
+            if (move) document.body.append(this)
+            move = false
+          }
+          override render() {
+            return html`${count()}`
+          }
+        },
+      ),
+    )
+    const element = document.createElement('returning-element') as LitElement
+    document.body.append(element)
+    await wrap(element.updateComplete)
+
+    move = true
+    element.remove()
+    count.set(1)
+    await wrap(sleep())
+    await wrap(element.updateComplete)
+    expect(element.shadowRoot?.textContent).toBe('1')
+
+    element.remove()
+    await wrap(sleep())
+    expect(isConnected(count)).toBe(false)
+  }))
