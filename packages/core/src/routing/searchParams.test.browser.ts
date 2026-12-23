@@ -335,3 +335,27 @@ test('an unread write does not come back after the URL drops it', async () => {
   expect(filter()).toBe('')
   expect(urlAtom().searchParams.get('filter')).not.toBe('new')
 })
+
+test.each([undefined, '/in'])(
+  'a navigation after an unread write in one tick wins (path: %s)',
+  async (path) => {
+    const filter = atom('').extend(withSearchParams('filter', { path }))
+    filter.set('new')
+    urlAtom.go('/in?filter=last')
+    await wrap(sleep())
+    expect(urlAtom().search).toBe('?filter=last')
+    expect(filter()).toBe('last')
+  },
+)
+
+test('several unread writes and reads in one tick get to the URL once', async () => {
+  const pushes: Array<string> = []
+  urlAtom.sync.set(() => (url) => pushes.push(url.search))
+  const filter = atom('').extend(withSearchParams('filter'))
+  filter.set('a')
+  filter.set('b')
+  expect(filter()).toBe('b')
+  await wrap(sleep())
+  expect(urlAtom().search).toBe('?filter=b')
+  expect(pushes).toEqual(['?filter=b'])
+})

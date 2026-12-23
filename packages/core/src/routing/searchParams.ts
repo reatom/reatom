@@ -1,7 +1,6 @@
 import type { Action, Atom, AtomState, Computed, Frame } from '../core'
 import {
   _enqueue,
-  _read,
   action,
   atom,
   computed,
@@ -247,12 +246,9 @@ export function withSearchParams<T = string>(
         let frame = top()
         let isWrite =
           !fromUrl.has(frame) || !Object.is(fromUrl.get(frame), state)
-        if (
-          frame === _read(target) &&
-          isWrite &&
-          isSubpath(urlAtom().pathname, path)
-        ) {
-          const value = serialize(state)
+        if (isWrite && isSubpath(urlAtom().pathname, path)) {
+          // Not `state`: a later navigation in the same tick wins.
+          const value = serialize(target() as T)
           _enqueue(() => {
             const sp = searchParamsAtom()
             if (value === undefined) {
