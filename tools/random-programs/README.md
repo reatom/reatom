@@ -24,13 +24,14 @@ node tools/random-programs/run.mjs forms --core packages/core/dist/index.js --se
 node tools/random-programs/run.mjs persist --core packages/core/dist/index.js --seeds 10000
 ```
 
-Transactions and suspense need only the core. React needs a bundle in the same way as
+Transactions, suspense and contexts need only the core. React needs a bundle in the same way as
 JSX, which exports `core`, `react` (the package), `React` and `createRoot`.
 
 ```sh
 node tools/random-programs/run.mjs transaction --core packages/core/dist/index.js --seeds 8000
 node tools/random-programs/run.mjs rules --core packages/core/dist/index.js --seeds 3000
 node tools/random-programs/run.mjs suspense --core packages/core/dist/index.js --seeds 6000
+node tools/random-programs/run.mjs contexts --core packages/core/dist/index.js --seeds 20000
 node tools/random-programs/run.mjs react --browser chromium --core /tmp/react.mjs --seeds 4000
 ```
 
@@ -49,6 +50,7 @@ not answer for 4 seconds, or runs out of memory, is reported as a `hang`.
 | `--set race=1`       | `rules`: the last submit comes in the tick of the last change       |
 | `--set values=1`     | `rules`: the validators read only values                            |
 | `--set reads=0`      | `forms`: no validator reads a validation                            |
+| `--set reset=0`      | `contexts`: without `reset`, which keeps links on `v1001` (#1425)   |
 | `--set late=1`       | `forms`: added items must have the options of the form              |
 | `--browser chromium` | runs the programs in tabs of a browser                              |
 | `--reduce 0`         | only counts, no reduced programs                                    |
@@ -79,6 +81,9 @@ not answer for 4 seconds, or runs out of memory, is reported as a `hang`.
   check may repeat without an end.
 - **persist**: two tabs with one storage. What a tab shows, what the storage has, with
   its version and expiry, and what is there after a reload.
+- **contexts**: two contexts that share the atoms. While a computed runs in one of them,
+  somebody subscribes, unsubscribes or writes in the other one. Each context has its own
+  values, subscribers and connections. An atom is connected exactly when it is used.
 - **transaction**: a journal of writes for each atom. The value is the last write that was
   not rolled back. Calls overlap and nest, fail in any order, stop, and roll back by hand.
 - **react**: the text of a random tree of components after each step: `reatomComponent`,
