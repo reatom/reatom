@@ -2756,3 +2756,104 @@ describe('validation that reads another field stays reactive', () => {
         expect(onSubmit).toHaveBeenCalledTimes(1)
       })
 })
+
+describe('items added to a field array get the form options', () => {
+  const required = ({ state }: { state: string }) =>
+    state ? undefined : 'required'
+  const blur = async (field: FieldAtom<string>) => {
+    field.focus.in()
+    field.focus.out()
+    await wrap(sleep())
+    return field.validation.errors().map(({ message }) => message)
+  }
+
+  test('a field', async () => {
+    const form = reatomForm(
+      {
+        tags: reatomFieldArray({
+          initState: [''],
+          create: (tag: string, name) =>
+            reatomField(tag, { name, validate: required }),
+        }),
+      },
+      { name: 'form', validateOnBlur: true },
+    )
+    const { tags } = form.fields
+    const added = tags.create('')
+    expect(await wrap(blur(tags.array()[0]!))).toEqual(['required'])
+    expect(await wrap(blur(added))).toEqual(['required'])
+
+    form.reset()
+    expect(await wrap(blur(tags.array()[0]!))).toEqual(['required'])
+  })
+
+  test('fields of a record and of a nested array', async () => {
+    const form = reatomForm(
+      {
+        people: reatomFieldArray({
+          create: (person: string, name) => ({
+            name: reatomField(person, { name, validate: required }),
+            phones: reatomFieldArray({
+              initState: [''],
+              create: (phone: string, name) =>
+                reatomField(phone, { name, validate: required }),
+            }),
+          }),
+        }),
+      },
+      { name: 'form', validateOnBlur: true },
+    )
+    const person = form.fields.people.create('')
+    const phone = person.phones.create('')
+    expect(await wrap(blur(person.name))).toEqual(['required'])
+    expect(await wrap(blur(person.phones.array()[0]!))).toEqual(['required'])
+    expect(await wrap(blur(phone))).toEqual(['required'])
+  })
+
+  test('own options of the field win', async () => {
+    const form = reatomForm(
+      {
+        tags: reatomFieldArray({
+          create: (tag: string, name) =>
+            reatomField(tag, {
+              name,
+              validate: required,
+              validateOnBlur: false,
+            }),
+        }),
+      },
+      { name: 'form', validateOnBlur: true },
+    )
+    const added = form.fields.tags.create('')
+    expect(await wrap(blur(added))).toEqual([])
+  })
+
+  test('the schema checks each field once', async () => {
+    const check = vi.fn((value: string) => value.length > 0)
+    const form = reatomForm(
+      { tags: ['first'] },
+      {
+        name: 'form',
+        validateOnBlur: true,
+        schema: z.object({ tags: z.array(z.string().refine(check, 'empty')) }),
+      },
+    )
+    const { tags } = form.fields
+    const added = tags.create('')
+    check.mockClear()
+    expect(await wrap(blur(tags.array()[0]!))).toEqual([])
+    expect(check).toBeCalledTimes(2) // one time for each tag
+    check.mockClear()
+    expect(await wrap(blur(added))).toEqual(['empty'])
+    expect(check).toBeCalledTimes(2)
+  })
+
+  test('a field that the list rejects stays as it is', () => {
+    const external = reatomField('', { validate: required })
+    const tags = reatomFieldArray({ create: (_: string) => external })
+    reatomForm({ tags }, { name: 'form', validateOnBlur: true })
+    // One node cannot be in the list two times.
+    expect(() => tags.createMany([['a'], ['b']])).toThrow()
+    expect(external.options().validateOnBlur).toBe(undefined)
+  })
+})

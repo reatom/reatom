@@ -5,13 +5,16 @@ import type {
   AsyncDataExt,
   AsyncExt,
   Atom,
+  AtomState,
   FieldArrayAtom,
   FieldError,
+  Frame,
 } from '../'
 import {
   type Action,
   action,
   atom,
+  changesSince,
   type Computed,
   getListNext,
   isCausedBy,
@@ -19,11 +22,13 @@ import {
   isFieldAtom,
   isRec,
   named,
+  top,
   withAbort,
   withAsync,
   withAsyncData,
   withCallHook,
   withInit,
+  withTap,
   wrap,
 } from '../'
 import { type FieldAtom } from './reatomField'
@@ -545,36 +550,40 @@ export function reatomForm<
 
   const fieldSet = reatomFieldSet<InitState>(initState, name)
 
-  const setupFields = (element: unknown, insideHook = false) => {
+  const configured = new WeakSet<object>()
+  const setupFields = (element: unknown) => {
     if (isFieldArrayAtom(element)) {
+      if (configured.has(element)) return
+      configured.add(element)
       setupField(element)
-      if (insideHook) {
-        const list = element()
-        for (let node = list.head; node; node = getListNext(list, node))
-          setupFields(node, true)
-      } else {
-        element.extend(
-          withInit((state) => {
-            let head = state.head
-            while (head) {
-              setupFields(head)
-              head = getListNext(state, head)
-            }
-            return state
-          }),
-        )
-      }
+
+      // Give the options to an item as soon as it is in the list.
+      const versions = new WeakMap<Frame['root'], number>()
+      element.extend(
+        withTap(() => {
+          const { root, state: list } = top() as Frame<
+            AtomState<FieldArrayAtom>
+          >
+          const changes = changesSince(versions.get(root), list)
+          versions.set(root, list.version)
+          if (changes) {
+            for (const change of changes)
+              if (change.kind === 'insert') change.nodes.forEach(setupFields)
+          } else {
+            for (let node = list.head; node; node = getListNext(list, node))
+              setupFields(node)
+          }
+        }),
+      )
     } else if (isRec(element)) {
-      Object.values(element).forEach((element) => setupFields(element))
-    } else if (isFieldAtom(element)) {
+      Object.values(element).forEach(setupFields)
+    } else if (isFieldAtom(element) && !configured.has(element)) {
+      configured.add(element)
       setupField(element as FieldAtom)
     }
   }
 
   setupFields(fieldSet.fields)
-  fieldSet.experimental_onFieldCreated?.extend(
-    withCallHook((field) => setupFields(field, true)),
-  )
 
   const submitted = atom(false, `${name}.submitted`)
 
