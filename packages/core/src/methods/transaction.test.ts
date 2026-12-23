@@ -1,14 +1,7 @@
 import { expect, test } from 'test'
 
 import { withAsync } from '../async'
-import {
-  _read,
-  action,
-  atom,
-  context,
-  notify,
-  withActionMiddleware,
-} from '../core'
+import { _read, action, atom, context, notify, withMiddleware } from '../core'
 import { withChangeHook } from '../extensions'
 import { sleep } from '../utils'
 import { isCausedBy, wrap } from '.'
@@ -400,10 +393,11 @@ test('rollback works in an action that calls itself from its middleware', () => 
   const save = action(() => value.set(1), 'save').extend(withTransaction())
   let isLoggedIn = false
   const undo = action(() => save.rollback(), 'undo').extend(
-    withActionMiddleware(() => (next) => {
+    withMiddleware(() => (next) => {
       if (isLoggedIn) return next()
       isLoggedIn = true
-      return undo()
+      undo()
+      return next()
     }),
   )
 
