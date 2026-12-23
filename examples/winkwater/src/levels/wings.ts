@@ -4,7 +4,7 @@ import { level, row, one } from './build.ts'
 export const wings = level('wings', {
   start: [-1, 0, 0],
   goal: [3, 0, 0],
-  pot: [4, 0, 0],
+  pot: [3, 0, -1],
   look: { yaw: -24, pitch: 28 },
   parts: {
     lotus: { kind: 'boat', pivot: [2, 1, 3], start: 1 },
@@ -14,7 +14,7 @@ export const wings = level('wings', {
     row([-1, 0, 0], [0, 0, 0]),
     one([1, 0, 0], 'p', { part: 'petal' }),
     row([2, 0, 0], [3, 0, 0]),
-    one([4, 0, 0], 'g'),
+    one([3, 0, -1], 'g'),
     one([2, 1, 3], 'l', { part: 'lotus' }),
     row([0, 0, -3], [1, 0, -3], 'g'),
   ],

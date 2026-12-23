@@ -4,7 +4,7 @@ import { level, row, one, stone, water } from './build.ts'
 export const pipe = level('pipe', {
   start: [-1, 0, 1],
   goal: [4, 6, 4],
-  pot: [5, 6, 4],
+  pot: [4, 6, 3],
   look: { yaw: -150, pitch: 30 },
   parts: { lily: { kind: 'lily', rise: 2 } },
   blocks: [
@@ -18,7 +18,7 @@ export const pipe = level('pipe', {
     one([2, 4, 4], 'p', { part: 'lily' }),
     one([1, 4, 4]),
     row([3, 6, 4], [4, 6, 4]),
-    one([5, 6, 4], 'g'),
+    one([4, 6, 3], 'g'),
   ],
   ends: [
     water('bud', [0, 0, 0], '+x', { bud: true }),
