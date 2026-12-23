@@ -145,9 +145,9 @@ export default {
     {
       label: 'This PR',
       branch: 'fix/cache-join-aborted',
-      commit: '9e9690c6fdb49d0346375d0fd8ed650669fe113b',
+      commit: '283e9a7ea01025b425828b5596b40840b28296ec',
       packages: {
-        '@reatom/core': 'df7b0330d0d9bdc859b86eeda64adcaf815b09c0d9892f8f910fc40bd7e4c32e',
+        '@reatom/core': 'acc21f11f85dba9f3a982052ce2d7f0d63a349e5d21bc1d402d5ad295446da29',
       },
     },
   ],

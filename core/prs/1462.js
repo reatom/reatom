@@ -7,7 +7,7 @@ const areas = {
   'Async calls and cache': [1452, 1473, 1441, 1468, 1476, 1475, 1454],
   'Rollback and suspense': [1488, 1489, 1490, 1493],
   'Lists, routes and search params': [1478, 1479, 1480],
-  Forms: [1494, 1482, 1485, 1442, 1491],
+  Forms: [1494, 1482, 1485, 1442, 1495, 1491],
   Persistence: [1436, 1483],
   '@reatom/jsx': [1484],
   Others: [1460, 1463],
@@ -27,9 +27,9 @@ const pullRequests = await Promise.all(
 )
 
 export default {
-  title: '31 fixes together in one build',
+  title: '32 fixes together in one build',
   summary:
-    'This draft shows that 31 pull requests work together, and it is not for a merge. The page runs all their scenarios against one build. Open a group to see them. Each pull request has its own page with an explanation.',
+    'This draft shows that 32 pull requests work together, and it is not for a merge. The page runs all their scenarios against one build. Open a group to see them. Each pull request has its own page with an explanation.',
   artifact: 'https://github.com/reatom/reatom/pull/1462/artifacts/1',
   reloadToRepeat: true,
   libs: ['@reatom/jsx'],
@@ -45,9 +45,9 @@ export default {
     {
       label: 'All together',
       branch: 'explore/kernel-together',
-      commit: '875e1ddd85af05502953fd97dc95bb3df1ed4907',
+      commit: '77bff8bfdb069f9cb25604ad0886cabf02e3aea7',
       packages: {
-        '@reatom/core': 'f8e1d140c4b784b3c385113325569e3cdc22643bcefea4009c057a0731be6ac0',
+        '@reatom/core': '47cf129c5e635f3bf61470fc29110f45d7d300d8aa0f8229bf3b8f3390ea9b93',
         '@reatom/react': 'f0624174ba04cfcd972c687bf028e7e7a81d23c46e530e46649b488278f35996',
         '@reatom/jsx': '3339f1f081ee7db7d7fc418c071c975b3799cb3a356e810aece7f80371393035',
       },
@@ -57,7 +57,7 @@ export default {
     'The scenarios of #1475 can freeze a page. They run in workers, and the page stops a frozen worker on purpose after 1.5 seconds. The form checks that repeat without an end stop after 50 or 60 times.',
     'Atoms, queries and forms are created more slowly in a long loop. This cost comes from #1456, and its page explains it.',
     'Not on this page: the known failures of this build. The text of the pull request lists them.',
-    'Not on this page: the speed of a small graph that updates very often. It was not measured on this build. An earlier build with #1444 and #1449 was 8% to 17% slower there.',
+    'Not on this page: the cost in speed. On a quiet machine, one update of a small graph took 6% to 32% longer, and the creation of a small graph without names took about 44% longer. This was measured on the build before this one, which has the same kernel. The table is in the text of the pull request.',
     'Not part of this build: #1444, #1449, #1453, #1492, #1426 and #1432. The text of the pull request says why.',
   ],
   scenarios: pullRequests.flatMap(({ number, title, scenarios }) =>

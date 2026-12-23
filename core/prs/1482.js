@@ -196,7 +196,7 @@ export default {
     {
       label: 'This PR',
       branch: 'fix/form-submit-aborted-validation',
-      commit: 'd1e37eb5427e909189be8c812312ae2f0ffc5e18',
+      commit: 'f7fc55f92af0309dfdd387eb70a61f0f1b21b493',
       packages: {
         '@reatom/core': '4b62caad61598e2d46d6ffafa0de223afefb7a9669da2d2bafa6783098245517',
       },
@@ -259,5 +259,6 @@ export default {
     'The server is a fake one inside of the page. Nothing that you type leaves this page.',
     'This PR contains #1494, which repairs the check that repeats without an end. Your tab is safe: this page stops such a check after 50 times.',
     'A limit: two async validators that read the validation of each other. The form can be sent although one of them would fail. “Before” rejects it in two of three such cases, and never ends in the third.',
+    'Another limit: an async validator that puts a new object into its own field after an await. The submit then checks again without an end. “Before” checks once and sends the form.',
   ],
 }
