@@ -95,11 +95,13 @@
       libs = { React: React.default, createRoot: dom.createRoot, reatomReact }
     }
     config = (await import(scenarioUrl)).default
+    // For a scenario that runs the same verified build in a worker.
+    libs.coreUrl = imports['@reatom/core']
     // The exports of these modules go to the scenarios. A later module wins.
     if (config.libs) {
       const modules = []
       for (const name of config.libs) modules.push(await import(name))
-      libs = Object.assign({}, ...modules)
+      Object.assign(libs, ...modules)
     }
     // The modules in use must be the ones that come from the verified bytes.
     for (const { name } of packages) {

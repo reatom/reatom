@@ -58,6 +58,10 @@ the pull requests.
 imports their files, so a new pull request needs only its number there. Build it again
 when one of them changes.
 
+If a scenario can freeze its thread, run it in a worker and stop the worker after a time
+limit. `libs.coreUrl` is the address of the verified build of the side. See
+`core/prs/1475.js`.
+
 If a scenario leaves something behind in its side, set `reloadToRepeat: true`. Then
 “Run again” loads the page again.
 
