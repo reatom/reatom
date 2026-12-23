@@ -1,6 +1,7 @@
 import type { StandardSchemaV1 } from '@standard-schema/spec'
 
 import {
+  _isPubsChanged,
   _read,
   type AbortExt,
   type Action,
@@ -17,8 +18,8 @@ import {
   effect,
   type Frame,
   isAbort,
-  isAtom,
   isCausedBy,
+  isConnected,
   isDeepEqual,
   isStandardSchema,
   peek,
@@ -398,118 +399,12 @@ export const fieldInitValidationLess: FieldValidation = {
   validating: undefined,
 }
 
-/** Reads atoms again without new dependencies, each one time. */
-const createRefresh = () => {
-  const frames = new Map<AtomLike, Frame>()
-  return (pub: Frame): Frame => {
-    if (!pub.atom.__reatom.reactive) return pub
-    let frame = frames.get(pub.atom)
-    if (!frame) {
-      try {
-        peek(pub.atom)
-      } catch {
-        // the error is in the frame
-      }
-      frames.set(pub.atom, (frame = _read(pub.atom)!))
-    }
-    return frame
-  }
-}
-
-type CheckedAtom = AtomLike & Pick<ValidationAtom, 'errors'>
-
-/** The effects that run a check again, with the validation that they write. */
-const checks = new WeakMap<AtomLike, CheckedAtom>()
-
-/** The checks whose last run was async. */
-const asyncChecks = new WeakSet<AtomLike>()
-
-/** The last check of each validation, in each context. */
-const lastChecks = new WeakMap<Frame['root'], WeakMap<AtomLike, AtomLike>>()
-
-const addCheck = (check: Frame, validation: CheckedAtom) => {
-  checks.set(check.atom, validation)
-  let last = lastChecks.get(check.root)
-  if (!last) lastChecks.set(check.root, (last = new WeakMap()))
-  last.set(validation, check.atom)
-  last.set(validation.errors, check.atom)
-  return check.atom
-}
-
-/** All atoms that are connected with the given ones in one direction. */
-const collectAtoms = (
-  atoms: AtomLike[],
-  next: (frame: Frame) => Array<unknown>,
-): Set<AtomLike> => {
-  const result = new Set(atoms)
-  for (const each of result) {
-    const frame = _read(each)
-    if (frame)
-      for (const atom of next(frame)) if (isAtom(atom)) result.add(atom)
-  }
-  return result
-}
-
-/**
- * Writes the result of a check. The validator can read this result, for example
- * in the validation of the form. That must not start the check again, but each
- * other change of what it reads must. Async checks that read the results of
- * each other do not start each other again, it would never end. A sync check
- * always follows, it ends when its errors stay the same.
- */
-const writeResult = <T>(
-  check: undefined | AtomLike,
-  isAsync: boolean,
-  write: () => T,
-): T => {
-  if (!check) return write()
-
-  const readers = new Set([check])
-  if (isAsync) {
-    const own = checks.get(check)!
-    const last = lastChecks.get(_read(check)!.root)
-    // Everything that this check reads, also through other async checks.
-    const sources = collectAtoms([check], ({ pubs, atom }) => {
-      const next: unknown[] = pubs.slice(1).map((pub) => pub!.atom)
-      const other = last?.get(atom)
-      if (other && asyncChecks.has(other)) next.push(other)
-      return next
-    })
-    for (const reader of collectAtoms([own, own.errors], ({ subs }) => subs)) {
-      const read = checks.get(reader)
-      if (
-        read &&
-        asyncChecks.has(reader) &&
-        (sources.has(read) || sources.has(read.errors))
-      )
-        readers.add(reader)
-    }
-  }
-  let refresh = createRefresh()
-  const restores = [...readers].map((reader) => ({
-    reader,
-    // Changes that came from somewhere else before this write stay.
-    isActual: _read(reader)!.pubs.map((pub, i) => {
-      if (i === 0) return false
-      const { state, error } = refresh(pub!)
-      return Object.is(state, pub!.state) && Object.is(error, pub!.error)
-    }),
-  }))
-
-  // A write during the check would make the kernel run it once more.
-  const { processing } = check.__reatom
-  const result = write()
-  check.__reatom.processing = processing
-
-  refresh = createRefresh()
-  for (const { reader, isActual } of restores) {
-    const frame = _read(reader)!
-    frame.pubs = frame.pubs.map((pub, i) =>
-      isActual[i] ? refresh(pub!) : pub,
-    ) as Frame['pubs']
-  }
-  return result
-}
+// A check must not run again because of its own result, or without an end because
+// of async checks that read each other. After a write, these checks take the new
+// states of their inputs as seen, also if a new run could give another result.
+// Every other change starts them. The key is the list of subscribers, which all
+// copies of a frame in a context share.
+const asyncChecks = new WeakMap<Frame['subs'], AtomLike | undefined>()
 
 const runValidation = <State, Value = State>({
   validationState: validation,
@@ -519,10 +414,7 @@ const runValidation = <State, Value = State>({
   keepErrorDuringValidating,
   validateFn,
   validationAtom,
-  check,
 }: {
-  /** The effect that runs the validator again. */
-  check?: AtomLike
   validationAtom: RecordAtom<FieldValidation> & Pick<ValidationAtom, 'errors'>
   validationState: FieldValidation
   state: State
@@ -531,23 +423,7 @@ const runValidation = <State, Value = State>({
   keepErrorDuringValidating: boolean
   validateFn: BaseFieldExtOptions<State, Value>['validate']
 }) => {
-  let promise: undefined | FieldError[] | Promise<FieldError[]>
-
-  const commit = (
-    errors: undefined | FieldError[],
-    validating?: FieldValidation['validating'],
-  ) =>
-    writeResult(check, promise instanceof Promise, () => {
-      // Equal errors are no change, so two checks that read each other can end.
-      const prevErrors = peek(validationAtom.errors)
-      if (errors && !isDeepEqual(errors, prevErrors))
-        validationAtom.errors.set(errors)
-      return validationAtom.merge({
-        error: (errors ?? prevErrors)[0]?.message,
-        triggered: true,
-        validating,
-      })
-    })
+  let promise
 
   const transformStandardSchemaResult = (
     result: StandardSchemaV1.Result<State> | undefined,
@@ -614,32 +490,78 @@ const runValidation = <State, Value = State>({
     promise = [{ source: 'validation', message: toError(error) }]
   }
 
-  if (check) asyncChecks[promise instanceof Promise ? 'add' : 'delete'](check)
+  const check = top().atom
+  const writer =
+    promise instanceof Promise && check.__reatom.reactive ? check : undefined
+  peek(validationAtom.errors)
+  asyncChecks.set(_read(validationAtom)!.subs, writer)
+  asyncChecks.set(_read(validationAtom.errors)!.subs, writer)
+
+  const commit = (
+    errors: FieldError[] = peek(validationAtom.errors),
+    validating?: FieldValidation['validating'],
+    triggered = true,
+  ) => {
+    // Follow the async checks whose results we read. Only a circle can change
+    // their inputs here.
+    const checks = new Set([check])
+    const sources = new Set(writer ? [check] : [])
+    for (const source of sources) {
+      const { pubs, subs } = _read(source)!
+      for (const pub of pubs.slice(1)) sources.add(pub!.atom)
+      const other = asyncChecks.get(subs)
+      if (other && isConnected(other)) {
+        checks.add(other)
+        sources.add(other)
+      }
+    }
+
+    // Leave checks that already have a pending update alone.
+    for (const atom of checks) {
+      const frame = _read(atom)!
+      if (peek(_isPubsChanged, { ...frame, pubs: [null] }, frame.pubs, 1))
+        checks.delete(atom)
+    }
+
+    // A write during the check can ask the kernel to run it again.
+    const { processing } = check.__reatom
+    if (!isDeepEqual(peek(validationAtom.errors), errors))
+      validationAtom.errors.set(errors)
+    const error = errors[0]?.message
+    const result = validationAtom.merge({ error, triggered, validating })
+    check.__reatom.processing = processing
+
+    // Refresh snapshots without removing subscriptions.
+    for (const reader of checks) {
+      const frame = _read(reader)!
+      frame.pubs = frame.pubs.map((pub, i) => {
+        if (!i || !pub?.atom.__reatom.reactive) return pub
+        try {
+          peek(pub.atom)
+        } catch {
+          // The frame holds the error.
+        }
+        return _read(pub.atom)!
+      }) as Frame['pubs']
+    }
+    return result
+  }
 
   if (promise instanceof Promise) {
     const validationPromise = (async () => {
+      let errors: FieldError[]
       try {
-        const errors = await wrap(promise)
-
-        commit(errors)
-
-        return { errors }
+        errors = await wrap(promise)
       } catch (error) {
         if (isAbort(error)) {
-          writeResult(check, true, () =>
-            validationAtom.merge({ validating: undefined }),
-          )
+          commit(undefined, undefined, validationAtom().triggered)
           return { errors: validationAtom.errors() }
         }
 
-        const validationErrors = [
-          { source: 'validation', message: toError(error) },
-        ]
-
-        commit(validationErrors)
-
-        return { errors: validationErrors }
+        errors = [{ source: 'validation', message: toError(error) }]
       }
+      commit(errors)
+      return { errors }
     })()
 
     return commit(keepErrorDuringValidating ? undefined : [], validationPromise)
@@ -832,10 +754,7 @@ export const withBaseField =
         () => ({
           errors: reatomArray<FieldError>([], `${name}.errors`).extend(
             withChangeHook(() =>
-              // The hook is delayed, take the last errors of this tick.
-              validation.merge({
-                error: peek(validation.errors)[0]?.message,
-              }),
+              validation.merge({ error: peek(validation.errors)[0]?.message }),
             ),
           ),
         }),
@@ -867,7 +786,6 @@ export const withBaseField =
             })
           } else {
             return effect(() => {
-              const check = addCheck(top(), validationTarget)
               const validationArgs = peek(() => {
                 const state = target()
                 return {
@@ -880,7 +798,6 @@ export const withBaseField =
               })
 
               return runValidation({
-                check,
                 validateFn,
                 validationAtom: validationTarget,
                 validationState,
