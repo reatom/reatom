@@ -227,6 +227,27 @@ describe('codecs', () => {
     expect(loader).toHaveBeenCalledExactlyOnceWith({ userId: 42 })
   })
 
+  test.each([
+    ['schema', z.object({ id: z.string().transform(Number) })],
+    [
+      'callback',
+      ({ id }: { id: string }) =>
+        typeof id === 'string' ? { id: Number(id) } : null,
+    ],
+  ])('go.relative works below a %s without encode', (_, params) => {
+    const userRoute = reatomRoute({ path: 'users/:id', params: params as any })
+    const postsRoute = userRoute.reatomRoute('posts')
+    const postRoute = postsRoute.reatomRoute(':postId')
+
+    urlAtom.go('/users/42/posts')
+    postRoute.go.relative({ postId: '7' } as any)
+    expect(urlAtom().pathname).toBe('/users/42/posts/7')
+
+    urlAtom.go('/users/42')
+    postsRoute.go.relative({} as any)
+    expect(urlAtom().pathname).toBe('/users/42/posts')
+  })
+
   test('own param wins over a param of the parent with the same name', () => {
     const parentRoute = reatomRoute({
       path: 'projects/:id',

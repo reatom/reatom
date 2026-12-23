@@ -373,6 +373,27 @@ const createRouteFactory = (parent: RouteAtom | UrlAtom) => {
       )
     }
 
+    // The params of the current path as `go` takes them. Without a working
+    // `encode` this is the raw path, `go` would decode an output twice.
+    const getPathInput = (): Rec => {
+      const inherited: Rec =
+        'getPathInput' in parent ? (parent as any).getPathInput() : {}
+
+      if (paramsIsCodec) {
+        try {
+          paramsSchema.encode(pickParams(routeAtom()!, ownPathParamNames))
+          return inherited
+        } catch {}
+      }
+
+      const { params } = matchPath(
+        patternSegments,
+        urlAtom().pathname,
+        hasNoExplicitPath,
+      )!
+      return { ...inherited, ...pickParams(params, ownPathParamNames) }
+    }
+
     const getUrl = (url: URL, path: string): URL => {
       const newUrl = new URL(path, url)
       const isPathlessRelativeNavigation = hasNoExplicitPath
@@ -541,7 +562,10 @@ const createRouteFactory = (parent: RouteAtom | UrlAtom) => {
             'Cannot navigate relative: parent route is not matched',
           )
         }
-        const parentSnapshot = { ...parentRoute() } as Rec
+        const parentSnapshot = {
+          ...parentRoute(),
+          ...(parentRoute as any).getPathInput(),
+        } as Rec
         const rel = { ...(relParams ?? {}) } as Rec
         for (const key of Object.keys(parentSnapshot)) {
           if (Object.prototype.hasOwnProperty.call(rel, key)) {
@@ -602,6 +626,7 @@ const createRouteFactory = (parent: RouteAtom | UrlAtom) => {
         render,
         parent,
         pathnameBuilder,
+        getPathInput,
         cachedParams:
           cachedParams ??
           ('cachedParams' in parent ? parent.cachedParams : undefined),
