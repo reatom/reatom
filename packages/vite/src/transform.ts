@@ -146,8 +146,8 @@ const ${MOUNT_TRACK} = (result) => (${MOUNT_LIST}.push(result), result);
 // evaluation of a module removes what the previous one has left. The keys are
 // symbols to keep `hot.data` of the application as it was written.
 const buildHotHeader = (routes: boolean, jsx: boolean): string => {
-  const routesKey = `import.meta.hot.data[Symbol.for("${ROUTE_LIST}")]`
-  const mountsKey = `import.meta.hot.data[Symbol.for("${MOUNT_LIST}")]`
+  const routesKey = `data[globalThis.Symbol.for("${ROUTE_LIST}")]`
+  const mountsKey = `data[globalThis.Symbol.for("${MOUNT_LIST}")]`
   let clean = ''
   let keep = ''
 
@@ -182,6 +182,7 @@ const buildHotHeader = (routes: boolean, jsx: boolean): string => {
   }
 
   return `if (import.meta.hot) {
+  const { data } = import.meta.hot;
   const clean = () => {${clean}
   };
   clean();

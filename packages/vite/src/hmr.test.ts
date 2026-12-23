@@ -447,12 +447,29 @@ if (import.meta.hot) {
     )
     const app = await readFile(join(root, 'app.ts'), 'utf8')
 
-    await edit('app.ts', app.replace(`import './child.ts'`, ''))
+    const withoutChild = app.replace(`import './child.ts'`, '')
+
+    await edit('app.ts', withoutChild)
+    await expectPage('one[]', ['layoutRoute'])
+
+    // The runner keeps the module but not its `hot.data`.
+    const pruned = vi.fn()
+    runner.hmrClient!.pruneMap.forEach((prune, path, map) => {
+      if (path.endsWith('/child.ts')) {
+        map.set(path, async (data) => pruned(await prune(data)))
+      }
+    })
+    const { render } = page.page!
+    await edit('app.ts', app)
+    await vi.waitFor(() => expect(page.page!.render).not.toBe(render))
+    await edit('app.ts', withoutChild)
+    await vi.waitFor(() => expect(pruned).toBeCalledTimes(1))
     await expectPage('one[]', ['layoutRoute'])
   })
 
-  test('ignores a route-like helper without a parent', async () => {
-    const helper = `const api = { reatomRoute: () => ({ name: 'other' }) }
+  test('works next to a route-like helper and a local `Symbol`', async () => {
+    const helper = `const Symbol = () => null
+const api = { reatomRoute: () => ({ name: 'other' }) }
 api.reatomRoute()
 `
     const code = (text: string) =>
