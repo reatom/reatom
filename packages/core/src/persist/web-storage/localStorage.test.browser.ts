@@ -430,4 +430,102 @@ describe('a record that another tab changed', () => {
     expect(count(add)).toBe(1)
     expect(count(remove)).toBe(1)
   })
+
+  describe('that this version of the app cannot read', () => {
+    const isNumber = (value: unknown): value is number =>
+      typeof value === 'number'
+    const options = {
+      codec: {
+        fromSnapshot: (value: unknown) => {
+          if (!isNumber(value)) throw new Error('unreadable')
+          return value
+        },
+      },
+      schema: {
+        schema: {
+          '~standard': {
+            version: 1,
+            vendor: 'test',
+            validate: (value: unknown) =>
+              isNumber(value) ? { value } : { issues: [{ message: 'bad' }] },
+          },
+        } as const,
+      },
+    }
+    const stored = (key: string) => JSON.parse(localStorage.getItem(key)!).data
+
+    test.each([
+      ['codec', false],
+      ['codec', true],
+      ['schema', false],
+      ['schema', true],
+    ] as const)(
+      'keeps the good value here and the newer record there (%s, subscribed: %s)',
+      async (kind, isSubscribed) => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {})
+        vi.spyOn(console, 'log').mockImplementation(() => {})
+        const key = uniqueKey(`newer-${kind}-${isSubscribed}`)
+        const count = atom(0, 'count').extend(
+          withLocalStorage({ key, ...options[kind] }),
+        )
+        if (isSubscribed) count.subscribe(() => {})
+        await wrap(sleep())
+        count.set(2)
+        await wrap(sleep(2))
+
+        save(key, 'two')
+        await wrap(sleep(2))
+        count.set((state) => state + 1)
+        expect(count()).toBe(3)
+        await wrap(sleep(2))
+        expect(count()).toBe(3)
+        expect(stored(key)).toBe('two')
+
+        // The other tab writes a value that this version knows.
+        save(key, 7)
+        await wrap(sleep(2))
+        count.set((state) => state + 1)
+        expect(count()).toBe(8)
+        expect(stored(key)).toBe(8)
+      },
+    )
+
+    test.each([true, false])(
+      'saves again after the record is removed (subscribed: %s)',
+      async (isSubscribed) => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {})
+        vi.spyOn(console, 'log').mockImplementation(() => {})
+        const key = uniqueKey(`newer-removed-${isSubscribed}`)
+        const count = atom(0, 'count').extend(
+          withLocalStorage({ key, ...options.codec }),
+        )
+        const unsubscribe = count.subscribe(() => {})
+        await wrap(sleep())
+        count.set(2)
+        await wrap(sleep(2))
+        save(key, 'two')
+        await wrap(sleep(2))
+        if (!isSubscribed) unsubscribe()
+        await wrap(sleep())
+        count.set(3)
+        expect(stored(key)).toBe('two')
+
+        localStorage.removeItem(key)
+        count.set(4)
+        expect(count()).toBe(4)
+        expect(stored(key)).toBe(4)
+        count.set(5)
+        expect(stored(key)).toBe(5)
+      },
+    )
+
+    test('the first record still throws', () => {
+      const key = uniqueKey('newer-first')
+      write(key, 'two')
+      const count = atom(0, 'count').extend(
+        withLocalStorage({ key, ...options.codec }),
+      )
+      expect(() => count()).toThrow('unreadable')
+    })
+  })
 })
