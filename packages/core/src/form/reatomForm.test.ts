@@ -680,6 +680,26 @@ describe('fieldArray own state in form aggregates', () => {
     expect(validate).toHaveBeenCalledTimes(1)
   })
 
+  test('an async check does not hide a server error of another field', async () => {
+    const validate = async () => {}
+    for (const checked of [
+      reatomFieldArray(['reatom'], { validate }),
+      reatomField('', { validate }),
+    ]) {
+      const onSubmit = vi.fn()
+      const form = reatomForm({ name: '', checked }, { onSubmit })
+      form.fields.name.validation.errors.set([
+        { source: 'server', message: 'taken' },
+      ])
+
+      await wrap(form.submit().catch(noop))
+      await wrap(form.submit().catch(noop))
+
+      expect(onSubmit).not.toHaveBeenCalled()
+      expect(form.submit.error()?.message).toBe('taken')
+    }
+  })
+
   test('a server error of an array does not block the next submit', async () => {
     const onSubmit = vi.fn()
     const form = reatomForm(

@@ -632,9 +632,10 @@ export function reatomForm<
     const { errors, validating } = origTriggerValidation()
     if (validating) {
       // `validating` has only the async errors, add the ones that are ready.
+      // The schema runs again below, its old errors must not stop it.
       const syncError = errors.find(
         ({ source, field }) =>
-          source === 'validation' && !field.validation().validating,
+          (!schema || source !== 'schema') && !field.validation().validating,
       )
       const asyncErrors = (await wrap(validating)).errors
       let error: FieldError | undefined = syncError ?? asyncErrors[0]
