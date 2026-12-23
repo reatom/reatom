@@ -5,7 +5,6 @@ import {
   computed,
   context,
   rAF,
-  STACK,
   take,
   top,
   wrap,
@@ -16,8 +15,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 
 import { toPreact, withPreact } from './signal'
 
-// TODO
-// clearStack()
+clearStack()
 
 const tick = async () => {
   await wrap(take(rAF))
@@ -202,43 +200,40 @@ describe('toPreact in JSX without reatomComponent', () => {
       expect(inputAtom()).toBe('typed value')
     }))
 
-  test('input works in its own context after the global one is cleared', async () => {
-    const globalStack = STACK.splice(0)
-    try {
-      const frame = context.start()
-      const inputAtom = atom('initial', 'input')
-      const input = document.createElement('div')
-      document.body.append(input)
+  test('input works in its own context with plain DOM events', async () => {
+    const frame = context.start()
+    const inputAtom = atom('initial', 'input')
+    const input = document.createElement('div')
+    document.body.append(input)
 
-      frame.run(() =>
-        render(
-          <input
-            value={toPreact(inputAtom)}
-            onInput={(e) => {
-              toPreact(inputAtom).value = e.currentTarget.value
-            }}
-          />,
-          input,
-        ),
-      )
-      const element = input.querySelector('input')!
-      const paint = () => new Promise((resolve) => setTimeout(resolve, 50))
+    frame.run(() =>
+      render(
+        <input
+          value={toPreact(inputAtom)}
+          onInput={wrap((e: InputEvent) => {
+            toPreact(inputAtom).value = (
+              e.currentTarget as HTMLInputElement
+            ).value
+          }, frame)}
+        />,
+        input,
+      ),
+    )
+    const element = input.querySelector('input')!
+    const paint = () => new Promise((resolve) => setTimeout(resolve, 50))
 
-      frame.run(() => inputAtom.set('from atom'))
-      await paint()
-      expect(element.value).toBe('from atom')
+    frame.run(() => inputAtom.set('from atom'))
+    await paint()
+    expect(element.value).toBe('from atom')
 
-      element.value = 'typed'
-      element.dispatchEvent(new Event('input', { bubbles: true }))
-      await paint()
-      expect(frame.run(inputAtom)).toBe('typed')
-      expect(element.value).toBe('typed')
+    element.value = 'typed'
+    element.dispatchEvent(new Event('input', { bubbles: true }))
+    await paint()
+    expect(frame.run(inputAtom)).toBe('typed')
+    expect(element.value).toBe('typed')
 
-      render(null, input)
-      input.remove()
-    } finally {
-      STACK.push(...globalStack)
-    }
+    render(null, input)
+    input.remove()
   })
 
   test('nested components with toPreact', () =>
@@ -474,55 +469,4 @@ test('a subscribed signal respects the context of the caller', () => {
     // A reset context cannot unsubscribe, see #1450.
   }
   expect(b.run(() => signal.value)).toBe(3)
-})
-
-test('the default context keeps its own state next to a subscribed context', () => {
-  const count = atom(0, 'count')
-  const signal = toPreact(count)
-  const own = context.start()
-  own.run(() => count.set(10))
-  count.set(20)
-
-  const dispose = own.run(() => preactEffect(() => void signal.value))
-  expect(signal.value).toBe(20)
-  signal.value = 22
-  expect([own.run(count), count()]).toEqual([10, 22])
-  own.run(dispose)
-})
-
-test('buttons of two roots change only their own context', async () => {
-  const count = atom(0, 'count')
-  const own = context.start()
-  own.run(() => count.set(1))
-  count.set(2)
-
-  const roots = [own, context()].map((frame) => {
-    const root = document.createElement('div')
-    document.body.append(root)
-    const add = () => {
-      toPreact(count).value++
-    }
-    frame.run(() =>
-      render(
-        // The default context needs no `wrap`.
-        <button onClick={frame === own ? wrap(add, own) : add}>
-          {toPreact(count)}
-        </button>,
-        root,
-      ),
-    )
-    return root
-  })
-  const click = async (root: Element) => {
-    root.querySelector('button')!.click()
-    await new Promise((resolve) => setTimeout(resolve, 50))
-    return [own.run(count), count()]
-  }
-
-  expect(await click(roots[1]!)).toEqual([1, 3])
-  expect(await click(roots[0]!)).toEqual([2, 3])
-  for (const root of roots) {
-    render(null, root)
-    root.remove()
-  }
 })
