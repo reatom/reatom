@@ -1878,6 +1878,21 @@ describe('validation that reads another field stays reactive', () => {
     },
   )
 
+  test('a check that a later check makes outdated runs again before the submit', async () => {
+    const start = reatomField(3, { validate: () => undefined })
+    const end = reatomField(2, {
+      validate: ({ state }) =>
+        start.validation().triggered && state < start() ? 'late' : undefined,
+    })
+    const onSubmit = vi.fn()
+    const form = reatomForm({ end, start }, { onSubmit })
+
+    await wrap(form.submit().catch(noop))
+
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(form.submit.error()?.message).toBe('late')
+  })
+
   test('a blur during a new async check does not let an invalid value through', async () => {
     const password = reatomField('b')
     const repeat = reatomField('a', {
