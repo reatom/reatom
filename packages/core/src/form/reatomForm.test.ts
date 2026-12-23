@@ -2446,7 +2446,7 @@ describe('validation that reads another field stays reactive', () => {
 
     email.change('slow')
     await wrap(sleep())
-    const submit = wrap(form.submit().catch(noop))
+    const submit = form.submit().catch(noop)
     await wrap(sleep())
     start.change(3)
     await wrap(submit)
@@ -2472,7 +2472,7 @@ describe('validation that reads another field stays reactive', () => {
     await wrap(form.submit().catch(noop))
     password.change('c')
     await wrap(sleep())
-    const submit = wrap(form.submit().catch(noop))
+    const submit = form.submit().catch(noop)
     await wrap(sleep())
     repeat.focus.out()
     await wrap(submit)
