@@ -992,11 +992,17 @@ export class Stage {
       this.place(view)
     }
 
-    // A fold that depends on the poses holds only when everything stands still.
+    // A fold that depends on the poses holds when all parts are in place. The
+    // last bit of the way counts as there, or a pillar would cover the robot.
+    const close = this.views.every(
+      ({ model, live }) =>
+        !model ||
+        (model.shown() !== null && Math.abs(live - game.goalOf(model)) < 0.15),
+    )
     for (const view of this.views) {
       const { part, material } = view
       const on =
-        part.fold && (!part.foldWhen || (game.still() && part.foldWhen(state)))
+        part.fold && (!part.foldWhen || (close && part.foldWhen(state)))
       view.folded = on ? 1 : 0
       material.uniforms.uFold!.value = view.folded
       material.uniforms.uFlash!.value = this.flash
