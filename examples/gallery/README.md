@@ -120,7 +120,7 @@ Use the **Settings** panel (toolbar gear icon) to adjust:
 
 Use the toolbar controls to:
 
-- **Sort**: Click sort controls to change field and order. Each folder keeps its current order until the metadata needed for sorting has loaded or failed.
+- **Sort**: Click sort controls to change field and order. Group is on by default. Images in the current folder come first, followed by subfolders in sidebar order. Turn Group off to sort all images together. Metadata sorting waits for reads to finish or fail.
 - **Filter**: Use type chips, size range, subfolder scope, and search box
 - **Reset**: Clear all filters with one click
 

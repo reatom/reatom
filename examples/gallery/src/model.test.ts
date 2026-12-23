@@ -16,6 +16,7 @@ import {
   folderTreeRoot,
   galleryContentMode,
   galleryRoute,
+  groupByFolder,
   includeSubfolders,
   keepLightboxView,
   lightboxImage,
@@ -61,6 +62,38 @@ test.afterEach(() => {
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
+
+test('Group follows sidebar order and toggles global sorting without replacing images', () =>
+  context.start(() => {
+    function album(path: string, names: string[]): FolderNode {
+      return {
+        name: path,
+        path,
+        handle: createMockDirHandle(path),
+        images: names.map((name) => createMockImage({ path, name })),
+        children: [],
+        imageCount: names.length,
+      }
+    }
+    const tree = album('', ['c.jpg'])
+    tree.children = [
+      album('Album 10', ['a.jpg']),
+      album('Album 2', ['d.jpg', 'b.jpg']),
+    ]
+    tree.imageCount = 4
+    loadGalleryState({ tree })
+
+    const names = () => currentImages().map((image) => image.source.name)
+    expect(names()).toEqual(['c.jpg', 'b.jpg', 'd.jpg', 'a.jpg'])
+    const first = currentImages()[0]
+    groupByFolder.toggle()
+    expect(names()).toEqual(['a.jpg', 'b.jpg', 'c.jpg', 'd.jpg'])
+    expect(currentImages()[2]).toBe(first)
+    sortOrder.setDesc()
+    expect(names()).toEqual(['d.jpg', 'c.jpg', 'b.jpg', 'a.jpg'])
+    groupByFolder.toggle()
+    expect(names()).toEqual(['c.jpg', 'd.jpg', 'b.jpg', 'a.jpg'])
+  }))
 
 test('imagesList sorts each folder by name ascending', () =>
   context.start(() => {
