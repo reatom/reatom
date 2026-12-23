@@ -9,6 +9,7 @@ import {
   withMiddleware,
 } from '../core'
 import { wrap } from '../methods'
+import { noop } from '../utils'
 import { withInit } from './withInit'
 
 /**
@@ -140,7 +141,7 @@ export let withSuspense =
 
             let result = settled(promise, promise)
             if (result === promise) {
-              promise.then(
+              let ended = promise.then(
                 wrap((value) => _set(target.suspended!, () => value)),
                 wrap((error) => {
                   try {
@@ -152,6 +153,8 @@ export let withSuspense =
                   }
                 }),
               )
+              // An abort or a context reset, nobody else can handle it.
+              ended.catch(noop)
 
               if (preserve && top().pubs[0] !== null) {
                 return state
