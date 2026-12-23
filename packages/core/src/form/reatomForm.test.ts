@@ -1018,6 +1018,105 @@ describe('a blur while a submit waits for an async schema', () => {
     },
   )
 
+  test('a later edit of another field does not lose the check of the blur', async () => {
+    const { form, name, city, messages, hold } = setup()
+    const open = hold()
+
+    const submit = form.submit()
+    await wrap(sleep())
+    name.change('taken')
+    name.focus.out()
+    await wrap(sleep())
+    city.change('L')
+    open()
+    await wrap(submit)
+    await wrap(sleep(10))
+
+    expect(messages()).toEqual(['taken'])
+  })
+
+  test.each(['reset', 'abort', 'reject'])(
+    'a blur after a stopped submit does not cancel a newer check: %s',
+    async (way) => {
+      let isBroken = way === 'reject'
+      const form = reatomForm(
+        { name: 'free' },
+        {
+          validateOnBlur: true,
+          schema: {
+            '~standard': {
+              version: 1,
+              vendor: 'test',
+              validate: async (value: any) => {
+                await sleep()
+                if (isBroken) throw new Error('offline')
+                return { value }
+              },
+            },
+          },
+        },
+      )
+      const submit = form.submit().catch(noop)
+      await wrap(sleep())
+      if (way === 'reset') form.reset()
+      if (way === 'abort') form.submit.abort()
+      await wrap(submit)
+      isBroken = false
+      await wrap(sleep())
+      form.fields.name.focus.out()
+      notify()
+      const result = await wrap(form.validation.triggerSchemaValidation())
+
+      expect(result).toEqual({ value: { name: 'free' } })
+    },
+  )
+
+  test('a newer check by hand is not cancelled by the blur before it', async () => {
+    const { form, name, hold } = setup()
+    const open = hold()
+
+    const submit = form.submit().catch(noop)
+    await wrap(sleep())
+    name.focus.out()
+    await wrap(sleep())
+    const check = form.validation.triggerSchemaValidation()
+    await wrap(submit)
+    open()
+
+    expect(await wrap(check)).toEqual({ value: { name: 'free', city: '' } })
+  })
+
+  test('a blur of a list item leaves no error on the reset form', async () => {
+    const gate = Promise.withResolvers<void>()
+    const form = reatomForm(
+      { name: '', tags: reatomFieldArray(['a']) },
+      {
+        validateOnBlur: true,
+        resetOnSubmit: true,
+        schema: {
+          '~standard': {
+            version: 1,
+            vendor: 'test',
+            validate: (value: any) =>
+              value.name
+                ? gate.promise.then(() => ({ value }))
+                : { issues: [{ message: 'required', path: ['name'] }] },
+          },
+        },
+      },
+    )
+    form.fields.name.change('Ann')
+    const submit = form.submit()
+    await wrap(sleep())
+    form.fields.tags.array()[0]!.focus.out()
+    gate.resolve()
+    await wrap(submit)
+    await wrap(sleep(10))
+
+    expect(form.fields.name()).toBe('')
+    expect(form.fields.name.validation.errors()).toEqual([])
+  })
+
   test('a blur after a sync schema is checked', async () => {
     const { form, name, messages, setTaken } = setup({ isAsync: false })
     setTaken('free')
