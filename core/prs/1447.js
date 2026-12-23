@@ -1,0 +1,110 @@
+import { v1001 } from '../builds.js'
+
+/** Several handlers call the same action, and its subscriber plays a sound. */
+function app({ action }) {
+  const playSound = action((name) => name, 'playSound')
+  let calls = 0
+  let sounds = 0
+  const stop = playSound.subscribe(() => sounds++)
+  return {
+    play() {
+      calls++
+      playSound('click')
+    },
+    numbers: () => ({ calls, sounds }),
+    stop,
+  }
+}
+
+const sound = (count) => (core) => {
+  const { play, numbers, stop } = app(core)
+  for (let i = 0; i < count; i++) play()
+  core.notify()
+  const { sounds } = numbers()
+  stop()
+  return {
+    value: `${sounds} sounds`,
+    ok: sounds === count,
+    text: sounds === count ? 'right' : `${count} calls, so ${sounds - count} too many`,
+  }
+}
+
+export default {
+  title: 'A subscriber gets each action call once',
+  summary:
+    'One click on the button reaches two handlers, the button and the card, and each of them calls playSound. That is two sounds. “Before” counts four. The page only counts, it plays no sound.',
+  artifact: 'https://github.com/reatom/reatom/pull/1447/artifacts/1',
+  builds: [
+    { label: 'Before', ...v1001['4d324083'] },
+    {
+      label: 'This PR',
+      branch: 't3/kernel-deliver-each-action-call-once',
+      commit: 'a76de5fdf5fe64b8490569d7b412ab8993de5481',
+      packages: {
+        '@reatom/core': '08115903c22586f1443d3a4b861b63fd4fba6d307328626a62c8d173413572be',
+      },
+    },
+  ],
+  demoHeight: '10rem',
+  demoOrder: ['Click the button in both cards', 'Click the button in both cards'],
+  demo(core, _, root) {
+    const { play, numbers, stop } = app(core)
+    let clicks = 0
+    const card = document.createElement('div')
+    card.className = 'card'
+    const button = document.createElement('button')
+    button.textContent = 'Click me'
+    const result = document.createElement('div')
+    const show = () => {
+      const { calls, sounds } = numbers()
+      result.textContent = `Clicks: ${clicks}. Calls: ${calls}. Sounds: ${sounds}`
+    }
+    button.onclick = () => {
+      clicks++
+      play()
+    }
+    // The same click comes here too, because it bubbles.
+    card.onclick = () => {
+      play()
+      // The subscriber runs after both handlers.
+      setTimeout(show)
+    }
+    card.append('A card with a button ', button)
+    root.replaceChildren(card, result)
+    show()
+    return { steps: { 'Click the button in both cards': () => button.click() }, stop }
+  },
+  scenarios: [
+    { name: 'One click, two handlers', check: sound(2) },
+    { name: 'Three calls in one tick', check: sound(3) },
+    {
+      name: 'A closed panel, and an update from before it closed',
+      check({ atom, notify }) {
+        const count = atom(0, 'count')
+        const panel = []
+        const close = count.subscribe((value) => panel.push(value))
+        const stop = count.subscribe(() => {}) // another part of the page stays open
+        count.set(1)
+        close()
+        notify()
+        stop()
+        const ok = panel.length === 1
+        return {
+          value: ok ? 'gets nothing more' : 'still gets the update',
+          ok,
+        }
+      },
+    },
+    {
+      name: 'withCallHook, two calls',
+      check({ action, notify, withCallHook }) {
+        let hooks = 0
+        const run = action(() => {}, 'run').extend(withCallHook(() => hooks++))
+        run()
+        run()
+        notify()
+        return { value: `${hooks} callbacks`, ok: hooks === 2 }
+      },
+    },
+  ],
+}

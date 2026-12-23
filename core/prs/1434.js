@@ -68,10 +68,10 @@ export default {
     {
       label: 'This PR',
       branch: 't3/verify-react-tla-stateful-hook',
-      commit: '8d0766236769fdf05534e0c2e2a5ec738f930f8e',
+      commit: '11a8ecded4d49941feb081eff012ae51655ba539',
       packages: {
-        '@reatom/core': 'f45a6b9855d66193855f8abd9d43603759cb6724eba3fcba61c9eb0cb3b1321b',
-        '@reatom/react': 'ec9e63a54253e62d0b4d394418ca22ae3e15c38fc2dcaf172cad59dadfc45a62',
+        '@reatom/core': '0b849957415c6eef6dc4608da03d4003d3f7eb9149bf51456bd10264fddc947c',
+        '@reatom/react': 'f13ea603a32d1d0da77f3b0ff696aad7026bb5e51cb9c4219cdaf3057903b4df',
       },
     },
   ],
@@ -82,5 +82,8 @@ export default {
     { name: 'Tab B is pending: change A', check: press([change, open, change], 'A2') },
     { name: 'Tab B was abandoned: change A', check: press([change, open, change, back, change], 'A3') },
   ],
-  notes: ['Both sides use react and react-dom 19.3.1 with scheduler 0.28.0.'],
+  notes: [
+    'Both sides use react and react-dom 19.3.1 with scheduler 0.28.0.',
+    'The fix is only in @reatom/react. So @reatom/core has the same hash on both sides.',
+  ],
 }

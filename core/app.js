@@ -112,7 +112,7 @@ async function start() {
     h(
       'p',
       {},
-      'Each side is an iframe with its own global state. It downloads the package that CI published for the commit, compares its SHA-256 with the pinned one, and imports exactly these bytes. The last column is a hash of the functions that run in the iframe.',
+      'Each side is an iframe with its own global state. It downloads the package that CI published for the commit, compares its SHA-256 with the pinned one, and imports exactly these bytes. Then it checks that the scenarios use the module made from these bytes. If a check fails, the page shows an error and no results.',
     ),
     h(
       'div',
@@ -123,7 +123,7 @@ async function start() {
         h(
           'thead',
           {},
-          h('tr', {}, ...['Side', 'Commit', 'Published package', 'SHA-256 of index.js', 'Running functions'].map((text) => h('th', {}, text))),
+          h('tr', {}, ...['Side', 'Commit', 'Published package', 'SHA-256 of index.js'].map((text) => h('th', {}, text))),
         ),
         proof,
       ),
@@ -153,8 +153,8 @@ async function start() {
   const isolated = new Set(frames.map((frame) => frame.runtime)).size === frames.length
   if (!isolated) throw new Error('Two sides share the global state of Reatom')
   proof.replaceChildren(
-    ...frames.flatMap(({ build, published, running }) =>
-      Object.entries(build.packages).map(([name, hash], i) => h(
+    ...frames.flatMap(({ build, published }) =>
+      Object.entries(build.packages).map(([name, hash]) => h(
         'tr',
         {},
         h('th', {}, build.label),
@@ -166,7 +166,6 @@ async function start() {
           published === build.commit ? null : h('small', {}, ` ${build.why}`),
         ),
         h('td', {}, h('code', { title: hash }, hash.slice(0, 16)), ' as pinned'),
-        h('td', {}, h('code', { title: running[i] }, running[i].slice(0, 16))),
       )),
     ),
   )

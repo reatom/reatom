@@ -45,15 +45,6 @@
     return URL.createObjectURL(new Blob([bytes], { type: 'text/javascript' }))
   }
 
-  /** A hash of the running functions, not of the downloaded text. */
-  function fingerprint(module) {
-    const sources = Object.keys(module)
-      .sort()
-      .filter((key) => typeof module[key] === 'function')
-      .map((key) => `${key}:${Function.prototype.toString.call(module[key])}`)
-    return sha256(new TextEncoder().encode(sources.join('\n')))
-  }
-
   let core
   let libs = {}
   let config
@@ -75,7 +66,6 @@
     document.head.append(map)
 
     core = await import('@reatom/core')
-    const running = [await fingerprint(core)]
     if ('@reatom/react' in imports) {
       const [React, dom, reatomReact] = await Promise.all([
         import('react'),
@@ -83,10 +73,15 @@
         import('@reatom/react'),
       ])
       libs = { React: React.default, createRoot: dom.createRoot, reatomReact }
-      running.push(await fingerprint(reatomReact))
     }
     config = (await import(scenarioUrl)).default
-    return { running, runtime: globalThis.__REATOM }
+    // The modules in use must be the ones that come from the verified bytes.
+    for (const { name } of packages) {
+      if ((await import(name)) !== (await import(imports[name]))) {
+        throw new Error(`${name} does not come from the verified package`)
+      }
+    }
+    return { runtime: globalThis.__REATOM }
   }
 
   /** Runs `n` operations of a time scenario and returns the time in ms. */
