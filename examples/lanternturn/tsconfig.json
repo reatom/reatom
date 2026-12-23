@@ -14,5 +14,5 @@
     "verbatimModuleSyntax": true,
     "strict": true
   },
-  "include": ["src", "test"]
+  "include": ["src", "test", "tools"]
 }
