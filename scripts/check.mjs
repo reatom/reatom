@@ -168,6 +168,8 @@ async function checkPage(name) {
     .goto(address(name))
     .then(() => (kind === 'core' ? checkCore(page, file, name.endsWith('#control')) : checkGallery(page, file)))
     .catch((error) => ({ rows: [error.message], ok: false }))
+  // A scenario with routes must not touch the address: a reload would lose the page.
+  if (kind === 'core' && page.url() !== address(name)) problems.push(`The address changed to ${page.url()}`)
   const ok = result.ok && !problems.length
   failed ||= !ok
   const shot = `${name.replaceAll(/[/#]/g, '-')}${engine === 'webkit' ? '-iphone' : ''}`
