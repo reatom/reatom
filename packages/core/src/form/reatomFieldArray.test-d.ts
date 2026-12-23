@@ -59,3 +59,54 @@ test(`fields type inference from create factory`, () => {
     >
   >()
 })
+
+test(`create accepts the items of nested field arrays`, () => {
+  const contacts = reatomFieldArray([
+    {
+      name: '',
+      phones: reatomFieldArray(new Array<{ number: string }>(), {
+        create: ({ number }) => ({ number, verified: false }),
+      }),
+    },
+  ])
+
+  expectTypeOf(contacts.create).parameter(0).toEqualTypeOf<{
+    name: string
+    phones: { number: string }[]
+  }>()
+
+  contacts.create({ name: 'Ann', phones: [] })
+  contacts.create({ name: 'Ann', phones: [{ number: '1' }] })
+  // @ts-expect-error a phone number is a string
+  contacts.create({ name: 'Ann', phones: [{ number: 1 }] })
+  contacts.reset([{ name: 'Ann', phones: [{ number: '1' }] }])
+})
+
+test(`create accepts the items of deeply nested field arrays`, () => {
+  const tables = reatomFieldArray([
+    { rows: reatomFieldArray([{ cells: reatomFieldArray([1]) }]) },
+  ])
+
+  expectTypeOf(tables.create)
+    .parameter(0)
+    .toEqualTypeOf<{ rows: { cells: number[] }[] }>()
+
+  tables.create({ rows: [{ cells: [1, 2] }] })
+})
+
+test(`create accepts the items of an optional nested field array`, () => {
+  const contacts = reatomFieldArray(
+    new Array<{ tags?: FieldArrayAtom<string, string> }>(),
+  )
+
+  contacts.create({})
+  contacts.create({ tags: ['friend'] })
+})
+
+test(`create keeps the types of any and never`, () => {
+  const rows = reatomFieldArray([{ metadata: {} as any, tags: [] }])
+
+  rows.create({ metadata: {}, tags: [] })
+  // @ts-expect-error the items of an empty literal are never
+  rows.create({ metadata: {}, tags: [['a']] })
+})
