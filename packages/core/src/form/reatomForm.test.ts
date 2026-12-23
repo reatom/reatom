@@ -12,6 +12,7 @@ import {
   reatomBoolean,
   sleep,
   throwAbort,
+  withAsyncData,
   withCallHook,
   withComputed,
   wrap,
@@ -865,6 +866,37 @@ describe('fieldArray own state in form aggregates', () => {
       expect(onSubmit).toHaveBeenCalledTimes(1)
       expect(tags.validation.errors()).toEqual([])
     })
+
+  test('a schema error of a corrected array does not come back when another field stops the submit', async () => {
+    const tags = reatomFieldArray(new Array<string>(), {
+      keepErrorOnChange: false,
+    })
+    const form = reatomForm(
+      {
+        title: reatomField('title', {
+          validate: ({ state }) => (state ? undefined : 'required'),
+        }),
+        tags,
+      },
+      {
+        schema: z.object({
+          title: z.string(),
+          tags: z.array(z.string()).min(1, 'At least one tag'),
+        }),
+      },
+    )
+    await wrap(form.submit().catch(noop))
+    expect(tags.validation.errors()).toMatchObject([
+      { message: 'At least one tag' },
+    ])
+
+    form.fields.title.change('')
+    tags.create('reatom')
+    await wrap(form.submit().catch(noop))
+    await wrap(sleep())
+    expect(form.submit.error()?.message).toBe('required')
+    expect(tags.validation.errors()).toEqual([])
+  })
 
   test('an old error of a corrected array does not block submit', async () => {
     const onSubmit = vi.fn()
@@ -2264,30 +2296,34 @@ describe('validation that reads another field stays reactive', () => {
     expect(validate).toHaveBeenCalledTimes(1)
   })
 
-  test('a query that validate does not need anymore is not started', async () => {
-    const key = atom('', 'key')
-    const request = vi.fn(async () => {})
-    const query = computed(async () => {
-      key()
-      await wrap(request())
-    }, 'query')
-    const field = reatomField('', {
-      validateOnBlur: true,
-      validate: async ({ focus }) => {
-        if (focus.active) await wrap(query())
-      },
+  for (const read of ['query', 'data'] as const)
+    test(`a query that validate does not need anymore is not started, reads the ${read}`, async () => {
+      const key = atom('', 'key')
+      const request = vi.fn(async () => {})
+      const query = computed(async () => {
+        key()
+        await wrap(request())
+        return true
+      }, 'query').extend(withAsyncData({ initState: true }))
+      const field = reatomField('', {
+        validateOnBlur: true,
+        validate: async ({ focus }) => {
+          if (!focus.active) return
+          if (read === 'query') await wrap(query())
+          else query.data()
+        },
+      })
+      const form = reatomForm({ field })
+
+      field.focus.in()
+      await wrap(form.submit())
+      await wrap(form.submit())
+      key.set('new')
+      field.focus.out()
+      await wrap(sleep())
+
+      expect(request).toHaveBeenCalledTimes(1)
     })
-    const form = reatomForm({ field })
-
-    field.focus.in()
-    await wrap(form.submit())
-    await wrap(form.submit())
-    key.set('new')
-    field.focus.out()
-    await wrap(sleep())
-
-    expect(request).toHaveBeenCalledTimes(1)
-  })
 
   test('a blur during a new async check does not let an invalid value through', async () => {
     const password = reatomField('b')

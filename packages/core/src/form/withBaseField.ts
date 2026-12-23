@@ -407,24 +407,28 @@ export const fieldInitValidationLess: FieldValidation = {
 }
 
 /** Checks if an atom that a validator has read has another result now. */
-const isFrameOutdated = ({ atom, state, error }: Frame): boolean => {
-  if (!atom.__reatom.reactive) return false
-  // An async computed can start a request that the next check does not need, so
-  // only its dependencies are checked.
-  const isAsync = state instanceof Promise
-  if (!isAsync) {
-    try {
-      peek(atom)
-    } catch {
-      // the error is in the frame
-    }
+const isFrameOutdated = (frame: Frame): boolean => {
+  const isChanged = ({ atom, state, error }: Frame) => {
+    const last = _read(atom)!
+    return !Object.is(last.state, state) || !Object.is(last.error, error)
   }
-  const last = _read(atom)!
-  return (
-    !Object.is(last.state, state) ||
-    !Object.is(last.error, error) ||
-    (isAsync && last.pubs.slice(1).some((pub) => isFrameOutdated(pub!)))
-  )
+  const frames = new Set([frame])
+  for (const each of frames) {
+    if (each.atom.__reatom.reactive)
+      for (const pub of each.pubs.slice(1)) frames.add(pub!)
+    else frames.delete(each)
+  }
+  // To run an async computed could start a request that the next check does not
+  // need. So the results that it was made of are compared, not the new result.
+  const isAsync = [...frames].some(({ state }) => state instanceof Promise)
+  if (isAsync) return [...frames].some(isChanged)
+
+  try {
+    peek(frame.atom)
+  } catch {
+    // the error is in the frame
+  }
+  return frames.has(frame) && isChanged(frame)
 }
 
 /** Reads atoms again without new dependencies, each one time. */

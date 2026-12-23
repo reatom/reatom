@@ -357,11 +357,14 @@ const revalidateFieldArray = ({ disabled, validation }: FieldArrayAtom) => {
 }
 
 /** @internal Runs the check of an array that is not changed itself. */
-export const _repeatArrayCheck = action((validation: ValidationAtom) => {
-  const target = validation as unknown as RecordAtom<FieldValidation>
-  target.merge({ triggered: false })
-  validation.trigger()
-}, 'form.repeatArrayCheck')
+export const _repeatArrayCheck = /* @__PURE__ */ action(
+  (validation: ValidationAtom) => {
+    const target = validation as unknown as RecordAtom<FieldValidation>
+    target.merge({ triggered: false })
+    validation.trigger()
+  },
+  'form.repeatArrayCheck',
+)
 
 const computeAllFieldsList = <InitState extends FieldsAtomizeInitState>(
   fields: FieldsAtomize<InitState> | FieldsAtomize<FieldsAtomizeInitState>,
