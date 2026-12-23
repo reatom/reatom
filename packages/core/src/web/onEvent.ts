@@ -130,7 +130,8 @@ export const onEvent: {
     })
   }
 
-  if (options?.signal?.aborted) return noop
+  let signal = options?.signal
+  if (signal?.aborted) return noop
 
   let frame = top()
   let name = frame.atom === context ? '' : `${frame.atom.name}.`
@@ -138,7 +139,7 @@ export const onEvent: {
 
   let { listenerController, unsubscribe } = abortVar.subscribe()
 
-  options?.signal?.addEventListener('abort', unsubscribe)
+  signal?.addEventListener('abort', unsubscribe)
 
   let listener = wrap(
     action((event: Event) => {
@@ -147,14 +148,18 @@ export const onEvent: {
     }, name),
   )
 
-  let listenerOptions = { ...options, signal: listenerController.signal }
-  // The `signal` option is not enough: with a few listeners on one target,
-  // Node.js 22 and 24 can forget to remove them after a garbage collection
+  // Node.js 22 and 24 can forget to remove a listener by the `signal` option
+  // after a garbage collection. So it is only for a target that can't remove
+  // listeners, for example a stub of `MediaQueryList`.
+  let listenerOptions = {
+    ...options,
+    signal:
+      'removeEventListener' in target ? undefined : listenerController.signal,
+  }
   listenerController.signal.addEventListener(
     'abort',
     () => {
-      options?.signal?.removeEventListener('abort', unsubscribe)
-      // a stub, for example of `MediaQueryList`, can have only `addEventListener`
+      signal?.removeEventListener('abort', unsubscribe)
       target.removeEventListener?.(type, listener, listenerOptions)
     },
     { once: true },
