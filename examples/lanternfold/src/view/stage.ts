@@ -18,8 +18,18 @@ import {
 } from '../engine/world.ts'
 import type { Game } from '../model.ts'
 import { Mesher, partGeometry, place, wheelGeometry } from './mesh.ts'
+import { notchesOf } from './gesture.ts'
+import { Beads } from './beads.ts'
+import { glowTexture, makeLamp } from './lamp.ts'
+import { SkyLights } from './skylights.ts'
 import { Robot } from './robot.ts'
-import { blockMaterial, OWN, shared, skyMaterial } from './shader.ts'
+import {
+  blockMaterial,
+  setMood,
+  setOwnTones,
+  shared,
+  skyMaterial,
+} from './shader.ts'
 
 const VIEW = new THREE.Vector3(1, 1, 1).normalize()
 /** Fireflies that rise when a lantern burns. */
@@ -29,17 +39,6 @@ const Y = new THREE.Vector3(0, 1, 0)
 const Z = new THREE.Vector3(0, 0, 1)
 const AXES = { x: X, y: Y, z: Z }
 const v3 = (v: Vec) => new THREE.Vector3(...v)
-
-const OWN_TONES: [string, string, string][] = [
-  ['#fffaf0', '#f3d9c4', '#e2c3bd'], // body
-  ['#5fd6c4', '#35a6a4', '#2c8a97'], // bands
-  ['#ff7f74', '#e2504f', '#b93f56'], // magnets
-  ['#3b3c66', '#2a2a50', '#24244a'], // visor
-  ['#c9fff2', '#a6fbea', '#8ff3e4'], // eyes
-  ['#eef0fa', '#b9bfd8', '#99a0c4'], // metal
-  ['#fff3b8', '#ffe07a', '#ffcf5a'], // bulb
-  ['#6a5a78', '#4d4163', '#40375a'], // iron
-]
 
 interface View {
   part: Part
@@ -60,13 +59,6 @@ const viewFrom = (yaw: number, pitch: number) =>
     Math.sin(pitch),
     Math.cos(yaw) * Math.cos(pitch),
   )
-
-const BEAD = new THREE.SphereGeometry(0.075, 12, 10)
-const BEAD_PAINT = new THREE.MeshBasicMaterial({
-  color: '#ffe58f',
-  transparent: true,
-  depthTest: false,
-})
 
 interface Drag {
   /** Pose without the limits. */
@@ -124,7 +116,8 @@ export class Stage {
   peekTo = 0
   private sway = 0
   private peekTime = 0
-  private readonly gaps = new THREE.Group()
+  private readonly gaps = new Beads()
+  private readonly lights = new SkyLights()
   private litTo = 0
   private flash = 0
   moon = 0
@@ -182,9 +175,7 @@ export class Stage {
     // Drawn after the light of the lantern, so the light never hides its face.
     this.robot.material.transparent = true
 
-    OWN_TONES.forEach((tone, i) =>
-      tone.forEach((c, k) => shared.uTones.value[(OWN + i) * 3 + k]!.set(c)),
-    )
+    setOwnTones()
 
     this.marker = new THREE.Mesh(
       new THREE.RingGeometry(0.26, 0.36, 40).rotateX(-Math.PI / 2),
@@ -197,17 +188,7 @@ export class Stage {
     this.marker.renderOrder = 1
     this.scene.add(this.marker)
 
-    const dot2 = document.createElement('canvas')
-    dot2.width = dot2.height = 64
-    const ctx = dot2.getContext('2d')!
-    const gradient = ctx.createRadialGradient(32, 32, 0, 32, 32, 32)
-    gradient.addColorStop(0, 'rgba(255,255,255,1)')
-    gradient.addColorStop(0.22, 'rgba(255,240,190,.9)')
-    gradient.addColorStop(0.5, 'rgba(255,214,120,.25)')
-    gradient.addColorStop(1, 'rgba(255,200,90,0)')
-    ctx.fillStyle = gradient
-    ctx.fillRect(0, 0, 64, 64)
-    const texture = new THREE.CanvasTexture(dot2)
+    const texture = glowTexture()
     this.glow = new THREE.Sprite(
       new THREE.SpriteMaterial({
         map: texture,
@@ -239,8 +220,11 @@ export class Stage {
     this.sparks = points()
     this.swarm = points()
     this.scene.add(this.sparks, this.swarm, this.glow)
-    this.buildLamp()
-    this.scene.add(this.lamp, this.gaps)
+    this.lamp.matrixAutoUpdate = false
+    const { post, light } = makeLamp()
+    this.lampLight = light
+    this.lamp.add(post, light)
+    this.scene.add(this.lamp, this.gaps.group, this.lights.group)
 
     canvas.addEventListener('pointerdown', this.down)
     canvas.addEventListener('pointermove', this.move)
@@ -264,22 +248,12 @@ export class Stage {
 
   load(game: Game) {
     this.clear()
+    this.lights.clear()
     this.press = null
     this.game = game
     const { level } = game
 
-    const { mood } = level
-    mood.sky.forEach((c, i) => shared.uSky.value[i]!.set(c))
-    mood.dusk.forEach((c, i) => shared.uDusk.value[i]!.set(c))
-    shared.uShade.value.set(mood.shade)
-    shared.uGlow.value.set(mood.glow)
-    mood.tones.forEach((tone, i) =>
-      tone.forEach((c, k) => shared.uTones.value[i * 3 + k]!.set(c)),
-    )
-    // The cat has the same fur everywhere.
-    ;['#f7b267', '#e08e50', '#bf6d52'].forEach((c, k) =>
-      shared.uTones.value[7 * 3 + k]!.set(c),
-    )
+    setMood(level.mood)
     shared.uLit.value = this.litTo = 0
     this.flash = 0
 
@@ -382,62 +356,6 @@ export class Stage {
     this.markerLife = 0
     this.resize()
     this.update(0)
-  }
-
-  private buildLamp() {
-    this.lamp.matrixAutoUpdate = false
-    const material = blockMaterial()
-    const iron = OWN + 7
-    const m = new Mesher()
-    // A post with a hook at the back corner of the tile.
-    m.solid(
-      new THREE.CylinderGeometry(0.035, 0.05, 2.2, 12),
-      place([-0.4, 1.1, -0.4]),
-      iron,
-    )
-    m.solid(
-      new THREE.CylinderGeometry(0.1, 0.13, 0.12, 16),
-      place([-0.4, 0.06, -0.4]),
-      iron,
-    )
-    m.solid(
-      new THREE.TorusGeometry(0.283, 0.032, 10, 20, Math.PI),
-      place([-0.2, 2.18, -0.2], 1, [0, -Math.PI / 4, 0]),
-      iron,
-    )
-    m.solid(
-      new THREE.CylinderGeometry(0.012, 0.012, 0.12, 8),
-      place([0, 2.12, 0]),
-      iron,
-    )
-    m.solid(new THREE.ConeGeometry(0.25, 0.17, 6), place([0, 2.02, 0]), iron)
-    m.solid(
-      new THREE.CylinderGeometry(0.17, 0.13, 0.05, 6),
-      place([0, 1.6, 0]),
-      iron,
-    )
-    for (let i = 0; i < 6; i++) {
-      const a = (i * Math.PI) / 3
-      m.solid(
-        new THREE.CylinderGeometry(0.012, 0.012, 0.36, 6),
-        place([Math.sin(a) * 0.18, 1.79, Math.cos(a) * 0.18]),
-        iron,
-      )
-    }
-    const post = new THREE.Mesh(m.build(), material)
-    post.frustumCulled = false
-    const g = new Mesher()
-    g.solid(
-      new THREE.CylinderGeometry(0.175, 0.14, 0.34, 6),
-      place([0, 1.79, 0]),
-      OWN + 7,
-    )
-    this.lampLight = new THREE.Mesh(
-      g.build(),
-      new THREE.MeshBasicMaterial({ color: '#7d7fa8' }),
-    )
-    this.lampLight.frustumCulled = false
-    this.lamp.add(post, this.lampLight)
   }
 
   /** Keys of the false joints, to notice when a new one appears. */
@@ -658,14 +576,10 @@ export class Stage {
     this.press = null
     if (press.drag) {
       const { live, part, model } = press.grab!.view
-      // A short pull means one notch. Nobody has to finish the whole turn.
       const { x, y } = this.local(event)
       const swipe = Math.hypot(x - press.x, y - press.y)
       const way = live - model!.value()
-      const notches =
-        Math.abs(way) < 1
-          ? Math.sign(way) * Number(Math.abs(way) > (swipe > 26 ? 0.05 : 0.2))
-          : Math.round(way)
+      const notches = notchesOf(way, swipe)
       const { min = -Infinity, max = Infinity } = part.mover!
       // `+ 0` makes a zero of a negative zero.
       const value = Math.max(min, Math.min(max, model!.value() + notches)) + 0
@@ -1030,6 +944,8 @@ export class Stage {
     // It rests at the clearest side, and sways a little to show the depth.
     this.sway = Math.sin(this.peekTime * 0.8) * 0.13
     this.placeGaps()
+    this.lights.group.position.copy(this.glow.position).y -= 1.79
+    this.lights.update(dt)
     shared.uFoldOn.value = this.peek > 0 ? 0 : 1
     if (before !== this.peek || this.peek > 0 || this.intro < 0.999)
       this.aimCamera()
@@ -1061,12 +977,7 @@ export class Stage {
    */
   private placeGaps() {
     const game = this.game!
-    this.gaps.visible = this.peek > 0
-    if (!this.gaps.visible) {
-      if (this.gaps.children.length) this.gaps.clear()
-      return
-    }
-    if (!this.gaps.children.length) {
+    if (this.peek > 0 && this.gaps.isEmpty) {
       const { edges, spots } = game.graph()
       const joints = game.crossed().length
         ? game.crossed()
@@ -1078,30 +989,21 @@ export class Stage {
       const unique = new Map(
         joints.map((j) => [[j.from, j.to].sort().join(), j]),
       )
-      const pairs = game.level.gaps?.(game.state()) ?? []
-      for (const joint of unique.values()) {
-        pairs.push([
+      this.gaps.show([
+        ...(game.level.gaps?.(game.state()) ?? []),
+        ...[...unique.values()].map((joint): [Vec, Vec] => [
           spots[joint.from]!.ports[joint.out]!.mid,
           spots[joint.to]!.ports[joint.in]!.mid,
-        ])
-      }
-      for (const pair of pairs) {
-        const a = v3(pair[0])
-        const b = v3(pair[1])
-        const count = Math.round(a.distanceTo(b) * 2.2)
-        for (let i = 0; i <= count; i++) {
-          const bead = new THREE.Mesh(BEAD, BEAD_PAINT)
-          bead.position.copy(a).lerp(b, i / count)
-          bead.renderOrder = 5
-          this.gaps.add(bead)
-        }
-      }
+        ]),
+      ])
     }
-    BEAD_PAINT.opacity = this.peek
-    const time = shared.uTime.value
-    this.gaps.children.forEach((bead, i) =>
-      bead.scale.setScalar(1 + 0.45 * Math.sin(time * 6 - i * 0.7)),
-    )
+    if (this.peek === 0) this.gaps.clear()
+    this.gaps.update(shared.uTime.value, this.peek)
+  }
+
+  /** After the last lantern of the game. */
+  celebrate(colors: readonly string[]) {
+    this.lights.start(colors)
   }
 
   private landed(view: View) {
@@ -1299,6 +1201,8 @@ export class Stage {
     canvas.removeEventListener('pointercancel', this.cancel)
     canvas.removeEventListener('lostpointercapture', this.cancel)
     this.clear()
+    this.lights.dispose()
+    this.gaps.dispose()
     this.scene.traverse((object) => {
       if (object instanceof THREE.Mesh || object instanceof THREE.Points) {
         object.geometry.dispose()

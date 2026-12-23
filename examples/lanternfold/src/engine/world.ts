@@ -94,6 +94,8 @@ export interface Mover {
   pivot?: Vec
   /** `slide`: the direction of the positive state. */
   dir?: Dir
+  /** `slide`: how many floors one state is away from the next. */
+  pace?: number
   /** Without limits, a turn goes round. */
   min?: number
   max?: number
@@ -184,7 +186,10 @@ const COS = [1, 0, -1, 0]
 const SIN = [0, 1, 0, -1]
 const moverPose = (mover: Mover, value: number): Pose => {
   if (mover.kind === 'slide') {
-    return { r: IDENTITY.r, t: scale(DIRS[mover.dir!], value) }
+    return {
+      r: IDENTITY.r,
+      t: scale(DIRS[mover.dir!], value * (mover.pace ?? 1)),
+    }
   }
   const q = ((value % 4) + 4) % 4
   const c = COS[q]!

@@ -1,12 +1,18 @@
 // @jsxRuntime classic
 // @jsx h
 import { h } from '@reatom/jsx'
-import { lit, play, screen } from '../model.ts'
 import { play as sounds } from '../sound.ts'
 import { Icon } from './icons.tsx'
 import { words } from './words.ts'
 
-export const Title = () => (
+export const Title = ({
+  name,
+  onPlay,
+}: {
+  /** What comes after "Lantern". */
+  name: string
+  onPlay: () => void
+}) => (
   <section
     css={`
       position: absolute;
@@ -46,28 +52,18 @@ export const Title = () => (
         color: #ffdd8a;
         text-shadow: 0 0 34px rgba(255, 214, 120, 0.75);
       }
-      p {
-        margin: 14px auto 0;
-        max-width: 19em;
-        font-size: 17px;
-        line-height: 1.4;
-        opacity: 0.88;
-        text-wrap: balance;
-      }
     `}
   >
     <header>
       <h1>
-        Lan<span>t</span>ernfold
+        Lan<span>t</span>ern{name}
       </h1>
-      <p>{words.story}</p>
     </header>
     <button
       aria-label={words.play}
       on:click={() => {
         sounds.tap()
-        if (lit().length === 0) play(0)
-        else screen.setMap()
+        onPlay()
       }}
       css={`
         width: 96px;

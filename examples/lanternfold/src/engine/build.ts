@@ -177,16 +177,10 @@ export interface Mood {
   glow: Color
 }
 
-export interface LevelText {
-  title: string
-  line: string
-}
-
 export interface Level extends LevelShape {
   id: string
   groups: Part[]
   mood: Mood
-  text: { en: LevelText; ru: LevelText }
   /** The water runs in these poses. */
   wet?: (state: State) => boolean
   /** More false joints to show, for example of the water. */

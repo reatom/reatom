@@ -6,10 +6,14 @@ import { h } from '@reatom/jsx'
 import { levels } from '../levels/index.ts'
 import {
   finish,
+  fireflies,
   game,
+  levelIndex,
   moonPhase,
   peeking,
   play,
+  progress,
+  restart,
   reveal,
   revealing,
   screen,
@@ -20,8 +24,11 @@ import { Stage } from '../view/stage.ts'
 import { GlobalStyles } from './GlobalStyles.tsx'
 import { Hand } from './Hand.tsx'
 import { Hud } from './Hud.tsx'
+import { Icon } from './icons.tsx'
 import { Lanterns } from './Lanterns.tsx'
+import { RoundButton } from './RoundButton.tsx'
 import { Title } from './Title.tsx'
+import { words } from './words.ts'
 
 const run = (canvas: HTMLCanvasElement) => {
   const stage = new Stage(canvas, {
@@ -52,6 +59,9 @@ const run = (canvas: HTMLCanvasElement) => {
     if (won()) {
       stage.robot.joy()
       sounds.win()
+      if (peek(levelIndex) === levels.length - 1) {
+        stage.celebrate(levels.map((level) => level.mood.tones[2]![0]))
+      }
       const done = game()
       peek(() => {
         finish(done)
@@ -85,6 +95,36 @@ const run = (canvas: HTMLCanvasElement) => {
     for (const e of [load, listen, events, view]) e.unsubscribe()
     stage.dispose()
   }
+}
+
+const Play = () => {
+  const current = game()
+  const last = levelIndex() === levels.length - 1
+  return (
+    <div>
+      <Hud
+        progress={progress}
+        won={current.won}
+        helps={() => !peeking()}
+        last={last}
+        onRestart={restart}
+        onHelp={() => current.help()}
+        onNext={() => (last ? screen.setMap() : play(levelIndex() + 1))}
+      >
+        <RoundButton
+          label={words.peek}
+          aria-pressed={() => String(peeking()) as 'true'}
+          on:click={() => {
+            sounds.tap()
+            peeking.toggle()
+          }}
+        >
+          <Icon name="eye" />
+        </RoundButton>
+      </Hud>
+      <Hand game={current} />
+    </div>
+  )
 }
 
 export const App = () => (
@@ -123,9 +163,24 @@ export const App = () => (
   >
     <GlobalStyles />
     <canvas ref={run} />
-    {() => screen() === 'play' && <Hud game={game()} />}
-    {() => screen() === 'play' && <Hand game={game()} />}
-    {() => screen() === 'title' && <Title />}
-    {() => screen() === 'map' && <Lanterns />}
+    {() => screen() === 'play' && <Play />}
+    {() =>
+      screen() === 'title' && (
+        <Title
+          name="fold"
+          onPlay={() => (progress.lit().length ? screen.setMap() : play(0))}
+        />
+      )
+    }
+    {() =>
+      screen() === 'map' && (
+        <Lanterns
+          levels={levels}
+          progress={progress}
+          onPlay={play}
+          found={(id) => fireflies()[id]}
+        />
+      )
+    }
   </main>
 )

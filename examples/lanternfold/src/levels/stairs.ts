@@ -101,14 +101,4 @@ export const stairs: Level = {
   sparks: [{ at: at[13]! }],
   mood: violet,
   key: 9,
-  text: {
-    en: {
-      title: 'Stairs without a top',
-      line: 'Go down, down, down — and you are up.',
-    },
-    ru: {
-      title: 'Лестница без верха',
-      line: 'Вниз, вниз, вниз — и ты наверху.',
-    },
-  },
 }

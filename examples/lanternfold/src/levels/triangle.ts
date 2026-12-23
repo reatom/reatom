@@ -43,8 +43,4 @@ export const triangle: Level = {
   sparks: [{ at: [4, 0, 3] }],
   mood: mint,
   key: 5,
-  text: {
-    en: { title: 'Three right corners', line: 'Down below is just next door.' },
-    ru: { title: 'Три прямых угла', line: 'Внизу — это совсем рядом.' },
-  },
 }

@@ -3,7 +3,6 @@ import {
   atom,
   computed,
   reatomBoolean,
-  reatomEnum,
   sleep,
   withAbort,
   withLocalStorage,
@@ -24,6 +23,7 @@ import {
   type State,
 } from './engine/world.ts'
 import { levels } from './levels/index.ts'
+import { reatomProgress } from './progress.ts'
 
 export interface Step {
   from: number
@@ -240,20 +240,15 @@ export const reatomGame = (
 
 export type Game = ReturnType<typeof reatomGame>
 
-export const screen = reatomEnum(['title', 'map', 'play'], 'screen')
+export const progress = reatomProgress(levels, 'lanternfold')
+export const { screen, sound, moonPhase } = progress
 export const levelIndex = atom(0, 'levelIndex')
 
-/** Lanterns that burn, and the fireflies found on the way. */
-export const lit = atom<readonly string[]>([], 'lit').extend(
-  withLocalStorage('lanternfold.lit'),
-)
+/** The fireflies found on the way. */
 export const fireflies = atom<Readonly<Record<string, readonly number[]>>>(
   {},
   'fireflies',
 ).extend(withLocalStorage('lanternfold.fireflies'))
-export const sound = reatomBoolean(true, 'sound').extend(
-  withLocalStorage('lanternfold.sound'),
-)
 
 /** The camera leaves its place, and the trick falls apart. */
 export const peeking = reatomBoolean(false, 'peeking')
@@ -278,11 +273,6 @@ export const game = computed((): Game => {
   return current
 }, 'game')
 
-export const isOpen = (index: number) =>
-  index === 0 ||
-  lit().includes(levels[index - 1]!.id) ||
-  lit().includes(levels[index]!.id)
-
 export const play = action((index: number) => {
   peeking.setFalse()
   revealing.setFalse()
@@ -299,15 +289,10 @@ export const restart = action(() => {
 
 export const finish = action((done: Game) => {
   const { id } = done.level
-  if (!lit().includes(id)) lit.set((list) => [...list, id])
+  progress.light(id)
   const before = fireflies()[id] ?? []
   const all = [...new Set([...before, ...done.found()])]
   if (all.length !== before.length) {
     fireflies.set((map) => ({ ...map, [id]: all }))
   }
 }, 'finish')
-
-export const moonPhase = computed(
-  () => levels.filter((l) => lit().includes(l.id)).length / levels.length,
-  'moonPhase',
-)

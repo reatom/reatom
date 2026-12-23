@@ -73,8 +73,4 @@ export const moon: Level = {
   plates: [{ at: [0, 0, 0], set: { pillar: 0 } }],
   mood: night,
   key: 0,
-  text: {
-    en: { title: 'The way to the moon', line: 'Only one lantern is left.' },
-    ru: { title: 'Дорога к луне', line: 'Остался один фонарь.' },
-  },
 }

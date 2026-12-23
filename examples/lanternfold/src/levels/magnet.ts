@@ -52,8 +52,4 @@ export const magnet: Level = {
   sparks: [{ at: [4, 2, 2], face: '+x' }],
   mood: peach,
   key: 7,
-  text: {
-    en: { title: 'Magnet feet', line: 'A wall is a floor, too.' },
-    ru: { title: 'Магнитные ноги', line: 'Стена — это тоже пол.' },
-  },
 }

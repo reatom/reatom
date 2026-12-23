@@ -35,8 +35,4 @@ export const carousel: Level = {
   frame: { pad: 0.9 },
   mood: violet,
   key: 4,
-  text: {
-    en: { title: 'The carousel', line: 'Turn the whole world a little.' },
-    ru: { title: 'Карусель', line: 'Поверни весь мир. Чуть-чуть.' },
-  },
 }
