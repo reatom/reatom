@@ -1,9 +1,10 @@
 import { context } from '@reatom/core'
-import { resetAdminFrame } from '../../root'
+import { ADMIN_FRAME, resetAdminFrame } from '../../root'
 import type { Meta, StoryObj } from '@storybook/html'
 import { expect, waitFor } from 'storybook/test'
 
 import { button, createActor, heading, role } from '../../../.storybook/helpers'
+import { navigateAdminRoute } from '../../testing/admin-navigation'
 import { getAdminRoot } from '../../testing/admin-root'
 import {
   registerStoryCleanup,
@@ -522,5 +523,64 @@ export const DevtoolsInputIsolation: Story = {
     devtools.hide()
     devtools.show()
     await checkInputBoundary(host)
+  },
+}
+
+export const UnconfirmedClearExpires: Story = {
+  name: 'An unconfirmed clear is cancelled after three seconds',
+  render: () => document.createElement('div'),
+  play: async () => {
+    const devtools = createAdminDevtools()
+    setCurrentDevtools(devtools)
+    registerStoryCleanup(() => devtools.hide())
+    const click = async (label: string) => {
+      await waitFor(() => expect(findButton(label)).toBeDefined())
+      findButton(label)!.click()
+    }
+    const findButton = (label: string) =>
+      [...getAdminRoot().querySelectorAll('button')].find(
+        (element) => element.textContent?.trim() === label,
+      )
+    const seeExpire = async (label: string) => {
+      await click(label)
+      await waitFor(() => expect(findButton('Confirm clear')).toBeDefined())
+      await waitFor(() => expect(findButton(label)).toBeDefined(), {
+        timeout: 5000,
+      })
+    }
+
+    await seeExpire('Clear')
+    await navigateAdminRoute('Filters')
+    await seeExpire('Clear saved rules')
+  },
+}
+
+export const SessionImport: Story = {
+  name: 'An imported session is shown with a temporary message',
+  render: () => document.createElement('div'),
+  play: async () => {
+    const devtools = createAdminDevtools()
+    setCurrentDevtools(devtools)
+    registerStoryCleanup(() => devtools.hide())
+    const { store } = devtools.admin
+    const session = ADMIN_FRAME.run(() => store.exportSession())
+    const files = new DataTransfer()
+    files.items.add(new File([JSON.stringify(session)], 'session.json'))
+    const input = await waitFor(() => {
+      const element =
+        getAdminRoot().querySelector<HTMLInputElement>('input[type="file"]')
+      expect(element).not.toBeNull()
+      return element!
+    })
+    input.files = files.files
+    input.dispatchEvent(new Event('change', { bubbles: true }))
+
+    const text = () => getAdminRoot().textContent
+    await waitFor(() => expect(text()).toContain('Replay loaded'))
+    expect(ADMIN_FRAME.run(() => store.source())).toBe('replay')
+    await waitFor(() => expect(text()).not.toContain('Replay loaded'), {
+      timeout: 5000,
+    })
+    ADMIN_FRAME.run(() => store.returnToLive())
   },
 }
