@@ -13,7 +13,7 @@ export type Move =
   | { kind: 'walk'; to: number; press?: boolean }
   | { kind: 'move'; group: string; by: 1 | -1; value: number }
 
-interface Position {
+export interface Position {
   state: State
   at: number
   /** Plates that are already down. */
@@ -60,7 +60,15 @@ export const solve = (
   compiled: Compiled,
   from: Position,
   target: Place | number,
-  { honest = false, limit = 60_000 } = {},
+  {
+    honest = false,
+    limit = 60_000,
+    visit,
+  }: {
+    honest?: boolean
+    limit?: number
+    visit?: (position: Position) => void
+  } = {},
 ): Solution | null => {
   const { shape, spots } = compiled
   const goal = typeof target === 'number' ? target : findSpot(spots, target).id
@@ -95,6 +103,7 @@ export const solve = (
         const key = `${item.at}|${item.pressed}|${JSON.stringify(item.state)}`
         if (seen.has(key)) continue
         seen.add(key)
+        visit?.(item)
         if (seen.size > limit) return null
         if (item.at === goal) {
           const moves: Move[] = []
@@ -178,3 +187,13 @@ export const nextMove = (
   }
   return first
 }
+
+/** Every position a player can get into. */
+export const reachable = (compiled: Compiled, from: Position): Position[] => {
+  const all: Position[] = []
+  const visit = ({ state, at, pressed }: Position) =>
+    all.push({ state, at, pressed })
+  solve(compiled, from, NOWHERE, { visit })
+  return all
+}
+const NOWHERE = -1

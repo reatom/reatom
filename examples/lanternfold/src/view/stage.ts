@@ -1,3 +1,4 @@
+import { wrap } from '@reatom/core'
 import * as THREE from 'three'
 
 import type { Part } from '../engine/build.ts'
@@ -8,9 +9,11 @@ import {
   graphOf,
   normalize,
   type PlacedSpot,
+  type Pose,
   poses,
   project,
   settle,
+  type State,
   type Vec,
 } from '../engine/world.ts'
 import type { Game } from '../model.ts'
@@ -46,7 +49,7 @@ interface View {
   material: THREE.ShaderMaterial
   /** Pose on the screen. It runs after the value of the model. */
   live: number
-  home: THREE.Matrix4
+  folded: 0 | 1
 }
 
 const BEAD = new THREE.SphereGeometry(0.075, 12, 10)
@@ -55,6 +58,17 @@ const BEAD_PAINT = new THREE.MeshBasicMaterial({
   transparent: true,
   depthTest: false,
 })
+
+interface Drag {
+  /** Pose without the limits. */
+  from: number
+  x: number
+  y: number
+  /** Height of the finger along the axis of a turn, and its angle. */
+  high: number
+  angle: number
+  notch: number
+}
 
 interface Grab {
   view: View
@@ -105,33 +119,33 @@ export class Stage {
   private flash = 0
   moon = 0
   private intro = 0
-  private drag: {
-    view: View
+  /** The finger that plays now. */
+  private press: {
     id: number
-    from: number
-    startX: number
-    startY: number
-    angle: number
-    /** Height of the finger along the axis of the turn. */
-    high: number
-    moved: boolean
-    onHandle: boolean
-    ready: boolean
     x: number
     y: number
-    notch: number
+    /** It left its place, so it is not a tap. */
+    far: boolean
+    /** It had to wait for a step of the robot. */
+    late?: boolean
+    grab: Grab | null
+    drag: Drag | null
   } | null = null
-  private taps = new Map<number, { x: number; y: number; time: number }>()
   private readonly marker: THREE.Mesh
   private markerLife = 0
   private readonly sparks: THREE.Points
   private readonly swarm: THREE.Points
+  private readonly seeds = Array.from(
+    { length: SWARM },
+    () => Math.random() * 100,
+  )
   private readonly motes: { seed: number; free: number }[] = []
   private readonly lamp = new THREE.Group()
   private lampLight!: THREE.Mesh
   private readonly glow: THREE.Sprite
   private joints: string[] = []
   private readonly wheels: THREE.Mesh[] = []
+  private readonly wheelShape = wheelGeometry()
   private lastRobot = new THREE.Vector3()
   private climb = 0
   private readonly quaternion = new THREE.Quaternion()
@@ -154,7 +168,9 @@ export class Stage {
     sky.frustumCulled = false
     sky.renderOrder = -10
     this.scene.add(sky, this.world, this.robot.root)
-    this.robot.root.traverse((o) => (o.renderOrder = 2))
+    // Drawn after the light of the lantern, so the light never hides its face.
+    this.robot.material.transparent = true
+    this.robot.root.traverse((o) => (o.renderOrder = 6))
 
     OWN_TONES.forEach((tone, i) =>
       tone.forEach((c, k) => shared.uTones.value[(OWN + i) * 3 + k]!.set(c)),
@@ -211,25 +227,32 @@ export class Stage {
     this.sparks = points()
     this.swarm = points()
     this.scene.add(this.sparks, this.swarm, this.glow)
+    this.buildLamp()
     this.scene.add(this.lamp, this.gaps)
 
     canvas.addEventListener('pointerdown', this.down)
     canvas.addEventListener('pointermove', this.move)
     canvas.addEventListener('pointerup', this.up)
-    canvas.addEventListener('pointercancel', this.up)
+    canvas.addEventListener('pointercancel', this.cancel)
+    canvas.addEventListener('lostpointercapture', this.cancel)
   }
 
   // ------------------------------------------------------------------- level
 
-  load(game: Game) {
+  private clear() {
     for (const view of this.views) {
       view.mesh.geometry.dispose()
       view.material.dispose()
     }
-    this.world.clear()
+    this.views = []
     this.wheels.length = 0
-    this.drag = null
-    this.taps.clear()
+    this.world.clear()
+    this.gaps.clear()
+  }
+
+  load(game: Game) {
+    this.clear()
+    this.press = null
     this.game = game
     const { level } = game
 
@@ -257,7 +280,7 @@ export class Stage {
       object.add(mesh)
       for (const item of part.decor) {
         if (item.kind !== 'wheel') continue
-        const wheel = new THREE.Mesh(wheelGeometry(), material)
+        const wheel = new THREE.Mesh(this.wheelShape, material)
         wheel.position.set(...item.at)
         wheel.frustumCulled = false
         object.add(wheel)
@@ -276,7 +299,7 @@ export class Stage {
             ? game.state()[part.id]!
             : model.value()
           : 0,
-        home: new THREE.Matrix4(),
+        folded: 0,
       }
     })
     // The picture holds every place where the robot can stand.
@@ -326,13 +349,9 @@ export class Stage {
     bounds.y0 += frame?.y ?? 0
     bounds.y1 += frame?.y ?? 0
 
-    this.buildLamp()
     this.motes.length = 0
     for (const spot of game.sparks) {
       this.motes.push({ seed: spot, free: 0 })
-    }
-    for (let i = 0; i < SWARM; i++) {
-      this.motes.push({ seed: Math.random() * 100, free: 1 })
     }
     for (const [points, count] of [
       [this.sparks, game.sparks.length],
@@ -356,7 +375,6 @@ export class Stage {
   }
 
   private buildLamp() {
-    this.lamp.clear()
     this.lamp.matrixAutoUpdate = false
     const material = blockMaterial()
     const iron = OWN + 7
@@ -420,6 +438,8 @@ export class Stage {
   }
 
   resize() {
+    // The place under the finger is another one now.
+    this.press = null
     const { canvas, bounds } = this
     this.width = canvas.clientWidth || 1
     this.height = canvas.clientHeight || 1
@@ -557,33 +577,81 @@ export class Stage {
     return this.raycaster.ray
   }
 
-  private readonly down = (event: PointerEvent) => {
-    const game = this.game
-    if (!game || this.peekTo) return
-    const { x, y } = this.local(event)
-    if (this.drag) return
+  // The browser calls these, so they need the context of the app.
+  private readonly down = wrap((event: PointerEvent) => {
+    // One finger plays. The others only rest on the glass.
+    if (!this.game || this.press || this.peekTo) return
     this.canvas.setPointerCapture?.(event.pointerId)
-    this.taps.set(event.pointerId, { x, y, time: performance.now() })
-    const grabbed = this.pick(x, y)
-    if (grabbed && !grabbed.view.part.mover!.auto) {
-      const { view, onHandle } = grabbed
-      const high = this.heightOf(view, grabbed.point)
-      this.drag = {
-        view,
-        id: event.pointerId,
-        from: view.live,
-        startX: x,
-        startY: y,
-        x,
-        y,
-        high,
-        angle: this.angleAt(view, x, y, high),
-        moved: false,
-        onHandle,
-        ready: false,
-        notch: Math.round(view.live),
+    const { x, y } = this.local(event)
+    const grab = this.pick(x, y)
+    this.press = { id: event.pointerId, x, y, far: false, grab, drag: null }
+  })
+
+  private readonly move = wrap((event: PointerEvent) => {
+    const { press, game } = this
+    if (!game || press?.id !== event.pointerId) return
+    const { x, y } = this.local(event)
+    if (Math.hypot(x - press.x, y - press.y) >= 9) press.far = true
+    if (!press.far || !press.grab) return
+    // The robot finishes its step first. It may be on this part after it.
+    if (!press.drag) {
+      game.target.set(null)
+      game.hint.set(null)
+      if (game.step()) {
+        press.late = true
+        return
       }
+      if (!game.mayMove(press.grab.view.model!)) {
+        this.press = null
+        this.refuse()
+        return
+      }
+      // After a wait the part starts from where the finger is now.
+      press.drag = press.late
+        ? this.startDrag(press.grab, x, y)
+        : this.startDrag(press.grab, press.x, press.y)
     }
+    this.drag(press.grab.view, press.drag, x, y)
+  })
+
+  private readonly up = wrap((event: PointerEvent) => {
+    const { game, press } = this
+    if (!game || press?.id !== event.pointerId) return
+    this.press = null
+    if (press.drag) {
+      const { live, part, model } = press.grab!.view
+      const { min = -Infinity, max = Infinity } = part.mover!
+      // `+ 0` makes a zero of a negative zero.
+      const value = Math.max(min, Math.min(max, Math.round(live))) + 0
+      if (
+        value !== model!.value() &&
+        game.mayMove(model!) &&
+        game.fits(model!, value)
+      ) {
+        game.moves.set((n) => n + 1)
+        model!.value.set(value)
+      }
+      return
+    }
+    if (press.far) return
+    if (press.grab?.onHandle) {
+      const { model, part } = press.grab.view
+      if (game.nudge(model!)) {
+        this.events.onNotch?.(part.id, game.state()[part.id]!)
+      } else this.refuse()
+      return
+    }
+    this.tap(press.x, press.y)
+  })
+
+  /** The part goes back to where it was. */
+  private readonly cancel = wrap((event?: PointerEvent) => {
+    if (!event || this.press?.id === event.pointerId) this.press = null
+  })
+
+  private refuse() {
+    this.robot.no()
+    this.events.onNo?.()
   }
 
   private local(event: PointerEvent) {
@@ -656,127 +724,58 @@ export class Stage {
     return Math.atan2(p.dot(up), p.dot(right))
   }
 
-  private readonly move = (event: PointerEvent) => {
-    const { drag, game } = this
-    if (!game || !drag || drag.id !== event.pointerId) return
-    const { x, y } = this.local(event)
-    if (!drag.moved && Math.hypot(x - drag.startX, y - drag.startY) < 9) return
-    const model = drag.view.model!
-    if (!drag.moved) {
-      if (!game.mayMove(model)) {
-        this.drag = null
-        this.taps.delete(event.pointerId)
-        this.robot.no()
-        this.events.onNo?.()
-        return
-      }
-      drag.moved = true
-      this.taps.delete(event.pointerId)
-      game.target.set(null)
-      game.hint.set(null)
-      drag.x = drag.startX
-      drag.y = drag.startY
+  private startDrag({ view, point }: Grab, x: number, y: number): Drag {
+    view.model!.shown.set(null)
+    const high = this.heightOf(view, point)
+    return {
+      from: view.live,
+      x,
+      y,
+      high,
+      angle: this.angleAt(view, x, y, high),
+      notch: Math.round(view.live),
     }
-    // The robot finishes its step first.
-    if (!drag.ready) {
-      if (game.step()) return
-      drag.ready = true
-      drag.from = drag.view.live
-      drag.angle = this.angleAt(drag.view, x, y, drag.high)
-      drag.x = x
-      drag.y = y
-      model.busy.setTrue()
-    }
-    const mover = drag.view.part.mover!
-    const hinge =
-      mover.kind === 'turn' &&
-      mover.min !== undefined &&
-      mover.max! - mover.min === 1
-    if (hinge) {
-      // A small child pulls it straight to where it has to be. That is fine.
-      const a = this.handleOnScreen(
-        drag.view.part.id,
-        mover.min! - drag.view.live,
-      )
-      const b = this.handleOnScreen(
-        drag.view.part.id,
-        mover.max! - drag.view.live,
-      )
+  }
+
+  private drag(view: View, drag: Drag, x: number, y: number) {
+    const mover = view.part.mover!
+    const { id } = view.part
+    const { min, max } = mover
+    /** Notches for a finger that goes along a straight line on the screen. */
+    const along = (a: [number, number], b: [number, number]) => {
       const cx = b[0] - a[0]
       const cy = b[1] - a[1]
-      drag.from += ((x - drag.x) * cx + (y - drag.y) * cy) / (cx * cx + cy * cy)
-      drag.x = x
-      drag.y = y
-    } else if (mover.kind === 'turn') {
-      const angle = this.angleAt(drag.view, x, y, drag.high)
+      return ((x - drag.x) * cx + (y - drag.y) * cy) / (cx * cx + cy * cy)
+    }
+    if (mover.kind === 'slide') {
+      drag.from += along(this.handleOnScreen(id, 0), this.handleOnScreen(id, 1))
+    } else if (min !== undefined && max! - min === 1) {
+      // A small child pulls a hinge straight to where it has to be. Fine.
+      drag.from += along(
+        this.handleOnScreen(id, min - view.live),
+        this.handleOnScreen(id, max! - view.live),
+      )
+    } else {
+      const angle = this.angleAt(view, x, y, drag.high)
       let by = angle - drag.angle
       if (by > Math.PI) by -= Math.PI * 2
       if (by < -Math.PI) by += Math.PI * 2
       drag.angle = angle
       drag.from += by / (Math.PI / 2)
-    } else {
-      const a = this.toScreen([0, 0, 0])
-      const dir = v3(DIRS[mover.dir!]).applyQuaternion(
-        this.parentTurn(drag.view),
-      )
-      const b = this.toScreen(dir)
-      const ax = b[0] - a[0]
-      const ay = b[1] - a[1]
-      drag.from += ((x - drag.x) * ax + (y - drag.y) * ay) / (ax * ax + ay * ay)
-      drag.x = x
-      drag.y = y
     }
+    drag.x = x
+    drag.y = y
     let live = drag.from
-    if (mover.min !== undefined && mover.max !== undefined) {
-      const { min, max } = mover
+    if (min !== undefined && max !== undefined) {
       if (live < min) live = min - Math.min(0.12, (min - live) * 0.25)
       if (live > max) live = max + Math.min(0.12, (live - max) * 0.25)
     }
-    drag.view.live = live
+    view.live = live
     const notch = Math.round(live)
     if (notch !== drag.notch) {
       drag.notch = notch
-      this.events.onNotch?.(drag.view.part.id, normalize(mover, notch))
+      this.events.onNotch?.(id, normalize(mover, notch))
     }
-  }
-
-  private readonly up = (event: PointerEvent) => {
-    const { game } = this
-    const tap = this.taps.get(event.pointerId)
-    this.taps.delete(event.pointerId)
-    const { drag } = this
-    if (!game) return
-    if (drag && drag.id === event.pointerId) {
-      this.drag = null
-      if (drag.moved) {
-        if (!drag.ready) return
-        const model = drag.view.model!
-        const mover = drag.view.part.mover!
-        let value = Math.round(drag.view.live)
-        if (mover.min !== undefined) {
-          value = Math.max(mover.min, Math.min(mover.max!, value))
-        }
-        if (game.fits(model, value)) {
-          if (value !== model.value()) game.moves.set((n) => n + 1)
-          model.value.set(value)
-        }
-        return
-      }
-      if (drag.onHandle && event.type === 'pointerup') {
-        if (game.nudge(drag.view.model!)) {
-          drag.view.model!.busy.setTrue()
-          this.events.onNotch?.(
-            drag.view.part.id,
-            game.state()[drag.view.part.id]!,
-          )
-        } else {
-          this.robot.no()
-          this.events.onNo?.()
-        }
-        return
-      }
-    }
-    if (tap && event.type === 'pointerup') this.tap(tap.x, tap.y)
   }
 
   private tap(x: number, y: number) {
@@ -882,23 +881,24 @@ export class Stage {
     if (!game) return
     const time = (shared.uTime.value += dt)
     const state = game.state()
+    if (this.peekTo) this.press = null
 
     // Parts run after their values.
     for (const view of this.views) {
       const { mover } = view.part
       if (mover) {
-        const held = this.drag?.view === view && this.drag.moved
-        const goal = mover.auto ? state[view.part.id]! : view.model!.value()
+        const held = this.press?.drag && this.press.grab?.view === view
+        const model = view.model!
+        const goal = game.goalOf(model)
         if (!held) {
           const gap = goal - view.live
           if (Math.abs(gap) < 0.002) {
             view.live = goal
-            if (view.model!.busy()) {
-              view.model!.busy.setFalse()
+            if (model.shown() !== goal) {
+              model.shown.set(goal)
               this.landed(view)
             }
           } else {
-            if (!view.model!.busy()) view.model!.busy.setTrue()
             const speed = mover.auto ? 3.2 : 13
             const by = gap * Math.min(1, dt * speed)
             view.live +=
@@ -910,12 +910,13 @@ export class Stage {
       this.place(view)
     }
 
-    // The fold holds only when everything stands still.
+    // A fold that depends on the poses holds only when everything stands still.
     for (const view of this.views) {
       const { part, material } = view
       const on =
-        part.fold && game.still() && (part.foldWhen?.(state) ?? true) ? 1 : 0
-      material.uniforms.uFold!.value = on
+        part.fold && (!part.foldWhen || (game.still() && part.foldWhen(state)))
+      view.folded = on ? 1 : 0
+      material.uniforms.uFold!.value = view.folded
       material.uniforms.uFlash!.value = this.flash
     }
     this.flash = Math.max(0, this.flash - dt * 2.2)
@@ -991,7 +992,7 @@ export class Stage {
         for (let i = 0; i <= count; i++) {
           const bead = new THREE.Mesh(BEAD, BEAD_PAINT)
           bead.position.copy(a).lerp(b, i / count)
-          bead.renderOrder = 6
+          bead.renderOrder = 5
           this.gaps.add(bead)
         }
       }
@@ -1012,6 +1013,13 @@ export class Stage {
   }
 
   private readonly pose = new THREE.Matrix4()
+  /** Snapped poses, and the state they belong to. */
+  private rest = new Map<string, Pose>()
+  private restOf: State | null = null
+  private viewOf(spot: PlacedSpot): View {
+    return this.views.find((v) => v.part.id === spot.spot.group)!
+  }
+
   private placeRobot(dt: number) {
     const game = this.game!
     const { robot } = this
@@ -1020,7 +1028,7 @@ export class Stage {
     const from = graph.spots[step?.from ?? game.at()]!
     const position = new THREE.Vector3()
     let up = v3(from.normal)
-    let fold = from.fold
+    let fold = from.fold * this.viewOf(from).folded
     let climb = 0
 
     if (step) {
@@ -1054,9 +1062,14 @@ export class Stage {
       }
     } else {
       // Rides with the part under it.
-      const view = this.views.find((v) => v.part.id === from.spot.group)!
+      const view = this.viewOf(from)
       position.copy(v3(from.spot.center)).applyMatrix4(view.object.matrix)
-      const rest = poses(game.level, game.state()).get(from.spot.group)!
+      const state = game.state()
+      if (this.restOf !== state) {
+        this.restOf = state
+        this.rest = poses(game.level, state)
+      }
+      const rest = this.rest.get(from.spot.group)!
       this.pose.set(
         ...rest.r[0],
         0,
@@ -1106,10 +1119,10 @@ export class Stage {
   private placeLamp(time: number, lit: number) {
     const game = this.game!
     const goal = game.graph().spots[game.goal]!
-    const view = this.views.find((v) => v.part.id === goal.spot.group)!
+    const view = this.viewOf(goal)
     // The post stays behind the robot, however the floor under it turns.
     const at = v3(goal.spot.center).applyMatrix4(view.object.matrix)
-    if (this.peek === 0) at.addScalar(goal.fold)
+    if (this.peek === 0) at.addScalar(goal.fold * view.folded)
     const m = this.lamp.matrix.makeTranslation(at)
     this.lamp.matrixWorldNeedsUpdate = true
     const color = (this.lampLight.material as THREE.MeshBasicMaterial).color
@@ -1126,54 +1139,51 @@ export class Stage {
     const p = this.sparks.geometry.getAttribute('position')
     const swarm = this.swarm.geometry.getAttribute('position')
     const found = game.found()
-    this.motes.forEach((mote, i) => {
-      if (i < game.sparks.length) {
-        const spot = spots[game.sparks[i]!]!
-        const view = this.views.find((v) => v.part.id === spot.spot.group)!
-        const q = v3(spot.spot.center)
-          .addScaledVector(
-            v3(spot.spot.normal),
-            0.62 + Math.sin(time * 2 + mote.seed) * 0.08,
-          )
-          .applyMatrix4(view.object.matrix)
-        q.x += Math.sin(time * 1.3 + mote.seed) * 0.12
-        q.z += Math.cos(time * 1.7 + mote.seed) * 0.12
-        if (found.includes(i)) {
-          // Follows the robot.
-          mote.free = Math.min(1, mote.free + dt * 1.6)
-          const near = this.lastRobot
-            .clone()
-            .add(
-              new THREE.Vector3(
-                Math.sin(time * 2.6 + i) * 0.45,
-                1.35 + Math.sin(time * 4) * 0.12,
-                Math.cos(time * 2.6 + i) * 0.45,
-              ),
-            )
-          q.lerp(near, mote.free)
-        } else if (this.peek === 0) q.addScalar(spot.fold + 0.4)
-        p.setXYZ(i, q.x, q.y, q.z)
-        return
-      }
-      // Free fireflies rise when the lantern burns.
-      const s = mote.seed
-      const life = (time * (0.05 + (s % 1) * 0.05) + s) % 1
-      const w = this.bounds.x1 - this.bounds.x0
-      const h = this.bounds.y1 - this.bounds.y0
-      const x =
-        this.bounds.x0 + ((s * 7.13) % 1) * w + Math.sin(time * 0.7 + s) * 0.4
-      const y = this.bounds.y0 + life * h * 1.1
-      const show = Math.min(1, lit * 1.4) > (s * 3.7) % 1
-      const right = new THREE.Vector3(1, 0, -1).normalize()
-      const up = new THREE.Vector3(-1, 2, -1).normalize()
-      const q = right.multiplyScalar(x).addScaledVector(up, show ? y : -999)
-      q.addScalar(20)
-      swarm.setXYZ(i - game.sparks.length, q.x, q.y, q.z)
+    game.sparks.forEach((id, i) => {
+      const spot = spots[id]!
+      const view = this.viewOf(spot)
+      const mote = this.motes[i]!
+      const q = v3(spot.spot.center)
+        .addScaledVector(
+          v3(spot.spot.normal),
+          0.62 + Math.sin(time * 2 + mote.seed) * 0.08,
+        )
+        .applyMatrix4(view.object.matrix)
+      q.x += Math.sin(time * 1.3 + mote.seed) * 0.12
+      q.z += Math.cos(time * 1.7 + mote.seed) * 0.12
+      if (found.includes(i)) {
+        // Follows the robot.
+        mote.free = Math.min(1, mote.free + dt * 1.6)
+        const near = this.lastRobot.clone()
+        near.x += Math.sin(time * 2.6 + i) * 0.45
+        near.y += 1.35 + Math.sin(time * 4) * 0.12
+        near.z += Math.cos(time * 2.6 + i) * 0.45
+        q.lerp(near, mote.free)
+      } else if (this.peek === 0) q.addScalar(spot.fold * view.folded + 0.4)
+      p.setXYZ(i, q.x, q.y, q.z)
     })
-    p.needsUpdate = swarm.needsUpdate = true
+    p.needsUpdate = true
     const size = this.zoom * this.renderer.getPixelRatio()
     ;(this.sparks.material as THREE.PointsMaterial).size = size * 0.62
+
+    // Free fireflies rise when the lantern burns.
+    this.swarm.visible = lit > 0
+    if (!this.swarm.visible) return
     ;(this.swarm.material as THREE.PointsMaterial).size = size * 0.26
+    const { x0, x1, y0, y1 } = this.bounds
+    for (let i = 0; i < SWARM; i++) {
+      const s = this.seeds[i]!
+      const life = (time * (0.05 + (s % 1) * 0.05) + s) % 1
+      const show = Math.min(1, lit * 1.4) > (s * 3.7) % 1
+      const x =
+        x0 + ((s * 7.13) % 1) * (x1 - x0) + Math.sin(time * 0.7 + s) * 0.4
+      const y = show ? y0 + life * (y1 - y0) * 1.1 : -999
+      // From the screen back into the world, well in front of the level.
+      const right = x / Math.SQRT2
+      const up = y / Math.sqrt(6)
+      swarm.setXYZ(i, right - up + 20, 2 * up + 20, -right - up + 20)
+    }
+    swarm.needsUpdate = true
   }
 
   render() {
@@ -1186,7 +1196,18 @@ export class Stage {
     canvas.removeEventListener('pointerdown', this.down)
     canvas.removeEventListener('pointermove', this.move)
     canvas.removeEventListener('pointerup', this.up)
-    canvas.removeEventListener('pointercancel', this.up)
+    canvas.removeEventListener('pointercancel', this.cancel)
+    canvas.removeEventListener('lostpointercapture', this.cancel)
+    this.clear()
+    this.scene.traverse((object) => {
+      if (object instanceof THREE.Mesh || object instanceof THREE.Points) {
+        object.geometry.dispose()
+        object.material.dispose()
+      }
+    })
+    this.glow.material.map?.dispose()
+    this.glow.material.dispose()
+    this.wheelShape.dispose()
     this.renderer.dispose()
   }
 }

@@ -5,6 +5,7 @@ import {
   reatomBoolean,
   reatomEnum,
   sleep,
+  withAbort,
   withLocalStorage,
   wrap,
 } from '@reatom/core'
@@ -19,6 +20,7 @@ import {
   normalize,
   route,
   settle,
+  startState,
   type State,
 } from './engine/world.ts'
 import { levels } from './levels/index.ts'
@@ -40,8 +42,15 @@ export interface Joint {
 
 const STEP_MS = 235
 
-/** Everything that happens in one level, without a single pixel. */
-export const reatomGame = (level: Level, name = `game.${level.id}`) => {
+/**
+ * Everything that happens in one level, without a single pixel. `isLive` says
+ * whether somebody still plays it: long commands stop when nobody does.
+ */
+export const reatomGame = (
+  level: Level,
+  isLive: () => boolean,
+  name = `game.${level.id}`,
+) => {
   const compiled = compile(level)
   const { spots } = compiled
   const goal = findSpot(spots, level.goal).id
@@ -51,6 +60,7 @@ export const reatomGame = (level: Level, name = `game.${level.id}`) => {
   }))
   const sparks = (level.sparks ?? []).map((place) => findSpot(spots, place).id)
 
+  const first = startState(level)
   const parts = level.groups.flatMap((group) => {
     if (!group.mover) return []
     const { mover, id } = group
@@ -59,8 +69,11 @@ export const reatomGame = (level: Level, name = `game.${level.id}`) => {
       mover,
       /** Snapped pose. A turn counts on after a full circle. */
       value: atom(mover.start, `${name}.${id}.value`),
-      /** A finger holds it, or it is still on the way to its place. */
-      busy: reatomBoolean(false, `${name}.${id}.busy`),
+      /**
+       * The pose where the part came to rest on the screen. The view sets it,
+       * and it is `null` while a finger holds the part.
+       */
+      shown: atom<number | null>(first[id]!, `${name}.${id}.shown`),
     }
   })
   type GamePart = (typeof parts)[number]
@@ -79,7 +92,13 @@ export const reatomGame = (level: Level, name = `game.${level.id}`) => {
   )
   /** What looks connected right now. It follows from the poses alone. */
   const graph = computed(() => graphOf(compiled, state()), `${name}.graph`)
-  const still = computed(() => parts.every((p) => !p.busy()), `${name}.still`)
+  /** Where a part has to go. Nobody drags an `auto` part: it follows. */
+  const goalOf = (part: GamePart) =>
+    part.mover.auto ? state()[part.id]! : part.value()
+  const still = computed(
+    () => parts.every((p) => p.shown() === goalOf(p)),
+    `${name}.still`,
+  )
 
   const at = atom(findSpot(spots, level.start).id, `${name}.at`)
   const step = atom<Step | null>(null, `${name}.step`)
@@ -92,7 +111,6 @@ export const reatomGame = (level: Level, name = `game.${level.id}`) => {
   const hint = atom<Move | null>(null, `${name}.hint`)
   /** Someone touched the level: the first lesson is over. */
   const moves = atom(0, `${name}.moves`)
-  let alive = true
 
   const canReach = (to: number) =>
     route(graph(), step()?.edge.to ?? at(), to) !== null
@@ -118,15 +136,15 @@ export const reatomGame = (level: Level, name = `game.${level.id}`) => {
 
   /** Walks step by step, so the way can change under the feet. */
   const walk = action(async (to: number) => {
-    if (won()) return
+    if (won() || !isLive()) return
     hint.set(null)
     moves.set((n) => n + 1)
     target.set(to)
     if (walking()) return
     walking.setTrue()
     let clock = performance.now()
-    while (alive) {
-      while (alive && !still()) await wrap(sleep(30))
+    while (isLive()) {
+      while (isLive() && !still()) await wrap(sleep(30))
       const aim = target()
       if (aim === null || aim === at()) break
       const way = route(graph(), at(), aim)
@@ -139,7 +157,7 @@ export const reatomGame = (level: Level, name = `game.${level.id}`) => {
       clock = start + ms
       step.set({ from: at(), edge, start, ms })
       await wrap(sleep(Math.max(0, clock - performance.now())))
-      if (!alive) return
+      if (!isLive()) break
       if (!edge.real) {
         const joint = { from: at(), to: edge.to, out: edge.out, in: edge.in }
         crossed.set((list) => [...list, joint])
@@ -148,6 +166,7 @@ export const reatomGame = (level: Level, name = `game.${level.id}`) => {
       step.set(null)
       arrive(edge.to)
     }
+    step.set(null)
     target.set(null)
     walking.setFalse()
   }, `${name}.walk`)
@@ -157,7 +176,7 @@ export const reatomGame = (level: Level, name = `game.${level.id}`) => {
 
   /** One notch, for a tap on a wheel. Slides go there and back. */
   const nudge = action((part: GamePart) => {
-    if (!mayMove(part) || step() || part.busy()) return false
+    if (!mayMove(part) || step() || !still()) return false
     const { mover, value } = part
     let to = value() + 1
     if (mover.max !== undefined && to > mover.max) to = mover.min ?? 0
@@ -177,21 +196,17 @@ export const reatomGame = (level: Level, name = `game.${level.id}`) => {
     return graphOf(compiled, next).spots[at()]!.active
   }
 
-  const help = action(() => {
-    if (won()) return
-    const move = nextMove(
-      compiled,
-      {
-        state: state(),
-        at: at(),
-        pressed: plates.flatMap((p, i) =>
-          pressed().includes(p.spot) ? [i] : [],
-        ),
-      },
-      level.goal,
+  /** Shows the next move, as soon as the robot and the parts stand still. */
+  const help = action(async () => {
+    while (isLive() && (walking() || !still())) await wrap(sleep(60))
+    if (won() || !isLive()) return
+    const down = plates.flatMap((p, i) =>
+      pressed().includes(p.spot) ? [i] : [],
     )
-    hint.set(move)
-  }, `${name}.help`)
+    hint.set(
+      nextMove(compiled, { state: state(), at: at(), pressed: down }, goal),
+    )
+  }, `${name}.help`).extend(withAbort())
 
   return {
     level,
@@ -203,6 +218,7 @@ export const reatomGame = (level: Level, name = `game.${level.id}`) => {
     pressed,
     state,
     graph,
+    goalOf,
     still,
     at,
     step,
@@ -219,9 +235,6 @@ export const reatomGame = (level: Level, name = `game.${level.id}`) => {
     fits,
     nudge,
     help,
-    dispose: () => {
-      alive = false
-    },
   }
 }
 
@@ -256,13 +269,13 @@ export const reveal = action(async (done: Game) => {
 }, 'reveal')
 
 const run = atom(0, 'run')
-let last: Game | undefined
-export const game = computed(() => {
+export const game = computed((): Game => {
   run()
-  const level = levels[levelIndex()]!
-  last?.dispose()
-  last = reatomGame(level)
-  return last
+  const current: Game = reatomGame(
+    levels[levelIndex()]!,
+    () => game() === current && screen() === 'play',
+  )
+  return current
 }, 'game')
 
 export const isOpen = (index: number) =>

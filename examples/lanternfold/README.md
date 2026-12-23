@@ -35,9 +35,9 @@ The model does not know about pixels. [`src/view/stage.ts`](src/view/stage.ts) d
 ## Tests
 
 ```sh
-pnpm test            # every level can be solved, and only with an illusion
+pnpm test            # every level can be solved, only with an illusion, from anywhere
 pnpm dev --port 5199 # then, in another terminal:
-pnpm test:play       # plays all levels with real touch events
+pnpm test:play       # plays all levels with real touches, then clumsy ones
 ```
 
 ## A new level

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { solve } from '../src/engine/solver.ts'
+import { reachable, solve } from '../src/engine/solver.ts'
 import { clashes, compile, findSpot, startState } from '../src/engine/world.ts'
 import { levels } from '../src/levels/index.ts'
 
@@ -23,6 +23,13 @@ for (const level of levels) {
         : `${m.group}=${m.value}`,
     )
     console.log(level.id, answer.seen, say.join('  '))
+  })
+
+  test(`${level.id}: nobody gets stuck`, () => {
+    // Walks through everything a player can do and solves the rest from there.
+    for (const place of reachable(compiled, from)) {
+      assert.ok(solve(compiled, place, level.goal), JSON.stringify(place))
+    }
   })
 
   test(`${level.id}: every firefly can be reached`, () => {
