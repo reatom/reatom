@@ -54,6 +54,7 @@ interface Piece {
   object: THREE.Group
   /** Pose on the screen. It runs after the rules. */
   live: number
+  speed: number
   /** The last place that it came to. */
   notch?: number
 }
@@ -294,7 +295,7 @@ export class Stage {
     const pieceOf = (id?: string) => {
       let piece = this.pieces.find((p) => p.id === id)
       if (!piece) {
-        piece = { id, object: new THREE.Group(), live: 0 }
+        piece = { id, object: new THREE.Group(), live: 0, speed: 0 }
         this.pieces.push(piece)
         this.world.add(piece.object)
       }
@@ -446,7 +447,8 @@ export class Stage {
     this.lean = this.nod = Infinity
     this.facing.set(1, 0, 0)
     this.resize()
-    this.placePieces(10)
+    // Every part begins at its place.
+    for (let i = 0; i < 200; i++) this.placePieces(0.02)
     this.placeWink(0)
 
     // Only what the drawing must start at the right moment.
@@ -1483,10 +1485,16 @@ export class Stage {
               : (state.parts[piece.id!] ?? 0)
       const isHeld = this.press?.pull?.piece === piece
       const gap = isHeld ? 0 : to - piece.live
-      const by = Math.max(Math.abs(gap) * Math.min(1, dt * 12), dt * 0.4)
-      if (Math.abs(gap) > 0.002)
-        piece.live += Math.sign(gap) * Math.min(Math.abs(gap), by)
-      else if (!isHeld) piece.live = to
+      // A spring without a bounce: a soft start and a soft end.
+      if (isHeld) piece.speed = 0
+      else if (Math.abs(gap) < 0.002 && Math.abs(piece.speed) < 0.05) {
+        piece.live = to
+        piece.speed = 0
+      } else {
+        const force = SPRING * SPRING * gap - 2 * SPRING * piece.speed
+        piece.speed += force * dt
+        piece.live += piece.speed * dt
+      }
       const moving = isHeld || piece.live !== to
       this.placeNotch(piece, part.kind, to)
       if (part.kind === 'lily')
@@ -1698,24 +1706,28 @@ export class Stage {
   }
 
   private isTurning = false
-  /** Degrees beside the player, so that the spout is not in a block. */
-  private sideOf(at: THREE.Vector3) {
+  /** Is the spout in the air, when Wink looks into this direction? */
+  private isSpoutFree(at: THREE.Vector3, yaw: number) {
     const game = this.game!
     const { boxes } = place(game.level, game.state())
-    const isFree = (side: number) => {
-      const a = ((this.look.yaw + side) * Math.PI) / 180 + SPOUT
-      return [0.6, 0.95].every((far) => {
-        const p = [
-          at.x + Math.sin(a) * far,
-          at.y + 0.75 + far * 0.45,
-          at.z + Math.cos(a) * far,
-        ]
-        return !boxes.some(({ min, max }) =>
-          p.every((v, i) => v > min[i] - 0.1 && v < max[i] + 0.1),
-        )
-      })
-    }
-    return [-12, 14, -34, 32].find(isFree) ?? -12
+    const a = (yaw * Math.PI) / 180 + SPOUT
+    return [0.6, 0.8, 1].every((far) => {
+      const p = [
+        at.x + Math.sin(a) * far,
+        at.y + 0.72 + far * 0.45,
+        at.z + Math.cos(a) * far,
+      ]
+      return !boxes.some(({ min, max }) =>
+        p.every((v, i) => v > min[i] - 0.12 && v < max[i] + 0.12),
+      )
+    })
+  }
+  /** Beside the player, and the spout is not in a block. */
+  private idleYaw(at: THREE.Vector3) {
+    const { yaw } = this.look
+    const sides = [-12, 12, -34, 34, -58, 58]
+    const free = sides.find((side) => this.isSpoutFree(at, yaw + side))
+    return yaw + (free ?? -12)
   }
   /** To the player. Close to a view, to the place where the way goes on. */
   private gazeOf(at: THREE.Vector3) {
@@ -1795,12 +1807,12 @@ export class Stage {
       // Wink shows the face to the player, a little from the side.
       const now = (Math.atan2(this.facing.x, this.facing.z) * 180) / Math.PI
       const off = turnBy(this.look.yaw, now)
-      const to = this.look.yaw + this.sideOf(at)
-      if (Math.abs(off) > 34 || Math.abs(turnBy(now, to)) > 40)
-        this.isTurning = true
+      const to = this.idleYaw(at)
+      const isFar = Math.abs(off) > 34 && Math.abs(turnBy(now, to)) > 20
+      if (isFar || !this.isSpoutFree(at, now)) this.isTurning = true
       if (this.isTurning) {
         const left = turnBy(now, to)
-        this.isTurning = Math.abs(left) > 4
+        this.isTurning = Math.abs(left) > 1
         const a = ((now + left * Math.min(1, dt * 7)) * Math.PI) / 180
         this.facing.set(Math.sin(a), 0, Math.cos(a))
         isStepping = Math.abs(left) > 12
@@ -1853,6 +1865,8 @@ const axesOf = ({ yaw, pitch }: Look): [Vec, Vec] => {
 }
 /** Wink is as large as the path allows. */
 const WINK = 1.3
+/** How fast a part goes to its place. */
+const SPRING = 11
 const LEAN = 2.8
 /** Seconds of the turn that breaks the garden. */
 const INTRO = 3
