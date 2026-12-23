@@ -8,6 +8,7 @@ import {
   action,
   type Atom,
   atom,
+  bind,
   computed,
   context,
   createAtom,
@@ -125,6 +126,63 @@ test('an effect that stops itself does not connect what it reads next', () => {
   expect(connect).not.toBeCalled()
   expect(isConnected(isReady)).toBe(false)
   expect(isConnected(user)).toBe(false)
+})
+
+test('an unsubscribe during a computation in another context disconnects', () => {
+  const disconnect = vi.fn()
+  const data = atom(0, 'data').extend(withConnectHook(() => disconnect))
+  let off: undefined | (() => void)
+  const view = computed(() => {
+    off?.()
+    return data()
+  }, 'view')
+  off = view.subscribe()
+  notify()
+
+  context.start(() => view())
+  notify()
+
+  expect(disconnect).toBeCalledTimes(1)
+  expect(isConnected(data)).toBe(false)
+})
+
+test('a subscription during a computation in another context gets updates', () => {
+  const source = atom(0, 'source')
+  const listener = vi.fn()
+  let connect: undefined | (() => void)
+  const view = computed(() => {
+    connect?.()
+    return source()
+  }, 'view')
+  view()
+  connect = bind(() => {
+    connect = undefined
+    view.subscribe(listener)
+  })
+
+  context.start(() => view())
+  source.set(1)
+  notify()
+
+  expect(listener.mock.calls).toEqual([[0], [1]])
+})
+
+test('a write after a subscription in one computation is not lost', () => {
+  const count = atom(0, 'count')
+  let off: undefined | (() => void)
+  const start = computed(() => {
+    if (!off) {
+      off = label.subscribe()
+      count.set(1)
+    }
+    return 2
+  }, 'start')
+  const total = computed((): number => count() + start(), 'total')
+  const label = computed((): number => count() + total(), 'label')
+
+  expect(total()).toBe(3)
+  notify()
+  expect(label()).toBe(4)
 })
 
 test('unsubscribing during validation removes all links', () => {

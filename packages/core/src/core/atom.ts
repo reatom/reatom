@@ -223,6 +223,14 @@ export interface Frame<
    */
   pubs: [actualization: null | Frame, ...dependencies: Array<Frame>]
 
+  /**
+   * The dependencies that know this atom as a subscriber, while the atom
+   * computes and `pubs` is not complete.
+   *
+   * @internal
+   */
+  linked?: Frame['pubs']
+
   /** Array of atoms that depend on this atom (subscribers). */
   readonly subs: Array<AtomLike | Fn>
 
@@ -505,6 +513,7 @@ export function _copy(frame: Frame) {
     'var#abort': undefined,
     atom: frame.atom,
     pubs,
+    linked: undefined,
     subs: frame.subs,
     run,
     root: frame.root,
@@ -596,19 +605,31 @@ function markComputingReaders(changedAtom: AtomLike) {
 function link(frame: Frame) {
   let { pubs, atom } = frame
 
-  // An atom that computes does not have its final pubs yet. `_cacheImpl`
-  // updates its links when it is done.
-  if (atom.__reatom.processing > 0) return
+  if (frame.linked) frame.linked = pubs = pubs.slice() as Frame['pubs']
 
   for (let i = 1; i < pubs.length; i++) {
     let pub = pubs[i]!
-    if (pub.subs.push(atom) === 1) {
-      if (pub.atom.__reatom.onConnect !== undefined) {
-        _enqueue(pub.atom.__reatom.onConnect, 'effect')
-      }
-      link(pub)
-    }
+    if (pub.subs.push(atom) === 1) connect(pub)
   }
+}
+
+/** The first subscriber came. */
+function connect({ atom, root }: Frame) {
+  if (atom.__reatom.onConnect !== undefined) {
+    _enqueue(atom.__reatom.onConnect, 'effect')
+  }
+  link(_getFrame(atom, root)!)
+}
+
+/** The last subscriber left. */
+function disconnect({ atom, root }: Frame) {
+  if (atom.__reatom.onConnect !== undefined) {
+    _enqueue(atom.__reatom.onConnect.abort, 'effect')
+  }
+  let frame = _getFrame(atom, root)!
+  let pubs = frame.linked ?? frame.pubs
+  if (frame.linked) frame.linked = [null]
+  unlink(atom, pubs)
 }
 
 // The algorithm might look sub-optimal and have extra "complexity",
@@ -616,8 +637,6 @@ function link(frame: Frame) {
 // For example, as we run `link` before `unlink` during deps invalidation,
 // for deps duplication we want to find just added dep.
 function unlink(sub: AtomLike, oldPubs: Frame['pubs']) {
-  if (sub.__reatom.processing > 0) return
-
   // Start from the end to try to revet the link sequence with just "pop" complexity.
   // Do not unlink the zero pub, as it is just an actualization flag.
   for (let i = oldPubs.length - 1; i > 0; i--) {
@@ -630,12 +649,7 @@ function unlink(sub: AtomLike, oldPubs: Frame['pubs']) {
 
     if (idx === pub.subs.length - 1) {
       pub.subs.pop()
-      if (pub.subs.length === 0) {
-        if (pub.atom.__reatom.onConnect !== undefined) {
-          _enqueue(pub.atom.__reatom.onConnect.abort, 'effect')
-        }
-        unlink(pub.atom, pub.pubs)
-      }
+      if (pub.subs.length === 0) disconnect(pub)
     } else {
       // Search the suitable element (not effect) from the end to reduce the shift (`splice`) complexity.
       let shiftIdx = pub.subs.findLastIndex((el) => el !== sub)
@@ -690,6 +704,7 @@ export let _trackAction = (target: Action, parentFrame: Frame): Frame => {
       'var#abort': undefined,
       atom: target,
       pubs: [parentFrame.root.frame],
+      linked: undefined,
       subs: [],
       run,
       root: parentFrame.root,
@@ -765,12 +780,7 @@ function subscribe(this: AtomLike, userCb?: Fn, errorCb?: Fn) {
     }
   }
 
-  if (frame!.subs.push(listener) === 1) {
-    if (frame!.atom.__reatom.onConnect !== undefined) {
-      _enqueue(frame!.atom.__reatom.onConnect, 'effect')
-    }
-    relink(frame!, [null])
-  }
+  if (frame!.subs.push(listener) === 1) connect(frame!)
 
   if (initError !== undefined) {
     frame.run(errorCb!, initError)
@@ -791,10 +801,7 @@ function subscribe(this: AtomLike, userCb?: Fn, errorCb?: Fn) {
     if (frame.subs.length === 0) {
       STACK.push(parentFrame.root.frame)
       try {
-        if (frame.atom.__reatom.onConnect !== undefined) {
-          _enqueue(frame.atom.__reatom.onConnect.abort, 'effect')
-        }
-        unlink(this, _getFrame(this, parentFrame.root)!.pubs)
+        disconnect(_getFrame(this, parentFrame.root)!)
       } finally {
         STACK.pop()
       }
@@ -1026,7 +1033,7 @@ export function _cacheImpl(next: Fn, args: null | any[], direct: boolean): any {
   let { reactive } = meta
   let push = !reactive || args !== null
 
-  let { error, state, pubs } = frame
+  let { error, state } = frame
   let dirty = frame.pubs[0] === null
   let dependent = frame.pubs.length !== 1
   let subscribed = frame.subs.length !== 0
@@ -1042,7 +1049,10 @@ export function _cacheImpl(next: Fn, args: null | any[], direct: boolean): any {
         STACK[STACK.length - 1] = frame = _copy(frame)
       }
 
-      if (reactive) meta.processing++
+      if (reactive) {
+        meta.processing++
+        frame.linked = subscribed ? frame.pubs : [null]
+      }
 
       try {
         if (isInit) {
@@ -1081,28 +1091,29 @@ export function _cacheImpl(next: Fn, args: null | any[], direct: boolean): any {
       }
 
       if (reactive) {
-        let repeat = meta.processing > 1
-        meta.processing = 0
-
-        // Someone can subscribe or unsubscribe while the atom computes.
-        if (frame.subs.length !== 0) relink(frame, subscribed ? pubs : [null])
-        else if (subscribed) unlink(target, pubs)
+        let linked = frame.linked ?? frame.pubs
+        frame.linked = undefined
+        // The first subscriber can come, or the last one leave, meanwhile.
         subscribed = frame.subs.length !== 0
-        pubs = frame.pubs
+        if (subscribed) relink(frame, linked)
 
-        if (repeat && !push) {
-          if (recursionTries === 0) {
-            throw new ReatomError('Stuck in recursion')
+        meta.processing--
+        if (meta.processing > 0) {
+          meta.processing = 0
+          if (!push) {
+            if (recursionTries === 0) {
+              throw new ReatomError('Stuck in recursion')
+            }
+
+            frame.pubs[0] = null
+            dirty = true
+
+            if (topFrame.atom.__reatom.linking) {
+              topFrame.pubs.pop()
+            }
+
+            continue recursion
           }
-
-          frame.pubs[0] = null
-          dirty = true
-
-          if (topFrame.atom.__reatom.linking) {
-            topFrame.pubs.pop()
-          }
-
-          continue recursion
         }
       }
 
@@ -1262,6 +1273,7 @@ export let createAtom: {
           'var#abort': undefined,
           atom: target,
           pubs: [null],
+          linked: undefined,
           subs: [],
           run,
           root: topFrame.root,
