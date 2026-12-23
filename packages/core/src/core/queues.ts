@@ -68,11 +68,9 @@ export let batch = <T>(cb: () => T, shouldNotify: boolean = false): T => {
 // Keep the cursor on the queue so draining a large batch stays linear.
 function take(queue: Fn[] & { index?: number }) {
   let index = queue.index ?? 0
-  if (index < queue.length) {
-    queue.index = index + 1
-    return queue[index]
-  }
-  return undefined
+  let next = queue[index]
+  if (next) queue.index = index + 1
+  return next
 }
 
 /**

@@ -615,8 +615,8 @@ function link(frame: Frame) {
 // For example, as we run `link` before `unlink` during deps invalidation,
 // for deps duplication we want to find just added dep.
 function unlink(sub: AtomLike, oldPubs: Frame['pubs']) {
-  // Start from the end to try to revet the link sequence with just "pop" complexity.
-  // Do not unlink the zero pub, as it is just an actualization flag.
+  // Reverse the link order so we can usually pop the last subscriber.
+  // The first entry is the cause of the update, not a dependency.
   for (let i = oldPubs.length - 1; i > 0; i--) {
     let pub = oldPubs[i]!
 
@@ -651,14 +651,8 @@ function unlink(sub: AtomLike, oldPubs: Frame['pubs']) {
         }
       }
     } else {
-      // Search the suitable element (not effect) from the end to reduce the shift (`splice`) complexity.
-      let shiftIdx = pub.subs.findLastIndex((el) => el !== sub)
-
-      if (shiftIdx === -1) {
-        shiftIdx = idx
-      }
-      pub.subs[idx] = pub.subs[shiftIdx]!
-      pub.subs.splice(shiftIdx, 1)
+      // idx is the last match, so the last element must be different.
+      pub.subs[idx] = pub.subs.pop()!
     }
   }
 }
@@ -886,7 +880,6 @@ export function _isPubsChanged(
   pubLoop: for (let i = from; i < pubs.length; i++) {
     let { error: pubError, state: pubState, atom: pubAtom } = pubs[i]!
     let pubFreshState = pubState
-    let pubFreshError = pubError
 
     // try to reduce extra atom calls
     let pubFreshFrame = (
@@ -908,24 +901,22 @@ export function _isPubsChanged(
       (pubFreshFrame.pubs[0] !== null && pubFreshFrame.subs.length !== 0)
     ) {
       pubFreshState = pubFreshFrame.state
-      pubFreshError = pubFreshFrame.error
     } else {
       try {
         pubFreshState = pubAtom()
-      } catch (error) {
-        pubFreshError = error as Frame['error']
+      } catch {
+        // Compare the error stored on the fresh frame below.
       }
       pubFreshFrame = (
         context.count === 1
           ? pubAtom.__reatom._frame
           : _getFrame(pubAtom, frame.root)
       )!
-      pubFreshError = pubFreshFrame.error
     }
 
     if (
       !Object.is(pubState, pubFreshState) ||
-      !Object.is(pubError, pubFreshError)
+      !Object.is(pubError, pubFreshFrame.error)
     ) {
       if (hasCycleDep) {
         // Defer recomputation: a cycle dep holds a stale value that would
@@ -937,12 +928,7 @@ export function _isPubsChanged(
       for (let j = i + 1; j < pubs.length; j++) {
         let pubFrameJ = pubs[j]!
 
-        // try to reduce extra atom calls
-        let pubFreshFrameJ = (
-          context.count === 1
-            ? pubFrameJ.atom.__reatom._frame
-            : _getFrame(pubFrameJ.atom, frame.root)
-        )!
+        let pubFreshFrameJ = _getFrame(pubFrameJ.atom, frame.root)!
 
         if (
           pubFreshFrameJ.atom.__reatom.processing > 0 &&
@@ -1114,12 +1100,9 @@ export function _cacheImpl(next: Fn, args: null | any[], direct: boolean): any {
       let changed =
         !Object.is(state, frame.state) || !Object.is(error, frame.error)
 
-      if ((push || !dirty) && subscribed && changed) {
-        _mark(frame)
-      }
-
-      if (push && changed) {
-        markComputingReaders(target)
+      if (changed) {
+        if (subscribed && (push || !dirty)) _mark(frame)
+        if (push) markComputingReaders(target)
       }
 
       if (reactive) {
