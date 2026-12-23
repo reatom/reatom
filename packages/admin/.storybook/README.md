@@ -274,7 +274,7 @@ Baseline comparisons require the same Chromium revision, OS image and fonts as
 the baseline producer. Run visual checks in that pinned environment; review
 platform-suffixed baselines separately when intentionally supporting another
 platform. Do not raise pixel tolerance to hide font or layout differences.
-The root CI test job uses `mcr.microsoft.com/playwright:v1.64.1-noble` but
+The root CI test job uses `mcr.microsoft.com/playwright:v1.66.1-noble` but
 currently does not run Admin stories or produce their baselines. A visual CI job
 should pin that environment and explicitly generate and review its Linux
 references; Darwin references alone cannot validate a Linux run.
