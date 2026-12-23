@@ -1,6 +1,7 @@
 import { catalog, expect, subscribe, test, vi } from 'test'
 
 import { withComputed } from '../extensions'
+import { effect } from '../methods'
 import { identity } from '../utils'
 import {
   _read,
@@ -49,6 +50,81 @@ test('linking', () => {
   expect(pageFrame.subs.length).toBe(0)
   expect(offsetFrame.subs.length).toBe(0)
   expect(testEffectFrame.subs.length).toBe(0)
+})
+
+test('subscribing during validation preserves later updates', () => {
+  const source = atom(0, 'source')
+  const listener = vi.fn()
+  let off: () => void
+  const dependency = computed(() => {
+    const value = source()
+    if (value === 1) off = result.subscribe(listener)
+    return value
+  }, 'dependency')
+  const result = computed((): number => dependency(), 'result')
+
+  result()
+  source.set(1)
+  result()
+  notify()
+
+  listener.mockClear()
+  source.set(2)
+  notify()
+  expect(listener.mock.calls).toEqual([[2]])
+  off!()
+  expect(_read(source)!.subs).toHaveLength(0)
+  expect(_read(dependency)!.subs).toHaveLength(0)
+})
+
+test('an effect of a lazily created model does not freeze its reader', () => {
+  const selectedId = atom<null | number>(null, 'selectedId')
+  const messages = atom(1, 'messages')
+  const unread = computed(() => messages(), 'unread')
+  let tab = ''
+  const details = computed(() => {
+    const id = selectedId()
+    if (id !== null) effect(() => void (tab = title()), 'syncTab')
+    return id
+  }, 'details')
+  const title = computed(
+    (): string => `${details() ?? 'List'} (${unread()})`,
+    'title',
+  )
+
+  expect(title()).toBe('List (1)')
+
+  // `unread` was not checked yet when the effect subscribed to `title`
+  messages.set(2)
+  selectedId.set(1)
+  expect(title()).toBe('1 (2)')
+  notify()
+
+  messages.set(3)
+  notify()
+  expect([title(), tab]).toEqual(['1 (3)', '1 (3)'])
+
+  selectedId.set(2)
+  notify()
+  expect([title(), tab]).toEqual(['2 (3)', '2 (3)'])
+})
+
+test('unsubscribing during validation removes all links', () => {
+  const source = atom(0, 'source')
+  const other = atom(0, 'other')
+  const dependency = computed(() => {
+    if (source() === 1) off()
+    return source()
+  }, 'dependency')
+  const result = computed((): number => dependency() + other(), 'result')
+  const off = result.subscribe()
+
+  source.set(1)
+  notify()
+
+  for (const target of [source, other, dependency]) {
+    expect(_read(target)!.subs).toHaveLength(0)
+  }
 })
 
 test('reading', () => {

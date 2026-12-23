@@ -596,6 +596,10 @@ function markComputingReaders(changedAtom: AtomLike) {
 function link(frame: Frame) {
   let { pubs, atom } = frame
 
+  // An atom that computes does not have its final pubs yet. `_cacheImpl`
+  // updates its links when it is done.
+  if (atom.__reatom.processing > 0) return
+
   for (let i = 1; i < pubs.length; i++) {
     let pub = pubs[i]!
     if (pub.subs.push(atom) === 1) {
@@ -612,6 +616,8 @@ function link(frame: Frame) {
 // For example, as we run `link` before `unlink` during deps invalidation,
 // for deps duplication we want to find just added dep.
 function unlink(sub: AtomLike, oldPubs: Frame['pubs']) {
+  if (sub.__reatom.processing > 0) return
+
   // Start from the end to try to revet the link sequence with just "pop" complexity.
   // Do not unlink the zero pub, as it is just an actualization flag.
   for (let i = oldPubs.length - 1; i > 0; i--) {
@@ -960,11 +966,6 @@ export function computedMiddleware(next: Fn, ...args: any[]) {
         frame.pubs[0] ??= frame.root.frame
         // TODO
         // Object.freeze(frame.pubs)
-
-        if (frame.subs.length !== 0) {
-          // TODO may be a bug with resubscribing
-          relink(frame, pubs)
-        }
       }
     }
 
@@ -1025,7 +1026,7 @@ export function _cacheImpl(next: Fn, args: null | any[], direct: boolean): any {
   let { reactive } = meta
   let push = !reactive || args !== null
 
-  let { error, state } = frame
+  let { error, state, pubs } = frame
   let dirty = frame.pubs[0] === null
   let dependent = frame.pubs.length !== 1
   let subscribed = frame.subs.length !== 0
@@ -1071,7 +1072,7 @@ export function _cacheImpl(next: Fn, args: null | any[], direct: boolean): any {
       let changed =
         !Object.is(state, frame.state) || !Object.is(error, frame.error)
 
-      if ((push || !dirty) && subscribed && changed) {
+      if ((push || !dirty) && changed) {
         _mark(frame)
       }
 
@@ -1080,23 +1081,30 @@ export function _cacheImpl(next: Fn, args: null | any[], direct: boolean): any {
       }
 
       if (reactive) {
-        meta.processing--
-        if (meta.processing > 0) {
-          meta.processing = 0
-          if (!push) {
-            if (recursionTries === 0) {
-              throw new ReatomError('Stuck in recursion')
-            }
+        let repeat = meta.processing > 1
+        meta.processing = 0
 
-            frame.pubs[0] = null
-            dirty = true
+        // Someone can subscribe or unsubscribe while the atom computes.
+        if (subscribed || frame.subs.length !== 0) {
+          relink(frame, subscribed ? pubs : [null])
+          pubs = frame.pubs
+          subscribed = frame.subs.length !== 0
+          if (!subscribed) unlink(target, pubs)
+        }
 
-            if (topFrame.atom.__reatom.linking) {
-              topFrame.pubs.pop()
-            }
-
-            continue recursion
+        if (repeat && !push) {
+          if (recursionTries === 0) {
+            throw new ReatomError('Stuck in recursion')
           }
+
+          frame.pubs[0] = null
+          dirty = true
+
+          if (topFrame.atom.__reatom.linking) {
+            topFrame.pubs.pop()
+          }
+
+          continue recursion
         }
       }
 
