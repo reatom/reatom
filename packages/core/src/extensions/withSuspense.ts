@@ -10,6 +10,7 @@ import {
   withMiddleware,
 } from '../core'
 import { wrap } from '../methods'
+import { noop } from '../utils'
 import { withInit } from './withInit'
 
 /**
@@ -307,8 +308,13 @@ export let withSuspenseInit: {
       ...params: any[]
     ) => AtomState<Target> | Promise<AtomState<Target>>,
   ): Ext<Target> =>
-  (target) =>
-    target.extend(
+  (target) => {
+    let written = new WeakSet<Frame['root']>()
+    // An updater function needs the initial state, a plain write does not.
+    let isWrite = (params: any[]) =>
+      params.length > 0 && typeof params[0] !== 'function'
+
+    return target.extend(
       withMiddleware(
         () =>
           // Special case for suspense in native init callback
@@ -317,7 +323,9 @@ export let withSuspenseInit: {
             let initState = frame.state
 
             try {
-              return next(...params)
+              let state = next(...params)
+              if (isWrite(params)) written.add(frame.root)
+              return state
             } catch (error) {
               if (
                 error instanceof Promise &&
@@ -346,11 +354,19 @@ export let withSuspenseInit: {
         }
 
         if (result instanceof Promise) {
+          if (isWrite(params)) {
+            result.catch(noop)
+            return cb ? initState : params[0]
+          }
+
+          // The answer must not replace a newer write.
+          let { root } = top()
           throw result.then(
             bind((value) => {
-              _set(target, () => value)
+              if (!written.has(root)) _set(target, () => value)
             }),
             bind((err) => {
+              if (written.has(root)) return
               _set(target, () => {
                 throw err
               })
@@ -360,3 +376,4 @@ export let withSuspenseInit: {
         return result
       }),
     )
+  }
