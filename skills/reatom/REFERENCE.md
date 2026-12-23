@@ -924,6 +924,60 @@ Runs a callback in "hooks" phase on every action call.
 
 Same as **withChangeHook**, but for actions with good params and payload inference.
 
+### **withCssTransition** and **cssTransition**
+
+Animate the view change that an async action or atom makes, with the native View
+Transition API of the browser.
+
+```ts
+import {
+  action,
+  atom,
+  cssTransition,
+  withCssTransition,
+  wrap,
+} from '@reatom/core'
+
+const openedPhoto = atom<null | Photo>(null, 'openedPhoto')
+
+const openPhoto = action(async (id: string) => {
+  const photo = await wrap(loadPhoto(id))
+  openedPhoto.set(photo)
+}, 'openPhoto').extend(withCssTransition())
+
+// Put this string in a stylesheet, with any renderer.
+const css = [
+  cssTransition('root', { group: 'animation-duration: 180ms;' }),
+  cssTransition('gallery', {
+    group: 'animation-duration: 180ms; animation-timing-function: ease-out;',
+  }),
+].join('\n')
+```
+
+`root` is the default transition of the whole document. For one element, set
+`view-transition-name: gallery` on it in CSS. Only one visible element can have a
+name at a time.
+
+The gate delay and the animation duration are two different times:
+
+| Time               | Set by                                  | Meaning                                                             |
+| ------------------ | --------------------------------------- | ------------------------------------------------------------------- |
+| Gate delay         | `withCssTransition(200)`                | How long the browser holds the old view before it takes the new one |
+| Animation duration | `animation-duration` in `cssTransition` | How long the visible animation runs after that                      |
+
+- `withCssTransition()` opens the gate when the promise settles, also on an error or an abort.
+- `withCssTransition(200)` opens the gate 200 ms after the call, even if the promise settles earlier or later. If the view changes after the gate, that change is not animated.
+- `withCssTransition(200, element)` animates one element, in browsers with `element.startViewTransition`.
+
+Tricky
+
+- The page does not repaint or react to the pointer while the gate is closed. Use it for short work, or load the data first. Browsers cancel the animation after about 4 seconds, and the source continues.
+- The browser takes the old view in the next frame. If the source changes the view before that, for example without a real wait, there is nothing to animate from.
+- A new call replaces the animation of the previous call. It does not abort its work, use **withAbort** for that.
+- `cssTransition` turns off only the named animation for reduced motion. Add `cssTransition('root', {})` to turn off the page fade too.
+- The browser sets `mix-blend-mode` of the `old` and `new` parts with its own animation. To change it, write `mix-blend-mode: normal !important;`.
+- Without View Transitions support or a DOM, the source runs as usual and the view changes at once.
+
 ### **withInit** and **isInit**
 
 Attach dynamic initial state after creation and detect init phase.
@@ -1668,6 +1722,7 @@ Web
 - **reatomMediaQuery** for media query binding
 - **reatomWebSocket** for websocket state
 - **rAF** for requestAnimationFrame scheduling
+- **withCssTransition** and **cssTransition** for native View Transitions
 - **fetch** wrapper for consistent context usage
 
 Utils
