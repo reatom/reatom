@@ -48,6 +48,26 @@ const check = (name, hasTab, want) => async (core) => {
   return { value, ok, text: ok ? 'right' : `should be “${want}”` }
 }
 
+/** Enter, a wrong name, Tab, and the user types the city before the server answers. */
+async function checkEdit(core) {
+  const { form, submit } = signUp(core, 'Ann', 20)
+  const { name, city } = form.fields
+  name.focus.in()
+  const answer = submit() // Enter
+  await pause(5)
+  name.change('taken')
+  name.focus.out()
+  city.focus.in()
+  await pause(5)
+  city.change('Bergen')
+  const sent = await answer
+  await pause(60)
+  const value = `${sent.startsWith('sent') ? sent : 'not sent'}, the name shows: ${name.validation().error ?? 'no message'}`
+  const want = 'sent: Ann, the name shows: This name is taken'
+  const ok = value === want
+  return { value, ok, text: ok ? 'right' : `should be “${want}”` }
+}
+
 /** Draws a form with real fields. The line above it tells about the last submit. */
 function draw(core, root, title, name) {
   const frame = core.context.start()
@@ -120,9 +140,9 @@ export default {
     {
       label: 'This PR',
       branch: 'fix/form-submit-blur-schema',
-      commit: '87c62812607738925410a8bb72c343f9286941c8',
+      commit: '2837fe9ef96218232ced8e00e695cc74a368da85',
       packages: {
-        '@reatom/core': '05e815790d13ee3952e90044908e1f40e402ed870a805ad96313b466316b74b3',
+        '@reatom/core': '0a39e747a516f234cece3054a65df5b1927a8c3feb3932d1e48668c909b270c6',
       },
     },
   ],
@@ -146,11 +166,12 @@ export default {
   scenarios: [
     { name: 'Enter, then Tab', check: check('Ann', true, 'sent: Ann') },
     { name: 'Enter, then Tab, and the name is taken', check: check('taken', true, 'not sent, the submit has: This name is taken') },
+    { name: 'Enter, change the name to a taken one, Tab, and type the city', check: checkEdit },
     { name: 'Only Enter', check: check('Ann', false, 'sent: Ann') },
   ],
   notes: [
     'With a taken name, the submit of “Before” has no error too. But the field shows the message a second later, after its own check.',
     'The server is a fake one inside of the page. Nothing that you type leaves this page.',
-    'Limit: an edit during the check, and then Tab. The form sends the value from before the edit, as “Before” does for an edit without Tab.',
+    'In the row with the changed name, the form sends the name from before the edit. This is a limit: “Before” does the same for an edit without Tab.',
   ],
 }
