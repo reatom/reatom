@@ -12,9 +12,6 @@ const storybookIncludeTags = process.env['STORYBOOK_INCLUDE_TAGS']
   .map((tag) => tag.trim())
   .filter(Boolean)
 
-// Most screenshot references exist only for macOS.
-const platformTags = process.env['CI'] ? ['@visual'] : []
-
 function openRouterKeyFrom(path: string): string {
   if (!existsSync(path)) return ''
   const line = readFileSync(path, 'utf8')
@@ -91,9 +88,15 @@ export default defineConfig({
   test: {
     sequence: { groupOrder: 12 },
     testTimeout: 180_000,
-    // The chat stories reset the context while the app still waits for responses.
+    // Each chat story resets the context while the previous app still waits.
     onUnhandledError(error) {
-      if (error.message.startsWith('context reset')) return false
+      const path = String(error['VITEST_TEST_PATH'])
+      if (
+        error.name === 'AbortError' &&
+        /^context reset \[#\d+\]$/.test(error.message) &&
+        path.endsWith('/chat.stories.ts')
+      )
+        return false
     },
     projects: [
       {
@@ -113,8 +116,8 @@ export default defineConfig({
             configDir: resolve(dir, '.storybook'),
             storybookScript: 'pnpm storybook --no-open',
             tags: storybookIncludeTags?.length
-              ? { include: storybookIncludeTags, exclude: platformTags }
-              : { exclude: ['@live', ...platformTags] },
+              ? { include: storybookIncludeTags }
+              : { exclude: ['@live'] },
           }),
           {
             name: 'reatom-openrouter-key-command',
