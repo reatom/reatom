@@ -1,7 +1,7 @@
 import { catalog, expect, subscribe, test, vi } from 'test'
 
 import { withComputed, withConnectHook } from '../extensions'
-import { effect, reset, wrap } from '../methods'
+import { effect, getCalls, reset, wrap } from '../methods'
 import { identity } from '../utils'
 import {
   _read,
@@ -156,6 +156,25 @@ test('the last unsubscribe disconnects a dependency that is read again', () => {
   notify()
 
   expect(isConnected(source)).toBe(false)
+})
+
+test('the last unsubscribe disconnects an action that was a cause before', () => {
+  const isOn = atom(false, 'isOn')
+  const total = atom(0, 'total').extend(
+    withComputed(() => (isOn() ? getCalls(add).length : 0)),
+  )
+  const add = action(() => total.set(2), 'add')
+  const first = total.subscribe()
+  add()
+  const off = computed(() => total(), 'view').subscribe()
+  first()
+
+  isOn.set(true)
+  total()
+  off()
+  notify()
+
+  expect(isConnected(add)).toBe(false)
 })
 
 test('a root subscription from before a context reset keeps new ones', () =>
