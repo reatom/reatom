@@ -21,6 +21,39 @@ function app({ action, computed, sleep, withAsyncData, withCache, wrap }, ms, { 
   return { mount, page }
 }
 
+/** Cached pages. The reader shows the loading state of `status()`. */
+function reader({ action, notify, sleep, withAsyncData, withCache, wrap }, ms) {
+  const loadPage = action(async (page) => {
+    await wrap(sleep(ms))
+    return `page ${page}`
+  }, 'loadPage').extend(withAsyncData({ status: true }), withCache())
+  const load = (page) => loadPage(page).catch(() => {})
+  return {
+    loadPage,
+    load,
+    /** Opens page 1. While it loads, it prefetches page 2, and the user goes back to page 0. */
+    openAndGoBack(between) {
+      load(1)
+      notify()
+      load(2)
+      between?.()
+      load(0)
+    },
+  }
+}
+
+const checkReader = (hasRead) => async (core) => {
+  const { loadPage, load, openAndGoBack } = reader(core, 5)
+  const stop = loadPage.status.subscribe(() => {})
+  await load(0)
+  openAndGoBack(hasRead ? () => loadPage.status() : undefined)
+  await pause(40)
+  const { isPending } = loadPage.status()
+  const value = `${loadPage.data()}, ${isPending ? 'loading' : 'ready'}, ${loadPage.pending()} open requests`
+  stop()
+  return { value, ok: !isPending, text: isPending ? 'the spinner never stops' : 'right' }
+}
+
 const check =
   ({ calls, delay = 0, fails, expected }) =>
   async (core) => {
@@ -43,23 +76,23 @@ const check =
   }
 
 export default {
-  title: 'A page that stays empty after a successful request',
+  title: 'Cached requests: an empty page, and a spinner that never stops',
   summary:
-    'Press “Open the page”. A header and a sidebar both load the same profile while they mount. “Before” sends one request, but its result is lost, and both stay empty. This pull request sends two requests, and both parts show the profile.',
+    'Press “Open the page”: a header and a sidebar load the same profile, and “Before” loses the result. Then press “Open page 1 and go back”: page 1 prefetches page 2 while the user returns to the cached page 0, and “Before” shows the spinner for ever.',
   artifact: 'https://github.com/reatom/reatom/pull/1468/artifacts/1',
   builds: [
     { label: 'Before', ...v1001['4d324083'] },
     {
       label: 'This PR',
       branch: 'fix/cache-join-aborted',
-      commit: '460084c4b626c0e4636c8d6d3d3b786f793053df',
+      commit: '3bbf58ac34d5b399a6740b3e149cb9662f3cb446',
       packages: {
-        '@reatom/core': '39114f71e5e2ac0f2e83a93a578a2041f802c5b5834a8b8e4567f5b50f8e146c',
+        '@reatom/core': '639814d0cbab2218543acac401a49f0160133b8ed023cc30fce03808a90638ac',
       },
     },
   ],
-  demoHeight: '14rem',
-  demoOrder: ['Open the page'],
+  demoHeight: '19rem',
+  demoOrder: ['Open the page', 'Open page 1 and go back'],
   demo(core, _, root) {
     let requests = 0
     const { mount, page } = app(core, 500, {
@@ -72,7 +105,20 @@ export default {
     const header = make('banner')
     const sidebar = make('card')
     const count = document.createElement('small')
-    root.replaceChildren(header, sidebar, count)
+    const pages = make('banner')
+    const pagesNote = document.createElement('small')
+    root.replaceChildren(header, sidebar, count, document.createElement('hr'), pages, pagesNote)
+
+    const { loadPage, load, openAndGoBack } = reader(core, 300)
+    const showPages = () => {
+      const { isPending } = loadPage.status()
+      pages.className = isPending ? 'banner busy' : 'banner'
+      pages.textContent = `Reader: ${loadPage.data() ?? 'no page yet'}, ${isPending ? 'loading…' : 'ready'}`
+      pagesNote.textContent = `Open requests: ${loadPage.pending()}`
+    }
+    const stopPages = loadPage.status.subscribe(() => setTimeout(showPages))
+    const firstPage = load(0).then(showPages)
+
     let isOpen = false
     let text = 'empty'
     const show = () => {
@@ -95,8 +141,16 @@ export default {
           mount() // the sidebar
           show()
         },
+        'Open page 1 and go back': async () => {
+          await firstPage
+          openAndGoBack()
+          setTimeout(showPages, 400)
+        },
       },
-      stop,
+      stop() {
+        stop()
+        stopPages()
+      },
     }
   },
   scenarios: [
@@ -104,8 +158,11 @@ export default {
     { name: 'The same, and the request fails', check: check({ calls: 2, fails: true, expected: 'error: no connection' }) },
     { name: 'The sidebar mounts a moment later', check: check({ calls: 2, delay: 5, expected: 'hello, Ann' }) },
     { name: 'Only the header', check: check({ calls: 1, expected: 'hello, Ann' }) },
+    { name: 'Go back to a cached page while another page prefetches', check: checkReader(false) },
+    { name: 'The same, and something reads the status between the two calls', check: checkReader(true) },
   ],
   notes: [
+    'The price of the first fix is visible: two components send two requests. This branch also contains #1441 and #1452, because the fix needs them.',
     'Not covered by this pull request: if the data is already loaded and two components refresh it at once, both refreshes are still lost, and the old data stays.',
   ],
 }
