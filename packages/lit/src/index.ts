@@ -50,7 +50,13 @@ export const withReatomElement = <T extends Constructor<LitElement>>(
 
     override connectedCallback(): void {
       super.connectedCallback()
-      this.__unmount = this.__abstractRender.mount()
+      if (this.hasUpdated) this.__unmount = this.__abstractRender.mount()
+    }
+
+    // The first render comes after `connectedCallback`, and `mount` needs its frame.
+    override firstUpdated(changedProperties: PropertyValues): void {
+      super.firstUpdated(changedProperties)
+      if (this.isConnected) this.__unmount = this.__abstractRender.mount()
     }
 
     override disconnectedCallback(): void {
