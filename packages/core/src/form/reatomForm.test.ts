@@ -993,6 +993,31 @@ describe('a blur while a submit waits for an async schema', () => {
     expect(result).toEqual({ value: { name: 'free', city: '' } })
   })
 
+  test.each([0, 1, 2, 3, 4, 5, 6])(
+    'a second submit at the end of the first schema run is sent, ticks: %s',
+    async (ticks) => {
+      const { form, name, onSubmit, hold } = setup()
+
+      const openFirst = hold()
+      const first = form.submit().catch(noop)
+      await wrap(sleep())
+      openFirst()
+      const openSecond = hold()
+      for (let i = 0; i < ticks; i++) await wrap(Promise.resolve())
+      onSubmit.mockClear()
+      const second = form.submit().catch(noop)
+      await wrap(sleep())
+      name.focus.out()
+      notify()
+      openSecond()
+      await wrap(Promise.all([first, second]))
+
+      expect(onSubmit).toHaveBeenLastCalledWith({ name: 'free', city: '' })
+      expect(form.submit.error()).toBe(undefined)
+      expect(form.submitted()).toBe(true)
+    },
+  )
+
   test('a blur after a sync schema is checked', async () => {
     const { form, name, messages, setTaken } = setup({ isAsync: false })
     setTaken('free')
