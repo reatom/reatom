@@ -282,7 +282,8 @@ export const reatomFieldSet = <InitState extends FieldSetInitState>(
     trigger: action(() => {
       for (const field of allFieldsList()) {
         if (isFieldArrayAtom(field)) revalidateFieldArray(field)
-        else if (!field.validation().triggered) field.validation.trigger()
+        else if (!field.validation().triggered || field.validation.isOutdated())
+          field.validation.trigger()
       }
 
       return target()
