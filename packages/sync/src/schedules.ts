@@ -116,8 +116,12 @@ export function stock({ faulty = false, upgraded = false } = {}) {
     },
   })
   const told: RefusedCall[] = []
+  /** A message to a page that is gone reaches nobody. */
+  const gone = atom(false, 'gone')
   const drifts = atom(0, 'drifts')
-  shared.refused.extend(withCallHook((call) => void told.push(call)))
+  shared.refused.extend(
+    withCallHook((call) => void (gone() || told.push(call))),
+  )
   shared.drifted.extend(withCallHook(() => void drifts.set((n) => n + 1)))
   return {
     shared,
@@ -125,6 +129,7 @@ export function stock({ faulty = false, upgraded = false } = {}) {
     log,
     notice,
     told,
+    gone,
     drifts,
     add,
     put,
@@ -166,6 +171,7 @@ const tick = () =>
 export function browser(everyLock = false) {
   const data = new Map<string, string>()
   const held = new Set<string>()
+  const full = { is: false }
   /** What one tab sees. After `close` nothing of it runs any more. */
   const tab = () => {
     let closed = false
@@ -176,11 +182,15 @@ export function browser(everyLock = false) {
       },
       key: (i: number) => [...data.keys()][i] ?? null,
       getItem: (name: string) => data.get(name) ?? null,
-      setItem: (name: string, text: string) =>
-        void (closed || data.set(name, text)),
+      setItem: (name: string, text: string) => {
+        if (closed) return
+        if (full.is) throw new Error('The storage is full')
+        data.set(name, text)
+      },
       removeItem: (name: string) => void (closed || data.delete(name)),
     }
     const request = async (name: string, _: unknown, use: Function) => {
+      await null
       if (closed) return new Promise(() => {})
       if (held.has(name) && !everyLock) return use(null)
       held.add(name)
@@ -202,7 +212,7 @@ export function browser(everyLock = false) {
   }
   const journals = () =>
     [...data.values()].map((text) => JSON.parse(text) as Journal)
-  return { tab, journals }
+  return { tab, journals, full }
 }
 
 export interface Outcome {
@@ -226,7 +236,7 @@ export interface Faults {
 
 export async function runSchedule(
   seed: number,
-  { steps = 80, faults = {} as Faults } = {},
+  { steps = 80, faults = {} as Faults, restores = true } = {},
 ): Promise<Outcome> {
   const { int, pick, next } = random(seed)
   const seen: Outcome['seen'] = {}
@@ -238,6 +248,9 @@ export async function runSchedule(
   const versions = [newest]
 
   let record: ServerRecord | null = null
+  let backup: ServerRecord | null = null
+  /** Saved edits that went away with a restored backup. */
+  const undone = new Set<string>()
   /** The answer as text, or null when the server failed. */
   const serve = (request: SyncRequest): string | null => {
     surroundings.today = 'server'
@@ -312,6 +325,23 @@ export async function runSchedule(
   let marks = 0
   let opened = 0
 
+  const connectPage = (tab: Tab) =>
+    tab.frame.run(() =>
+      connectTab(
+        tab.model.shared,
+        (request) =>
+          new Promise((resolve, reject) => {
+            if (!tab.person.online) return reject(new Error('offline'))
+            wire.push({ tab, request, abandoned: false, resolve, reject })
+          }),
+        tab.person.name,
+        tab.page,
+      ).then(
+        (sync) => (tab.sync = sync),
+        // No room for a journal: the page opens again later.
+        () => count('notOpened'),
+      ),
+    )
   const open = (person: Person) => {
     const page = person.browser.tab()
     const model = newest
@@ -324,26 +354,13 @@ export async function runSchedule(
       frame,
     }
     person.tabs.push(tab)
-    frame.run(() =>
-      connectTab(
-        model.shared,
-        (request) =>
-          new Promise((resolve, reject) => {
-            if (!person.online) return reject(new Error('offline'))
-            wire.push({ tab, request, abandoned: false, resolve, reject })
-          }),
-        person.name,
-        page,
-      ).then(
-        (sync) => (tab.sync = sync),
-        (error) => problems.push(`${error}`),
-      ),
-    )
+    connectPage(tab)
     return tab
   }
   /** The page is gone at once, its requests are still on their way. */
   const close = (tab: Tab) => {
     tab.page.close()
+    tab.frame.run(() => tab.model.gone.set(true))
     tab.sync?.stop()
     tab.person.tabs.splice(tab.person.tabs.indexOf(tab), 1)
     for (const message of wire)
@@ -378,7 +395,10 @@ export async function runSchedule(
         issued.push(mark)
       } catch (error) {
         // Refused here already: nothing is sent.
-        if (!(error instanceof Refusal)) problems.push(`edit: ${error}`)
+        // Or it could not be kept, and the person was told.
+        if (error instanceof Refusal) return
+        if (`${error}`.includes('storage is full')) count('notKept')
+        else problems.push(`edit: ${error}`)
       }
     })
 
@@ -396,10 +416,23 @@ export async function runSchedule(
       ? (JSON.parse(record.state).log as { id: string; delta: number }[])
       : []
 
-  /** What a person sees is on the server, or their tab says that it waits. */
+  /**
+   * What a person sees is on the server, or their tab says that it waits. And
+   * every edit, seen or not, is saved, told, or kept on the device.
+   */
   const check = () => {
-    const saved = new Set(log().map(({ id }) => plain(id)))
-    for (const { tabs } of people) {
+    const saved = new Set([...log().map(({ id }) => plain(id)), ...undone])
+    const told = new Set(
+      versions.flatMap(({ told }) => told).map(({ params }) => params[0]),
+    )
+    for (const { name, tabs, browser } of people) {
+      const kept = new Set(
+        browser.journals().flatMap(({ pending }) => pending.map(markOf)),
+      )
+      for (const mark of issued) {
+        if (!mark.startsWith(name) || saved.has(mark)) continue
+        if (!told.has(mark) && !kept.has(mark)) problems.push(`${mark} is lost`)
+      }
       for (const { name, model, frame } of tabs) {
         const [shown, waits] = frame.run(() => [
           model.log().map(({ id }) => plain(id)),
@@ -424,10 +457,31 @@ export async function runSchedule(
     const person = pick(people)
     const dice = next()
     const tab = person.tabs.length ? pick(person.tabs) : undefined
-    if (!tab?.sync) {
-      if (!tab) open(person)
-    } else if (dice < 0.4) edit(tab)
-    else if (dice < 0.48) {
+    if (!tab) open(person)
+    else if (!tab.sync) {
+      if (next() < 0.3) close(tab)
+    } else if (dice < 0.02) {
+      person.browser.full.is = !person.browser.full.is
+      if (person.browser.full.is) count('fullStorage')
+    } else if (dice < 0.4) {
+      edit(tab)
+      // The page is gone before anything else can run.
+      if (next() < 0.05) {
+        count('closedAtOnce')
+        close(tab)
+      }
+    } else if (dice < 0.41) {
+      if (restores && record) {
+        if (!backup || next() < 0.5) backup = record
+        else {
+          count('restore')
+          const before = log()
+          record = backup
+          const left = new Set(log().map(({ id }) => id))
+          for (const { id } of before) if (!left.has(id)) undone.add(plain(id))
+        }
+      }
+    } else if (dice < 0.48) {
       person.online = !person.online
       if (person.online) person.tabs.forEach(poke)
       else count('offline')
@@ -449,9 +503,22 @@ export async function runSchedule(
       const alone = person.browser.journals().length === 1
       const fresh = open(person)
       await tick()
-      if (alone && tab.model === fresh.model && look(fresh) !== shown) {
+      if (
+        alone &&
+        fresh.sync &&
+        tab.model === fresh.model &&
+        look(fresh) !== shown
+      ) {
         problems.push('a restart changed the shown state')
       }
+    } else if (dice < 0.61) {
+      // The same page connects again. Answers to the old connection still come.
+      count('reconnect')
+      tab.sync.stop()
+      tab.sync = undefined
+      // It may take another journal, and only a journal keeps its order.
+      tab.name = `${tab.person.name}${++opened}`
+      connectPage(tab)
     } else if (dice < 0.63) poke(tab)
     else if (wire.length) {
       const message = pick(wire)
@@ -482,6 +549,8 @@ export async function runSchedule(
   // Everybody opens a tab, comes back online, and the network recovers.
   for (const person of people) {
     person.online = true
+    person.browser.full.is = false
+    for (const tab of [...person.tabs]) if (!tab.sync) close(tab)
     if (!person.tabs.length) open(person)
   }
   await tick()
@@ -551,10 +620,22 @@ export async function runSchedule(
   const told = versions.flatMap(({ told }) => told)
   for (const { cause } of told) count(cause)
   const refused = told.map(({ params }) => params[0] as string)
+  const doubt = new Set(
+    told
+      .filter(({ cause }) => cause === 'unsure')
+      .map(({ params }) => params[0]),
+  )
   if (new Set(refused).size !== refused.length) {
     problems.push('a refusal was told twice')
   }
-  if ([...ran, ...refused].sort().join() !== [...issued].sort().join()) {
+  // An edit in doubt may be saved. No other one may have two outcomes, and none
+  // may have no outcome. A restore can take back a saved one, which is then told.
+  const saved = new Set<unknown>(ran)
+  const outcomes = new Set([...ran, ...undone, ...refused])
+  if (
+    outcomes.size !== issued.length ||
+    refused.some((mark) => saved.has(mark) && !doubt.has(mark))
+  ) {
     problems.push('some command was neither saved nor told, or both')
   }
   const { items } = record

@@ -54,11 +54,11 @@ writeRecord(record)
 
 ## How it works
 
-- A client keeps the state the server confirmed (`base`) and its own commands that wait (`pending`). It shows `base` with `pending` run on top. Nothing is rolled back.
-- The server runs each command once, on its own state, and answers with its revision. It sends the state only when the client's expectation is wrong. The client sends a digest of that expectation.
+- A client keeps the state the server confirmed (`base`) and its own commands that wait (`pending`). It shows `base` with `pending` run on top. So a refused command disappears, and there is no rollback code.
+- The server runs each command once, on its own state, and answers with its revision. That needs one transaction around `receive`. It sends the state only when the client's expectation is wrong. The client sends a digest of that expectation.
 - A command that cannot run is refused alone. The commands after it still run.
-- **Every command has one outcome: it is saved, or `refused` tells about it.** Until then it is in `journal().pending`.
-- One exchange runs at a time. A request says after which command it continues, so the server recognises a lost answer and a repeated request.
+- **Every command has one outcome: it is saved, or `refused` tells about it.** Until then it is in a journal, on this page or left by a closed tab.
+- One exchange of a journal runs at a time. A request says after which command it continues, so the server recognises a lost answer and a repeated request.
 
 ## API
 
@@ -72,7 +72,7 @@ writeRecord(record)
 | `uid(name)`                                              | A new id that is the same in every run of the command.                            |
 | `Refusal`                                                | Throw it when a rule forbids the call. The user may read its message.             |
 
-Both connections return the `sync` action with `pending()`, `error()` and `stop()`. `stock.journal().pending` lists what the server did not confirm, also while the client is offline. `sync.pending()` counts calls of `sync` that are not finished.
+Both give the `sync` action, `connectTab` as a promise, with `pending()`, `error()` and `stop()`. `stock.journal().pending` lists what the server did not confirm, also while the client is offline. `sync.pending()` counts calls of `sync` that are not finished.
 
 ## When a command is not saved
 
@@ -84,12 +84,14 @@ stock.refused.extend(
 )
 ```
 
-| `cause`   | Meaning                                                                               | What to say          |
-| --------- | ------------------------------------------------------------------------------------- | -------------------- |
-| `rule`    | A `Refusal`                                                                           | `reason`             |
-| `error`   | The action failed on the server                                                       | Something went wrong |
-| `unknown` | The server has no such action                                                         | Reload the page      |
-| `unsure`  | The server lost its record of this client, and an earlier request carried the command | Look if it is there  |
+| `cause`   | Meaning                                                                                        | What to say          |
+| --------- | ---------------------------------------------------------------------------------------------- | -------------------- |
+| `rule`    | A `Refusal`                                                                                    | `reason`             |
+| `error`   | The action failed on the server                                                                | Something went wrong |
+| `unknown` | The server has no such action, it is newer or older than this page                             | Reload the page      |
+| `unsure`  | The server lost its record of this client, and an earlier request may have carried the command | Look if it is there  |
+
+The message reaches the open page once. A page that must not miss it has to store it.
 
 ## Changing an action
 
@@ -123,17 +125,21 @@ A write outside a shared action throws, because the server would never hear of i
 
 `connectTab` gives each tab its own journal under `key`, and a lock that ends with the tab. A new tab goes on with a journal that nobody holds, so edits survive a reload and a closed window. When the server answers a tab, the tab also sends what closed tabs left, each in its own chain. It needs a secure page and Web Locks.
 
+An edit is on the device before its call returns. When the storage is full, the call throws and the edit is undone. The same holds before the connection is ready and after `stop()`. When `connectTab` itself fails, the page can go on with `connect`, without storage.
+
 `key` names the person and the state, for example `stock:ann`. A tab does not show what another tab waits with.
 
 On another platform `journal` is an atom with plain JSON: load it before `connect`, and save it when it changes. Two running clients must not use one journal.
 
 ## Limits
 
-- One shared state is one text. Every exchange parses, runs and writes all of it.
+- One shared state is one text. The server parses, runs and writes all of it for each exchange with a command.
 - Shared atoms must survive the codec. With JSON, a `Map` or a `Date` does not, and an `undefined` field disappears.
 - The server keeps one small entry for each journal, together with the state. Do not drop one or restore them apart: a client whose first answer got lost would run its commands twice.
 - A server restored from a backup loses what came after it. Its clients go on by themselves, and `unsure` names the commands that were on their way.
-- When the device's storage is full, waiting edits live only as long as their tab.
+- Every edit writes the whole journal, and each open tab has its own copy of the state in the storage. A browser gives a site about 5 MB for that.
+- A tab that the browser froze may keep its lock, and its edits wait until it wakes up or closes. A transport needs a timeout: the next exchange starts when the last one ended.
+- After a restored backup the revision numbers repeat, so `drifted` can be wrong once.
 - `drifted` is a hint. A lost answer loses it, and it says nothing when the client was behind.
-- When every client reaches the server, all copies are equal. That does not mean everybody's intent survived: the later of two renames wins.
+- When nobody edits and every client has asked the server once more, all copies are equal. That does not mean everybody's intent survived: the later of two renames wins.
 - Hooks and effects do not run in a replay, but synchronous middleware such as `withTap` does.

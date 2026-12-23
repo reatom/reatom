@@ -12,7 +12,7 @@ stock.refused.extend(
     const text = {
       rule: reason,
       error: `${name} failed on the server`,
-      unknown: 'This page is older than the server. Reload it.',
+      unknown: 'This page and the server do not match. Reload it.',
       unsure: `${name} may be saved or not. Please look.`,
     }[cause]
     refusals.set((list) => [...list, { id, reason: text }])
@@ -31,6 +31,8 @@ const post: Transport = async (request) => {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(request),
+    // The next exchange waits for this one.
+    signal: AbortSignal.timeout(10_000),
   })
   if (!response.ok) throw new Error(`The server answered ${response.status}`)
   return response.json()

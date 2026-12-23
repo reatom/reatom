@@ -39,7 +39,7 @@ export interface Journal {
   /** The encoded state that the server confirmed. */
   base: string
   pending: Command[]
-  /** How many of `pending` were sent already, so the server may have them. */
+  /** How many of `pending` an earlier request carried: the server may have them. */
   sent: number
 }
 
@@ -91,6 +91,12 @@ export type SyncAnswer =
 /** Carries a request to `receive` and brings its answer back, or rejects. */
 export type Transport = (request: SyncRequest) => Promise<SyncAnswer>
 
+export type TabStorage = Pick<
+  Storage,
+  'length' | 'key' | 'getItem' | 'setItem' | 'removeItem'
+>
+export type Locks = Pick<LockManager, 'request'>
+
 export interface Codec {
   stringify(value: unknown): string
   parse(text: string): any
@@ -133,6 +139,9 @@ export interface Shared {
   _: {
     actions: Record<string, Action<any[], any>>
     codec: Codec
+    /** Saves the journal before it changes. When it throws, nothing changes. */
+    keep: Atom<(state: Journal) => void>
+    commit(state: Journal): void
     isolated<T>(cb: () => T): T
     initial(): string
     encode(): string
@@ -337,6 +346,12 @@ export function share(
 
   let journal = atom<Journal>(() => begin(initial(), 0), `${name}.journal`)
 
+  let keep = atom<(state: Journal) => void>(() => () => {}, `${name}.keep`)
+  let commit = (state: Journal) => {
+    keep()(state)
+    journal.set(state)
+  }
+
   let rebuild = () => {
     let { base, pending } = journal()
     let next = pending.length ? replay(base, pending).state : base
@@ -418,10 +433,8 @@ export function share(
               )
             }
           }
-          journal.set((state) => ({
-            ...state,
-            pending: [...state.pending, command],
-          }))
+          let state = journal()
+          commit({ ...state, pending: [...state.pending, command] })
           return result
         } catch (error) {
           write(before)
@@ -435,7 +448,17 @@ export function share(
     journal,
     refused: action((call: RefusedCall) => call, `${name}.refused`),
     drifted: action((names: string[]) => names, `${name}.drifted`),
-    _: { actions, codec, isolated, initial, encode, rebuild, replay },
+    _: {
+      actions,
+      codec,
+      keep,
+      commit,
+      isolated,
+      initial,
+      encode,
+      rebuild,
+      replay,
+    },
   }
 }
 
@@ -450,7 +473,7 @@ async function exchange(
   let before = journal()
   let { client, last, revision, base, pending, sent } = before
   let expected = pending.length ? _.encode() : base
-  if (pending.length > sent) journal.set({ ...before, sent: pending.length })
+  if (pending.length > sent) _.commit({ ...before, sent: pending.length })
 
   let answer = await wrap(
     transport({
@@ -484,7 +507,7 @@ async function exchange(
   if (answer.fork) {
     // This request ran nothing. Only what an earlier one carried is in doubt,
     // the rest goes on in a new chain.
-    journal.set({ ...begin(base, revision), pending: now.pending.slice(sent) })
+    _.commit({ ...begin(base, revision), pending: now.pending.slice(sent) })
     _.rebuild()
     for (let command of now.pending.slice(0, sent)) {
       explain(command, { cause: 'unsure', reason: 'It may be saved or not' })
@@ -492,7 +515,7 @@ async function exchange(
     return again()
   }
 
-  journal.set({
+  _.commit({
     client,
     last: pending.at(-1)?.id ?? last,
     revision: answer.revision,
@@ -572,33 +595,39 @@ export async function connectTab(
   shared: Shared,
   transport: Transport,
   key: string,
-  {
-    storage = localStorage as Pick<
-      Storage,
-      'length' | 'key' | 'getItem' | 'setItem' | 'removeItem'
-    >,
-    locks = navigator.locks as Pick<LockManager, 'request'>,
-  } = {},
+  { storage, locks }: { storage: TabStorage; locks: Locks } = {
+    storage: localStorage,
+    locks: navigator.locks,
+  },
 ) {
   let { journal, refused, _ } = shared
   let tell = bind(refused)
+  let stopped = false
   let release = () => {}
 
+  let prefix = `${encodeURIComponent(key)}:`
   let names = () =>
     Array.from({ length: storage.length }, (_, i) => storage.key(i)!).filter(
-      (name) => name.startsWith(`${key}:`),
+      (name) => name?.startsWith(prefix),
     )
-  let load = (name: string): Journal => JSON.parse(storage.getItem(name)!)
-  let save = (name: string, state: Journal) =>
-    storage.setItem(name, JSON.stringify(state))
+  let load = (name: string): Journal | null =>
+    JSON.parse(storage.getItem(name) ?? 'null')
+  let waits = (name: string) => load(name)?.pending.length ?? 0
+  let keepIn = (name: string) =>
+    _.keep.set(() => (state) => storage.setItem(name, JSON.stringify(state)))
+  let refuse = (reason: string) =>
+    _.keep.set(() => () => {
+      throw new Error(reason)
+    })
 
   /** Takes a journal for the life of this tab, if no tab holds it. */
   let take = (name: string) =>
     new Promise<boolean>((resolve, reject) => {
       locks
         .request(name, { ifAvailable: true }, (lock) => {
+          let held = lock && new Promise<void>((free) => (release = free))
           resolve(!!lock)
-          return lock && new Promise<void>((free) => (release = free))
+          return held
         })
         .catch(reject)
     })
@@ -606,47 +635,64 @@ export async function connectTab(
   /** Sends what a closed tab left, in its own chain, and removes its journal. */
   let finish = (name: string) =>
     locks.request(name, { ifAvailable: true }, async (lock) => {
-      if (!lock || !storage.getItem(name)) return
-      if (load(name).pending.length) {
+      if (!lock || stopped) return
+      if (waits(name)) {
         await _.isolated(() => {
-          journal.set(load(name))
+          journal.set(load(name)!)
+          keepIn(name)
           _.rebuild()
-          let done = exchange(shared, transport, tell)
-          save(name, journal())
-          return done
+          return exchange(shared, transport, tell, () => stopped)
         })
       }
-      storage.removeItem(name)
+      if (!stopped) storage.removeItem(name)
     })
 
-  let own = `${key}:${crypto.randomUUID()}`
-  let left = names().sort(
-    (a, b) => load(b).pending.length - load(a).pending.length,
-  )
-  for (let name of [...left, own]) {
-    if (await wrap(take(name))) {
-      own = name
-      break
+  // Edits made before this call stay in a journal of their own.
+  let left = journal().pending.length ? [] : names()
+  left.sort((a, b) => waits(b) - waits(a))
+  refuse('The connection is not ready')
+  try {
+    let own = prefix + crypto.randomUUID()
+    for (let name of [...left, own]) {
+      if (await wrap(take(name))) {
+        own = name
+        break
+      }
     }
+    let saved = load(own)
+    if (saved) journal.set(saved)
+    keepIn(own)
+    _.commit(journal())
+
+    let sync = connect(shared, async (request) => {
+      let answer = await transport(request)
+      if (!stopped) for (let name of names()) finish(name).catch(() => {})
+      return answer
+    })
+    let { stop } = sync
+    return Object.assign(sync, {
+      /**
+       * Ends the connection and leaves the journal to the next one. Edits throw
+       * from now on.
+       */
+      stop: bind(() => {
+        if (stopped) return
+        stopped = true
+        stop()
+        refuse('The connection is stopped')
+        let { base, revision } = journal()
+        journal.set(begin(base, revision))
+        // What waits is in the storage now, so this page no longer shows it.
+        _.rebuild()
+        release()
+      }),
+    })
+  } catch (error) {
+    // The page can still use `connect`, without storage.
+    _.keep.set(() => () => {})
+    release()
+    throw error
   }
-  if (storage.getItem(own)) journal.set(load(own))
-  let unsubscribe = journal.subscribe((state) => save(own, state))
-
-  let sync = connect(shared, async (request) => {
-    let answer = await transport(request)
-    for (let name of names()) finish(name).catch(() => {})
-    return answer
-  })
-
-  let { stop } = sync
-  return Object.assign(sync, {
-    /** Ends the connection. Another tab may then finish this journal. */
-    stop() {
-      stop()
-      unsubscribe()
-      release()
-    },
-  })
 }
 
 export interface ReceiveOptions {

@@ -57,7 +57,7 @@ const setup = (options: { check?: boolean; codec?: typeof devalue } = {}) => {
 
   let record: ServerRecord | null = null
   let requests: SyncRequest[] = []
-  const network = { online: true, loseAnswer: false }
+  const network = { online: true, loseAnswer: false, failAfterFork: false }
   const open = () => {
     const frame = context.start()
     const sync = frame.run(() =>
@@ -427,23 +427,38 @@ describe('tabs of one person', () => {
   const setupTabs = () => {
     const t = setup()
     const device = browser()
-    const open = async () => {
+    let forked = false
+    const open = async (key = 'ann') => {
       const page = device.tab()
+      let closed = false
       const frame = context.start()
       const sync = await frame.run(() =>
         connectTab(
           t.shared,
           async (request) => {
+            if (closed) return new Promise<never>(() => {})
             if (!t.network.online) throw new Error('offline')
+            if (forked) {
+              forked = t.network.failAfterFork = false
+              throw new Error('lost')
+            }
             const result = receive(t.shared, t.record(), request)
             t.restore(result.record)
+            if (result.answer.fork) forked = t.network.failAfterFork
             return result.answer
           },
-          'ann',
+          key,
           page,
         ),
       )
-      return { run: <T>(cb: () => T) => frame.run(cb), sync, close: page.close }
+      return {
+        run: <T>(cb: () => T) => frame.run(cb),
+        sync,
+        close: () => {
+          closed = true
+          page.close()
+        },
+      }
     }
     const saved = () => t.server().map((todo) => todo.text)
     return { ...t, open, device, saved }
@@ -503,6 +518,118 @@ describe('tabs of one person', () => {
       name: 'edit',
       cause: 'rule',
     })
+  })
+
+  test('an edit is kept before its call returns', async () => {
+    const t = setupTabs()
+    const one = await t.open()
+    await settled()
+    t.network.online = false
+    one.run(() => t.add('milk'))
+    one.close()
+    expect(t.device.journals()[0]!.pending).toHaveLength(1)
+  })
+
+  test('stop hands the edits over, and later ones throw', async () => {
+    const t = setupTabs()
+    const one = await t.open()
+    await settled()
+    t.network.online = false
+    one.run(() => t.add('milk'))
+    one.sync.stop()
+    expect(one.run(t.todos)).toEqual([])
+    expect(() => one.run(() => t.add('bread'))).toThrow('stopped')
+    t.network.online = true
+    await t.open()
+    await settled()
+    expect(t.saved()).toEqual(['milk'])
+  })
+
+  test('an edit that cannot be kept throws and is undone', async () => {
+    const t = setupTabs()
+    const one = await t.open()
+    await settled()
+    t.device.full.is = true
+    expect(() => one.run(() => t.add('milk'))).toThrow('storage is full')
+    expect(one.run(t.todos)).toEqual([])
+    expect(one.run(t.shared.journal).pending).toEqual([])
+    t.device.full.is = false
+    one.run(() => t.add('bread'))
+    await settled()
+    expect(t.saved()).toEqual(['bread'])
+  })
+
+  test('a tab that cannot start holds no journal', async () => {
+    const t = setupTabs()
+    const one = await t.open()
+    await settled()
+    t.network.online = false
+    one.run(() => t.add('milk'))
+    one.close()
+    t.device.full.is = true
+    await expect(t.open()).rejects.toThrow('storage is full')
+    t.device.full.is = false
+    t.network.online = true
+    await t.open()
+    await settled()
+    expect(t.saved()).toEqual(['milk'])
+  })
+
+  test('a journal of another key is never touched', async () => {
+    const t = setupTabs()
+    const other = await t.open('ann:other')
+    await settled()
+    t.network.online = false
+    other.run(() => t.add('secret'))
+    other.close()
+    t.network.online = true
+    const ann = await t.open('ann')
+    await ann.run(() => ann.sync())
+    await settled()
+    expect(t.saved()).toEqual([])
+    expect(t.device.journals().some((it) => it.pending.length)).toBe(true)
+  })
+
+  test('a stopped tab neither finishes a journal nor removes it', async () => {
+    const t = setupTabs()
+    const [one, two] = [await t.open(), await t.open()]
+    await settled()
+    t.network.online = false
+    two.run(() => t.add('bread'))
+    two.close()
+    t.network.online = true
+    void one.run(() => one.sync())
+    // The leftover's request is under way when the page stops.
+    await Promise.resolve()
+    one.sync.stop()
+    await settled()
+    expect(t.device.journals().flatMap((it) => it.pending)).toHaveLength(1)
+    await t.open()
+    await settled()
+    expect(t.saved()).toEqual(['bread'])
+  })
+
+  test('a leftover whose chain is lost tells each edit once', async () => {
+    const t = setupTabs()
+    const [one, two] = [await t.open(), await t.open()]
+    two.run(() => t.add('salt'))
+    await settled()
+    const id = two.run(t.todos)[0]!.id
+    t.network.online = false
+    two.run(() => t.edit(id, { text: 'A' }))
+    await settled()
+    two.run(() => t.edit(id, { text: 'B' }))
+    two.close()
+    // The server forgets everybody, and the new chain fails at first.
+    t.restore({ revision: 0, state: t.record().state, clients: {} })
+    t.network.failAfterFork = true
+    t.network.online = true
+    await one.run(() => one.sync())
+    await settled()
+    await one.run(() => one.sync())
+    await settled()
+    expect(t.told.mock.calls).toEqual([['edit', 'It may be saved or not']])
+    expect(t.server()[0]!.text).toBe('B')
   })
 
   test('the last tab was closed offline: the next one shows and sends its edit', async () => {
