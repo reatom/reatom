@@ -163,7 +163,7 @@ test('withAsyncData action concurrent', async () => {
 test('withAsyncData atom concurrent', async () => {
   expectTypeOf(catalog.list.data).toExtend<Atom<Item[]>>()
 
-  catalog.latency.set(10)
+  catalog.latency.set(100)
   const onFulfill = subscribe(catalog.list.onFulfill)
   const track = subscribe(catalog.list.pending)
 
@@ -310,7 +310,7 @@ test('abort propagation', async () => {
 
   await wrap(sleep())
 
-  catalog.latency.set(10)
+  catalog.latency.set(100)
   catalog.page.next()
   catalog.list.data()
   const abortedRequest = catalog.list()
