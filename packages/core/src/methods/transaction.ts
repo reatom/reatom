@@ -18,6 +18,22 @@ import { variable } from './variable'
 export type Rollbacks = Array<Fn>
 
 /**
+ * An optimistic write. An undone one points to the `prev` before it, or has the
+ * state before it if there is no such write.
+ */
+type OptimisticWrite = {
+  state: unknown
+  prev?: OptimisticWrite
+  isUndone?: boolean
+}
+
+/** The optimistic write that gave each atom its current state. */
+let lastWrites = new WeakMap<
+  Frame['root'],
+  WeakMap<Atom, OptimisticWrite | undefined>
+>()
+
+/**
  * Extension result for actions that use `withTransaction`.
  *
  * Inside a call, `stop` and `rollback` apply to that call, including after
@@ -275,6 +291,10 @@ export type Rollback<State = any> = ({
  * state was modified after the transaction, it preserves the current state to
  * avoid overwriting unrelated changes.
  *
+ * When `withRollback` uses this strategy, a later write that brings the same
+ * value again is a change too, and `beforeState` skips the writes that are
+ * already rolled back.
+ *
  * @param params.beforeState - State before the change in transaction
  * @param params.transactionState - State after the change in transaction
  * @param params.currentState - Current state at the time rollback executes
@@ -408,21 +428,60 @@ export let reatomTransaction = ({
           withMiddleware(
             () =>
               function withRollback(next: Fn, ...params: any[]) {
-                let prevState = top().state
+                let { root, state: prevState } = top()
+                let writes = lastWrites.get(root)!
+                if (!writes) lastWrites.set(root, (writes = new WeakMap()))
+                let last = writes.get(target)
+                let prev = Object.is(last?.state, prevState) ? last : undefined
+
                 let nextState = next(...params)
 
                 if (!Object.is(prevState, nextState)) {
                   let rollbacks = findRollbacks()
                   if (rollbacks && !flushing.has(rollbacks)) {
-                    rollbacks.push(() =>
-                      target.set((state) =>
-                        onRollback({
-                          beforeState: prevState,
-                          currentState: state,
-                          transactionState: nextState,
-                        }),
-                      ),
-                    )
+                    // Another transaction scope can register the same write.
+                    let write = writes.get(target)
+                    if (!write || write === last) {
+                      write = { state: nextState }
+                      writes.set(target, write)
+                    }
+
+                    rollbacks.push(() => {
+                      let isDefault = onRollback === defaultRollback
+                      let isCurrent = writes.get(target) === write
+                      let beforeState: any = prevState
+                      // Skip the writes that are undone.
+                      while (prev?.isUndone)
+                        ({ state: beforeState, prev } = prev)
+                      if (prev) beforeState = prev.state
+                      if (isDefault) {
+                        write.isUndone = true
+                        write.prev = prev
+                        write.state = prev ? undefined : beforeState
+                      }
+                      try {
+                        target.set((state) =>
+                          isDefault && !isCurrent
+                            ? state
+                            : onRollback({
+                                beforeState: isDefault
+                                  ? beforeState
+                                  : prevState,
+                                currentState: state,
+                                transactionState: nextState,
+                              }),
+                        )
+                      } finally {
+                        if (
+                          isCurrent &&
+                          prev &&
+                          Object.is(_read(target)?.state, prev.state)
+                        )
+                          writes.set(target, prev)
+                      }
+                    })
+                  } else if (writes.get(target) === last) {
+                    writes.delete(target)
                   }
                 }
                 return nextState
