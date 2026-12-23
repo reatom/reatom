@@ -16,6 +16,9 @@ import {
   top,
 } from '@reatom/core'
 
+// The default context, unless `clearStack` has removed it.
+let globalFrame = STACK[0]
+
 export interface PreactExt<State> {
   preact: Signal<State>
 }
@@ -116,10 +119,11 @@ export function withPreact<Target extends Atom>(): Ext<
     let subscription = noop
     let frame: undefined | Frame
 
-    // Preact updates the DOM and calls handlers later, outside of the context
-    // that the signal is connected to.
+    // Preact updates the DOM and calls handlers later, without a context. Use the
+    // context of the subscription then, but respect a context of the caller.
     let run = <T>(fn: (...params: any[]) => T, ...params: any[]): T =>
-      frame && STACK[STACK.length - 1]?.root !== frame.root
+      frame &&
+      (STACK.length === 0 || (STACK.length === 1 && STACK[0] === globalFrame))
         ? frame.run(fn, ...params)
         : fn(...params)
 
@@ -131,8 +135,8 @@ export function withPreact<Target extends Atom>(): Ext<
         })
       },
       unwatched() {
-        subscription()
         frame = undefined
+        subscription()
       },
       name: target.name,
     })
