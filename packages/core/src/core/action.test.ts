@@ -144,15 +144,16 @@ test('a throwing callback does not cancel the next calls', () => {
   expect(seen).toEqual([1, 2])
 })
 
-test('calls of one batch are delivered without a notification between them', () => {
+test('calls of one batch are delivered without a computation between them', () => {
   const from = atom(0, 'from')
   const to = atom(1, 'to')
   const edit = action((target: typeof from, value: number) => {
     return { target, value }
   }, 'edit')
   const ranges: string[] = []
-  const range = computed(() => `${from()}-${to()}`, 'range')
-  range.subscribe((value) => ranges.push(value))
+  computed(() => {
+    ranges.push(`${from()}-${to()}`)
+  }, 'range').subscribe()
   edit.subscribe(({ target, value }) => target.set(value))
 
   edit(from, 3)
