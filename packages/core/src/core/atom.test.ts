@@ -1,6 +1,6 @@
 import { catalog, expect, subscribe, test, vi } from 'test'
 
-import { withComputed } from '../extensions'
+import { withComputed, withConnectHook } from '../extensions'
 import { effect } from '../methods'
 import { identity } from '../utils'
 import {
@@ -107,6 +107,24 @@ test('an effect of a lazily created model does not freeze its reader', () => {
   selectedId.set(2)
   notify()
   expect([title(), tab]).toEqual(['2 (3)', '2 (3)'])
+})
+
+test('an effect that stops itself does not connect what it reads next', () => {
+  const isReady = atom(false, 'isReady')
+  const connect = vi.fn()
+  const user = atom('Ann', 'user').extend(withConnectHook(connect))
+  const once = effect(() => {
+    if (!isReady()) return
+    once.unsubscribe()
+    user()
+  }, 'once')
+
+  isReady.set(true)
+  notify()
+
+  expect(connect).not.toBeCalled()
+  expect(isConnected(isReady)).toBe(false)
+  expect(isConnected(user)).toBe(false)
 })
 
 test('unsubscribing during validation removes all links', () => {

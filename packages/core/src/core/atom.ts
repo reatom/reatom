@@ -1085,12 +1085,10 @@ export function _cacheImpl(next: Fn, args: null | any[], direct: boolean): any {
         meta.processing = 0
 
         // Someone can subscribe or unsubscribe while the atom computes.
-        if (subscribed || frame.subs.length !== 0) {
-          relink(frame, subscribed ? pubs : [null])
-          pubs = frame.pubs
-          subscribed = frame.subs.length !== 0
-          if (!subscribed) unlink(target, pubs)
-        }
+        if (frame.subs.length !== 0) relink(frame, subscribed ? pubs : [null])
+        else if (subscribed) unlink(target, pubs)
+        subscribed = frame.subs.length !== 0
+        pubs = frame.pubs
 
         if (repeat && !push) {
           if (recursionTries === 0) {
