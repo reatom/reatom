@@ -1,6 +1,6 @@
 // Routes against a pure function: URL -> open routes, params and loader calls.
 // The browser is a small fake: a history stack, `popstate` and link clicks.
-import { Mismatch, same, settle } from './harness.mjs'
+import { Mismatch, same, settle } from './model.mjs'
 
 class FakeElement extends EventTarget {
   closest() {

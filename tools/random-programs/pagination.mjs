@@ -1,6 +1,6 @@
 // Pagination against a fake server. The server answers when the program says so,
 // its data changes, and it can fail. The model is written from pagination.md.
-import { Mismatch, same, settle } from './harness.mjs'
+import { Mismatch, same, settle } from './model.mjs'
 
 const ABORT = 'aborted'
 const outcomeOf = (error) =>

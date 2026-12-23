@@ -1,6 +1,7 @@
-// node run.mjs <list|pagination|routing> --core <esm bundle> [--seeds 20000] [--from 1] [--fault all|<n>] [--set key=value] [--reduce 6]
+// node run.mjs <list|pagination|routing> --core <esm bundle> [--seeds 20000] [--from 1] [--fault all|<n>] [--set key=value] [--reduce 6] [--browser chromium]
 import { resolve } from 'node:path'
 import { parseArgs } from 'node:util'
+import { closeBrowser, runInBrowser } from './browser.mjs'
 import { buildWithFault, defaultWorkers, summary, toUrl } from './harness.mjs'
 
 const { values, positionals } = parseArgs({
@@ -12,6 +13,7 @@ const { values, positionals } = parseArgs({
     fault: { type: 'string' },
     set: { type: 'string', multiple: true, default: [] },
     reduce: { type: 'string', default: '6' },
+    browser: { type: 'string' },
     workers: { type: 'string', default: String(defaultWorkers()) },
   },
 })
@@ -36,6 +38,7 @@ const setup = (core) => ({
   core: toUrl(resolve(core)),
   options,
   workers: Number(values.workers),
+  runner: values.browser && runInBrowser(values.browser),
 })
 const range = {
   seeds: Number(values.seeds),
@@ -57,3 +60,4 @@ if (values.fault) {
     )
   }
 } else print(await summary(setup(values.core), range))
+await closeBrowser()

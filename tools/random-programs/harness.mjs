@@ -6,49 +6,9 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Worker } from 'node:worker_threads'
 
-export const random = (seed) => {
-  let state = seed >>> 0
-  const next = () => {
-    state = (state + 0x6d2b79f5) >>> 0
-    let t = state
-    t = Math.imul(t ^ (t >>> 15), t | 1)
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
-  return {
-    next,
-    int: (max) => Math.floor(next() * max),
-    chance: (p) => next() < p,
-    pick: (list) => list[Math.floor(next() * list.length)],
-    /** `weights` is `{ name: weight }`. */
-    weighted(weights) {
-      const entries = Object.entries(weights)
-      let left = next() * entries.reduce((sum, [, weight]) => sum + weight, 0)
-      for (const [name, weight] of entries)
-        if ((left -= weight) < 0) return name
-      return entries.at(-1)[0]
-    },
-  }
-}
+import { random } from './model.mjs'
 
-/** Real macrotask: all microtasks and the queues of Reatom are done after it. */
-export const settle = () => new Promise((resolve) => setImmediate(resolve))
-
-export class Mismatch extends Error {}
-export const show = (value) =>
-  typeof value === 'string'
-    ? value
-    : JSON.stringify(value, (_, v) =>
-        typeof v === 'number' && !Number.isFinite(v)
-          ? String(v)
-          : v === undefined
-            ? 'undefined'
-            : v,
-      )
-export const same = (what, actual, expected) => {
-  const [a, b] = [show(actual), show(expected)]
-  if (a !== b) throw new Mismatch(`${what}: ${a}, expected ${b}`)
-}
+export { Mismatch, random, same, settle, show } from './model.mjs'
 
 const kindOf = (message) =>
   message
@@ -57,7 +17,7 @@ const kindOf = (message) =>
     .replace(/\d+/g, '#')
 
 /** Runs `jobs` ({ seed } or { program }) and returns a failure or null for each. */
-export const runAll = ({
+const runInWorkers = ({
   area,
   core,
   jobs,
@@ -133,6 +93,8 @@ export const runAll = ({
     for (let i = 0; i < count; i++) start()
   })
 
+const runAll = (setup) => (setup.runner ?? runInWorkers)(setup)
+
 /**
  * Removes steps while the same kind of failure stays. Steps can have own
  * `steps`.
@@ -170,6 +132,8 @@ export const reduce = async (setup, program, kind) => {
             ...program,
             targets: program.targets.toSpliced(i, 1),
           })
+    // An area can also make the rest of its program smaller.
+    if (size === 1) candidates.push(...(setup.smaller?.(program) ?? []))
     const smaller = await fails(candidates)
     if (smaller) program = smaller
     else size = size === 1 ? 0 : Math.ceil(size / 2)
@@ -225,7 +189,11 @@ export const summary = async (
       const shortest = programs.sort(
         (a, b) => a.steps.length - b.steps.length,
       )[0]
-      example = await reduce(setup, shortest, kind)
+      example = await reduce(
+        { ...setup, smaller: suite.smaller },
+        shortest,
+        kind,
+      )
     }
     groups.push({ kind, count, seeds: failing.slice(0, 5), example })
   }

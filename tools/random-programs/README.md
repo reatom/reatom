@@ -1,4 +1,4 @@
-# Random programs for lists, pagination and routing
+# Random programs for lists, pagination, routing, JSX, forms and persistence
 
 Each program is a list of steps with the public API: writes, reads, subscribers that
 come and go, several steps in one tick, `batch`, actions, aborts, answers in any order.
@@ -11,18 +11,32 @@ node tools/random-programs/run.mjs pagination --core packages/core/dist/index.js
 node tools/random-programs/run.mjs routing --core packages/core/dist/index.js --seeds 2000
 ```
 
+JSX needs a real browser and one bundle with both packages. jsdom does not report
+changes inside of a removed subtree, so it shows leaks that no browser has.
+
+```sh
+pnpm --filter @reatom/core exec tsdown && pnpm --filter @reatom/jsx exec tsdown
+echo "export * as core from '@reatom/core'; export * as jsx from '@reatom/jsx'" > /tmp/both.ts
+esbuild /tmp/both.ts --bundle --format=esm --external:idb-keyval --outfile=/tmp/both.mjs \
+  --alias:@reatom/core=$PWD/packages/core/dist/index.js --alias:@reatom/jsx=$PWD/packages/jsx/dist/index.js
+node tools/random-programs/run.mjs jsx --browser chromium --core /tmp/both.mjs --seeds 4000
+node tools/random-programs/run.mjs forms --core packages/core/dist/index.js --seeds 8000
+node tools/random-programs/run.mjs persist --core packages/core/dist/index.js --seeds 10000
+```
+
 A seed always gives the same steps, so two builds can be compared. A failure is
 reduced to a short program and printed. Programs run in workers: a worker that does
 not answer for 4 seconds, or runs out of memory, is reported as a `hang`.
 
-| Option             | Meaning                                                             |
-| ------------------ | ------------------------------------------------------------------- |
-| `--from 1000`      | the first seed                                                      |
-| `--fault all`      | breaks the build in three places and shows that each fault is found |
-| `--set contexts=2` | `list`: two contexts that share the atoms                           |
-| `--set rollback=1` | `list`: failed actions with `withTransaction` and `withRollback`    |
-| `--set kind=range` | `pagination`: only `index`, `cursor`, `range` or `loading`          |
-| `--reduce 0`       | only counts, no reduced programs                                    |
+| Option               | Meaning                                                             |
+| -------------------- | ------------------------------------------------------------------- |
+| `--from 1000`        | the first seed                                                      |
+| `--fault all`        | breaks the build in three places and shows that each fault is found |
+| `--set contexts=2`   | `list`: two contexts that share the atoms                           |
+| `--set rollback=1`   | `list`: failed actions with `withTransaction` and `withRollback`    |
+| `--set kind=range`   | `pagination`: only `index`, `cursor`, `range` or `loading`          |
+| `--browser chromium` | runs the programs in tabs of a browser                              |
+| `--reduce 0`         | only counts, no reduced programs                                    |
 
 ## What the model expects
 
@@ -35,10 +49,25 @@ not answer for 4 seconds, or runs out of memory, is reported as a `hang`.
   For `withListLoading`: an edge that is near loads, and nothing loads after the stop.
 - **routing**: a function from the URL to the open routes, their params, the page tree
   and the loader calls. The browser is a small fake with a history, `popstate` and links.
+- **jsx**: the expected tree is built together with the page, with the identity of each
+  node. Text, attributes, `class:*`, `style:*`, `$spread`, `ref`, clicks, typed text,
+  focus and selection. An atom is connected exactly when the page shows it.
+- **forms**: values, `dirty`, `touched`, `active`, errors and `validating` of each field
+  and of the form. `onSubmit` runs only with valid values, only for the last submit and
+  never after a reset.
+- **persist**: two tabs with one storage. What a tab shows, what the storage has, with
+  its version and expiry, and what is there after a reload.
 - At the end nothing stays connected.
 
 ## Not in the model
 
+- jsx: `ErrorBoundary`, SVG, `css`, `model:*`, and lists next to other children, which the
+  types forbid.
+- forms: `schema`, `validateBeforeSubmit`, `disabled` during a check, nested arrays. With
+  `--set reset=1` also a reset of a changed array (#1325).
+- persist: cookies, IndexedDB, BroadcastChannel and a full storage. `--set broken=1` adds
+  broken records for an atom with a `migration`, `--set remove=1` a record that another
+  tab removes. Both are known faults.
 - `params` callbacks of routes and their cached params, and custom `urlAtom.sync`.
 - Pagination in two contexts. Scroll anchors of `reatomListVirtual` and its DOM part.
 - `withSearchParams` adds an empty param (`?s=`) when another param of the page changes.

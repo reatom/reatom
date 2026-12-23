@@ -1,6 +1,6 @@
 // Linked lists against plain arrays. The expected order is an array of the same
 // node objects. The expected value of each helper is calculated from that array.
-import { Mismatch, same, settle } from './harness.mjs'
+import { Mismatch, same, settle } from './model.mjs'
 
 const LISTS = [
   'list',
