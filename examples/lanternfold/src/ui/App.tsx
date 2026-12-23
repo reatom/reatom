@@ -8,7 +8,6 @@ import {
   moonPhase,
   peeking,
   play,
-  restart,
   screen,
   sound,
 } from '../model.ts'
@@ -26,7 +25,8 @@ const run = (canvas: HTMLCanvasElement) => {
     onNo: () => sounds.no(),
     onPet: () => sounds.hello(),
   })
-  Object.assign(window, { lanternfold: { stage, game, screen, levels }, __model: { play, restart } })
+  // For the hand, the tests and the curious.
+  Object.assign(window, { lanternfold: { stage, game, levels, open: play } })
 
   let height = 0
   const load = effect(() => {
@@ -105,15 +105,6 @@ export const App = () => (
         height: 100%;
         touch-action: none;
         display: block;
-      }
-      :where(button) {
-        font: inherit;
-        color: inherit;
-        border: 0;
-        background: none;
-        padding: 0;
-        cursor: pointer;
-        touch-action: manipulation;
       }
       button:focus-visible {
         outline: 3px solid #ffe07a;

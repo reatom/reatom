@@ -6,18 +6,22 @@ import {
   depth,
   DIRS,
   dot,
+  graphOf,
   normalize,
   type PlacedSpot,
   poses,
   project,
+  settle,
   type Vec,
 } from '../engine/world.ts'
 import type { Game } from '../model.ts'
-import { Mesher, partGeometry, place } from './mesh.ts'
+import { Mesher, partGeometry, place, wheelGeometry } from './mesh.ts'
 import { Robot } from './robot.ts'
 import { blockMaterial, OWN, shared, skyMaterial } from './shader.ts'
 
 const VIEW = new THREE.Vector3(1, 1, 1).normalize()
+/** Fireflies that rise when a lantern burns. */
+const SWARM = 24
 const X = new THREE.Vector3(1, 0, 0)
 const Y = new THREE.Vector3(0, 1, 0)
 const Z = new THREE.Vector3(0, 0, 1)
@@ -58,7 +62,14 @@ export class Stage {
   private readonly renderer: THREE.WebGLRenderer
   private readonly scene = new THREE.Scene()
   private readonly world = new THREE.Group()
-  private readonly camera = new THREE.OrthographicCamera(-5, 5, 5, -5, -200, 400)
+  private readonly camera = new THREE.OrthographicCamera(
+    -5,
+    5,
+    5,
+    -5,
+    -200,
+    400,
+  )
   private readonly raycaster = new THREE.Raycaster()
   readonly robot = new Robot()
   private views: View[] = []
@@ -97,11 +108,13 @@ export class Stage {
   private readonly marker: THREE.Mesh
   private markerLife = 0
   private readonly sparks: THREE.Points
-  private readonly motes: { base: Vec; seed: number; free: number }[] = []
+  private readonly swarm: THREE.Points
+  private readonly motes: { seed: number; free: number }[] = []
   private readonly lamp = new THREE.Group()
   private lampLight!: THREE.Mesh
   private readonly glow: THREE.Sprite
   private joints: string[] = []
+  private readonly wheels: THREE.Mesh[] = []
   private lastRobot = new THREE.Vector3()
   private climb = 0
   private readonly quaternion = new THREE.Quaternion()
@@ -162,21 +175,25 @@ export class Stage {
       }),
     )
     this.glow.renderOrder = 5
-    this.sparks = new THREE.Points(
-      new THREE.BufferGeometry(),
-      new THREE.PointsMaterial({
-        map: texture,
-        color: '#ffe58f',
-        size: 22,
-        sizeAttenuation: false,
-        transparent: true,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      }),
-    )
-    this.sparks.frustumCulled = false
-    this.sparks.renderOrder = 4
-    this.scene.add(this.sparks, this.glow)
+    const points = () => {
+      const result = new THREE.Points(
+        new THREE.BufferGeometry(),
+        new THREE.PointsMaterial({
+          map: texture,
+          color: '#ffe58f',
+          sizeAttenuation: false,
+          transparent: true,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
+      )
+      result.frustumCulled = false
+      result.renderOrder = 4
+      return result
+    }
+    this.sparks = points()
+    this.swarm = points()
+    this.scene.add(this.sparks, this.swarm, this.glow)
     this.scene.add(this.lamp)
 
     canvas.addEventListener('pointerdown', this.down)
@@ -193,11 +210,11 @@ export class Stage {
       view.material.dispose()
     }
     this.world.clear()
+    this.wheels.length = 0
     this.drag = null
     this.taps.clear()
     this.game = game
     const { level } = game
-    const start = poses(level, game.state())
 
     const { mood } = level
     mood.sky.forEach((c, i) => shared.uSky.value[i]!.set(c))
@@ -206,6 +223,10 @@ export class Stage {
     shared.uGlow.value.set(mood.glow)
     mood.tones.forEach((tone, i) =>
       tone.forEach((c, k) => shared.uTones.value[i * 3 + k]!.set(c)),
+    )
+    // The cat has the same fur everywhere.
+    ;['#f7b267', '#e08e50', '#bf6d52'].forEach((c, k) =>
+      shared.uTones.value[7 * 3 + k]!.set(c),
     )
     shared.uLit.value = this.litTo = 0
     this.flash = 0
@@ -217,6 +238,14 @@ export class Stage {
       const object = new THREE.Group()
       object.matrixAutoUpdate = false
       object.add(mesh)
+      for (const item of part.decor) {
+        if (item.kind !== 'wheel') continue
+        const wheel = new THREE.Mesh(wheelGeometry(), material)
+        wheel.position.set(...item.at)
+        wheel.frustumCulled = false
+        object.add(wheel)
+        this.wheels.push(wheel)
+      }
       this.world.add(object)
       const model = game.parts.find((p) => p.id === part.id)
       return {
@@ -225,19 +254,32 @@ export class Stage {
         object,
         mesh,
         material,
-        live: model ? (part.mover!.auto ? game.state()[part.id]! : model.value()) : 0,
+        live: model
+          ? part.mover!.auto
+            ? game.state()[part.id]!
+            : model.value()
+          : 0,
         home: new THREE.Matrix4(),
       }
     })
-    void start
-
     // The picture holds every place where the robot can stand.
     const { bounds } = this
     bounds.x0 = bounds.y0 = Infinity
     bounds.x1 = bounds.y1 = -Infinity
     let deep = 0
     let count = 0
-    for (const { center, active } of game.graph().spots) {
+    const everywhere = level.groups.flatMap((group) => {
+      const { mover } = group
+      if (!mover) return [game.graph()]
+      const { min = 0, max = 3 } = mover
+      return Array.from({ length: max - min + 1 }, (_, i) =>
+        graphOf(
+          game.compiled,
+          settle(level, { ...game.state(), [group.id]: min + i }),
+        ),
+      )
+    })
+    for (const { center, active } of everywhere.flatMap((g) => g.spots)) {
       if (!active) continue
       deep += depth(center)
       count++
@@ -246,6 +288,15 @@ export class Stage {
       bounds.x1 = Math.max(bounds.x1, x + 1)
       bounds.y0 = Math.min(bounds.y0, y - 1.7)
       bounds.y1 = Math.max(bounds.y1, y + 2.4)
+    }
+    for (const { blocks } of level.groups) {
+      for (const block of blocks) {
+        if (block.kind !== 'water') continue
+        const [x, y] = project(block.at)
+        bounds.x0 = Math.min(bounds.x0, x - 1)
+        bounds.x1 = Math.max(bounds.x1, x + 1)
+        bounds.y0 = Math.min(bounds.y0, y - 1.7)
+      }
     }
     this.deep = deep / count
     shared.uMist.value = level.mist ?? bounds.y0 + 0.4
@@ -262,17 +313,22 @@ export class Stage {
     this.buildLamp(game)
     this.motes.length = 0
     for (const spot of game.sparks) {
-      this.motes.push({ base: [0, 0, 0], seed: spot, free: 0 })
+      this.motes.push({ seed: spot, free: 0 })
     }
-    for (let i = 0; i < 26; i++) {
-      this.motes.push({ base: [0, 0, 0], seed: Math.random() * 100, free: 1 })
+    for (let i = 0; i < SWARM; i++) {
+      this.motes.push({ seed: Math.random() * 100, free: 1 })
     }
-    this.sparks.geometry.dispose()
-    this.sparks.geometry = new THREE.BufferGeometry()
-    this.sparks.geometry.setAttribute(
-      'position',
-      new THREE.BufferAttribute(new Float32Array(this.motes.length * 3), 3),
-    )
+    for (const [points, count] of [
+      [this.sparks, game.sparks.length],
+      [this.swarm, SWARM],
+    ] as const) {
+      points.geometry.dispose()
+      points.geometry = new THREE.BufferGeometry()
+      points.geometry.setAttribute(
+        'position',
+        new THREE.BufferAttribute(new Float32Array(count * 3), 3),
+      )
+    }
 
     const look = level.start.look ?? '+z'
     this.facing = DIRS[look]
@@ -290,16 +346,32 @@ export class Stage {
     const iron = OWN + 7
     const m = new Mesher()
     // A post with a hook at the back corner of the tile.
-    m.solid(new THREE.CylinderGeometry(0.035, 0.05, 2.2, 12), place([-0.4, 1.1, -0.4]), iron)
-    m.solid(new THREE.CylinderGeometry(0.1, 0.13, 0.12, 16), place([-0.4, 0.06, -0.4]), iron)
+    m.solid(
+      new THREE.CylinderGeometry(0.035, 0.05, 2.2, 12),
+      place([-0.4, 1.1, -0.4]),
+      iron,
+    )
+    m.solid(
+      new THREE.CylinderGeometry(0.1, 0.13, 0.12, 16),
+      place([-0.4, 0.06, -0.4]),
+      iron,
+    )
     m.solid(
       new THREE.TorusGeometry(0.283, 0.032, 10, 20, Math.PI),
       place([-0.2, 2.18, -0.2], 1, [0, -Math.PI / 4, 0]),
       iron,
     )
-    m.solid(new THREE.CylinderGeometry(0.012, 0.012, 0.12, 8), place([0, 2.12, 0]), iron)
+    m.solid(
+      new THREE.CylinderGeometry(0.012, 0.012, 0.12, 8),
+      place([0, 2.12, 0]),
+      iron,
+    )
     m.solid(new THREE.ConeGeometry(0.25, 0.17, 6), place([0, 2.02, 0]), iron)
-    m.solid(new THREE.CylinderGeometry(0.17, 0.13, 0.05, 6), place([0, 1.6, 0]), iron)
+    m.solid(
+      new THREE.CylinderGeometry(0.17, 0.13, 0.05, 6),
+      place([0, 1.6, 0]),
+      iron,
+    )
     for (let i = 0; i < 6; i++) {
       const a = (i * Math.PI) / 3
       m.solid(
@@ -311,7 +383,11 @@ export class Stage {
     const post = new THREE.Mesh(m.build(), material)
     post.frustumCulled = false
     const g = new Mesher()
-    g.solid(new THREE.CylinderGeometry(0.175, 0.14, 0.34, 6), place([0, 1.79, 0]), OWN + 7)
+    g.solid(
+      new THREE.CylinderGeometry(0.175, 0.14, 0.34, 6),
+      place([0, 1.79, 0]),
+      OWN + 7,
+    )
     this.lampLight = new THREE.Mesh(
       g.build(),
       new THREE.MeshBasicMaterial({ color: '#7d7fa8' }),
@@ -395,28 +471,52 @@ export class Stage {
   }
 
   /** Where to take a part, and where the finger goes for one notch. */
-  handleOnScreen(id: string, by = 1): { from: [number, number]; to: [number, number] } {
+  handleOnScreen(
+    id: string,
+    by = 1,
+  ): { from: [number, number]; to: [number, number] } {
     const view = this.views.find((v) => v.part.id === id)!
     const p = this.handle(view)
     const { mover } = view.part
     const end = p.clone()
     if (mover!.kind === 'slide') {
-      end.add(v3(DIRS[mover!.dir!]).multiplyScalar(by).applyQuaternion(this.parentTurn(view)))
+      end.add(
+        v3(DIRS[mover!.dir!])
+          .multiplyScalar(by)
+          .applyQuaternion(this.parentTurn(view)),
+      )
     } else {
       const pivot = v3(mover!.pivot!).applyMatrix4(this.parentMatrix(view))
-      const axis = AXES[mover!.axis!].clone().applyQuaternion(this.parentTurn(view))
+      const axis = AXES[mover!.axis!]
+        .clone()
+        .applyQuaternion(this.parentTurn(view))
       const arm = p.clone().sub(pivot)
       arm.addScaledVector(axis, -arm.dot(axis))
       if (arm.length() < 0.3) {
-        arm.copy(mover!.axis === 'y' ? new THREE.Vector3(0.5, 0, 0.5) : new THREE.Vector3(0.6, 0.2, 0))
+        arm.copy(
+          mover!.axis === 'y'
+            ? new THREE.Vector3(0.5, 0, 0.5)
+            : new THREE.Vector3(0.6, 0.2, 0),
+        )
         arm.addScaledVector(axis, -arm.dot(axis))
       }
       const from = pivot.clone().add(arm)
       from.addScaledVector(axis, p.clone().sub(pivot).dot(axis))
-      end.copy(from).sub(arm).add(arm.clone().applyAxisAngle(axis, (Math.PI / 2) * by))
+      end
+        .copy(from)
+        .sub(arm)
+        .add(arm.clone().applyAxisAngle(axis, (Math.PI / 2) * by))
       return { from: this.toScreen(from), to: this.toScreen(end) }
     }
     return { from: this.toScreen(p), to: this.toScreen(end) }
+  }
+
+  /** The way of a finger that moves a part by one notch. */
+  handlePath(id: string, by = 1): [number, number][] {
+    return Array.from(
+      { length: 19 },
+      (_, i) => this.handleOnScreen(id, (by * i) / 18).to,
+    )
   }
 
   private parentMatrix(view: View) {
@@ -429,7 +529,9 @@ export class Stage {
 
   /** The crank or knob of a part, or its middle. */
   private handle(view: View) {
-    const deco = view.part.decor.find((d) => d.kind === 'crank' || d.kind === 'knob')
+    const deco = view.part.decor.find(
+      (d) => d.kind === 'crank' || d.kind === 'knob',
+    )
     const p = deco
       ? v3(deco.at)
       : v3(view.part.blocks[Math.floor(view.part.blocks.length / 2)]!.at)
@@ -482,7 +584,8 @@ export class Stage {
     let distance = 44
     for (const view of this.views) {
       if (!view.part.mover || view.part.mover.auto) continue
-      if (!view.part.decor.some((d) => d.kind === 'crank' || d.kind === 'knob')) continue
+      if (!view.part.decor.some((d) => d.kind === 'crank' || d.kind === 'knob'))
+        continue
       const [hx, hy] = this.toScreen(this.handle(view))
       const d = Math.hypot(hx - x, hy - y)
       if (d < distance) {
@@ -510,15 +613,17 @@ export class Stage {
     if (mover.kind !== 'turn') return 0
     const parent = this.parentMatrix(view)
     const pivot = v3(mover.pivot!).applyMatrix4(parent)
-    const axis = AXES[mover.axis!].clone().applyQuaternion(this.parentTurn(view)).normalize()
+    const axis = AXES[mover.axis!]
+      .clone()
+      .applyQuaternion(this.parentTurn(view))
+      .normalize()
     // The plane goes through the handle, where the finger seems to be.
     const anchor = this.handle(view)
     pivot.addScaledVector(axis, anchor.sub(pivot).dot(axis))
     const ray = this.rayTo(x, y)
     const k = pivot.clone().sub(ray.origin).dot(axis) / ray.direction.dot(axis)
     const p = ray.origin.clone().addScaledVector(ray.direction, k).sub(pivot)
-    const u =
-      mover.axis === 'y' ? Z : mover.axis === 'x' ? Y : X
+    const u = mover.axis === 'y' ? Z : mover.axis === 'x' ? Y : X
     const right = u.clone().applyQuaternion(this.parentTurn(view))
     const up = axis.clone().cross(right)
     return Math.atan2(p.dot(up), p.dot(right))
@@ -565,7 +670,9 @@ export class Stage {
       drag.from += by / (Math.PI / 2)
     } else {
       const a = this.toScreen([0, 0, 0])
-      const dir = v3(DIRS[mover.dir!]).applyQuaternion(this.parentTurn(drag.view))
+      const dir = v3(DIRS[mover.dir!]).applyQuaternion(
+        this.parentTurn(drag.view),
+      )
       const b = this.toScreen(dir)
       const ax = b[0] - a[0]
       const ay = b[1] - a[1]
@@ -612,7 +719,10 @@ export class Stage {
       if (drag.onHandle && event.type === 'pointerup') {
         if (game.nudge(drag.view.model!)) {
           drag.view.model!.busy.setTrue()
-          this.events.onNotch?.(drag.view.part.id, game.state()[drag.view.part.id]!)
+          this.events.onNotch?.(
+            drag.view.part.id,
+            game.state()[drag.view.part.id]!,
+          )
         } else {
           this.robot.no()
           this.events.onNo?.()
@@ -628,7 +738,11 @@ export class Stage {
     const [rx, ry] = this.toScreen(
       this.robot.root.position
         .clone()
-        .add(new THREE.Vector3(0, 0.6, 0).applyQuaternion(this.robot.root.quaternion)),
+        .add(
+          new THREE.Vector3(0, 0.6, 0).applyQuaternion(
+            this.robot.root.quaternion,
+          ),
+        ),
     )
     const spots = game.graph().spots
     let best: PlacedSpot | null = null
@@ -645,7 +759,10 @@ export class Stage {
         best = spot
       }
     }
-    if (Math.hypot(rx - x, ry - y) < 26 && (!best || best.spot.id === game.at())) {
+    if (
+      Math.hypot(rx - x, ry - y) < 26 &&
+      (!best || best.spot.id === game.at())
+    ) {
       this.robot.wave()
       this.events.onPet?.()
       return
@@ -695,6 +812,10 @@ export class Stage {
       m.makeTranslation(d[0] * view.live, d[1] * view.live, d[2] * view.live)
     } else if (mover) {
       const pivot = v3(mover.pivot!)
+      if (mover.pop) {
+        const out = Math.sin(view.live * Math.PI) ** 2 * mover.pop
+        pivot.addScaledVector(AXES[mover.axis!], out)
+      }
       m.makeTranslation(pivot)
         .multiply(
           new THREE.Matrix4().makeRotationAxis(
@@ -702,7 +823,9 @@ export class Stage {
             (view.live * Math.PI) / 2,
           ),
         )
-        .multiply(new THREE.Matrix4().makeTranslation(pivot.negate()))
+        .multiply(
+          new THREE.Matrix4().makeTranslation(v3(mover.pivot!).negate()),
+        )
     }
     if (view.part.parent) m.premultiply(this.parentMatrix(view))
     view.object.matrixWorldNeedsUpdate = true
@@ -732,7 +855,9 @@ export class Stage {
             if (!view.model!.busy()) view.model!.busy.setTrue()
             const speed = mover.auto ? 3.2 : 13
             const by = gap * Math.min(1, dt * speed)
-            view.live += Math.sign(gap) * Math.max(Math.abs(by), Math.min(Math.abs(gap), dt * 0.25))
+            view.live +=
+              Math.sign(gap) *
+              Math.max(Math.abs(by), Math.min(Math.abs(gap), dt * 0.25))
           }
         }
       }
@@ -762,17 +887,22 @@ export class Stage {
       this.peekYaw = Math.sin(time * 0.55) * 0.95 + 0.25
     }
     shared.uFoldOn.value = this.peek > 0 ? 0 : 1
-    if (before !== this.peek || this.peek > 0 || this.intro < 0.999) this.aimCamera()
+    if (before !== this.peek || this.peek > 0 || this.intro < 0.999)
+      this.aimCamera()
 
     this.placeRobot(dt)
     this.placeLamp(time, lit.value)
     this.placeSparks(dt, time, lit.value)
 
-    shared.uWet.value = 1
+    const wet = game.still() && game.level.wet?.(state) ? 1 : 0
+    shared.uWet.value += (wet - shared.uWet.value) * Math.min(1, dt * 3)
+    for (const wheel of this.wheels) {
+      wheel.rotation.x -= dt * 2.2 * shared.uWet.value
+    }
     const moon = shared.uMoon.value
     moon.w += (this.moon - moon.w) * Math.min(1, dt * 1.2)
     moon.x = this.width > this.height ? 0.72 : 0.66
-    moon.y = this.width > this.height ? 0.7 : 0.76
+    moon.y = this.width > this.height ? 0.7 : 0.665
     moon.z = this.width > this.height ? 0.17 : 0.27
 
     this.markerLife = Math.max(0, this.markerLife - dt * 1.7)
@@ -805,7 +935,10 @@ export class Stage {
       const to = graph.spots[step.edge.to]!
       const out = from.ports[step.edge.out]!
       const into = to.ports[step.edge.in]!
-      const k = Math.max(0, Math.min(1, (performance.now() - step.start) / step.ms))
+      const k = Math.max(
+        0,
+        Math.min(1, (performance.now() - step.start) / step.ms),
+      )
       const first = k < 0.5
       const local = first ? k * 2 : k * 2 - 1
       if (first) position.copy(v3(from.center)).lerp(v3(out.mid), local)
@@ -821,7 +954,11 @@ export class Stage {
       if (step.edge.bend) {
         up = v3(from.normal).lerp(v3(to.normal), k).normalize()
       } else {
-        climb = Math.sign(Math.round((to.center[1] - into.mid[1] + out.mid[1] - from.center[1]) * 100))
+        climb = Math.sign(
+          Math.round(
+            (to.center[1] - into.mid[1] + out.mid[1] - from.center[1]) * 100,
+          ),
+        )
       }
     } else {
       // Rides with the part under it.
@@ -829,14 +966,22 @@ export class Stage {
       position.copy(v3(from.spot.center)).applyMatrix4(view.object.matrix)
       const rest = poses(game.level, game.state()).get(from.spot.group)!
       this.pose.set(
-        ...rest.r[0], 0,
-        ...rest.r[1], 0,
-        ...rest.r[2], 0,
-        0, 0, 0, 1,
+        ...rest.r[0],
+        0,
+        ...rest.r[1],
+        0,
+        ...rest.r[2],
+        0,
+        0,
+        0,
+        0,
+        1,
       )
       const extra = new THREE.Quaternion()
         .setFromRotationMatrix(view.object.matrix)
-        .multiply(new THREE.Quaternion().setFromRotationMatrix(this.pose).invert())
+        .multiply(
+          new THREE.Quaternion().setFromRotationMatrix(this.pose).invert(),
+        )
       up.applyQuaternion(extra)
       if (Math.abs(1 - Math.abs(extra.w)) > 1e-5) this.ride.copy(extra)
       else if (this.ride.w !== 1) {
@@ -872,32 +1017,40 @@ export class Stage {
     const view = this.views.find((v) => v.part.id === goal.spot.group)!
     const normal = v3(goal.spot.normal)
     const m = this.lamp.matrix
-      .makeRotationFromQuaternion(new THREE.Quaternion().setFromUnitVectors(Y, normal))
+      .makeRotationFromQuaternion(
+        new THREE.Quaternion().setFromUnitVectors(Y, normal),
+      )
       .setPosition(v3(goal.spot.center))
       .premultiply(view.object.matrix)
     if (this.peek === 0 && goal.fold) {
-      m.premultiply(new THREE.Matrix4().makeTranslation(goal.fold, goal.fold, goal.fold))
+      m.premultiply(
+        new THREE.Matrix4().makeTranslation(goal.fold, goal.fold, goal.fold),
+      )
     }
     this.lamp.matrixWorldNeedsUpdate = true
     const color = (this.lampLight.material as THREE.MeshBasicMaterial).color
     color.set('#63658f').lerp(new THREE.Color('#fff0b0'), Math.min(1, lit * 3))
     this.glow.position.set(0, 1.79, 0).applyMatrix4(m)
     const beat = 1 + Math.sin(time * 2.3) * 0.05
-    this.glow.scale.setScalar((0.9 + lit * 5.2) * beat)
-    this.glow.material.opacity = 0.25 + 0.6 * Math.min(1, lit * 2)
+    this.glow.scale.setScalar((0.8 + lit * 2.4) * beat)
+    this.glow.material.opacity = 0.25 + 0.5 * Math.min(1, lit * 2)
   }
 
   private placeSparks(dt: number, time: number, lit: number) {
     const game = this.game!
     const spots = game.graph().spots
-    const p = this.sparks.geometry.getAttribute('position') as THREE.BufferAttribute
+    const p = this.sparks.geometry.getAttribute('position')
+    const swarm = this.swarm.geometry.getAttribute('position')
     const found = game.found()
     this.motes.forEach((mote, i) => {
       if (i < game.sparks.length) {
         const spot = spots[game.sparks[i]!]!
         const view = this.views.find((v) => v.part.id === spot.spot.group)!
         const q = v3(spot.spot.center)
-          .addScaledVector(v3(spot.spot.normal), 0.62 + Math.sin(time * 2 + mote.seed) * 0.08)
+          .addScaledVector(
+            v3(spot.spot.normal),
+            0.62 + Math.sin(time * 2 + mote.seed) * 0.08,
+          )
           .applyMatrix4(view.object.matrix)
         q.x += Math.sin(time * 1.3 + mote.seed) * 0.12
         q.z += Math.cos(time * 1.7 + mote.seed) * 0.12
@@ -906,7 +1059,13 @@ export class Stage {
           mote.free = Math.min(1, mote.free + dt * 1.6)
           const near = this.lastRobot
             .clone()
-            .add(new THREE.Vector3(Math.sin(time * 2.6 + i) * 0.45, 1.35 + Math.sin(time * 4) * 0.12, Math.cos(time * 2.6 + i) * 0.45))
+            .add(
+              new THREE.Vector3(
+                Math.sin(time * 2.6 + i) * 0.45,
+                1.35 + Math.sin(time * 4) * 0.12,
+                Math.cos(time * 2.6 + i) * 0.45,
+              ),
+            )
           q.lerp(near, mote.free)
         } else if (this.peek === 0) q.addScalar(spot.fold + 0.4)
         p.setXYZ(i, q.x, q.y, q.z)
@@ -917,18 +1076,20 @@ export class Stage {
       const life = (time * (0.05 + (s % 1) * 0.05) + s) % 1
       const w = this.bounds.x1 - this.bounds.x0
       const h = this.bounds.y1 - this.bounds.y0
-      const x = this.bounds.x0 + ((s * 7.13) % 1) * w + Math.sin(time * 0.7 + s) * 0.4
+      const x =
+        this.bounds.x0 + ((s * 7.13) % 1) * w + Math.sin(time * 0.7 + s) * 0.4
       const y = this.bounds.y0 + life * h * 1.1
       const show = Math.min(1, lit * 1.4) > (s * 3.7) % 1
       const right = new THREE.Vector3(1, 0, -1).normalize()
       const up = new THREE.Vector3(-1, 2, -1).normalize()
       const q = right.multiplyScalar(x).addScaledVector(up, show ? y : -999)
       q.addScalar(20)
-      p.setXYZ(i, q.x, q.y, q.z)
+      swarm.setXYZ(i - game.sparks.length, q.x, q.y, q.z)
     })
-    p.needsUpdate = true
-    ;(this.sparks.material as THREE.PointsMaterial).size =
-      this.zoom * 0.5 * this.renderer.getPixelRatio()
+    p.needsUpdate = swarm.needsUpdate = true
+    const size = this.zoom * this.renderer.getPixelRatio()
+    ;(this.sparks.material as THREE.PointsMaterial).size = size * 0.62
+    ;(this.swarm.material as THREE.PointsMaterial).size = size * 0.26
   }
 
   render() {

@@ -10,7 +10,7 @@ import {
 } from '@reatom/core'
 
 import type { Level } from './engine/build.ts'
-import { canMove, type Move, solve } from './engine/solver.ts'
+import { canMove, type Move, nextMove } from './engine/solver.ts'
 import {
   compile,
   type Edge,
@@ -84,11 +84,8 @@ export const reatomGame = (level: Level, name = `game.${level.id}`) => {
   const moves = atom(0, `${name}.moves`)
   let alive = true
 
-  const closed = () =>
-    new Set(plates.map((p) => p.spot).filter((s) => !pressed().includes(s)))
-
   const canReach = (to: number) =>
-    route(graph(), step()?.edge.to ?? at(), to, closed()) !== null
+    route(graph(), step()?.edge.to ?? at(), to) !== null
 
   const arrive = action((spot: number) => {
     const spark = sparks.indexOf(spot)
@@ -97,7 +94,6 @@ export const reatomGame = (level: Level, name = `game.${level.id}`) => {
     }
     const plate = plates.find((p) => p.spot === spot)
     if (plate && !pressed().includes(spot)) {
-      target.set(null)
       pressed.set((list) => [...list, spot])
       for (const part of parts) {
         const value = plate.set[part.id]
@@ -123,7 +119,7 @@ export const reatomGame = (level: Level, name = `game.${level.id}`) => {
       while (alive && !still()) await wrap(sleep(30))
       const aim = target()
       if (aim === null || aim === at()) break
-      const way = route(graph(), at(), aim, closed())
+      const way = route(graph(), at(), aim)
       if (!way?.length) break
       const edge = graph().edges[at()]!.find((e) => e.to === way[0])!
       const now = performance.now()
@@ -169,12 +165,18 @@ export const reatomGame = (level: Level, name = `game.${level.id}`) => {
 
   const help = action(() => {
     if (won()) return
-    const answer = solve(
+    const move = nextMove(
       compiled,
-      { state: state(), at: at(), pressed: plates.flatMap((p, i) => (pressed().includes(p.spot) ? [i] : [])) },
+      {
+        state: state(),
+        at: at(),
+        pressed: plates.flatMap((p, i) =>
+          pressed().includes(p.spot) ? [i] : [],
+        ),
+      },
       level.goal,
     )
-    hint.set(answer?.moves[0] ?? null)
+    hint.set(move)
   }, `${name}.help`)
 
   return {
@@ -239,7 +241,9 @@ export const game = computed(() => {
 }, 'game')
 
 export const isOpen = (index: number) =>
-  index === 0 || lit().includes(levels[index - 1]!.id) || lit().includes(levels[index]!.id)
+  index === 0 ||
+  lit().includes(levels[index - 1]!.id) ||
+  lit().includes(levels[index]!.id)
 
 export const play = action((index: number) => {
   peeking.setFalse()

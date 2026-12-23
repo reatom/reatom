@@ -30,6 +30,10 @@ export interface Decor {
     | 'knob'
     | 'gable'
     | 'cat'
+    | 'fall'
+    | 'disc'
+    | 'root'
+    | 'bolt'
   at: Vec
   dir?: Dir
   tone?: number
@@ -52,7 +56,10 @@ interface CubeOptions {
 }
 
 const range = (a: number, b: number) =>
-  Array.from({ length: Math.abs(b - a) + 1 }, (_, i) => a + Math.sign(b - a) * i)
+  Array.from(
+    { length: Math.abs(b - a) + 1 },
+    (_, i) => a + Math.sign(b - a) * i,
+  )
 
 /** Small language to describe one rigid part of a level. */
 export class PartBuilder {
@@ -127,7 +134,17 @@ export class PartBuilder {
     deep: number,
     extra: Partial<Block> = {},
   ) {
-    return this.put({ kind: 'step', at, from, to, low, rise, deep, tone: 0, ...extra })
+    return this.put({
+      kind: 'step',
+      at,
+      from,
+      to,
+      low,
+      rise,
+      deep,
+      tone: 0,
+      ...extra,
+    })
   }
 
   water(at: Vec, open: Dir[], tone = 0) {
@@ -170,6 +187,8 @@ export interface Level extends LevelShape {
   groups: Part[]
   mood: Mood
   text: { en: LevelText; ru: LevelText }
+  /** The water runs in these poses. */
+  wet?: (state: State) => boolean
   /** Root of the chords: semitones from C. */
   key: number
   /** Screen height where the mist begins, below the lowest floor. */

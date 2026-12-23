@@ -2,9 +2,9 @@
  * The rule of the game: if two floors look connected on the screen, they are
  * connected.
  *
- * The camera looks along (1, 1, 1), so points that differ by a multiple of
- * that vector land on the same pixel. Everything here is pure data in, data
- * out: the same functions drive the game, the hints and the tests.
+ * The camera looks along (1, 1, 1), so points that differ by a multiple of that
+ * vector land on the same pixel. Everything here is pure data in, data out: the
+ * same functions drive the game, the hints and the tests.
  */
 
 export type Vec = readonly [number, number, number]
@@ -98,6 +98,8 @@ export interface Mover {
   min?: number
   max?: number
   start: number
+  /** `turn`: comes out of the wall this far while it turns. */
+  pop?: number
   /** It does not move while the robot stands on it. */
   empty?: boolean
   /** Nobody drags it: a plate or water moves it. */
@@ -110,8 +112,8 @@ export interface Group {
   mover?: Mover
   blocks: Block[]
   /**
-   * Moves a point along the view, in steps of (1, 1, 1). It is invisible on
-   * the screen and only changes what covers what. This is what makes a closed
+   * Moves a point along the view, in steps of (1, 1, 1). It is invisible on the
+   * screen and only changes what covers what. This is what makes a closed
    * impossible figure possible to draw: every joint looks right.
    */
   fold?: (p: Vec) => number
@@ -360,11 +362,7 @@ const boxesOf = (group: Group): Box[] => {
       box([x - 0.5, y - 0.5, z - 0.5], [x + 0.5, y, z + 0.5])
       const up = DIRS[block.up!]
       box(
-        [
-          x - 0.5 + (up[0] > 0 ? 0.5 : 0),
-          y,
-          z - 0.5 + (up[2] > 0 ? 0.5 : 0),
-        ],
+        [x - 0.5 + (up[0] > 0 ? 0.5 : 0), y, z - 0.5 + (up[2] > 0 ? 0.5 : 0)],
         [
           x + 0.5 - (up[0] < 0 ? 0.5 : 0),
           y + 0.5,
@@ -373,10 +371,7 @@ const boxesOf = (group: Group): Box[] => {
       )
     } else {
       const top = block.low! + block.rise!
-      box(
-        [x - 0.5, top - (block.deep ?? 1), z - 0.5],
-        [x + 0.5, top, z + 0.5],
-      )
+      box([x - 0.5, top - (block.deep ?? 1), z - 0.5], [x + 0.5, top, z + 0.5])
     }
   }
   return boxes
@@ -486,8 +481,7 @@ const cover = (boxes: PlacedBox[], p: Vec, fold: number): number => {
     // The line along the view leaves the box at `near`.
     if (near - far < 1e-3) continue
     const hit = box.folded
-      ? near +
-        box.home.group.fold!(unmove(box.pose, add(p, [1, 1, 1], near)))
+      ? near + box.home.group.fold!(unmove(box.pose, add(p, [1, 1, 1], near)))
       : near
     best = Math.max(best, hit - fold)
   }
@@ -510,7 +504,10 @@ export const graphOf = (compiled: Compiled, state: State): Graph => {
     const normal = turnVec(pose, spot.normal)
     const active =
       (normal[1] > 0.5 || (spot.magnet && normal[1] > -0.5)) &&
-      !inside(boxes, add(center, normal, 0.5 + (spot.kind === 'stair' ? 0.3 : 0)))
+      !inside(
+        boxes,
+        add(center, normal, 0.5 + (spot.kind === 'stair' ? 0.3 : 0)),
+      )
     const fold = isFolded(group, state) ? group.fold!(spot.center) : 0
     return {
       spot,
@@ -574,9 +571,7 @@ export const graphOf = (compiled: Compiled, state: State): Graph => {
           same(a.tile.normal, b.tile.normal) && same(pa.out, scale(pb.out, -1))
         const magnets = a.tile.spot.magnet && b.tile.spot.magnet
         const over =
-          magnets &&
-          same(pa.out, b.tile.normal) &&
-          same(pb.out, a.tile.normal)
+          magnets && same(pa.out, b.tile.normal) && same(pb.out, a.tile.normal)
         const corner =
           magnets &&
           same(pa.out, scale(b.tile.normal, -1)) &&
@@ -608,18 +603,16 @@ export const findSpot = (spots: Spot[], place: Place): Spot => {
   return spot
 }
 
-/** Shortest way, without the first spot. `stops` end a way early. */
+/** Shortest way, without the first spot. */
 export const route = (
   graph: Graph,
   from: number,
   to: number,
-  stops?: ReadonlySet<number>,
 ): number[] | null => {
   if (from === to) return []
   const back = new Map<number, number>([[from, from]])
   const queue = [from]
   for (const at of queue) {
-    if (at !== from && stops?.has(at)) continue
     for (const edge of graph.edges[at]!) {
       if (back.has(edge.to)) continue
       back.set(edge.to, at)
@@ -641,7 +634,11 @@ export const clashes = (compiled: Compiled, state: State): string[] => {
   for (const [i, a] of boxes.entries()) {
     for (const b of boxes.slice(i + 1)) {
       if (a.home.group === b.home.group) continue
-      if ([0, 1, 2].every((k) => a.min[k]! < b.max[k]! - 0.01 && b.min[k]! < a.max[k]! - 0.01)) {
+      if (
+        [0, 1, 2].every(
+          (k) => a.min[k]! < b.max[k]! - 0.01 && b.min[k]! < a.max[k]! - 0.01,
+        )
+      ) {
         found.add(
           `${a.home.group.id} ${a.min.map((v) => v + 0.5)} × ${b.home.group.id}`,
         )

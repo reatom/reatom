@@ -40,7 +40,10 @@ export const first: Level = {
   mood: peach,
   key: 0,
   text: {
-    en: { title: 'The first lantern', line: 'If it looks joined, it is joined.' },
+    en: {
+      title: 'The first lantern',
+      line: 'If it looks joined, it is joined.',
+    },
     ru: { title: 'Первый фонарь', line: 'Выглядит вместе — значит вместе.' },
   },
 }

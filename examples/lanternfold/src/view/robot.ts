@@ -27,7 +27,9 @@ const pebble = (power: number) => {
   for (let i = 0; i < p.count; i++) {
     v.fromBufferAttribute(p, i)
     const n =
-      (Math.abs(v.x) ** power + Math.abs(v.y) ** power + Math.abs(v.z) ** power) **
+      (Math.abs(v.x) ** power +
+        Math.abs(v.y) ** power +
+        Math.abs(v.z) ** power) **
       (1 / power)
     v.divideScalar(n)
     p.setXYZ(i, v.x, v.y, v.z)
@@ -37,8 +39,8 @@ const pebble = (power: number) => {
 }
 
 /**
- * Pim, a lamplighter. Looks along +z and stands on the origin. About 1.25
- * cubes tall, with magnets for feet and a key in the back.
+ * Pim, a lamplighter. Looks along +z and stands on the origin. About 1.25 cubes
+ * tall, with magnets for feet and a key in the back.
  */
 export class Robot {
   readonly root = new THREE.Group()
@@ -82,7 +84,11 @@ export class Robot {
           place([0, 0.47, 0.19], 1, [Math.PI / 2, 0, 0]),
           TEAL,
         )
-        b.solid(new THREE.SphereGeometry(0.045, 14, 10), place([0, 0.47, 0.205]), BULB)
+        b.solid(
+          new THREE.SphereGeometry(0.045, 14, 10),
+          place([0, 0.47, 0.205]),
+          BULB,
+        )
         b.solid(
           new THREE.CylinderGeometry(0.09, 0.09, 0.08, 20),
           place([0, 0.68, 0]),
@@ -101,8 +107,16 @@ export class Robot {
             place([0, -0.07, 0]),
             METAL,
           )
-          b.solid(pebble(4), place([0, -0.175, 0.025], [0.09, 0.055, 0.12]), RED)
-          b.solid(pebble(4), place([0, -0.22, 0.025], [0.092, 0.022, 0.122]), METAL)
+          b.solid(
+            pebble(4),
+            place([0, -0.175, 0.025], [0.09, 0.055, 0.12]),
+            RED,
+          )
+          b.solid(
+            pebble(4),
+            place([0, -0.22, 0.025], [0.092, 0.022, 0.122]),
+            METAL,
+          )
         }),
       )
       body.add(leg)
@@ -112,7 +126,11 @@ export class Robot {
       arm.position.set(side * 0.25, 0.52, 0)
       arm.add(
         mesh(m, (b) => {
-          b.solid(new THREE.SphereGeometry(0.06, 16, 12), place([0, 0, 0]), TEAL)
+          b.solid(
+            new THREE.SphereGeometry(0.06, 16, 12),
+            place([0, 0, 0]),
+            TEAL,
+          )
           b.solid(
             new THREE.CapsuleGeometry(0.036, 0.14, 6, 12),
             place([side * 0.03, -0.1, 0], 1, [0, 0, side * 0.2]),
@@ -151,7 +169,11 @@ export class Robot {
     head.add(
       mesh(m, (b) => {
         b.solid(pebble(3.2), place([0, 0.22, 0], [0.31, 0.235, 0.265]), CREAM)
-        b.solid(pebble(3.6), place([0, 0.215, 0.07], [0.255, 0.165, 0.215]), VISOR)
+        b.solid(
+          pebble(3.6),
+          place([0, 0.215, 0.07], [0.255, 0.165, 0.215]),
+          VISOR,
+        )
         for (const side of [-1, 1]) {
           b.solid(
             new THREE.CylinderGeometry(0.095, 0.095, 0.07, 24),
@@ -225,8 +247,10 @@ export class Robot {
 
     this.legs[0]!.rotation.x = swing * 0.75
     this.legs[1]!.rotation.x = -swing * 0.75
-    this.legs[0]!.position.y = 0.24 + Math.max(0, -Math.cos(this.stride)) * 0.07 * this.speed
-    this.legs[1]!.position.y = 0.24 + Math.max(0, Math.cos(this.stride)) * 0.07 * this.speed
+    this.legs[0]!.position.y =
+      0.24 + Math.max(0, -Math.cos(this.stride)) * 0.07 * this.speed
+    this.legs[1]!.position.y =
+      0.24 + Math.max(0, Math.cos(this.stride)) * 0.07 * this.speed
     this.arms[0]!.rotation.x = -swing * 0.6
     this.arms[1]!.rotation.x = swing * 0.6
     this.arms[0]!.rotation.z = -0.12

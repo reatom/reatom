@@ -8,8 +8,8 @@ const stage = () =>
   (window as unknown as { lanternfold: { stage: Stage } }).lanternfold.stage
 
 /**
- * A hand that shows the next move. It comes by itself when nothing happens
- * for a while, and the solver of the tests tells it where to go.
+ * A hand that shows the next move. It comes by itself when nothing happens for
+ * a while, and the solver of the tests tells it where to go.
  */
 export const Hand = ({ game }: { game: Game }) => {
   let from: [number, number] = [0, 0]

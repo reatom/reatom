@@ -63,9 +63,7 @@ export class Mesher {
       )
     // Keep the front of every side counter-clockwise.
     const flip = (i === 2) === n[i]! > 0
-    const order = flip
-      ? [0, 1, 2, 0, 2, 3]
-      : [0, 2, 1, 0, 3, 2]
+    const order = flip ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]
     const corners: [number, number][] = [
       [0, 0],
       [1, 0],
@@ -152,7 +150,22 @@ const hash = (p: Vec) => {
   return v - Math.floor(v)
 }
 
+/** Someone lives in the walls: some of them get a row of windows. */
+const hasWindow = (at: Vec, dir: Dir, filled: ReadonlySet<string>) => {
+  if (dir[1] === 'y' || at[1] < -7) return false
+  const n = DIRS[dir]
+  const wall = hash([at[0] * 3 + n[0], n[2] * 5, at[2] * 3])
+  return (
+    wall > 0.42 &&
+    (at[1] + Math.floor(wall * 97)) % 2 === 0 &&
+    filled.has(add(at, [0, 1, 0]).join()) &&
+    filled.has(add(at, [0, -1, 0]).join())
+  )
+}
+
 const STEPS = 4
+/** Columns that reach this floor go on down into the mist. */
+const GROUND = -9
 
 export const partGeometry = (part: Part) => {
   const mesh = new Mesher(part.fold)
@@ -163,7 +176,8 @@ export const partGeometry = (part: Part) => {
   )
   for (const block of part.blocks) {
     const [x, y, z] = block.at
-    const min: Vec = [x - 0.5, y - 0.5, z - 0.5]
+    const deep = y === GROUND ? 30 : 0
+    const min: Vec = [x - 0.5, y - 0.5 - deep, z - 0.5]
     const max: Vec = [x + 0.5, y + 0.5, z + 0.5]
     const seed = hash(block.at)
     if (block.kind === 'cube') {
@@ -172,7 +186,11 @@ export const partGeometry = (part: Part) => {
         const paint = block.magnet?.includes(dir)
           ? 'magnet'
           : (block.paint?.[dir] ?? 'plain')
-        if (paint !== 'none') mesh.quad(dir, min, max, block.tone, paint, seed)
+        const look =
+          paint === 'plain' && hasWindow(block.at, dir, filled)
+            ? 'window'
+            : paint
+        if (look !== 'none') mesh.quad(dir, min, max, block.tone, look, seed)
       }
     } else if (block.kind === 'stair') {
       const up = DIRS[block.up!]
@@ -243,6 +261,47 @@ const channel = (mesh: Mesher, at: Vec, open: Dir[], tone: number) => {
   )
 }
 
+/** A mill wheel. Its axis is x. */
+export const wheelGeometry = () => {
+  const mesh = new Mesher()
+  const ring = (x: number) =>
+    mesh.solid(
+      new THREE.TorusGeometry(0.78, 0.06, 10, 40),
+      place([x, 0, 0], 1, [0, Math.PI / 2, 0]),
+      3,
+    )
+  ring(-0.24)
+  ring(0.24)
+  mesh.solid(
+    new THREE.CylinderGeometry(0.12, 0.12, 0.8, 20),
+    place([0, 0, 0], 1, [0, 0, Math.PI / 2]),
+    3,
+  )
+  for (let i = 0; i < 10; i++) {
+    const angle = (i / 10) * Math.PI * 2
+    mesh.solid(
+      new THREE.BoxGeometry(0.56, 0.3, 0.05),
+      place([0, Math.cos(angle) * 0.82, Math.sin(angle) * 0.82], 1, [
+        angle,
+        0,
+        0,
+      ]),
+      i % 2 ? 2 : 0,
+    )
+    if (i % 2) continue
+    mesh.solid(
+      new THREE.BoxGeometry(0.06, 0.78, 0.06),
+      place([0.24, Math.cos(angle) * 0.4, Math.sin(angle) * 0.4], 1, [
+        angle,
+        0,
+        0,
+      ]),
+      3,
+    )
+  }
+  return mesh.build()
+}
+
 const decorate = (mesh: Mesher, item: Decor) => {
   const { at, size = 1, tone } = item
   const [x, y, z] = at
@@ -300,7 +359,12 @@ const decorate = (mesh: Mesher, item: Decor) => {
       break
     case 'gable': {
       const along = item.dir === '+z' || item.dir === '-z'
-      const shape = new THREE.CylinderGeometry(0.62 * size, 0.62 * size, 1.06, 3)
+      const shape = new THREE.CylinderGeometry(
+        0.62 * size,
+        0.62 * size,
+        1.06,
+        3,
+      )
       mesh.solid(
         shape.toNonIndexed(),
         new THREE.Matrix4()
@@ -312,7 +376,11 @@ const decorate = (mesh: Mesher, item: Decor) => {
       break
     }
     case 'chimney':
-      mesh.box([x - 0.12, y, z - 0.12], [x + 0.12, y + 0.5 * size, z + 0.12], tone ?? 3)
+      mesh.box(
+        [x - 0.12, y, z - 0.12],
+        [x + 0.12, y + 0.5 * size, z + 0.12],
+        tone ?? 3,
+      )
       break
     case 'flag': {
       tube(at, 0.022, 1.1 * size, 3)
@@ -320,11 +388,11 @@ const decorate = (mesh: Mesher, item: Decor) => {
       for (const turn of [Math.PI / 4, Math.PI * 1.25]) {
         mesh.solid(
           flag.clone(),
-          place(
-            [x + 0.18 * size, y + 0.92 * size, z - 0.18 * size],
-            1,
-            [0, turn, 0],
-          ),
+          place([x + 0.18 * size, y + 0.92 * size, z - 0.18 * size], 1, [
+            0,
+            turn,
+            0,
+          ]),
           tone ?? 2,
         )
       }
@@ -366,7 +434,11 @@ const decorate = (mesh: Mesher, item: Decor) => {
       const whole = place(at, size, spin)
       const inner = (p: Vec, s: Vec | number = 1, r?: Vec) =>
         whole.clone().multiply(place(p, s, r))
-      mesh.solid(new THREE.CylinderGeometry(0.17, 0.2, 0.3, 24), inner([0, 0.1, 0]), 0)
+      mesh.solid(
+        new THREE.CylinderGeometry(0.17, 0.2, 0.3, 24),
+        inner([0, 0.1, 0]),
+        0,
+      )
       mesh.solid(
         new THREE.TorusGeometry(0.5, 0.075, 12, 40),
         inner([0, 0.16, 0], 1, [Math.PI / 2, 0, 0]),
@@ -406,9 +478,7 @@ const decorate = (mesh: Mesher, item: Decor) => {
       for (const k of [-1, 1]) {
         const p: Vec = out[0] !== 0 ? [k * 0.12, 0.15, 0] : [0, 0.15, k * 0.12]
         const r: Vec =
-          out[0] !== 0
-            ? [0, 0, (-k * Math.PI) / 2]
-            : [(k * Math.PI) / 2, 0, 0]
+          out[0] !== 0 ? [0, 0, (-k * Math.PI) / 2] : [(k * Math.PI) / 2, 0, 0]
         mesh.solid(
           new THREE.ConeGeometry(0.1, 0.13, 4),
           whole.clone().multiply(place(p, [1, 1, 1], r)),
@@ -433,7 +503,7 @@ const decorate = (mesh: Mesher, item: Decor) => {
     }
     case 'cat': {
       // Asleep in the middle of the stairs. Nobody wakes a cat.
-      const fur = tone ?? 3
+      const fur = tone ?? 7
       mesh.solid(
         new THREE.SphereGeometry(1, 24, 16),
         place([x, y + 0.14, z], [0.34, 0.19, 0.27]),
@@ -454,6 +524,64 @@ const decorate = (mesh: Mesher, item: Decor) => {
       )
       break
     }
+    case 'fall':
+      // One piece for each cube behind it, so both fold in the same way.
+      for (let i = 0; i < size; i++) {
+        mesh.quad(
+          '+z',
+          [x - 0.32, y + i, z],
+          [x + 0.32, y + i + 1, z + 0.03],
+          5,
+          'fall',
+        )
+      }
+      break
+    case 'disc':
+      mesh.solid(
+        new THREE.CylinderGeometry(size, size, 0.35, 96),
+        place([x, y - 0.18, z]),
+        0,
+      )
+      mesh.solid(
+        new THREE.CylinderGeometry(size + 0.16, size + 0.1, 0.5, 96),
+        place([x, y - 0.6, z]),
+        2,
+      )
+      for (let i = 0; i < 24; i++) {
+        const angle = (i / 24) * Math.PI * 2
+        mesh.solid(
+          new THREE.SphereGeometry(0.13, 14, 10),
+          place([
+            x + Math.sin(angle) * (size + 0.13),
+            y - 0.6,
+            z + Math.cos(angle) * (size + 0.13),
+          ]),
+          0,
+        )
+      }
+      mesh.solid(
+        new THREE.CylinderGeometry(size * 0.62, size * 0.3, 7, 64),
+        place([x, y - 4.3, z]),
+        1,
+      )
+      break
+    case 'root':
+      // The lower end of something that floats.
+      mesh.solid(
+        new THREE.ConeGeometry(Math.SQRT1_2, 1.3 * size, 4).rotateY(
+          Math.PI / 4,
+        ),
+        place([x, y - 0.65 * size, z], 1, [Math.PI, 0, 0]),
+        tone ?? 1,
+      )
+      break
+    case 'bolt':
+      mesh.solid(
+        new THREE.SphereGeometry(0.17, 18, 12),
+        place([x, y, z], [1, 1, 0.55]),
+        0,
+      )
+      break
     case 'lantern':
     case 'wheel':
       break

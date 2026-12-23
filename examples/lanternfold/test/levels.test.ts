@@ -37,7 +37,10 @@ for (const level of levels) {
     for (const group of movers) {
       const { min = 0, max = 3 } = group.mover!
       for (let v = min; v <= max; v++) {
-        assert.deepEqual(clashes(compiled, { ...from.state, [group.id]: v }), [])
+        assert.deepEqual(
+          clashes(compiled, { ...from.state, [group.id]: v }),
+          [],
+        )
       }
     }
   })

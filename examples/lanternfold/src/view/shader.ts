@@ -176,8 +176,8 @@ const fragment = /* glsl */ `
       vec2 p = q;
       float ring = abs(length(p - vec2(0., .02)) - .2) - .065;
       float u = p.y > .02 ? max(abs(abs(p.x) - .2) - .065, p.y - .26) : ring;
-      vec3 metal = p.y > .15 ? vec3(.93, .95, 1.) : vec3(.92, .32, .33);
-      color = mix(color, metal, fill(u) * .92);
+      vec3 metal = p.y > .15 ? vec3(.93, .95, 1.) : vec3(1., .33, .33);
+      color = mix(color, metal * mix(1.25, 1., uLit), fill(u) * .95);
     }
     if (vPaint == 8) {
       float r = length(q);
@@ -261,7 +261,7 @@ export const skyMaterial = () =>
         vec2 off = (vec2(hash(cell + 3.), hash(cell + 7.)) - .5) * .7;
         float twinkle = .55 + .45 * sin(uTime * (1. + seed * 2.) + seed * 40.);
         float star = step(.86, seed) * smoothstep(.1 * seed, 0., length(inCell - off));
-        color += star * twinkle * smoothstep(.35, .8, uv.y) * .75;
+        color += (1. - uLit * .85) * star * twinkle * smoothstep(.35, .8, uv.y) * .75;
 
         // The moon grows with every lantern. uMoon: x, y, radius, phase 0..1.
         vec2 m = (gl_FragCoord.xy - uMoon.xy * uScreen) / (side * uMoon.z);

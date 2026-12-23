@@ -44,7 +44,8 @@ export const wakeSound = () => {
 
 export const setSound = (value: boolean) => {
   on = value
-  if (context) master.gain.setTargetAtTime(value ? 0.55 : 0, context.currentTime, 0.08)
+  if (context)
+    master.gain.setTargetAtTime(value ? 0.55 : 0, context.currentTime, 0.08)
 }
 
 export const setKey = (key: number) => {
@@ -90,7 +91,10 @@ const tone = ({
   osc.type = type
   osc.frequency.setValueAtTime(hertz(note), start)
   if (slide) {
-    osc.frequency.exponentialRampToValueAtTime(hertz(note + slide), start + long)
+    osc.frequency.exponentialRampToValueAtTime(
+      hertz(note + slide),
+      start + long,
+    )
   }
   const gain = context.createGain()
   gain.gain.setValueAtTime(0, start)
@@ -154,16 +158,29 @@ export const play = {
       type: 'triangle',
       wet: 0.1,
     })
-    tone({ note: 96 + Math.random() * 4, loud: 0.012, long: 0.03, type: 'square', wet: 0 })
+    tone({
+      note: 96 + Math.random() * 4,
+      loud: 0.012,
+      long: 0.03,
+      type: 'square',
+      wet: 0,
+    })
   },
   notch(value: number) {
     pluck(degree(5 + value), 0.17)
   },
   snap() {
-    tone({ note: root - 12, loud: 0.16, long: 0.25, type: 'triangle', wet: 0.1 })
+    tone({
+      note: root - 12,
+      loud: 0.16,
+      long: 0.25,
+      type: 'triangle',
+      wet: 0.1,
+    })
   },
   joined() {
-    for (const [i, n] of [5, 7, 9, 12].entries()) pluck(degree(n), 0.13, i * 0.07)
+    for (const [i, n] of [5, 7, 9, 12].entries())
+      pluck(degree(n), 0.13, i * 0.07)
   },
   no() {
     tone({ note: root + 3, loud: 0.09, long: 0.14, type: 'triangle' })
@@ -171,10 +188,18 @@ export const play = {
   },
   hello() {
     tone({ note: root + 24, loud: 0.07, long: 0.13, slide: 7, wet: 0.2 })
-    tone({ note: root + 28, loud: 0.07, long: 0.16, at: 0.16, slide: 5, wet: 0.2 })
+    tone({
+      note: root + 28,
+      loud: 0.07,
+      long: 0.16,
+      at: 0.16,
+      slide: 5,
+      wet: 0.2,
+    })
   },
   spark() {
-    for (const [i, n] of [10, 12, 14, 17].entries()) pluck(degree(n), 0.08, i * 0.06)
+    for (const [i, n] of [10, 12, 14, 17].entries())
+      pluck(degree(n), 0.08, i * 0.06)
   },
   plate() {
     tone({ note: root - 5, loud: 0.2, long: 0.3, type: 'triangle' })

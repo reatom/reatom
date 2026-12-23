@@ -75,7 +75,12 @@ const Lantern = ({ index }: { index: number }) => {
         }
         &[data-state='lit'] i {
           border-color: #fff1c9;
-          background: radial-gradient(circle at 50% 58%, #fff7d6, var(--glow) 45%, var(--sky));
+          background: radial-gradient(
+            circle at 50% 58%,
+            #fff7d6,
+            var(--glow) 45%,
+            var(--sky)
+          );
           box-shadow: 0 0 34px var(--glow);
         }
         &[data-state='lit'] i::before {
