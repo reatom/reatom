@@ -11,6 +11,7 @@ import type {
   Frame,
 } from '../'
 import {
+  abortVar,
   type Action,
   action,
   atom,
@@ -542,7 +543,11 @@ export function reatomForm<
             ? isCausedBy(triggerValidation) ||
               (isCausedBy(_repeatArrayCheck) && triggerValidation.pending() > 0)
             : isCausedBy(submit)
-          if (!isOwnRun) triggerSchemaValidation()
+          if (isOwnRun) return
+          // To run now would abort the schema run that a submit waits for.
+          if (submitSchemaRun() && isCausedBy(field.focus.out))
+            delayedBlurs.set((fields) => [...fields, field])
+          else triggerSchemaValidation()
         }),
       )
     }
@@ -592,13 +597,26 @@ export function reatomForm<
       submitted.set(false)
       submit.error.set(undefined)
       submit.data.set(undefined)
+      delayedBlurs.set([])
+      validateDelayedBlurs.abort(`${name}.reset`)
 
       if (!isCausedBy(submit)) submit.abort(`${name}.reset`)
     }),
   )
 
+  const submitSchemaRun = atom<unknown>(null, `${name}._submitSchemaRun`)
+  const delayedBlurs = atom<Array<FieldAtom | FieldArrayAtom>>(
+    [],
+    `${name}._delayedBlurs`,
+  )
+  const validateDelayedBlurs = action(async () => {
+    await wrap(triggerSchemaValidation())
+  }, `${name}._validateDelayedBlurs`).extend(withAbort())
+
   const triggerSchemaValidation = action(() => {
     if (!schema) throw new Error('Triggering schema validation without schema')
+
+    delayedBlurs.set([])
 
     const state = fieldSet()
     const validation = schema['~standard'].validate(state)
@@ -670,8 +688,19 @@ export function reatomForm<
 
     if (schema) {
       const promise = triggerSchemaValidation()
-      const schemaValidationResult =
-        promise instanceof Promise ? await wrap(promise) : promise
+      let schemaValidationResult
+      try {
+        if (promise instanceof Promise) submitSchemaRun.set(promise)
+        schemaValidationResult =
+          promise instanceof Promise ? await wrap(promise) : promise
+      } finally {
+        if (submitSchemaRun() === promise) {
+          submitSchemaRun.set(null)
+          // A reset of the field clears `touched`.
+          if (delayedBlurs().some((field) => field.focus().touched))
+            abortVar.spawn(validateDelayedBlurs)
+        }
+      }
       if (schemaValidationResult.issues)
         throw new Error(
           schemaValidationResult.issues[0]?.message ?? 'Unknown schema error',
