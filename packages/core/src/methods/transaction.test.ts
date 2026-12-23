@@ -1,7 +1,15 @@
 import { describe, expect, test } from 'test'
 
 import { withAsync } from '../async'
-import { _read, action, atom, context, notify, withTap } from '../core'
+import {
+  _read,
+  action,
+  atom,
+  context,
+  notify,
+  withMiddleware,
+  withTap,
+} from '../core'
 import { withChangeHook } from '../extensions'
 import { noop, sleep } from '../utils'
 import { isCausedBy, wrap } from '.'
@@ -293,6 +301,119 @@ test('a repeated rollback() must be a no-op, not an un-rollback', () => {
   expect(counter()).toBe(0)
 })
 
+test('stop() inside a call commits that call, not a later one in flight', async () => {
+  const draftA = atom('visible', 'draftA').extend(withRollback())
+  const draftB = atom('visible', 'draftB').extend(withRollback())
+
+  const hideDraft = action(
+    async (draft: typeof draftA, ms: number, shouldFail: boolean) => {
+      draft.set('hidden') // optimistic
+      await wrap(sleep(ms))
+      if (shouldFail) throw new Error('delete failed')
+      hideDraft.stop() // success, as in the `withTransaction` docs
+    },
+    'hideDraft',
+  ).extend(withAsync(), withTransaction())
+
+  const first = hideDraft(draftA, 10, false)
+  const second = hideDraft(draftB, 30, true) // now the latest call
+  await wrap(first) // its stop() must not commit `second`
+  await wrap(second.catch(() => {}))
+
+  expect(draftA()).toBe('hidden')
+  expect(draftB()).toBe('visible')
+})
+
+test('a write in another context does not block rollback', () => {
+  const value = atom(0, 'value').extend(withRollback())
+  const save = action(() => value.set(1), 'save').extend(withTransaction())
+  const other = context.start()
+
+  save()
+  other.run(() => value.set(2))
+  save.rollback()
+
+  expect([value(), other.run(value)]).toEqual([0, 2])
+})
+
+test('rollback after await belongs to the calling transaction', async () => {
+  const first = atom(0, 'first').extend(withRollback())
+  const second = atom(0, 'second').extend(withRollback())
+  const pending = Promise.withResolvers<void>()
+  const undo = action(() => save.rollback(), 'undo')
+  const save = action(async (target: typeof first, request: Promise<void>) => {
+    target.set(1)
+    await wrap(request)
+    if (target === first) undo()
+  }, 'save').extend(withTransaction())
+
+  const one = save(first, Promise.resolve())
+  const two = save(second, pending.promise)
+  await wrap(one)
+  expect([first(), second()]).toEqual([0, 1])
+
+  save.rollback()
+  expect([first(), second()]).toEqual([0, 0])
+  pending.resolve()
+  await wrap(two)
+})
+
+test('an external stop commits only the latest call in its own context', () => {
+  const first = atom(0, 'first').extend(withRollback())
+  const second = atom(0, 'second').extend(withRollback())
+  const other = context.start()
+  const save = action((target: typeof first): (() => void) => {
+    target.set(1)
+    return wrap(() => save.rollback())
+  }, 'save').extend(withTransaction())
+
+  const undoFirst = save(first)
+  save(second)
+  other.run(() => save(second))
+  save.stop()
+  undoFirst()
+  save.rollback()
+  expect([first(), second(), other.run(second)]).toEqual([0, 1, 1])
+  other.run(() => save.rollback())
+  expect([first(), second(), other.run(second)]).toEqual([0, 1, 0])
+})
+
+test('a subscriber-created external handler rolls back the latest call', () => {
+  const first = atom(0, 'first').extend(withRollback())
+  const second = atom(0, 'second').extend(withRollback())
+  const save = action((target: typeof first) => target.set(1), 'save').extend(
+    withTransaction(),
+  )
+  let undo: () => void
+  const off = first.subscribe(() => {
+    undo = wrap(() => save.rollback())
+  })
+  save(first)
+  notify()
+  save(second)
+  undo!()
+  expect([first(), second()]).toEqual([1, 0])
+  off()
+})
+
+test('rollback works in an action that calls itself from its middleware', () => {
+  const value = atom(0, 'value').extend(withRollback())
+  const save = action(() => value.set(1), 'save').extend(withTransaction())
+  let isLoggedIn = false
+  const undo = action(() => save.rollback(), 'undo').extend(
+    withMiddleware(() => (next) => {
+      if (isLoggedIn) return next()
+      isLoggedIn = true
+      undo()
+      return next()
+    }),
+  )
+
+  save()
+  undo()
+  expect(value()).toBe(0)
+})
+
 describe('overlapping optimistic writes that fail', () => {
   const setup = () => {
     const title = atom('saved', 'title').extend(withRollback())
@@ -530,4 +651,31 @@ describe('overlapping optimistic writes that fail', () => {
     expect(first.run(title)).toBe('saved')
     expect(second.run(title)).toBe('saved')
   })
+})
+
+test('a failed later call restores the saved value after an own rollback', async () => {
+  const value = atom('saved', 'value').extend(withRollback())
+  const save = action(
+    async (next: string, request: Promise<void>, shouldRollback: boolean) => {
+      value.set(next)
+      await wrap(request)
+      if (shouldRollback) save.rollback()
+      throw new Error('fail')
+    },
+    'save',
+  ).extend(withTransaction())
+  const first = Promise.withResolvers<void>()
+  const second = Promise.withResolvers<void>()
+
+  const one = save('one', first.promise, true).catch(noop)
+  const two = save('two', second.promise, false).catch(noop)
+  expect(value()).toBe('two')
+
+  first.resolve()
+  await wrap(one)
+  expect(value()).toBe('two')
+
+  second.resolve()
+  await wrap(two)
+  expect(value()).toBe('saved')
 })
