@@ -4,10 +4,13 @@ import {
   action,
   type Atom,
   atom,
+  bind,
   type Computed,
+  context,
   isAbort,
   onLineAtom,
   reatomObservable,
+  STACK,
   top,
   withMiddleware,
 } from '@reatom/core'
@@ -154,6 +157,9 @@ export const createOTLP = (
   assertDestination(settings, name)
   const queueOptions = resolveQueueOptions(input)
   const pageDocument = typeof document === 'undefined' ? undefined : document
+  // Timers and page events have no context after `clearStack()`, so the
+  // delivery always runs in the root where the exporter was created.
+  const owner = STACK.length ? top().root.frame : context.start()
   let disposed = false
   let host: CaptureHost
   let statsSnapshot: TelemetryStats | undefined
@@ -179,7 +185,7 @@ export const createOTLP = (
     statsSnapshot = undefined
     if (statsPending || statsListeners.size === 0) return
     statsPending = true
-    _enqueue(publishStats, 'hook')
+    owner.run(() => _enqueue(publishStats, 'hook'))
   }
   const otlp = atom<OTLPOptions>(settings, internalName(name, 'otlp'))
   otlp.extend(
@@ -294,11 +300,13 @@ export const createOTLP = (
       const [primary, ...rest] = destinations
       const extraJobs = rest.map((destination, index) =>
         Promise.resolve()
-          .then(() => {
-            batch.abort.throwIfAborted()
-            if (batch.canDeliver && !batch.canDeliver()) return
-            return suppressTracing(() => destination(batch))
-          })
+          .then(
+            bind(() => {
+              batch.abort.throwIfAborted()
+              if (batch.canDeliver && !batch.canDeliver()) return
+              return suppressTracing(() => destination(batch))
+            }),
+          )
           .then((result) => {
             if (result && (result.rejected > 0 || result.errorMessage)) {
               observe(() =>
@@ -426,7 +434,7 @@ export const createOTLP = (
     encode: typeof payload | typeof logsPayload,
     select: typeof selectUnload,
   ) => {
-    return async (
+    const send = async (
       items: readonly DeliveryItem[],
       {
         signal,
@@ -498,6 +506,7 @@ export const createOTLP = (
         credit?.release()
       }
     }
+    return bind(send, owner)
   }
   const worker = createExportWorker<DeliveryItem>({
     exportTimeoutMs: queueOptions.exportTimeoutMs,
@@ -549,7 +558,7 @@ export const createOTLP = (
   }
   const onlineTarget = typeof window === 'undefined' ? undefined : window
   onlineTarget?.addEventListener('online', resumeExport)
-  const flushNow = () => {
+  const flushNow = bind(() => {
     if (disposed || !pageDocument) return
     if (!hasExportDestination()) return
     host.closePendingSpans()
@@ -652,7 +661,7 @@ export const createOTLP = (
     } finally {
       credit?.release()
     }
-  }
+  }, owner)
 
   const onVisibilityChange = () => {
     if (
