@@ -119,9 +119,9 @@ export default {
     {
       label: 'This PR',
       branch: 'fix/form-validation-after-resubmit',
-      commit: 'ca4b539842c232125d458f597d73d9e88042e4e7',
+      commit: '48a9e6be843e2f073597ddeac5ee84ba9d5fa290',
       packages: {
-        '@reatom/core': 'f91a79801ba0ff9513d1bfc6c1572df989635871a93d7f237e15f886422db9bf',
+        '@reatom/core': 'd71e9fd8a829789b349183753d202b14b445c91913beac0e8ce8184d1b1e4285',
       },
     },
   ],
@@ -145,5 +145,8 @@ export default {
     ...both('One submit and submit.abort()', actions.abort),
     ...both('One submit', actions.submit),
   ],
-  notes: ['The forms send nothing: the “server” is a list inside of the page. The fields show the text, so do not type a real password.'],
+  notes: [
+    'This PR is stacked on #1482, so “This PR” contains both. “Before” is v1001.',
+    'The forms send nothing: the “server” is a list inside of the page. The fields show the text, so do not type a real password.',
+  ],
 }

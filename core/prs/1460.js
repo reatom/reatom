@@ -122,9 +122,9 @@ export default {
     {
       label: 'This PR',
       branch: 't3/websocket-reconnects',
-      commit: 'b3ade29f77ce484432fceee5f032a75a50a14d2e',
+      commit: '701fbd2010fe56062c29897ec32714eb71727a29',
       packages: {
-        '@reatom/core': '7e1a3334c1d7fedabb28ec1dfefaaf655baf1f6744f8fd7592030b4cdcaeec87',
+        '@reatom/core': 'cca695a12468e5cc9ceacffe949073180eaeb4bf968b1fcef75fcdf1f891ed70',
       },
     },
   ],
