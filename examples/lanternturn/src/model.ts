@@ -20,10 +20,10 @@ import { reatomProgress } from '../../lanternfold/src/progress.ts'
 import { levels, type TurnLevel } from './levels/index.ts'
 import {
   type Look,
+  nextTurn,
   pull,
   scenesOf,
   type Seen,
-  solveTurns,
   statesOf,
   type TurnMove,
   turnBy,
@@ -208,7 +208,7 @@ export const reatomTurnGame = (
     while (isLive() && (walking() || !still())) await wrap(sleep(SWING_MS))
     if (won() || !isLive()) return
     const from = { state: state(), at: at(), view: view() }
-    hint.set(solveTurns(compiled, level, scenes, from, goal)?.[0] ?? null)
+    hint.set(nextTurn(compiled, level, scenes, from, goal))
   }, `${name}.help`)
 
   return {

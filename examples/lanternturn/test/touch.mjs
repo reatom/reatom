@@ -29,7 +29,7 @@ const open = async (id, size = { width: 390, height: 844 }) => {
     const { levels, open } = window.lanternturn
     open(levels.findIndex((l) => l.id === id))
   }, id)
-  await page.waitForTimeout(400)
+  await page.waitForTimeout(700)
   const client = await context.newCDPSession(page)
   const touch = (type, ...points) =>
     client.send('Input.dispatchTouchEvent', {
@@ -69,7 +69,7 @@ const open = async (id, size = { width: 390, height: 844 }) => {
       ask(
         'return { yaw: g.look().yaw, pitch: g.look().pitch, value: g.parts[0]?.value(), at: g.at(), view: g.view(), still: g.still() }',
       ),
-    path: (by) => ask('return stage.handlePath("boat", arg)', by),
+    path: (by, id = 'boat') => ask('return stage.handlePath(...arg)', [id, by]),
     spot: (at) =>
       ask(
         'return stage.spotOnScreen(g.compiled.spots.find((s) => s.block.at.join() === arg && s.face === "+y").id)',
@@ -170,7 +170,7 @@ const tests = {
   },
 
   'a turn during a false step waits for the robot': async () => {
-    const t = await open('proto')
+    const t = await open('two')
     await t.look(27, 42)
     await t.wait(300)
     const to = await t.ask('return stage.spotOnScreen(g.scene().ends[2].spot)')
@@ -191,6 +191,85 @@ const tests = {
     const block = await t.ask('return g.compiled.spots[arg].block.at', at)
     assert.ok(block[1] === 0 || block[1] === 2, 'the robot stands on a floor')
     assert.equal(await t.ask('return g.walking()'), false)
+    return t
+  },
+
+  'a lift goes up and down with the finger, and stops at its ends':
+    async () => {
+      const t = await open('rise')
+      const before = await t.get()
+      for (const [by, want] of [
+        [2, 2],
+        [2, 3],
+        [-1, 2],
+        [-3, 0],
+        [-1, 0],
+      ]) {
+        await t.drag(await t.path(by, 'lift'))
+        const after = await t.get()
+        assert.equal(after.value, want)
+        assert.equal(after.yaw, before.yaw)
+        assert.equal(after.pitch, before.pitch)
+      }
+      return t
+    },
+
+  'a swipe to the side turns the scene, also on the tower': async () => {
+    const t = await open('behind')
+    const before = await t.get()
+    const [x, y] = (await t.path(-1, 'tower'))[0]
+    await t.drag(
+      Array.from({ length: 16 }, (_, i) => [x + i * 8, y + 20 + i * 4]),
+    )
+    const after = await t.get()
+    assert.equal(after.value, before.value)
+    assert.ok(Math.abs(after.yaw - before.yaw) > 30)
+    return t
+  },
+
+  'the robot rides on the lift': async () => {
+    const t = await open('rise')
+    await t.ask('g.at.set(g.scene().ends[1].spot)')
+    await t.drag(await t.path(3, 'lift'))
+    const [x, y] = await t.ask('return stage.spotOnScreen(g.at())')
+    const [rx, ry] = await t.ask(
+      'return stage.toScreen(stage.robot.root.position.clone())',
+    )
+    assert.equal((await t.get()).value, 3)
+    assert.ok(Math.hypot(rx - x, ry - y) < 8, 'the robot is not on the lift')
+    return t
+  },
+
+  'after the win the world turns, and the finger still helps': async () => {
+    const t = await open('look')
+    await t.ask('g.at.set(g.goal); g.won.setTrue()')
+    const before = await t.get()
+    await t.wait(3500)
+    const after = await t.get()
+    assert.ok(Math.abs(after.yaw - before.yaw) > 5, 'it stands still')
+    await t.drag(Array.from({ length: 12 }, (_, i) => [90 + i * 12, 640]))
+    assert.ok(Math.abs((await t.get()).yaw - after.yaw) > 30)
+    return t
+  },
+
+  'the lamp shows a turn, a pull and a tap': async () => {
+    const t = await open('ferry')
+    const kind = () => t.ask('return g.hint()?.kind ?? null')
+    const press = async () => {
+      await t.page.getByLabel('Help').tap()
+      await t.wait(200)
+      return kind()
+    }
+    assert.equal(await press(), 'part')
+    await t.ask('g.pullPart(g.parts[0], -1)')
+    await t.wait(700)
+    assert.equal(await kind(), null)
+    assert.equal(await press(), 'turn')
+    await t.drag(Array.from({ length: 8 }, (_, i) => [90 + i * 6, 700]))
+    assert.equal(await kind(), 'turn')
+    await t.look(34, 29)
+    await t.wait(1600)
+    assert.equal(await kind(), 'walk')
     return t
   },
 

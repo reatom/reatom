@@ -18,6 +18,9 @@ const { values: args } = parseArgs({
     width: { type: 'string', default: '390' },
     height: { type: 'string', default: '844' },
     pace: { type: 'string', default: '150' },
+    /** Only these levels, for example 1,5. */
+    levels: { type: 'string' },
+    log: { type: 'boolean' },
   },
 })
 const size = { width: +args.width, height: +args.height }
@@ -72,7 +75,7 @@ const playLevels = async (list) => {
     let view = 0
     let part = 0
     let state
-    for (let i = 0; i < 60; i++) {
+    for (let i = 0; i < 90; i++) {
       state = await page.evaluate(() => {
         const { stage, game } = window.lanternturn
         const g = game()
@@ -81,15 +84,23 @@ const playLevels = async (list) => {
         g.help()
         const move = g.hint()
         if (!move) return { stuck: true }
-        if (move.kind === 'walk') return { tap: stage.spotOnScreen(move.to) }
+        if (move.kind === 'walk') {
+          return { tap: stage.spotOnScreen(move.to), at: g.at(), to: move.to }
+        }
         if (move.kind === 'part') {
-          return { part: stage.handlePath(move.id, move.by), id: move.id }
+          const part = stage.handlePath(move.id, move.by)
+          // Another building is in front: look from another side first.
+          if (stage.pick(...part[0])?.piece.part.id !== move.id) {
+            return { yaw: 50, pitch: 0 }
+          }
+          return { part, id: move.id }
         }
         const to = g.scene().views[move.view].look
         const from = g.look()
         const yaw = ((((to.yaw - from.yaw) % 360) + 540) % 360) - 180
         return { yaw, pitch: to.pitch - from.pitch }
       })
+      if (args.log && Object.keys(state).length) console.log(state)
       if (state.won || state.stuck) break
       if (state.tap) {
         gestures++
@@ -153,7 +164,9 @@ await probe.goto(args.url)
 await probe.waitForFunction(() => window.lanternturn, null, { timeout: 60_000 })
 const count = await probe.evaluate(() => window.lanternturn.levels.length)
 await probe.close()
-const all = Array.from({ length: count }, (_, i) => i)
+const all =
+  args.levels?.split(',').map((n) => n - 1) ??
+  Array.from({ length: count }, (_, i) => i)
 const results = await Promise.all(
   (args.video ? [all] : all.map((i) => [i])).map(playLevels),
 )

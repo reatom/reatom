@@ -469,3 +469,35 @@ export const solveTurns = (
   }
   return null
 }
+
+/**
+ * The next move to show. A walk that only shortens a later walk teaches
+ * nothing, so it is left out.
+ */
+export const nextTurn = (
+  compiled: Compiled,
+  level: TurnShape,
+  scenes: (state: State) => Scene,
+  from: Position,
+  goal: number,
+): TurnMove | null => {
+  const solve = (position: Position) =>
+    solveTurns(compiled, level, scenes, position, goal)
+  const cost = (moves: TurnMove[]) =>
+    moves.filter((m) => m.kind !== 'walk').length
+  const moves = solve(from)
+  const [first, second] = moves ?? []
+  if (first?.kind !== 'walk' || !second || second.kind === 'walk') {
+    return first ?? null
+  }
+  const without = solve(
+    second.kind === 'turn'
+      ? { ...from, view: second.view }
+      : {
+          ...from,
+          view: null,
+          state: { ...from.state, [second.id]: second.value },
+        },
+  )
+  return without && cost(without) < cost(moves!) ? second : first
+}

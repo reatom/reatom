@@ -92,17 +92,16 @@ for (let level = 0; level < count; level++) {
     const seams = []
     let joined = 0
     const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
-    const poses = g.parts.length ? [0, 1, 2, 3] : [0]
+    const poses = g.states
     for (const pose of poses) {
       if (g.parts.length) {
-        others.forEach((c) => (c.visible = true))
-        g.parts[0].value.set(pose)
+        for (const part of g.parts) part.value.set(pose[part.id])
         await wait(700)
         others.forEach((c) => (c.visible = false))
       }
       const [low, high] = g.level.pitch
       // Odd steps, so that no face is seen exactly from its side.
-      for (let yaw = -179; yaw < 180; yaw += poses.length > 1 ? 23 : 11) {
+      for (let yaw = -179; yaw < 180; yaw += poses.length > 1 ? 31 : 11) {
         for (const k of [0.05, 0.45, 0.95]) {
           const pitch = low + (high - low) * k
           const { differ, where } = at({ yaw, pitch })
@@ -150,7 +149,7 @@ for (let level = 0; level < count; level++) {
           const odd = all.filter(
             (p) => Math.max(...p.map((v, c) => Math.abs(v - middle[c]))) > 26,
           ).length
-          if (odd) seams.push({ view: i, odd, of: all.length })
+          if (odd) seams.push({ pose, view: i, ends: [far, near], odd })
         }
       }
     }

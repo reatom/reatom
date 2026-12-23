@@ -395,6 +395,9 @@ export class TurnStage {
     const dy = y - press.y
     // A small slide is still a tap.
     if (!press.far && Math.hypot(dx, dy) < 9) return
+    // A lift goes up and down. A swipe to the side means the scene.
+    const lift = press.grab?.piece.part.mover!.kind === 'slide'
+    if (!press.far && lift && Math.abs(dx) > Math.abs(dy)) press.grab = null
     press.far = true
     if (press.grab) {
       const { piece, point } = press.grab
