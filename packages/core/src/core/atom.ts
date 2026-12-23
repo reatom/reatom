@@ -728,7 +728,8 @@ function subscribe(this: AtomLike, userCb?: Fn, errorCb?: Fn) {
   let nextCall = isActionSubscription && frame.state.length
 
   let listener = () => {
-    if (!active) return
+    // an unsubscribed listener still updates the atom for the other subscribers
+    if (frame.subs.length === 0) return
 
     try {
       // the `this()` call is required for invalidation
