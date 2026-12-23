@@ -1,4 +1,11 @@
-import { atom, computed, context, isConnected, STACK } from '@reatom/core'
+import {
+  atom,
+  computed,
+  context,
+  isConnected,
+  notify,
+  STACK,
+} from '@reatom/core'
 import { afterEach, expect, test } from 'vitest'
 import { createApp, effectScope, nextTick, watchEffect } from 'vue'
 
@@ -62,5 +69,29 @@ test('a ref is a dependency of a computed', () => {
   count.set(2)
   expect(double()).toBe(4)
   stop()
+  scope.stop()
+})
+
+test('a ref without a provider follows the context of the caller', () => {
+  const count = atom(0, 'count')
+  const a = context.start()
+  const b = context.start()
+  a.run(() => count.set(1))
+  b.run(() => count.set(2))
+
+  const scope = effectScope()
+  const ref = a.run(() => scope.run(() => reatomRef(count)))!
+  const double = computed(() => ref.value * 2, 'double')
+  const seen: number[] = []
+  const stop = b.run(() => double.subscribe((value) => seen.push(value)))
+  b.run(() => {
+    count.set(7)
+    notify()
+  })
+  expect(seen).toEqual([4, 14])
+
+  b.run(() => (ref.value = 8))
+  expect([a.run(count), b.run(count)]).toEqual([1, 8])
+  b.run(stop)
   scope.stop()
 })

@@ -56,9 +56,11 @@ export function reatomRef<T>(
     : null
   const frame = provided ?? top().root.frame
 
-  // Vue renders and calls handlers later, without a context.
+  // Vue renders and calls handlers later, without a context. Without a provider
+  // the context of the caller is used, if there is one.
   const run = <I extends any[], O>(fn: (...params: I) => O, ...params: I): O =>
-    STACK[STACK.length - 1]?.root === frame.root
+    STACK.length > 0 &&
+    (!provided || STACK[STACK.length - 1]!.root === frame.root)
       ? fn(...params)
       : frame.run(fn, ...params)
 
