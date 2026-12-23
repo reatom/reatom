@@ -131,6 +131,32 @@ test('a subscription during a dependency check does not leak', () => {
   expect(subsCount(a, b, c)).toEqual([0, 0, 0])
 })
 
+test('a subscription during a dependency check gets later updates', () => {
+  let off: undefined | (() => void)
+  const events: number[] = []
+  const trigger = atom(0)
+  const x = atom(0)
+  const b = computed(() => {
+    const n = trigger()
+    if (n === 1) off ??= c.subscribe((value) => events.push(value))
+    return n
+  })
+  // `x` is already checked when `b` subscribes
+  const c = computed((): number => x() + b())
+
+  c()
+  trigger.set(1)
+  c()
+  notify()
+  x.set(2)
+  notify()
+  expect(c()).toBe(3)
+  expect(events.at(-1)).toBe(3)
+  off!()
+  notify()
+  expect(subsCount(trigger, x, b, c)).toEqual([0, 0, 0, 0])
+})
+
 test('a nested initializer updates derived states and subscribers', () => {
   const create = () => atom<any>(() => new AtomInitState(() => 42))
   const a = create()

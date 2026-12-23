@@ -851,15 +851,26 @@ export let addGlobalExtension = (extension: Ext) => {
 }
 
 /**
- * This MUTATES `target`: refreshes its elements from the `from` index. It may
- * be the same list as `pubs`, as `_copy` gives each frame its own one.
+ * The list that a dependency may see while it is called from the check. It may
+ * subscribe to the checked atom, and only checked dependencies may be linked,
+ * as the others may be outdated.
+ */
+function takeChecked(pubs: Frame['pubs'], end: number) {
+  let checked: Frame['pubs'] = [null]
+  for (let i = 1; i < end; i++) checked.push(pubs[i]!)
+  return checked
+}
+
+/**
+ * This MUTATES frame.pubs: refreshes its elements from the `from` index. `pubs`
+ * may be the same list, as `_copy` gives each frame its own one.
  */
 export function _isPubsChanged(
   frame: Frame,
   pubs: Frame['pubs'],
   from: number,
-  target = frame.pubs,
 ) {
+  let target = frame.pubs
   let hasCycleDep = false
 
   for (let i = from; i < pubs.length; i++) {
@@ -882,6 +893,7 @@ export function _isPubsChanged(
       freshFrame.pubs.length !== 1 &&
       (freshFrame.pubs[0] === null || freshFrame.subs.length === 0)
     ) {
+      if (target === pubs) frame.pubs = takeChecked(pubs, i)
       try {
         // a middleware may return not the same value as in the frame
         freshState = pub.atom()
@@ -915,8 +927,8 @@ export function _isPubsChanged(
       }
 
       if (!hasCycleDep) {
-        if (from !== 1) frame.pubs.length = from
-        else if (target !== pubs) frame.pubs = [null]
+        if (from === 1) frame.pubs = [null]
+        else frame.pubs.length = from
 
         return true
       }
@@ -925,6 +937,7 @@ export function _isPubsChanged(
     target[i] = freshFrame
   }
 
+  frame.pubs = target
   return false
 }
 
@@ -944,10 +957,7 @@ function _computedImpl(next: Fn, args: null | any[]) {
   let invalid =
     computed &&
     (dirty || (dependent && !subscribed)) &&
-    (!dependent ||
-      // hide the list, a dependency may subscribe to this atom during the check
-      ((frame.pubs = [null]), _isPubsChanged(frame, pubs, 1, pubs)) ||
-      ((frame.pubs = pubs), false))
+    (!dependent || _isPubsChanged(frame, pubs, 1))
 
   // the second loop may come from push to emptyComputed
   while (push || invalid) {
