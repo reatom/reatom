@@ -405,21 +405,35 @@ if (import.meta.hot) import.meta.hot.accept()`
     }
   })
 
-  test('leaves the HMR data of the application alone', async () => {
-    // the plugin skips a module only if it contains `import.meta.hot`
-    const code = (text: string) =>
-      `${importCore + layoutCode('one') + childCode(text)}
-const { hot } = import.meta
-if (hot) {
-  globalThis.page.seen = { ...hot.data }
-  hot.data.routes = { page: '${text}' }
-  hot.data.mounts = 1
+  test('leaves the HMR data of another plugin alone', async () => {
+    const addHotData: PluginOption = {
+      name: 'add-hot-data',
+      transform: (source, id) =>
+        id.endsWith('/child.ts')
+          ? `${source}
+if (import.meta.hot) {
+  import.meta.hot.accept()
+  globalThis.page.seen = { ...import.meta.hot.data }
+  import.meta.hot.data.routes = { page: 'users' }
+  import.meta.hot.data.mounts = 1
 }`
-    await startPage({ 'routes.ts': code('a') }, './routes.ts')
+          : null,
+    }
+    await startPage(
+      {
+        'layout.ts': importCore + layoutCode('one'),
+        'child.ts': importLayout + childCode('a'),
+      },
+      './layout.ts',
+      [addHotData],
+    )
 
-    await edit('routes.ts', code('b'))
+    await edit('child.ts', importLayout + childCode('b'))
     await expectPage('one[b]', all)
-    expect(page.page!.seen).toMatchObject({ routes: { page: 'a' }, mounts: 1 })
+    expect(page.page!.seen).toMatchObject({
+      routes: { page: 'users' },
+      mounts: 1,
+    })
   })
 
   test('moves the children of other modules to an edited layout', async () => {
