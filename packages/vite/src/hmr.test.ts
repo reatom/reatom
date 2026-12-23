@@ -136,6 +136,7 @@ describe('route HMR with an accepting importer', () => {
     draft: { value: string }
     registered: () => string[]
     link?: () => string
+    seen?: object
   }
   const page = globalThis as typeof globalThis & { page?: Page }
 
@@ -402,6 +403,23 @@ if (import.meta.hot) import.meta.hot.accept()`
       await edit('routes.ts', code(title))
       await expectPage(`${title}[a]`, ['LayoutRoute', 'childRoute'])
     }
+  })
+
+  test('leaves the HMR data of the application alone', async () => {
+    // the plugin skips a module only if it contains `import.meta.hot`
+    const code = (text: string) =>
+      `${importCore + layoutCode('one') + childCode(text)}
+const { hot } = import.meta
+if (hot) {
+  globalThis.page.seen = { ...hot.data }
+  hot.data.routes = { page: '${text}' }
+  hot.data.mounts = 1
+}`
+    await startPage({ 'routes.ts': code('a') }, './routes.ts')
+
+    await edit('routes.ts', code('b'))
+    await expectPage('one[b]', all)
+    expect(page.page!.seen).toMatchObject({ routes: { page: 'a' }, mounts: 1 })
   })
 
   test('moves the children of other modules to an edited layout', async () => {

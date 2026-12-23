@@ -151,8 +151,8 @@ const buildHotHeader = (routes: boolean, jsx: boolean): string => {
     // Old children stay on an old parent of the same module. Importers render
     // that tree until they are updated, so emptying it would blank the page.
     body += `
-  const stale = import.meta.hot.data.routes ?? [];
-  import.meta.hot.data.routes = ${ROUTE_LIST};
+  const stale = import.meta.hot.data.${ROUTE_LIST} ?? [];
+  import.meta.hot.data.${ROUTE_LIST} = ${ROUTE_LIST};
   for (const { name, parent } of stale) {
     delete ${URL_ATOM}.routes[name];
     if (!stale.includes(parent)) delete parent.routes[name];
@@ -165,8 +165,8 @@ const buildHotHeader = (routes: boolean, jsx: boolean): string => {
 
   if (jsx) {
     body += `
-  for (const mounted of import.meta.hot.data.mounts ?? []) mounted.unmount();
-  import.meta.hot.data.mounts = ${MOUNT_LIST};`
+  for (const mounted of import.meta.hot.data.${MOUNT_LIST} ?? []) mounted.unmount();
+  import.meta.hot.data.${MOUNT_LIST} = ${MOUNT_LIST};`
   }
 
   // Importers can hold the old routes, so a module with routes accepts nothing.
