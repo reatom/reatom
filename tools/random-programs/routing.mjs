@@ -170,7 +170,8 @@ const pathOf = (routes, id, values) => {
 
 const step = (r, routes) => {
   const op = r.weighted({
-    go: 9,
+    go: 7,
+    relative: 4,
     url: 3,
     click: 3,
     back: 5,
@@ -611,7 +612,10 @@ export default {
       throw error
     }
     let waiting = false // the browser is on its way to another entry
-    for (const [i, { op, route, values, replace, a, url }] of steps.entries()) {
+    for (const [
+      i,
+      { op, route, values, replace, a, b, url },
+    ] of steps.entries()) {
       totals.steps++
       try {
         if (waiting && !['answer', 'fail', 'on', 'off', 'tick'].includes(op))
@@ -620,6 +624,16 @@ export default {
           case 'go': {
             const target = targetOf(route, values)
             atoms[route].go(values, replace)
+            navigate(target, replace)
+            break
+          }
+          case 'relative': {
+            const { parent } = routes[route]
+            const state = parent !== null && openRoutes(routes, m.url)[parent]
+            if (!state) break
+            const all = { ...values, ...state.params }
+            const target = targetOf(route, all)
+            atoms[route].go.relative(values, replace)
             navigate(target, replace)
             break
           }
@@ -664,7 +678,10 @@ export default {
               filter.set(value)
               break
             }
+            // Two writes, or a write and a read, in one tick.
+            if (b % 3 === 1) filter.set('first')
             filter.set(value)
+            if (b % 3 === 2) filter()
             target.searchParams.set('s', value)
             navigate(target.href)
             await tick()
