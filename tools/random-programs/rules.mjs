@@ -28,14 +28,26 @@ export default {
         name: r.pick(NAMES),
         value: r.int(4),
       })),
+      // The last draws, so a seed keeps its steps.
+      // `--set array=1`: an array with an async check changes before the last submit.
+      array: settings.array === '1',
+      // `--set edit=1`: a field changes while the last submit waits.
+      edit:
+        settings.edit === '1'
+          ? { name: r.pick(NAMES), value: r.int(4), wait: r.int(3) }
+          : null,
     }
   },
-  async run(core, { fields, validateOnChange, isWatched, race, steps }) {
-    const { reatomField, reatomForm, sleep, wrap } = core
+  async run(
+    core,
+    { fields, validateOnChange, isWatched, race, steps, array, edit },
+  ) {
+    const { reatomField, reatomFieldArray, reatomForm, sleep, wrap } = core
     await settle()
     core.context.reset()
     let checks = 0
     let sent = null
+    let broken = null // the problem of a form that was sent
     const values = Object.fromEntries(
       NAMES.map((name, i) => [name, fields[i].value]),
     )
@@ -43,7 +55,7 @@ export default {
      * The model: only values decide, so the order of the checks is not
      * important.
      */
-    const problemOf = (name) => {
+    const problemOf = (name, values) => {
       const { rule, other } = fields[NAMES.indexOf(name)]
       if (values[name] === 0) return 'empty'
       if (rule === 'less' && other !== name && values[name] < values[other])
@@ -69,22 +81,35 @@ export default {
           : error
       }
     }
+    const list = array
+      ? reatomFieldArray(['x'], {
+          name: 'list',
+          validate: async () => {
+            await wrap(sleep(2))
+          },
+        })
+      : null
     const form = reatomForm(
-      Object.fromEntries(
-        NAMES.map((name, i) => [
-          name,
-          reatomField(fields[i].value, {
+      {
+        ...Object.fromEntries(
+          NAMES.map((name, i) => [
             name,
-            validate: validate(name, fields[i]),
-          }),
-        ]),
-      ),
+            reatomField(fields[i].value, {
+              name,
+              validate: validate(name, fields[i]),
+            }),
+          ]),
+        ),
+        ...(list && { list }),
+      },
       {
         name: `p${++programs}`,
         validateOnChange,
         onSubmit: async (state) => {
           totals.sent++
           sent = { ...state }
+          const name = NAMES.find((each) => problemOf(each, state))
+          if (name) broken ??= problemOf(name, state)
         },
       },
     )
@@ -106,14 +131,26 @@ export default {
       else if (op === 'check') form.validation.trigger()
       else await settle()
     }
+    list?.create('y')
     if (!race) await pause()
     sent = null
     submit()
+    if (edit) {
+      for (let i = 0; i < edit.wait; i++) await settle()
+      form.fields[edit.name].change(edit.value)
+      values[edit.name] = edit.value
+    }
     await pause()
-    const wrong = NAMES.find((name) => problemOf(name))
-    if (sent && wrong)
-      throw new Mismatch(`an invalid form is sent: ${problemOf(wrong)}`)
-    if (!sent && !wrong) throw new Mismatch('a valid form is not sent')
+    if (broken) throw new Mismatch(`an invalid form is sent: ${broken}`)
+    // After an edit, the values before it can be sent too.
+    if (!edit) {
+      const wrong = NAMES.find((name) => problemOf(name, values))
+      if (sent && wrong)
+        throw new Mismatch(
+          `an invalid form is sent: ${problemOf(wrong, values)}`,
+        )
+      if (!sent && !wrong) throw new Mismatch('a valid form is not sent')
+    }
     off()
     for (const name of NAMES) form.fields[name].validation.trigger.abort('end')
     await settle()
@@ -125,14 +162,15 @@ export default {
     totals.steps = totals.checks = totals.sent = 0
     return result
   },
+  // For a build with #1494.
   faults: [
     {
       name: 'a check starts again because of its own result',
-      edits: [['if (!check) return write();', 'return write();']],
+      edits: [['for (const reader of checks) {', 'for (const reader of []) {']],
     },
     {
       name: 'async checks start each other again',
-      edits: [['if (isAsync) {', 'if (false) {']],
+      edits: [['if (other && isConnected(other)) {', 'if (false) {']],
     },
     {
       name: 'a check does not follow the other fields',

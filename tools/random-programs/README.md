@@ -48,6 +48,8 @@ not answer for 4 seconds, or runs out of memory, is reported as a `hang`.
 | `--set kind=range`   | `pagination`: only `index`, `cursor`, `range` or `loading`          |
 | `--set equal=1`      | `transaction`: the writes repeat the same three values              |
 | `--set race=1`       | `rules`: the last submit comes in the tick of the last change       |
+| `--set array=1`      | `rules`: an array with an async check changes before the submit     |
+| `--set edit=1`       | `rules`: a field changes while the last submit waits                |
 | `--set values=1`     | `rules`: the validators read only values                            |
 | `--set reads=0`      | `forms`: no validator reads a validation                            |
 | `--set reset=0`      | `contexts`: without `reset`, which keeps links on `v1001` (#1425)   |
