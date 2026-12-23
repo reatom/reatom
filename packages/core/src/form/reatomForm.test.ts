@@ -771,6 +771,61 @@ describe('fieldArray own state in form aggregates', () => {
     expect(validate).toHaveBeenCalledTimes(1)
   })
 
+  test('an edit of an array during the schema run of a submit is validated', async () => {
+    const onSubmit = vi.fn()
+    const validate = async (input: unknown) => {
+      const value = input as { tags: string[] }
+      await wrap(sleep(5))
+      return value.tags.includes('bad')
+        ? { issues: [{ path: ['tags'], message: 'bad tag' }] }
+        : { value }
+    }
+    const tags = reatomFieldArray(new Array<string>(), {
+      validateOnChange: true,
+    })
+    const form = reatomForm(
+      { tags },
+      {
+        schema: { '~standard': { version: 1, vendor: 'test', validate } },
+        onSubmit,
+      },
+    )
+
+    const submit = wrap(form.submit().catch(noop))
+    await wrap(sleep())
+    tags.create('bad')
+    await wrap(submit)
+    await wrap(sleep(10))
+
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(tags.validation.errors()).toMatchObject([{ message: 'bad tag' }])
+  })
+
+  test('a check that starts again does not stop the checks of other fields', async () => {
+    const onSubmit = vi.fn()
+    const start = reatomField(1)
+    const end = reatomField(2, {
+      validate: ({ state }) => (state >= start() ? undefined : 'late'),
+    })
+    const other = reatomField('slow', {
+      validate: async ({ state }) => {
+        if (state === 'slow') await wrap(sleep(5))
+      },
+    })
+    const form = reatomForm({ start, end, other }, { onSubmit })
+
+    const validation = wrap(form.validation.trigger())
+    await wrap(sleep())
+    other.change('fast')
+    await wrap(validation)
+    start.change(3)
+    await wrap(sleep())
+    await wrap(form.submit().catch(noop))
+
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(form.submit.error()?.message).toBe('late')
+  })
+
   test('an old error of a corrected array does not block submit', async () => {
     const onSubmit = vi.fn()
     const tags = reatomFieldArray(new Array<string>(), {

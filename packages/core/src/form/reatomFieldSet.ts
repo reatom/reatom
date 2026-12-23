@@ -8,6 +8,7 @@ import type {
   FieldValidation,
   Rec,
   RecordAtom,
+  ValidationAtom,
 } from '../'
 import {
   action,
@@ -350,13 +351,16 @@ const revalidateFieldArray = ({ disabled, validation }: FieldArrayAtom) => {
       errors.filter(({ source }) => source === 'validation'),
     )
 
-  if (validation().triggered) {
-    const target = validation as unknown as RecordAtom<FieldValidation>
-    target.merge({ triggered: false })
-  }
-
-  validation.trigger()
+  if (validation().triggered) _repeatArrayCheck(validation)
+  else validation.trigger()
 }
+
+/** @internal Runs the check of an array that is not changed itself. */
+export const _repeatArrayCheck = action((validation: ValidationAtom) => {
+  const target = validation as unknown as RecordAtom<FieldValidation>
+  target.merge({ triggered: false })
+  validation.trigger()
+}, 'form.repeatArrayCheck')
 
 const computeAllFieldsList = <InitState extends FieldsAtomizeInitState>(
   fields: FieldsAtomize<InitState> | FieldsAtomize<FieldsAtomizeInitState>,

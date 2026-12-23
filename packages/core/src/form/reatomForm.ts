@@ -34,7 +34,7 @@ import type {
   FieldSetValidation,
   ValidationlessFieldSetAtom,
 } from './reatomFieldSet'
-import { reatomFieldSet } from './reatomFieldSet'
+import { reatomFieldSet, _repeatArrayCheck } from './reatomFieldSet'
 
 /**
  * Type for the form's submit action with async data extensions.
@@ -530,10 +530,11 @@ export function reatomForm<
     if (schema) {
       field.validation.trigger.extend(
         withCallHook(() => {
-          // The form validation runs the schema itself. An array is triggered
-          // every time, so it would always abort and repeat that run.
+          // The form validation runs the schema itself. A repeated check of an
+          // unchanged array must not abort and repeat that run.
           const isOwnRun = isFieldArrayAtom(field)
-            ? isCausedBy(triggerValidation) || triggerValidation.pending() > 0
+            ? isCausedBy(triggerValidation) ||
+              (isCausedBy(_repeatArrayCheck) && triggerValidation.pending() > 0)
             : isCausedBy(submit)
           if (!isOwnRun) triggerSchemaValidation()
         }),
@@ -635,8 +636,11 @@ export function reatomForm<
     while (status.validating) {
       await wrap(status.validating)
       // An edit, a reset or another submit can abort a check, then it starts again.
+      // `origTriggerValidation` would stop the finished checks of other fields.
+      for (const field of fieldSet.allFieldsList())
+        if (!field.disabled() && !field.validation().triggered)
+          field.validation.trigger()
       status = fieldSet.validation()
-      if (!status.triggered) status = origTriggerValidation()
     }
     // The schema runs again below, its old errors must not stop it.
     const error = status.errors.find(
