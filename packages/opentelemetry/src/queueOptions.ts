@@ -1,9 +1,21 @@
+export interface QueuePriority<T> {
+  /**
+   * Higher finite scores win at capacity and during unload. Ties keep FIFO
+   * admission.
+   */
+  priority?: (record: T) => number
+}
+
 export interface QueueOptions {
   /** Delay between automatic batch flushes, milliseconds. */
   batchInterval: number
   /** Maximum records per export batch. Positive safe integer. */
   maxBatchSize: number
-  /** Maximum active, queued and in-flight records combined. */
+  /**
+   * Maximum queued and in-flight records combined. Normally active reservations
+   * also count against this limit. With priority, up to maxQueueSize active
+   * reservations can compete for queued slots until their outcome is known.
+   */
   maxQueueSize: number
   /** Separate time budgets for each batch and each flush caller. */
   exportTimeoutMs: number

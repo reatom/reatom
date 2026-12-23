@@ -100,3 +100,27 @@ test.each(['discard', 'expiry'])(
     expect(host[key]!()).toEqual([])
   },
 )
+
+test('prerendering delays the early buffer and its expiry timer', () => {
+  vi.useFakeTimers()
+  Object.defineProperty(document, 'prerendering', {
+    configurable: true,
+    value: true,
+  })
+  try {
+    installEarlyWebAnalytics({ consent: true })
+    window.dispatchEvent(new Event('unhandledrejection'))
+    vi.advanceTimersByTime(16000)
+    navigate('/activated')
+    Object.defineProperty(document, 'prerendering', {
+      configurable: true,
+      value: false,
+    })
+    document.dispatchEvent(new Event('prerenderingchange'))
+    expect(host[key]!().map((row) => row.slice(1))).toEqual([
+      ['view', '/activated'],
+    ])
+  } finally {
+    Reflect.deleteProperty(document, 'prerendering')
+  }
+})

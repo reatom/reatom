@@ -22,6 +22,7 @@ export const reatomOTLPSink = (input: OTLPInput & { name: string }) => {
   installCaptureHost(instance, {
     canDeliver: () => !disposed,
     onStatsChange() {},
+    beforeUnload() {},
     closePendingSpans() {},
     attachCleanup: () => () => {},
   })

@@ -1,3 +1,4 @@
+import { sanitizeErrorText } from '../urlPolicy.ts'
 import type { BooleanAtom, Ext } from '@reatom/core'
 import { featureControl } from '../feature.ts'
 import { browserCaptureOf } from '../browserCapture.ts'
@@ -74,10 +75,15 @@ export const withBrowserErrors =
             'exception.source': source,
           }
           if (options.details !== false) {
-            const capturedMessage = capture.capture('message', message)
+            const capturedMessage = capture.capture(
+              'message',
+              sanitizeErrorText(otel, message),
+            )
             if (!active) return
             const capturedStack =
-              stack === undefined ? undefined : capture.capture('stack', stack)
+              stack === undefined
+                ? undefined
+                : capture.capture('stack', sanitizeErrorText(otel, stack))
             if (!active) return
             if (capturedMessage !== undefined)
               attributes['exception.message'] = capturedMessage

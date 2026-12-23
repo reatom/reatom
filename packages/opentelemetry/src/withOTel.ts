@@ -578,7 +578,7 @@ export const createWithOTel = ({
   }
 
   const selectUpdatePair = (
-    frame: Frame,
+    reader: TracePair | undefined,
     traced: readonly TracedCause[],
   ): { pair: TracePair | undefined; reason: ParentReason } => {
     if (traced.length > 0) {
@@ -588,7 +588,6 @@ export const createWithOTel = ({
       }
       return { pair: latest, reason: 'dependency' }
     }
-    const reader = readReaderTrace(frame)
     if (reader) return { pair: reader, reason: 'read' }
     const variableTrace = readTrace(traceVar)
     if (variableTrace) {
@@ -600,9 +599,6 @@ export const createWithOTel = ({
     if (explicit) return { pair: explicit, reason: 'explicit' }
     const fallback = fallbackTrace?.()
     if (!fallback) return { pair: undefined, reason: 'root' }
-    if (sameSpan(fallback, page)) return { pair: fallback, reason: 'route' }
-    if (sameSpan(fallback, explicit))
-      return { pair: fallback, reason: 'explicit' }
     return { pair: fallback, reason: 'session' }
   }
 
@@ -1109,17 +1105,27 @@ export const createWithOTel = ({
         () =>
           function otelUpdate(next: Fn, ...params: unknown[]) {
             if (!isActive() || !inScope()) return next(...params)
-            const prevState = top().state
-            const result = next(...params)
             const frame = top()
+            const prevState = frame.state
+            // Child calls can start synchronously before an async computed yields.
+            const reader = readReaderTrace(frame)
+            if (reader && !target.__reatom.writable) traceVar.set(reader)
+            const result = next(...params)
+            const inits = frame.root.inits
+            if (!inits.has(settings)) {
+              inits.set(settings, null)
+              if (!params.length) return result
+            }
             if (Object.is(prevState, frame.state)) return result
             causes.assign(frame)
             const traced = causes.tracedCauses(frame)
-            const selected = selectUpdatePair(frame, traced)
+            const selected = selectUpdatePair(reader, traced)
             const pair = selected.pair
             const parentReason = pair ? selected.reason : undefined
-            causes.markChanged(frame, pair)
-            if (pair) traceVar.set(pair)
+            // The session fallback correlates logs but may have no exported span.
+            const parent = parentReason === 'session' ? undefined : pair
+            causes.markChanged(frame, parent)
+            if (parent) traceVar.set(parent)
             const snapshot = frame.state
             const cross =
               reatomPrimitiveKind(target) === 'computed'

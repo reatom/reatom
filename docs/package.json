@@ -7,6 +7,7 @@
     "dev": "astro dev",
     "start": "astro dev",
     "build": "astro build",
+    "check:watch": "tsx scripts/check-watch-map.ts && node scripts/measure-watch.mjs --check && pnpm build && node scripts/check-watch-browser.mjs",
     "preview": "astro preview",
     "astro": "astro"
   },

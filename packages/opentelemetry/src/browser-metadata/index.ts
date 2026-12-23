@@ -1,10 +1,14 @@
+import { capturedUrl } from '../urlPolicy.ts'
 import type { BooleanAtom, Ext } from '@reatom/core'
 import { featureControl } from '../feature.ts'
 import { setBrowserMetadata } from '../browserCapture.ts'
 import type { BrowserTelemetry } from '../captureEngine.ts'
 import type { OtlpAttrValue } from '../toOtlpValue.ts'
 export interface BrowserMetadataOptions {
-  /** Explicit document URL capture, strips credentials, query and fragment. */
+  /**
+   * Explicit document URL capture, omits query and fragment unless allowed by
+   * the URL policy.
+   */
   pageUrl?: boolean
   bundleId?: string
   gitHash?: string
@@ -71,8 +75,12 @@ export const withBrowserMetadata =
                   : undefined
         if (os) attrs['browser.os'] = os
         if (options.pageUrl) {
-          const url = new URL(window.location.href)
-          attrs['page.url'] = `${url.origin}${url.pathname}`.slice(0, 2048)
+          const url = capturedUrl(
+            otel,
+            new URL(window.location.href),
+            'metadata',
+          )
+          if (url) attrs['page.url'] = url
         }
         for (const [key, value] of Object.entries({
           'service.bundle.id': options.bundleId,

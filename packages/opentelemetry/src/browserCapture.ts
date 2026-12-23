@@ -14,6 +14,7 @@ export type CaptureSnapshot = {
 export type BrowserCapture = {
   preflightConsent(): void
   diagnosticsChanged(granted: boolean): void
+  revokeAnalytics?(): void
   attach(cleanup: () => void, key?: string): () => void
   isTransportUrl(url: string): boolean
   enabled(signal: 'logs' | 'traces'): boolean
@@ -36,6 +37,7 @@ export type BrowserCapture = {
   }):
     | {
         context: SpanContext
+        readonly finished?: boolean
         traceparent: string
         cancel(): void
         finish(input: {
@@ -127,7 +129,7 @@ export const preflightConsent = (otel: BrowserTelemetry): void => {
 // write once per source, even inside a transaction. Computing a policy and
 // persisting a form both go through this same binding.
 const policyWrites = new WeakMap<AtomLike, Set<(value: unknown) => void>>()
-const listenersFor = (source: AtomLike) => {
+export const listenersFor = (source: AtomLike) => {
   const existing = policyWrites.get(source)
   if (existing) return existing
   const listeners = new Set<(value: unknown) => void>()
@@ -150,6 +152,7 @@ export const bindConsent = <State>(
   preflightConsent(otel)
   const owner = top().root
   let granted = false
+  let analytics = false
   const read = (get: () => State) => {
     let consent
     try {
@@ -157,6 +160,9 @@ export const bindConsent = <State>(
     } catch {
       consent = { diagnostics: false, analytics: false }
     }
+    const previous = analytics
+    analytics = consent.analytics === true
+    if (previous && !analytics) browserCaptureOf(otel)!.revokeAnalytics?.()
     const next = consent.diagnostics !== false
     if (granted !== next) {
       granted = next
