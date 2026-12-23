@@ -9,14 +9,15 @@
  *
  *     node tools/pr-map.mjs --out /tmp/pr-map setup
  *     node tools/pr-map.mjs --out /tmp/pr-map check [--only 1377,1403]
- *     node tools/pr-map.mjs --out /tmp/pr-map pairs [--only 1377]
+ *     node tools/pr-map.mjs --out /tmp/pr-map pairs [--only 1377] [1342-1448]
  *     node tools/pr-map.mjs --out /tmp/pr-map prove
+ *     node tools/pr-map.mjs --out /tmp/pr-map together 1333 1342 1377
  *     node tools/pr-map.mjs --out /tmp/pr-map table > table.md
  *
  * `PR_MAP_RUN` is a prefix for the heavy commands (a queue, for example).
  *
- * WARNING: `check`, `pairs` and `prove` run the code of the pull requests.
- * Read their diffs first. Dependencies are installed without scripts.
+ * WARNING: `check`, `pairs` and `prove` run the code of the pull requests. Read
+ * their diffs first. Dependencies are installed without scripts.
  */
 import { execFile, execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -37,6 +38,28 @@ import { join, resolve } from 'node:path'
 const RESOLUTIONS = {
   1185: {
     'packages/core/src/methods/deatomize.test.ts': { hunks: ['base'] },
+    // the linked list moved
+    'packages/core/src/methods/atomize.ts': {
+      replace: Array(2).fill([
+        "'../primitives/reatomLinkedList'",
+        "'../primitives/linkedList'",
+      ]),
+    },
+    'packages/core/src/methods/atomize.test.ts': {
+      replace: [
+        ["'../primitives/reatomLinkedList'", "'../primitives/linkedList'"],
+      ],
+    },
+    'packages/core/src/methods/updateAtomized.test.ts': {
+      replace: [
+        ["'../primitives/reatomLinkedList'", "'../primitives/linkedList'"],
+      ],
+    },
+    'packages/core/src/methods/updateAtomized.ts': {
+      replace: [
+        ["'../primitives/reatomLinkedList'", "'../primitives/linkedList'"],
+      ],
+    },
   },
   1297: {
     // v1001 batches wrapped handlers with `NotifyBridge`, so no `notify()`
@@ -99,7 +122,10 @@ import { atom, clearStack, computed, context } from './atom'
 `,
       ],
       replace: [
-        ['if (aborted) rerender(_read(_render)!.state)', 'if (aborted) rerender?.()'],
+        [
+          'if (aborted) rerender(_read(_render)!.state)',
+          'if (aborted) rerender?.()',
+        ],
       ],
     },
   },
@@ -160,7 +186,9 @@ import { atom, clearStack, computed, context } from './atom'
       ],
     },
     'packages/core/src/web/index.test.ts': {
-      hunks: [(ours, theirs) => `${ours}})\n\n${theirs.replace(/\}\)\n$/, '')}`],
+      hunks: [
+        (ours, theirs) => `${ours}})\n\n${theirs.replace(/\}\)\n$/, '')}`,
+      ],
     },
   },
   1414: {
@@ -182,8 +210,7 @@ import { atom, clearStack, computed, context } from './atom'
     },
     'packages/core/src/utils.test.ts': {
       hunks: [
-        (ours, theirs) =>
-          theirs.replace('isSet,', 'isSet,\n  isShallowEqual,'),
+        (ours, theirs) => theirs.replace('isSet,', 'isSet,\n  isShallowEqual,'),
         (ours, theirs) => `${ours}})\n\n${theirs}`,
       ],
     },
@@ -214,6 +241,11 @@ import { atom, clearStack, computed, context } from './atom'
 
 /** The tests of one PR that another PR should make pass. */
 const PROOFS = [
+  { tests: 1434, on: 1424 },
+  { tests: 1361, on: 1360 },
+  { tests: 1361, on: 1366 },
+  { tests: 1325, on: 1457 },
+  { tests: 1325, on: 1442 },
   { tests: 1356, on: 1450 },
   { tests: 1367, on: 1445 },
   { tests: 1418, on: 1436 },
@@ -221,7 +253,6 @@ const PROOFS = [
   { tests: 1419, on: 1425 },
   { tests: 1420, on: 1443 },
   { tests: 1421, on: 1442 },
-  { tests: 1421, on: 1325 },
   { tests: 1423, on: 1441 },
   { tests: 1350, on: 1446 },
   { tests: 1362, on: 1438 },
@@ -248,7 +279,6 @@ const PROOFS = [
   { tests: 1410, on: 1347 },
   { tests: 1347, on: 1410 },
   { tests: 1314, on: 1424 },
-  { tests: 1368, on: 1361 },
   { tests: 1338, on: 1441 },
   { tests: 1396, on: 1449 },
   { tests: 1421, on: 1457 },
@@ -259,6 +289,91 @@ const BASE = 'v1001'
 const JOBS = 2
 /** Generated files and entry points that many PRs touch in independent places. */
 const SHARED_FILES = /(^|\/)(index\.ts|pnpm-lock\.yaml|package\.json)$/
+
+/**
+ * Verdicts of a person or an agent who read the results, with the commit that
+ * they saw. `table` marks a verdict as old when the PR has a new commit.
+ */
+const VERDICTS = {
+  'works as it is': {
+    1333: '93777f91',
+    1342: '3af593fa',
+    1348: '1a69cf8a',
+    1370: '86446d37',
+    1377: '12b9d90f',
+    1403: 'd012e81d',
+  },
+  'text only, merges': {
+    1326: 'a26d60a7',
+    1369: 'c3556b5d',
+    1381: '8901d277',
+  },
+  'small rebase': {
+    1185: '5cd057ef',
+    1297: '7b374c5f',
+    1314: '8922ad92',
+    1338: '44bed0c6',
+    1351: 'eee5073c',
+    1352: 'be8bffb4',
+    1410: '72347489',
+    1424: '8813765d',
+  },
+  'covered by another PR': {
+    1356: '68ad0132',
+    1362: 'c404ba91',
+    1418: '2546aade',
+    1419: 'cc064099',
+    1420: '5bc7514e',
+    1421: 'f002a534',
+    1423: '9ed774ee',
+  },
+  'covered by v1001': {
+    1186: '37a0f855',
+    1195: '7660c099',
+    1196: '88b5a5e1',
+    1202: 'a99312cb',
+    1335: 'fc136e0d',
+    1368: '22a38558',
+    1422: '908c46fc',
+  },
+  'needs a decision': {
+    1277: '60a1444c',
+    1329: 'ab6f62a6',
+    1350: '7efb7a74',
+    1360: 'd9747067',
+    1366: '7892a149',
+    1367: 'f06ba5eb',
+    1396: 'a8086460',
+    1414: '7b6c41de',
+  },
+  'rebase by hand': {
+    1267: '0c1c7b25',
+    1268: '6a3052be',
+    1278: '044fe9ca',
+    1325: '11c905a9',
+    1328: '1ffecd13',
+    1337: 'bc24b65e',
+    1346: '99e9d7c7',
+    1349: '9efa3097',
+    1361: '66c70ff3',
+  },
+  'breaks a case': {
+    1425: '6f38a4e3',
+  },
+  'for an old branch': {
+    832: '5edc09cf',
+    1031: 'fff6d157',
+    1063: '4ec253d8',
+    1098: '0424a06e',
+    1113: '64aee951',
+    1114: '7493fe80',
+    1189: 'a9c9bc9b',
+    1204: '0f37227b',
+    1227: 'dfc351fc',
+    1240: 'b4c78eea',
+    1249: '0771a1ba',
+  },
+}
 
 const argv = process.argv.slice(2)
 const option = (name) => {
@@ -334,7 +449,10 @@ const commitTree = (tree, message) =>
 /** `git merge-tree`, with the conflicting files when it does not merge. */
 const mergeTree = (...args) => {
   try {
-    return { tree: git('merge-tree', '--write-tree', '--name-only', ...args), files: [] }
+    return {
+      tree: git('merge-tree', '--write-tree', '--name-only', ...args),
+      files: [],
+    }
   } catch (error) {
     const [tree, ...rest] = String(error.stdout).split('\n')
     if (error.status !== 1) throw error
@@ -620,7 +738,9 @@ const affected = (files) => {
       .map(packageOf)
       .filter((name) => name in SUITES),
   )
-  if (files.some((file) => /^packages\/core\/src\//.test(file) && !isTest(file)))
+  if (
+    files.some((file) => /^packages\/core\/src\//.test(file) && !isTest(file))
+  )
     ['react', 'jsx', 'preact'].forEach((name) => names.add(name))
   return [...names]
 }
@@ -688,7 +808,12 @@ const setup = async () => {
   const url = `https://github.com/${REPO}.git`
   if (!existsSync(clone))
     execFileSync('git', ['clone', '--no-checkout', url, clone])
-  git('fetch', '-q', 'origin', `+refs/heads/${BASE}:refs/remotes/origin/${BASE}`)
+  git(
+    'fetch',
+    '-q',
+    'origin',
+    `+refs/heads/${BASE}:refs/remotes/origin/${BASE}`,
+  )
   const fields =
     'number,title,author,isDraft,baseRefName,headRefOid,createdAt,updatedAt,closingIssuesReferences'
   const list = execFileSync(
@@ -725,7 +850,9 @@ const check = async () => {
   const list = prs().filter(
     (pr) =>
       pr.baseRefName === BASE &&
-      (only ? only.includes(pr.number) : load('pr', pr.number)?.key !== key(pr)),
+      (only
+        ? only.includes(pr.number)
+        : load('pr', pr.number)?.key !== key(pr)),
   )
   await pool(list, async (desk, pr) => {
     const { number } = pr
@@ -747,8 +874,7 @@ const check = async () => {
               ...plainTests(ref, result.tests),
               ...configsOf(ref, result.files),
             }),
-          )) ??
-          compare(await runFiles(desk, result.tests))
+          )) ?? compare(await runFiles(desk, result.tests))
     } else {
       const files = changed(commit)
       const packages = affected(files)
@@ -818,22 +944,32 @@ const pairs = async () => {
   for (const a of list)
     for (const b of list) {
       if (a.number >= b.number) continue
-      if (only && !only.includes(a.number) && !only.includes(b.number)) continue
+      const key = `${a.number}-${b.number}`
+      if (
+        only &&
+        !only.includes(a.number) &&
+        !only.includes(b.number) &&
+        !argv.includes(key)
+      )
+        continue
       const shared = sourceFiles(a).filter((f) => sourceFiles(b).includes(f))
       if (!shared.length) continue
-      const key = `${a.number}-${b.number}`
       const heads = [a.commit, b.commit]
       const merged = mergeTree(`--merge-base=${base()}`, ...heads)
       const pair = { a: a.number, b: b.number, shared, conflicts: merged.files }
       const sourceConflict = merged.files.some((file) => !isTest(file))
       if (merged.files.length === 0) work.push({ key, pair, tree: merged.tree })
       else if (!sourceConflict) {
-        // both add tests at the same place: keep both sides
-        const both = Object.fromEntries(
-          merged.files.map((file) => [file, { hunks: Array(99).fill('both') }]),
-        )
-        const tree = applyResolution(merged.tree, both)
-        work.push({ key, pair: { ...pair, testsJoined: true }, tree })
+        // both add tests at the same place: run the two versions of the file
+        const both = {}
+        for (const file of merged.files) {
+          both[file] = show(a.commit, file)
+          both[file.replace('.test', `.pr${b.number}.test`)] = show(
+            b.commit,
+            file,
+          )
+        }
+        work.push({ key, pair, tree: patchTree(merged.tree, both) })
       } else save('pair', key, pair)
     }
   console.error(`${work.length} pairs merge and need a run`)
@@ -857,7 +993,11 @@ const prove = async () => {
     const from = load('pr', tests)
     const to = load('pr', on)
     if (!to?.commit || !from?.tests?.length)
-      return save('proof', `${tests}-on-${on}`, { tests, on, broken: 'no tree' })
+      return save('proof', `${tests}-on-${on}`, {
+        tests,
+        on,
+        broken: 'no tree',
+      })
     const own = from.tests
     const source = from.commit ?? `refs/pr/${tests}`
     const overlay = patchTree(to.commit, plainTests(source, own))
@@ -865,6 +1005,30 @@ const prove = async () => {
     const reports = broken ? [] : compare(await runFiles(desk, own))
     save('proof', `${tests}-on-${on}`, { tests, on, broken, reports })
   })
+}
+
+/** Merges the named PRs one after another and runs the suites once. */
+const together = async () => {
+  const numbers = argv.slice(1).map(Number)
+  let head = base()
+  const skipped = []
+  for (const number of numbers) {
+    const merged = mergeTree(
+      `--merge-base=${base()}`,
+      head,
+      load('pr', number).commit,
+    )
+    if (merged.files.length) skipped.push({ number, files: merged.files })
+    else head = commitTree(merged.tree, `with #${number}`)
+  }
+  const desk = new Desk('wA')
+  const broken = await desk.load(head)
+  const reports = broken
+    ? []
+    : compare(await desk.suites(affected(changed(head))))
+  const result = { numbers, skipped, broken, reports, size: await desk.size() }
+  save('together', hash(numbers.join()), result)
+  console.log(JSON.stringify(result, null, 1))
 }
 
 const failures = (reports) =>
@@ -883,13 +1047,19 @@ const table = () => {
             ? 'did not run'
             : `${failures(reports).length} failed`
       const passed = (result.after ?? []).reduce((sum, r) => sum + r.passed, 0)
+      const head = pr.headRefOid.slice(0, 8)
+      const [group, seen] =
+        Object.entries(VERDICTS)
+          .map(([name, numbers]) => [name, numbers[pr.number]])
+          .find(([, commit]) => commit) ?? []
       return [
-        `#${pr.number}`,
-        `\`${pr.author.login}\``,
-        `\`${pr.headRefOid.slice(0, 8)}\``,
+        `[#${pr.number}](https://github.com/${REPO}/pull/${pr.number})`,
+        `\`${pr.author.login.replace(/^app\//, '') || 'bot'}\``,
+        !group ? '–' : seen === head ? group : `${group} (older commit)`,
+        `\`${head}\``,
         pr.baseRefName === BASE
           ? result.conflicts?.length
-            ? `${result.conflicts.length} files${result.commit ? ', resolved' : ''}`
+            ? `conflict in ${result.conflicts.length}${result.commit ? ', resolved' : ''}`
             : 'clean'
           : `for \`${pr.baseRefName}\``,
         count(result.before),
@@ -907,6 +1077,7 @@ const table = () => {
   const head = [
     'PR',
     'Author',
+    'Group',
     'Commit',
     'Merge',
     'Its tests without it',
@@ -921,4 +1092,4 @@ const table = () => {
 
 const signed = (value) => (value > 0 ? `+${value}` : String(value))
 
-await { setup, check, pairs, prove, table }[command]()
+await { setup, check, pairs, prove, together, table }[command]()
