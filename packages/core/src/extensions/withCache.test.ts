@@ -1,5 +1,6 @@
 import { expect, expectTypeOf, subscribe, test, vi } from 'test'
 
+import { withAsync } from '../async/withAsync'
 import { withAsyncData } from '../async/withAsyncData'
 import {
   action,
@@ -248,6 +249,277 @@ test('a late refresh does not replace the data of another page', async () => {
   endRefresh('A, but newer')
   await wrap(sleep())
   expect(loadPage.data()).toBe('B')
+})
+
+test('data arrives when two components load it at once', async () => {
+  const loadProfile = action(async () => {
+    await wrap(sleep())
+    return 'profile'
+  }, 'withCache.together.loadProfile').extend(
+    withAsyncData({ status: true }),
+    withCache(),
+  )
+  const track = subscribe(loadProfile.status)
+
+  loadProfile().catch(noop)
+  await wrap(loadProfile())
+
+  expect(loadProfile.data()).toBe('profile')
+  expect(loadProfile.pending()).toBe(0)
+  expect(loadProfile.status()).toMatchObject({
+    isPending: false,
+    isFulfilled: true,
+    data: 'profile',
+  })
+  expect(track.mock.calls.some(([status]) => status.isPending)).toBe(true)
+})
+
+test('an error arrives when two components load the same data at once', async () => {
+  const loadProfile = action(async () => {
+    await wrap(sleep())
+    throw new Error('offline')
+  }, 'withCache.togetherFails.loadProfile').extend(
+    withAsyncData({ status: true }),
+    withCache(),
+  )
+  loadProfile.status.subscribe()
+
+  loadProfile().catch(noop)
+  await wrap(loadProfile().catch(noop))
+
+  expect(loadProfile.error()?.message).toBe('offline')
+  expect(loadProfile.status().isRejected).toBe(true)
+})
+
+test('a page that is opened again while it loads gets its data', async () => {
+  const loadPage = action(async (page: number) => {
+    await wrap(sleep())
+    return page
+  }, 'withCache.openAgain.loadPage').extend(
+    withAsyncData(),
+    withCache({ ignoreAbort: true }),
+  )
+
+  loadPage(1).catch(noop)
+  loadPage(2).catch(noop)
+  await wrap(loadPage(1))
+
+  expect(loadPage.data()).toBe(1)
+  expect(loadPage.pending()).toBe(0)
+})
+
+test('a retry of a computed that still loads gets its data', async () => {
+  const profile = computed(async () => {
+    await wrap(sleep())
+    return 'profile'
+  }, 'withCache.retryLoading.profile').extend(withAsyncData(), withCache())
+
+  profile().catch(noop)
+  await wrap(profile.retry())
+
+  expect(profile.data()).toBe('profile')
+})
+
+test('pages that are loaded and prefetched twice at once leave no loading state', async () => {
+  const loadPage = action(async (page: number) => {
+    await wrap(sleep())
+    return page
+  }, 'withCache.prefetchTwice.loadPage').extend(
+    withAsyncData({ status: true }),
+    withCache({ swr: true }),
+  )
+  loadPage.status.subscribe()
+  await wrap(loadPage(1))
+
+  await wrap(
+    Promise.allSettled([loadPage(1), loadPage(2), loadPage(1), loadPage(2)]),
+  )
+  await wrap(sleep())
+
+  expect(loadPage.data()).toBe(2)
+  expect(loadPage.pending()).toBe(0)
+  expect(loadPage.status()).toMatchObject({
+    isPending: false,
+    isFulfilled: true,
+  })
+})
+
+for (const resetError of ['onCall', 'onFulfill'] as const) {
+  test(`a cached page is fulfilled after another page failed twice (resetError: ${resetError})`, async () => {
+    const loadPage = action(async (page: number) => {
+      await wrap(sleep())
+      if (page === 1) throw new Error('page 1')
+      return page
+    }, `withCache.failedTwice.${resetError}.loadPage`).extend(
+      withAsyncData({ status: true, resetError }),
+      withCache({ ignoreAbort: true }),
+    )
+    loadPage.status.subscribe()
+    await wrap(loadPage(0))
+
+    await wrap(Promise.allSettled([loadPage(1), loadPage(2), loadPage(1)]))
+    await wrap(sleep())
+    expect(loadPage.status().isRejected).toBe(true)
+
+    await wrap(loadPage(0))
+    expect(loadPage.error()).toBeUndefined()
+    expect(loadPage.status()).toMatchObject({
+      isFulfilled: true,
+      isRejected: false,
+      data: 0,
+    })
+  })
+}
+
+test('two refreshes of loaded data at once bring the new data', async () => {
+  let version = 0
+  const loadInbox = action(async () => {
+    const result = ++version
+    await wrap(sleep())
+    return result
+  }, 'withCache.refreshTwice.loadInbox').extend(
+    withAsyncData({ status: true }),
+    withCache(),
+  )
+  await wrap(loadInbox())
+  const track = subscribe(loadInbox.status)
+
+  // the window gets the focus, and a timer ends
+  loadInbox().catch(noop)
+  await wrap(Promise.resolve())
+  const refresh = loadInbox()
+  await wrap(Promise.resolve())
+  expect(loadInbox.data()).toBe(1)
+  expect(loadInbox.status().isSWR).toBe(true)
+
+  await wrap(refresh)
+  expect(loadInbox.data()).toBe(2)
+  expect(loadInbox.status()).toMatchObject({ isSWR: false, data: 2 })
+  // the old data stays on the screen without a loading state
+  expect(track.mock.calls.some(([status]) => status.isPending)).toBe(false)
+})
+
+test('a page that refreshes old data does not refresh it without end', async () => {
+  let requests = 0
+  const loadFeed = action(async () => {
+    if (++requests > 1) await wrap(new Promise(noop))
+    return 'old'
+  }, 'withCache.refreshLoop.loadFeed').extend(
+    withAsyncData({ status: true }),
+    withCache(),
+  )
+  await wrap(loadFeed())
+
+  loadFeed.status.subscribe(
+    wrap(({ isSWR, isPending }) => {
+      if (!isSWR && !isPending && requests < 50) loadFeed().catch(noop)
+    }),
+  )
+  await wrap(sleep())
+  loadFeed().catch(noop)
+  await wrap(sleep())
+
+  expect(requests).toBeLessThan(5)
+})
+
+test('a refresh does not replace a newer page after two first calls at once', async () => {
+  const requests: Array<{ page: string; resolve: (value: string) => void }> = []
+  // the requests do not know about the abort
+  const loadPage = action(
+    (page: string) =>
+      new Promise<string>((resolve) => requests.push({ page, resolve })),
+    'withCache.refreshAfterTwo.loadPage',
+  ).extend(withAsyncData({ status: true }), withCache({ swr: true }))
+  loadPage.status.subscribe()
+  const answer = async (page: string, value: string) => {
+    for (const request of requests.splice(0)) {
+      if (request.page === page) request.resolve(value)
+      else requests.push(request)
+    }
+    await wrap(sleep())
+  }
+
+  loadPage('A').catch(noop)
+  loadPage('A').catch(noop)
+  await wrap(answer('A', 'A'))
+  loadPage('A').catch(noop) // a refresh
+  await wrap(sleep())
+  loadPage('B').catch(noop)
+  await wrap(answer('B', 'B'))
+  await wrap(answer('A', 'A, but newer'))
+
+  expect(loadPage.data()).toBe('B')
+  expect(loadPage.status()).toMatchObject({ isFulfilled: true, data: 'B' })
+})
+
+test('polling that is faster than the server shows data and shares requests', async () => {
+  const requests: Array<() => void> = []
+  const loadList = action(async () => {
+    const version = requests.length
+    await wrap(new Promise<void>((resolve) => requests.push(resolve)))
+    return version
+  }, 'withCache.polling.loadList').extend(withAsyncData(), withCache())
+
+  const seen = []
+  const started: number[] = []
+  for (let i = 0; i < 9; i++) {
+    loadList().catch(noop)
+    started[i] = requests.length
+    await wrap(sleep())
+    // the server answers after two polls
+    if (i >= 2) requests.slice(0, started[i - 2]).forEach((answer) => answer())
+    await wrap(sleep())
+    seen.push(loadList.data())
+  }
+
+  expect(requests.length).toBe(3)
+  expect(seen.at(-1)).toBe(2)
+})
+
+test('a joined call does not abort the first one', async () => {
+  const request = vi.fn(async () => {
+    await wrap(sleep())
+    return 'profile'
+  })
+  const loadProfile = action(request, 'withCache.joinWithoutAbort.load').extend(
+    withAsyncData(),
+    withCache(),
+  )
+  const onFulfill = subscribe(loadProfile.onFulfill)
+
+  expect(await wrap(Promise.all([loadProfile(), loadProfile()]))).toEqual([
+    'profile',
+    'profile',
+  ])
+  expect(request).toHaveBeenCalledTimes(1)
+  expect(onFulfill).toHaveBeenCalledTimes(1)
+})
+
+test('invalidate after a save gets the new data, and an old refresh does not replace it', async () => {
+  let saved = 'old'
+  const answers: Array<() => void> = []
+  // the requests do not know about the abort
+  const loadList = action(() => {
+    const value = saved
+    return new Promise<string>((resolve) => answers.push(() => resolve(value)))
+  }, 'withCache.invalidateAfterSave.loadList').extend(
+    withAsyncData(),
+    withCache(),
+  )
+  const first = loadList()
+  answers[0]!()
+  await wrap(first)
+
+  loadList().catch(noop) // a refresh that started before the save
+  saved = 'new'
+  const invalidated = loadList.cacheAtom.invalidate()
+  expect(answers.length).toBe(3)
+
+  answers[2]!()
+  expect(await wrap(invalidated!)).toBe('new')
+  answers[1]!()
+  await wrap(sleep())
+  expect(loadList.data()).toBe('new')
 })
 
 test('withCache dataAtom mapper', async () => {
@@ -937,10 +1209,7 @@ test('a joined request does not reset the error or fulfill the status', async ()
     (n: number) =>
       n === 1 ? promise : Promise.reject<number>(new Error('failed 2')),
     'withCache.joinKeepsError.fetch',
-  ).extend(
-    withAsyncData({ initState: 0, status: true }),
-    withCache({ ignoreAbort: true }),
-  )
+  ).extend(withAsync({ status: true }), withCache({ ignoreAbort: true }))
   fetchData.status.subscribe()
 
   fetchData(1).catch(noop)
@@ -949,8 +1218,9 @@ test('a joined request does not reset the error or fulfill the status', async ()
   const joined = fetchData(1)
   expect(fetchData.error()?.message).toBe('failed 2')
   expect(fetchData.status()).toMatchObject({
+    isPending: true,
     isFulfilled: false,
-    isRejected: true,
+    isRejected: false,
   })
 
   reject(new Error('failed 1'))
