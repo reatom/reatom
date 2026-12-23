@@ -136,6 +136,7 @@ export default {
   title: 'A page title that freezes',
   summary:
     'Press the buttons from left to right. 1: “Before” still shows “Item 1 *” after item 2 is selected, and later changes do not help. 2: a form with two dates, whose check reads the errors of the form. “Before” sends it. The first version of this PR checked it again and again, and did not send it.',
+  state: 'Not recommended: see the PR text for what it breaks.',
   artifact: 'https://github.com/reatom/reatom/pull/1449/artifacts/1',
   builds: [
     { label: 'Before', ...v1001['4d324083'] },

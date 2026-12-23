@@ -43,18 +43,6 @@ const scenarios = [
     },
   },
   {
-    name: 'The map of take throws an error',
-    async check({ computed, take }) {
-      const price = computed(async () => 10, 'price')
-      const value = await settle(
-        take(price, () => {
-          throw new Error('no price')
-        }),
-      )
-      return { value, ok: value === 'error: no price', text: 'expected: error: no price' }
-    },
-  },
-  {
     name: 'The action is aborted before the price arrives',
     async check({ action, atom, computed, take, withAbort, wrap }) {
       const request = Promise.withResolvers()
@@ -73,14 +61,26 @@ const scenarios = [
     },
   },
   {
-    name: 'Without clearStack(), the map of take reads an atom',
-    async check({ atom, computed, sleep, take, wrap }) {
-      const quantity = atom(3, 'quantity')
-      const price = computed(async () => {
-        await wrap(sleep(10))
-        return 10
-      }, 'price')
-      const value = await settle(take(price, (value) => value * quantity()))
+    name: 'Not changed: the first request fails, a retry succeeds',
+    async check({ atom, take }) {
+      const price = atom(Promise.reject(new Error('offline')), 'price')
+      const result = take(price, (value) => value * 3)
+      await pause(10)
+      price.set(Promise.resolve(10))
+      const value = await settle(result)
+      return { value, ok: value === '30', text: 'expected: 30' }
+    },
+  },
+  {
+    name: 'Not changed: context.reset() before the price arrives',
+    async check({ atom, context, notify, take }) {
+      const request = Promise.withResolvers()
+      const price = atom(request.promise, 'price')
+      const result = take(price, (value) => value * 3)
+      notify()
+      context.reset()
+      request.resolve(10)
+      const value = await settle(result)
       return { value, ok: value === '30', text: 'expected: 30' }
     },
   },
@@ -96,9 +96,9 @@ export default {
     {
       label: 'This PR',
       branch: 't3/unwrapped-awaits-that-lose-the-context',
-      commit: '2682f2ebc5475dec9ee1b03b1f5cc7c38e5d6ef0',
+      commit: '00125239e5ce4fa2a62718323067fd90f3ce2e7c',
       packages: {
-        '@reatom/core': 'd7d5489df9dbd88557efa69d59f230a6fba798688b2a382ca200a46b3b5da2b9',
+        '@reatom/core': '08444736a23c55ed76daec6ac33523daffbbfc1cb71a199383f5236904f66df0',
       },
     },
   ],

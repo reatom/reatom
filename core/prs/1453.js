@@ -43,6 +43,7 @@ export default {
   title: 'An error banner that stays after the next page loads',
   summary:
     'The page renders its error banner before the data. Press “Go to page 2”, which fails, then “Go to page 3”, which loads. “Before” still shows the error of page 2.',
+  state: 'Not recommended: see the PR text for what it breaks.',
   artifact: 'https://github.com/reatom/reatom/pull/1453/artifacts/1',
   builds: [
     { label: 'Before', ...v1001['4d324083'] },
