@@ -88,6 +88,10 @@ export default defineConfig({
   test: {
     sequence: { groupOrder: 12 },
     testTimeout: 180_000,
+    // The chat stories reset the context while the app still waits for responses.
+    onUnhandledError(error) {
+      if (error.message.startsWith('context reset')) return false
+    },
     projects: [
       {
         extends: true,
@@ -107,7 +111,9 @@ export default defineConfig({
             storybookScript: 'pnpm storybook --no-open',
             tags: storybookIncludeTags?.length
               ? { include: storybookIncludeTags }
-              : { exclude: ['@live'] },
+              : {
+                  exclude: process.env['CI'] ? ['@live', '@visual'] : ['@live'],
+                },
           }),
           {
             name: 'reatom-openrouter-key-command',

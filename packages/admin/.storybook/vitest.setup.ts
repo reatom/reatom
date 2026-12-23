@@ -1,10 +1,5 @@
-import { setProjectAnnotations } from '@storybook/html-vite'
 import { afterEach } from 'vitest'
 import { page } from 'vitest/browser'
-
-import preview from './preview'
-
-setProjectAnnotations([preview])
 
 afterEach(async (context) => {
   const file = context.task.file?.name ?? ''
