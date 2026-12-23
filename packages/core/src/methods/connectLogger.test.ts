@@ -1,16 +1,28 @@
 import { expect, test, vi } from 'test'
+import { afterAll } from 'vitest'
 
 import { sleep, wrap } from '..'
 import {
   action,
+  addGlobalExtension,
   atom,
   computed,
   EXTENSIONS,
   notify,
   withActions,
+  withMiddleware,
 } from '../core'
 import { connectLogger, log } from './connectLogger'
 import { getStackTrace } from './getStackTrace'
+
+// a second build of the package on the same page, for example ESM and CommonJS
+const secondCopy = './connectLogger?copy'
+const copy = await import(/* @vite-ignore */ secondCopy)
+// a copy reads its environment when it connects `log`
+const browserCopy = await import(/* @vite-ignore */ secondCopy + '&browser')
+
+// do not log in other test files
+afterAll(() => void EXTENSIONS.pop())
 
 // prevent tests flickering
 let normalizeFrameIds = (stack: string) => {
@@ -107,9 +119,6 @@ test('connectLogger match', () => {
   const allowed = atom(0, 'allowed')
   const blocked = atom(0, 'blocked')
 
-  // remove the logger middleware to not interact with other tests
-  EXTENSIONS.pop()
-
   allowed.subscribe(() => {})
   blocked.subscribe(() => {})
 
@@ -120,6 +129,142 @@ test('connectLogger match', () => {
   const logs = (consoleSpy.mock.calls as unknown[][]).map((call) => call[0])
   expect(logs.some((log) => String(log).includes('allowed'))).toBe(true)
   expect(logs.some((log) => String(log).includes('blocked'))).toBe(false)
+
+  vi.restoreAllMocks()
+})
+
+test('a widget that is built again logs each update once', () => {
+  const groupSpy = vi
+    .spyOn(console, 'groupCollapsed')
+    .mockImplementation(() => {})
+  vi.spyOn(console, 'groupEnd').mockImplementation(() => {})
+  vi.spyOn(console, 'log').mockImplementation(() => {})
+
+  const buildWidget = (ignored: string) => {
+    connectLogger({ match: (name) => name !== ignored })
+    const save = action(() => 'saved', 'widget.save')
+    const close = action(() => 'closed', 'widget.close')
+    return () => {
+      groupSpy.mockClear()
+      save()
+      close()
+      log('done')
+      notify()
+      return (groupSpy.mock.calls as unknown[][]).map((call) =>
+        String(call[0]).replace(/^.*?m.*?m (\S+) .*$/s, '$1'),
+      )
+    }
+  }
+
+  const click = buildWidget('')
+  expect(click()).toEqual(['widget.save', 'widget.close', 'LOG'])
+
+  const clickAgain = buildWidget('widget.close')
+  expect(clickAgain()).toEqual(['widget.save', 'LOG'])
+
+  vi.restoreAllMocks()
+})
+
+test('another widget does not reveal a value that a filter hides', () => {
+  const groupSpy = vi
+    .spyOn(console, 'groupCollapsed')
+    .mockImplementation(() => {})
+  vi.spyOn(console, 'groupEnd').mockImplementation(() => {})
+  vi.spyOn(console, 'log').mockImplementation(() => {})
+
+  connectLogger({ match: (name) => name !== 'privateInput' })
+  const privateInput = atom('', 'privateInput')
+
+  connectLogger()
+  privateInput.set('secret')
+  notify()
+  connectLogger({ match: (name) => name !== 'noise' })
+  privateInput.set('another secret')
+  notify()
+
+  expect(groupSpy).not.toHaveBeenCalled()
+
+  vi.restoreAllMocks()
+})
+
+test('a filter also covers waiting logs and an own action named LOG', () => {
+  const groupSpy = vi
+    .spyOn(console, 'groupCollapsed')
+    .mockImplementation(() => {})
+  vi.spyOn(console, 'groupEnd').mockImplementation(() => {})
+  vi.spyOn(console, 'log').mockImplementation(() => {})
+
+  connectLogger({ match: () => false })
+  const audit = action((value: string) => [value], 'LOG')
+  log('secret')
+  log.label('password', 'secret')
+  connectLogger()
+  audit('secret')
+  notify()
+
+  expect(groupSpy).not.toHaveBeenCalled()
+
+  // the own action also keeps a filter that shows it
+  const visible = action((value: string) => [value], 'LOG')
+  connectLogger({ match: () => false })
+  visible('public')
+  notify()
+  expect(groupSpy).toHaveBeenCalledTimes(1)
+
+  vi.restoreAllMocks()
+})
+
+test('another widget does not reveal a value that an extension adds', () => {
+  vi.spyOn(console, 'groupCollapsed').mockImplementation(() => {})
+  vi.spyOn(console, 'groupEnd').mockImplementation(() => {})
+  const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+
+  connectLogger({ match: () => false })
+  addGlobalExtension((target) =>
+    target.name === 'request'
+      ? target.extend(withMiddleware(() => (next, url) => next(url, 'token')))
+      : target,
+  )
+  connectLogger()
+  // remove the extension that adds the token, the logger is after it
+  const request = action((url: string, _token?: string) => url, 'request')
+  EXTENSIONS.splice(-2, 1)
+  request('/users')
+  notify()
+
+  const printed = (logSpy.mock.calls as unknown[][]).flat()
+  expect(printed).toContain('/users')
+  expect(printed).not.toContain('token')
+
+  vi.restoreAllMocks()
+})
+
+test('two copies of the package log each update once and keep their own log', () => {
+  const groupSpy = vi
+    .spyOn(console, 'groupCollapsed')
+    .mockImplementation(() => {})
+  vi.spyOn(console, 'groupEnd').mockImplementation(() => {})
+  vi.spyOn(console, 'log').mockImplementation(() => {})
+
+  connectLogger()
+  copy.log('not connected')
+  notify()
+  expect(groupSpy).not.toHaveBeenCalled()
+
+  copy.connectLogger()
+  copy.log('connected')
+  notify()
+  expect(groupSpy).toHaveBeenCalledTimes(1)
+
+  action(() => 'saved', 'save')()
+  notify()
+  expect(groupSpy).toHaveBeenCalledTimes(2)
+
+  copy.connectLogger({ match: () => false })
+  copy.log('hidden')
+  log('visible')
+  notify()
+  expect(groupSpy).toHaveBeenCalledTimes(3)
 
   vi.restoreAllMocks()
 })
@@ -140,7 +285,6 @@ test('an action that calls notify() inside itself is logged once it returns', ()
       notify()
     }
   }, 'flushing')
-  EXTENSIONS.pop()
 
   flushing()
   notify()
@@ -168,7 +312,6 @@ test('an action that throws is logged with its error', () => {
   const failing = action(() => {
     throw new Error('failed')
   }, 'failing')
-  EXTENSIONS.pop()
 
   expect(() => failing()).toThrow('failed')
   notify()
@@ -194,8 +337,6 @@ test('log.state logs only when data changes', () => {
   const consoleSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
 
   connectLogger()
-  // remove the logger middleware to not interact with other tests
-  EXTENSIONS.pop()
   log('test')
   notify()
   consoleSpy.mockClear()
@@ -232,8 +373,6 @@ test('log.label uses the label as the logger title', () => {
   const consoleSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
 
   connectLogger()
-  // remove the logger middleware to not interact with other tests
-  EXTENSIONS.pop()
 
   const payload = { ok: true }
   const result = log.label('fetch payload', payload, 42)
@@ -273,10 +412,9 @@ test('log.label formats the group title in the browser', () => {
   vi.spyOn(console, 'groupEnd').mockImplementation(() => {})
   vi.spyOn(console, 'log').mockImplementation(() => {})
 
-  connectLogger()
-  EXTENSIONS.pop()
+  browserCopy.connectLogger()
 
-  log.label('fetch payload', 1)
+  browserCopy.log.label('fetch payload', 1)
   notify()
 
   const labelCall = (groupSpy.mock.calls as unknown[][]).find(
