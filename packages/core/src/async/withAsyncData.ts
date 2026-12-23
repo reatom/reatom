@@ -1,7 +1,9 @@
 import type { Action, Atom, AtomLike } from '../core'
-import { action, createAtom, withActions } from '../core'
+import { createAtom } from '../core'
 import type { AbortExt } from '../extensions'
-import { withAbort, withCallHook } from '../extensions'
+import { withCallHook } from '../extensions'
+import { lazy, withLazy } from '../extensions/_lazy'
+import { setupAbort } from '../extensions/withAbort'
 import { getCalls, reset } from '../methods'
 import { identity, noop } from '../utils'
 import type { AsyncExt, AsyncOptions } from './withAsync'
@@ -234,6 +236,8 @@ export function withAsyncData(
 ): (target: AtomLike<any, any[], Promise<any>>) => any {
   const { initState, mapPayload = identity, ...asyncOptions } = options
   return (target: AtomLike<Promise<any>>) => {
+    let { name } = target
+
     let data = createAtom(
       {
         initState:
@@ -249,22 +253,35 @@ export function withAsyncData(
           return state
         },
       },
-      `${target.name}.data`,
-    ).extend(
-      withActions((target) => ({
+      `${name}.data`,
+    ).extend((data) => {
+      let { name } = data
+      return withLazy({
         /** Resets the data atom to its initial state */
-        reset: () => target.set(() => initState),
-      })),
-    )
+        reset: lazy<AsyncDataExt['data']['reset']>(() => ({
+          name: `${name}.reset`,
+          initState: [],
+          computed: () => data.set(() => initState),
+          reactive: false,
+        })),
+      })(data)
+    })
 
-    let asyncDataReset = action(() => {
-      reset(target)
-      data.reset()
-    }, `${target.name}.reset`)
+    let asyncDataReset = lazy<AsyncDataExt['reset']>(() => ({
+      name: `${name}.reset`,
+      initState: [],
+      computed: () => {
+        reset(target)
+        data.reset()
+      },
+      reactive: false,
+    }))
 
     let asyncTarget = target.extend(
-      () => ({ data, reset: asyncDataReset }),
-      withAbort(),
+      () => ({ data }),
+      withLazy({ reset: asyncDataReset }),
+      (target) =>
+        withLazy({ abort: setupAbort(target, 'last-in-win') })(target),
       withAsync(asyncOptions),
     )
 

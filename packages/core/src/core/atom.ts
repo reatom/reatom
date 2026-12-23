@@ -1211,6 +1211,8 @@ export let createAtom: {
     reactive?: boolean
     /** @internal `false` for computeds */
     writable?: boolean
+    /** @internal `true` to hide this atom from the global extensions */
+    skipExtensions?: boolean
   },
   name: string = named('atom', setup?.computed?.name),
 ): Atom<State> => {
@@ -1218,12 +1220,8 @@ export let createAtom: {
     name = 'anonymous'
   }
 
-  // The function takes its name from the key. To set `name` later would switch
-  // the function to the slow dictionary mode of V8, which needs 60% more memory.
-  // An object without a prototype makes a new key cheap.
-  let holder = {
-    __proto__: null,
-    [name]: function (): State {
+  let target = castAtom<Atom<State>>(
+    function (): State {
       let meta = target.__reatom
       let { reactive } = meta
       if (reactive && !setParamsSlot.current && arguments.length) {
@@ -1296,10 +1294,6 @@ export let createAtom: {
         STACK.pop()
       }
     },
-  }
-
-  let target = castAtom<Atom<State>>(
-    holder[name]!,
     {
       reactive: setup.reactive ?? true,
       middlewares: [
@@ -1311,13 +1305,20 @@ export let createAtom: {
     setup.writable ?? true,
   )
 
+  if (name) {
+    Object.defineProperty(target, 'name', {
+      value: name,
+      configurable: true,
+    })
+  }
+
   if (setup.middlewares) {
     // @ts-expect-error
     target.__reatom.middlewares = setup.middlewares
     _recompile(target)
   }
 
-  return EXTENSIONS.length === 0
+  return EXTENSIONS.length === 0 || setup.skipExtensions
     ? target
     : (target.extend(...EXTENSIONS) as typeof target)
 }

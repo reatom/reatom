@@ -1,4 +1,4 @@
-export * from './withAbort'
+export { type AbortExt, withAbort } from './withAbort'
 export * from './withCache'
 export * from './withChangeHook'
 export * from './withComputed'
