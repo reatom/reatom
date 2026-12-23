@@ -1,11 +1,11 @@
 <!doctype html>
 <!--
-  Starts the game from the sources of one commit, without a build or a server
-  of its own. The commit comes from the address of this page:
+  Starts the game from the sources of one commit, without a build:
 
-    https://rawcdn.githack.com/reatom/reatom/COMMIT/examples/lanternfold/live.html
+    https://esm.sh/gh/reatom/reatom@COMMIT/examples/lanternfold/live.html
 
-  esm.sh compiles the sources. All packages have exact versions.
+  esm.sh compiles the sources next to this page. All packages have exact
+  versions. For development, use `pnpm dev`, which opens index.html.
 -->
 <html lang="en">
   <head>
@@ -71,11 +71,7 @@
         'three@0.188.0',
       ]
       const wait = document.getElementById('wait')
-      const [, owner, repo, commit] = location.pathname.split('/')
-      const start = () =>
-        import(
-          `https://esm.sh/gh/${owner}/${repo}@${commit}/examples/lanternfold/src/index.tsx?deps=${packages.join()}`
-        )
+      const start = () => import(`./src/index.tsx?deps=${packages.join()}`)
       try {
         // The first visitor of a new commit waits for the compiler.
         await start().catch(
