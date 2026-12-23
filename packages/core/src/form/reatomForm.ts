@@ -530,7 +530,10 @@ export function reatomForm<
     if (schema) {
       field.validation.trigger.extend(
         withCallHook(() => {
-          if (!isCausedBy(submit)) triggerSchemaValidation()
+          // For example, a blur must not abort the check that a submit waits for.
+          const isChecking =
+            triggerValidation.pending() > 0 && checkedState() === fieldSet()
+          if (!isCausedBy(submit) && !isChecking) triggerSchemaValidation()
         }),
       )
     }
@@ -627,8 +630,12 @@ export function reatomForm<
       : placeErrors(validation)
   }, `${name}.triggerSchemaValidation`).extend(withAbort())
 
+  // The form state that `validation.trigger` checks with the schema now.
+  const checkedState = atom<unknown>(undefined, `${name}._checkedState`)
+
   const origTriggerValidation = fieldSet.validation.trigger
   const triggerValidation = action(async () => {
+    checkedState.set(undefined)
     const status = origTriggerValidation()
     const validationResult = status.validating
       ? await wrap(status.validating)
@@ -639,6 +646,7 @@ export function reatomForm<
     let state: any
 
     if (schema) {
+      checkedState.set(fieldSet())
       const promise = triggerSchemaValidation()
       const schemaValidationResult =
         promise instanceof Promise ? await wrap(promise) : promise

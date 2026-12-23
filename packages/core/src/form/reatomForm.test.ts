@@ -775,3 +775,139 @@ test('submit with params and return type', async () => {
     skipDebounce: true,
   })
 })
+
+describe('a blur while a submit waits for an async schema', () => {
+  const setup = (options?: {
+    validateBeforeSubmit?: () => Promise<void>
+    other?: FieldValidateOption<string>
+  }) => {
+    const check = vi.fn()
+    const onSubmit = vi.fn()
+    const form = reatomForm(
+      {
+        name: 'valid',
+        other: reatomField('', { validate: options?.other }),
+      },
+      {
+        validateOnBlur: true,
+        validateBeforeSubmit: options?.validateBeforeSubmit,
+        schema: {
+          '~standard': {
+            version: 1,
+            vendor: 'test',
+            validate: async (value: any) => {
+              check(value.name)
+              await sleep(5)
+              return value.name === 'invalid'
+                ? { issues: [{ message: 'bad name', path: ['name'] }] }
+                : { value }
+            },
+          },
+        },
+        onSubmit,
+      },
+    )
+    const { name } = form.fields
+    const messages = () => name.validation.errors().map((e) => e.message)
+    return { form, name, check, onSubmit, messages }
+  }
+
+  test('the form is sent, and the schema runs once', async () => {
+    const { form, name, check, onSubmit } = setup()
+
+    name.focus.in()
+    const submit = form.submit()
+    await wrap(sleep())
+    name.focus.out()
+    await wrap(submit)
+
+    expect(onSubmit).toHaveBeenCalledTimes(1)
+    expect(check).toHaveBeenCalledTimes(1)
+  })
+
+  test('the error of the schema stops the submit with a message', async () => {
+    const { form, name, onSubmit, messages } = setup()
+
+    name.change('invalid')
+    const submit = form.submit().catch(noop)
+    await wrap(sleep())
+    name.focus.out()
+    await wrap(submit)
+
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(form.submit.error()?.message).toBe('bad name')
+    expect(messages()).toEqual(['bad name'])
+  })
+
+  test('a blur during validateBeforeSubmit does not run the schema again', async () => {
+    const { form, name, check, onSubmit } = setup({
+      validateBeforeSubmit: () => sleep(10),
+    })
+
+    const submit = form.submit()
+    await wrap(sleep(10))
+    name.focus.out()
+    await wrap(submit)
+
+    expect(onSubmit).toHaveBeenCalledTimes(1)
+    expect(check).toHaveBeenCalledTimes(1)
+  })
+
+  test('a blur after an edit checks the new value', async () => {
+    const { form, name, check, messages } = setup()
+
+    const submit = form.submit().catch(noop)
+    await wrap(sleep())
+    name.change('invalid')
+    name.focus.out()
+    await wrap(submit)
+    await wrap(sleep(10))
+
+    expect(check).toHaveBeenLastCalledWith('invalid')
+    expect(messages()).toEqual(['bad name'])
+  })
+
+  test('a blur after an aborted submit runs the schema', async () => {
+    const { form, name, messages } = setup()
+
+    name.change('invalid')
+    const submit = form.submit().catch(noop)
+    await wrap(sleep())
+    form.submit.abort()
+    await wrap(submit)
+    name.focus.out()
+    await wrap(sleep(10))
+
+    expect(messages()).toEqual(['bad name'])
+  })
+
+  test('a blur shows the schema error if a field stops the submit', async () => {
+    let error: string | undefined
+    const { form, name, onSubmit, messages } = setup({
+      other: async () => {
+        await wrap(sleep(15))
+        return error
+      },
+    })
+
+    name.change('invalid')
+    await wrap(form.submit().catch(noop))
+    expect(messages()).toEqual(['bad name'])
+
+    name.validation.clearErrors()
+    error = 'bad other'
+    form.fields.other.validation.set({
+      error: undefined,
+      triggered: false,
+      validating: undefined,
+    })
+    const submit = form.submit().catch(noop)
+    await wrap(sleep())
+    name.focus.out()
+    await wrap(submit)
+
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(form.submit.error()?.message).toBe('bad other')
+    expect(messages()).toEqual(['bad name'])
+  })
+})
