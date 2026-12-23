@@ -4,11 +4,13 @@ import { afterAll } from 'vitest'
 import { sleep, wrap } from '..'
 import {
   action,
+  addGlobalExtension,
   atom,
   computed,
   EXTENSIONS,
   notify,
   withActions,
+  withMiddleware,
 } from '../core'
 import { connectLogger, log } from './connectLogger'
 import { getStackTrace } from './getStackTrace'
@@ -205,6 +207,31 @@ test('a filter also covers waiting logs and an own action named LOG', () => {
   vi.restoreAllMocks()
 })
 
+test('another widget does not reveal a value that an extension adds', () => {
+  vi.spyOn(console, 'groupCollapsed').mockImplementation(() => {})
+  vi.spyOn(console, 'groupEnd').mockImplementation(() => {})
+  const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+
+  connectLogger({ match: () => false })
+  addGlobalExtension((target) =>
+    target.name === 'request'
+      ? target.extend(withMiddleware(() => (next, url) => next(url, 'token')))
+      : target,
+  )
+  connectLogger()
+  // remove the extension that adds the token, the logger is after it
+  const request = action((url: string, _token?: string) => url, 'request')
+  EXTENSIONS.splice(-2, 1)
+  request('/users')
+  notify()
+
+  const printed = (logSpy.mock.calls as unknown[][]).flat()
+  expect(printed).toContain('/users')
+  expect(printed).not.toContain('token')
+
+  vi.restoreAllMocks()
+})
+
 test('two copies of the package log each update once and keep their own log', () => {
   const groupSpy = vi
     .spyOn(console, 'groupCollapsed')
@@ -225,6 +252,12 @@ test('two copies of the package log each update once and keep their own log', ()
   action(() => 'saved', 'save')()
   notify()
   expect(groupSpy).toHaveBeenCalledTimes(2)
+
+  copy.connectLogger({ match: () => false })
+  copy.log('hidden')
+  log('visible')
+  notify()
+  expect(groupSpy).toHaveBeenCalledTimes(3)
 
   vi.restoreAllMocks()
 })

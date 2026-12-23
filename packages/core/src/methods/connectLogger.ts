@@ -13,7 +13,7 @@ import {
   withMiddleware,
 } from '../core'
 import type { Fn } from '../utils'
-import { isAbort, isBrowser } from '../utils'
+import { isAbort, isBrowser, removeItem } from '../utils'
 import { getSerial, getStackTrace, isSkip } from './getStackTrace'
 
 const stateLogMap = _createGlobal(
@@ -133,20 +133,13 @@ const initLog = () =>
 
 export let log = /* @__PURE__ */ initLog()
 
-type Match = (name: string, frame: Frame) => boolean | string
-
-/** Each copy of the package on a page has its own `log`, with its own filter. */
-let logMatch: undefined | Match
-let isLogConnected = false
-
 let connectLoggerScratch = _createGlobal(
   'connectLoggerScratch',
-  (): {
-    isNewLogStack: boolean
-    logExt?: Ext
-    match?: Match
-  } => ({ isNewLogStack: true }),
+  (): { isNewLogStack: boolean; logExt?: Ext } => ({ isNewLogStack: true }),
 )
+
+/** The last logger of `log`. Each copy of the package has its own `log`. */
+let lastLogExt: unknown
 
 /**
  * Sets up and connects a logger to the Reatom system for debugging and tracing.
@@ -164,10 +157,10 @@ let connectLoggerScratch = _createGlobal(
  * and Node.js. Private atoms (those with names starting with `_` or containing
  * `._`) are not logged.
  *
- * It is safe to call it again, for example when a widget is built again or a
- * module is hot reloaded: each update is still logged once. A new `match` is
- * used for later calls of `log` and for atoms and actions created after it.
- * Existing atoms and actions keep the filter from their creation.
+ * It is safe to call it again, for example when a widget is built again: each
+ * update is still logged once. A new `match` is used for later calls of `log`
+ * and for atoms and actions created after it. Existing atoms and actions keep
+ * the filter from their creation.
  *
  * @example
  *   connectLogger()
@@ -192,10 +185,8 @@ export let connectLogger = ({
    * Return `true` to log, `false` to skip, or a color string (e.g. `'#ff0000'`)
    * to log with custom background (browser only)
    */
-  match?: Match
+  match?: (name: string, frame: Frame) => boolean | string
 } = {}) => {
-  connectLoggerScratch.match = logMatch = match
-
   let isNodeEnv = !isBrowser()
 
   let logExt = <T extends AtomLike>(target: T): T => {
@@ -203,9 +194,7 @@ export let connectLogger = ({
 
     let isLogLabel = target.name === log.label.name
     let isLogMethod = target.name === log.name || isLogLabel
-    let isOwnLog = [log, log.label].includes(target as any)
-    // an atom keeps the filter that was set when it was created
-    let { match } = connectLoggerScratch
+    let isOwnLog = Object.is(target, log) || Object.is(target, log.label)
     let isOnReject = target.name.endsWith('.onReject')
     let isOnFulfill = target.name.endsWith('.onFulfill')
     let style = ''
@@ -300,7 +289,9 @@ export let connectLogger = ({
       withMiddleware(
         () =>
           function logger(next, ...params) {
-            let filter = isOwnLog ? logMatch : match
+            // a later `connectLogger` call has added a newer logger to `log`
+            if (isOwnLog && lastLogExt !== logExt) return next(...params)
+
             // enqueue log BEFORE `next` call to arrange logs with the order of atoms and actions call
             let logCall: () => void
             _enqueue(
@@ -315,7 +306,7 @@ export let connectLogger = ({
                   isLogLabel && typeof params[0] === 'string'
                     ? params[0]
                     : target.name
-                let matchResult = filter?.(displayName, frame) ?? true
+                let matchResult = match?.(displayName, frame) ?? true
                 if (!matchResult) return
                 let filterColor =
                   typeof matchResult === 'string' ? matchResult : undefined
@@ -406,14 +397,11 @@ export let connectLogger = ({
     )
   }
 
-  if (!EXTENSIONS.includes(connectLoggerScratch.logExt!)) {
-    // @ts-ignore TODO
-    EXTENSIONS.push((connectLoggerScratch.logExt = logExt))
-  }
+  // replace the previous logger, so that new atoms get only one
+  removeItem(EXTENSIONS, connectLoggerScratch.logExt)
+  EXTENSIONS.push((connectLoggerScratch.logExt = logExt as Ext))
 
-  if (!isLogConnected) {
-    isLogConnected = true
-    log.extend(logExt)
-    log.label.extend(logExt)
-  }
+  lastLogExt = logExt
+  log.extend(logExt)
+  log.label.extend(logExt)
 }
