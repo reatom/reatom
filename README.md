@@ -45,7 +45,9 @@ that is read from the page of the gallery.
 ## Check
 
 `scripts/check.mjs` opens the previews in clean browser sessions, waits for the
-results and fails on console errors. Run it on the public address after each push:
+results and fails on console errors. For the core pages it also asks the debugger of
+the browser for the code that each iframe has parsed, and compares it with a separate
+download of the published package. Run it on the public address after each push:
 `node scripts/check.mjs https://rawcdn.githack.com/reatom/reatom/<commit> <folder>`.
 
 The public address of a page is

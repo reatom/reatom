@@ -10,9 +10,12 @@ export default {
     {
       label: 'This PR',
       branch: 'perf/core-aot',
-      commit: '0ad69bbb390909a90a96f20319726665ef96113e',
-      packages: { '@reatom/core': 'c444a1b513a30a0818a4d904bc120353728cdda6c9096e73b7e352eb6178abbc' },
+      commit: '69e6aeafd646d5ab802289dd7bd36c7ab7079c31',
+      packages: { '@reatom/core': '51ff2321ff9902fadbce2da27f5dbfd91282c17964c94917b8dde597bf320646' },
     },
   ],
   scenarios: kernelScenarios,
+  notes: [
+    'This page measures code that already ran many times. The first creation of a graph in cold code gets slower with this pull request: 14% in one benchmark. That result is in the third artifact of the pull request.',
+  ],
 }

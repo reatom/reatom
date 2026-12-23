@@ -1,6 +1,8 @@
 // Opens every preview in its own clean browser session and waits for the result.
 // Usage: PLAYWRIGHT=<folder with playwright in node_modules> \
 //   node scripts/check.mjs <base address> <folder for screenshots> [core/1426 gallery/1431 ...]
+import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { mkdirSync, readdirSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join, resolve } from 'node:path'
@@ -43,6 +45,49 @@ async function visit(page, path) {
   throw new Error('The sandbox did not start')
 }
 
+const sha256 = (data) => createHash('sha256').update(data).digest('hex')
+
+/**
+ * Compares the code that the browser has parsed in each iframe with the published
+ * packages, downloaded here once more. The page itself is not asked.
+ */
+async function verifyBuilds(page, pr, control) {
+  const { builds } = (await import(join(root, 'core/prs', `${pr}.js`))).default
+  const session = await page.context().newCDPSession(page)
+  const frameOf = new Map()
+  const parsed = new Map()
+  session.on('Runtime.executionContextCreated', ({ context }) =>
+    frameOf.set(context.id, context.auxData.frameId),
+  )
+  session.on('Debugger.scriptParsed', ({ scriptId, url, executionContextId }) => {
+    if (!url.startsWith('blob:')) return
+    const frame = frameOf.get(executionContextId)
+    parsed.set(frame, [...(parsed.get(frame) ?? []), scriptId])
+  })
+  await session.send('Runtime.enable')
+  await session.send('Debugger.enable')
+  const { frameTree } = await session.send('Page.getFrameTree')
+  const rows = []
+  for (const [i, { frame }] of (frameTree.childFrames ?? []).entries()) {
+    const build = control ? builds[0] : builds[i]
+    const running = []
+    for (const scriptId of parsed.get(frame.id) ?? []) {
+      running.push(sha256((await session.send('Debugger.getScriptSource', { scriptId })).scriptSource))
+    }
+    const published = Object.keys(build.packages).map((name) => {
+      const url = `https://pkg.pr.new/${name}@${build.published ?? build.commit}`
+      const tar = execFileSync('curl', ['-sSfL', url], { maxBuffer: 1e8 })
+      return sha256(execFileSync('tar', ['xzO', '-f', '-', 'package/dist/index.js'], { input: tar, maxBuffer: 1e8 }))
+    })
+    const same = running.toSorted().join() === published.toSorted().join()
+    if (!same) throw new Error(`Side ${i + 1} runs ${running}, but ${published} is published`)
+    rows.push(`debugger, side ${i + 1}: runs ${running.map((hash) => hash.slice(0, 16)).join(' and ')}, the published build of ${(build.published ?? build.commit).slice(0, 8)}`)
+  }
+  if (rows.length !== builds.length) throw new Error(`${rows.length} iframes for ${builds.length} builds`)
+  await session.detach()
+  return rows
+}
+
 async function checkCore(page, pr, control) {
   const app = await visit(page, `/core/index.html?pr=${pr}${control ? '&control' : ''}`)
   const done = app.getByRole('status').filter({ hasText: /^Done/ })
@@ -71,6 +116,7 @@ async function checkCore(page, pr, control) {
     }
   }
   rows.push(`frames: ${frames.length}, separate globals: ${new Set(own.map(([p]) => p)).size}`)
+  if (!sandbox) rows.push(...(await verifyBuilds(page, pr, control)))
   return { rows, ok: await done.isVisible() }
 }
 
