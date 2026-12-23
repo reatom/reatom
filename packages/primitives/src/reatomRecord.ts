@@ -17,8 +17,8 @@ export const reatomRecord = <T extends Rec>(
       merge: action(
         (ctx, slice: Partial<T>) =>
           target(ctx, (prev) => {
-            for (const key in prev) {
-              if (!Object.is(prev[key], slice[key])) {
+            for (const key in slice) {
+              if (!(key in prev) || !Object.is(prev[key], slice[key])) {
                 return { ...prev, ...slice }
               }
             }
