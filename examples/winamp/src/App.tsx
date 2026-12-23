@@ -5,15 +5,7 @@ import { dismissMenu, menu, Playlist } from './components/Playlist'
 import { Transport } from './components/Transport'
 import { Visualizer } from './components/Visualizer'
 import { bindMetal } from './metal'
-import {
-  bindAudioElement,
-  isPlaying,
-  openFiles,
-  pause,
-  play,
-  skip,
-  toggleMute,
-} from './model'
+import { bindAudioElement, isPlaying, openFiles } from './model'
 import {
   closePage,
   closePicture,
@@ -78,17 +70,20 @@ function handleKeys(event: KeyboardEvent) {
     target.matches('input, select, textarea')
   )
     return
+  // Use the physical button's activation path for sound and travel, too.
+  function press(selector: string) {
+    playerWindow().document.querySelector<HTMLButtonElement>(selector)?.click()
+  }
   if (event.ctrlKey || event.metaKey) {
     if (event.key.toLowerCase() !== 'o') return
-    menu.set('add')
+    if (menu() !== 'add') press('[data-menu="add"]')
   } else if (event.key === '/') {
-    menu.set('search')
-  } else if (event.key.toLowerCase() === 'm') toggleMute()
-  else if (event.key === 'ArrowLeft') skip(-1)
-  else if (event.key === 'ArrowRight') skip(1)
+    if (menu() !== 'search') press('[data-menu="search"]')
+  } else if (event.key.toLowerCase() === 'm') press('.transport .mute')
+  else if (event.key === 'ArrowLeft') press('.transport .previous')
+  else if (event.key === 'ArrowRight') press('.transport .next')
   else if (event.key === ' ' && !(target instanceof HTMLButtonElement)) {
-    if (isPlaying()) pause()
-    else void play()
+    press(isPlaying() ? '.keys .pause' : '.keys .play')
   } else return
   event.preventDefault()
 }

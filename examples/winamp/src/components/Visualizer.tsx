@@ -2,6 +2,7 @@ import { effect } from '@reatom/core'
 
 import { analyser } from '../audioGraph'
 import { bitsPerSample, sampleRate } from '../demo'
+import { adjustment } from '../metal/controls'
 import {
   currentTrack,
   duration,
@@ -161,6 +162,7 @@ export const Visualizer = () => (
     />
     <div class="readout">
       <time>{() => formatClock(position())}</time>
+      <strong aria-hidden="true">{adjustment}</strong>
       <span class="format">{formatInfo}</span>
       <span>
         {() => {

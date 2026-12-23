@@ -15,6 +15,7 @@ import {
 
 import { createAudioGraph } from './audioGraph'
 import { demoTracks, renderDemo } from './demo'
+import type { ControlSound } from './metal/sounds'
 import {
   type FolderTrack,
   isAudioFileName,
@@ -65,6 +66,9 @@ export const repeatMode = reatomEnum(
 export const volume = atom(0.75, 'volume').extend(
   withLocalStorage('winamp.volume'),
 )
+export const controlSounds = atom(true, 'controlSounds').extend(
+  withLocalStorage('winamp.controlSounds'),
+)
 const lastVolume = atom(0.75, 'lastVolume')
 export const isPlaying = atom(false, 'isPlaying')
 export const position = atom(0, 'position')
@@ -95,6 +99,10 @@ export function formatClock(seconds: number) {
 let audio: HTMLAudioElement
 let graph: ReturnType<typeof createAudioGraph>
 let loaded: Track | null = null
+
+export function pressControl(sound: ControlSound) {
+  return graph.sounds.press(sound)
+}
 
 function releaseTrack() {
   audio.pause()
@@ -251,16 +259,84 @@ export const openFolder = action(async () => {
   }
 }, 'openFolder').extend(withAsync(), withAbort())
 
+function bindMediaSession(element: HTMLAudioElement) {
+  const session = navigator.mediaSession
+  if (!session) return () => {}
+
+  const seekOrigin = () =>
+    loaded && loaded === currentTrack() ? element.currentTime : position()
+
+  const handlers: Partial<
+    Record<MediaSessionAction, MediaSessionActionHandler>
+  > = {
+    play: () => void play(),
+    pause: () => pause(),
+    stop: () => stop(),
+    previoustrack: () => skip(-1),
+    nexttrack: () => skip(1),
+    seekbackward: ({ seekOffset = 10 }) => seek(seekOrigin() - seekOffset),
+    seekforward: ({ seekOffset = 10 }) => seek(seekOrigin() + seekOffset),
+    seekto: ({ seekTime }) => {
+      if (seekTime !== undefined) seek(seekTime)
+    },
+  }
+  const registered: MediaSessionAction[] = []
+  for (const name of Object.keys(handlers) as MediaSessionAction[]) {
+    try {
+      session.setActionHandler(name, wrap(handlers[name]!))
+      registered.push(name)
+    } catch {
+      // Browsers support different subsets of media actions.
+    }
+  }
+
+  const metadata = effect(() => {
+    const track = currentTrack()
+    if (typeof MediaMetadata !== 'undefined') {
+      session.metadata = track
+        ? new MediaMetadata({ title: trackTitle(track) })
+        : null
+    }
+  }, 'mediaMetadata')
+  const playback = effect(() => {
+    session.playbackState = isPlaying()
+      ? 'playing'
+      : currentTrack()
+        ? 'paused'
+        : 'none'
+  }, 'mediaPlayback')
+  const progress = effect(() => {
+    const length = duration()
+    session.setPositionState?.(
+      length > 0
+        ? { duration: length, position: Math.min(position(), length) }
+        : undefined,
+    )
+  }, 'mediaPosition')
+
+  return () => {
+    metadata.unsubscribe()
+    playback.unsubscribe()
+    progress.unsubscribe()
+    for (const name of registered) session.setActionHandler(name, null)
+    session.metadata = null
+    session.playbackState = 'none'
+    session.setPositionState?.()
+  }
+}
+
 export function bindAudioElement(element: HTMLAudioElement) {
   audio = element
   graph = createAudioGraph(element)
   const sync = effect(() => {
     element.volume = volume()
+    graph.sounds.sync(volume(), controlSounds())
     const track = currentTrack()
     if (loaded && loaded !== track) releaseTrack()
   }, 'syncMedia')
 
   const cleanup = [
+    bindMediaSession(element),
     onEvent(element, 'timeupdate', () => {
       if (loaded) position.set(element.currentTime)
     }),

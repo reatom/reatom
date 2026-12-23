@@ -1,9 +1,10 @@
 import { effect } from '@reatom/core'
 
 import { getEqualizerGains, preamp } from '../equalizer'
-import { duration, position, volume } from '../model'
+import { duration, isPlaying, position, volume } from '../model'
 import { playerWindow } from '../windowControls'
 import fragment from './chrome.frag?raw'
+import { bindControls } from './controls'
 import surface from './surface.frag?raw'
 
 const vertex = `#version 300 es
@@ -184,6 +185,7 @@ function createRenderer(
     const levels = gl.getUniformLocation(geometry, 'levels[0]')
     const control = gl.getUniformLocation(geometry, 'pressed')
     const pressure = gl.getUniformLocation(geometry, 'pressure')
+    const latch = gl.getUniformLocation(geometry, 'playing')
     const size = gl.getUniformLocation(geometry, 'height')
     gl.useProgram(lighting)
     gl.uniform1i(gl.getUniformLocation(lighting, 'paint'), 1)
@@ -204,6 +206,7 @@ function createRenderer(
         gl.useProgram(geometry)
         gl.uniform1f(size, ySize)
         gl.uniform1f(pressure, travel)
+        gl.uniform1f(latch, state[13])
         gl.uniform2fv(control, pressed)
         gl.uniform2f(sliders, state[0], state[1])
         gl.uniform1fv(levels, state, 2, 11)
@@ -235,27 +238,20 @@ export function bindMetal(canvas: HTMLCanvasElement) {
     premultipliedAlpha: false,
     powerPreference: 'low-power',
   })
-  if (!gl) return
-
   const motion = matchMedia('(prefers-reduced-motion: reduce)')
+  if (!gl) return bindControls(player, motion)
   const events = new AbortController()
   const options = { signal: events.signal }
-  const state = new Float32Array(13)
+  const state = new Float32Array(14)
   let needsSurface = true
   let renderer: ReturnType<typeof createRenderer> | undefined
   let frame = 0
   let needsResize = true
   let view = window
   const pointer = new Float32Array(4)
-  const keys = Array.from(
-    player.querySelectorAll(
-      '.keys button, .eq-options button, .eq-options select, .playlist-actions button',
-    ),
-  )
-  // The range controls follow the same order as state (seek, volume, EQ).
-  const ranges = Array.from(player.querySelectorAll('input[type="range"]'))
   const pressed = new Float32Array([-1, -1])
-  let tapPending = false
+  let pendingDwell = 0
+  let recoil = 0
   let releaseAfter = 0
   let intensity = 0
   let pressure = 0
@@ -292,21 +288,21 @@ export function bindMetal(canvas: HTMLCanvasElement) {
     const dt = Math.max(1, Math.min(64, now - lastTime))
     lastTime = now
     // Ease the light and the mechanical travel, never the cursor coordinates.
-    function ease(value: number, target: number) {
-      const gap = (value - target) * Math.exp(-dt / 48)
+    function ease(value: number, target: number, time = 48) {
+      const gap = (value - target) * Math.exp(-dt / time)
       return Math.abs(gap) < 0.002 ? target : target + gap
     }
     pointer[2] = ease(pointer[2], intensity)
     // A quick tap can start and end between frames. Count its dwell from
     // the first rendered frame so even a busy GPU shows the full stroke.
-    if (tapPending) {
-      releaseAfter = now + 105
-      tapPending = false
+    if (pendingDwell) {
+      releaseAfter = now + pendingDwell
+      pendingDwell = 0
     }
     const holding = now < releaseAfter
     const travel = holding ? 1 : pressure
     if (needsSurface || pointer[3] !== travel) {
-      pointer[3] = holding ? 1 : ease(pointer[3], travel)
+      pointer[3] = holding ? 1 : ease(pointer[3], travel, recoil)
       renderer.buildSurface(canvas.offsetHeight, pressed, pointer[3], state)
       needsSurface = false
     }
@@ -336,33 +332,36 @@ export function bindMetal(canvas: HTMLCanvasElement) {
     pointer[1] =
       ((event.clientY - rect.top) * canvas.offsetHeight) / rect.height
     intensity = 1
-    if (event.type === 'pointerdown' && event.button === 0) {
-      pressed[0] = keys.findIndex((key) => key === event.target)
-      pressed[1] = ranges.findIndex((range) => range === event.target)
-      tapPending = pressed[0] >= 0
-      releaseAfter = 0
-      pressure = pressed[0] >= 0 || pressed[1] >= 0 ? 1 : 0
-      needsSurface = true
-      flash = 1
-    }
-    if (!(event.buttons & 1)) pressure = 0
     requestDraw()
   }
 
   function leave() {
-    intensity = pressure = 0
+    intensity = 0
     requestDraw()
   }
 
-  function activate(event: MouseEvent) {
-    // Keyboard and assistive activation have no preceding pointer press.
-    if (event.detail || motion.matches) return
-    const key = keys.findIndex((key) => key === event.target)
-    if (key < 0) return
-    pressed.set([key, -1])
-    tapPending = needsSurface = true
-    requestDraw()
-  }
+  const unbindControls = bindControls(player, motion, {
+    down(key, range, dwell, returnTime) {
+      pressed.set([key, range])
+      pendingDwell = dwell
+      recoil = returnTime
+      pressure = 1
+      releaseAfter = 0
+      needsSurface = true
+      flash = 1
+      requestDraw()
+    },
+    up() {
+      pressure = 0
+      requestDraw()
+    },
+    cancel() {
+      pendingDwell = releaseAfter = pressure = flash = intensity = 0
+      pointer[2] = pointer[3] = 0
+      needsSurface = true
+      requestDraw()
+    },
+  })
 
   let observer: ResizeObserver
   const syncWindow = effect(() => {
@@ -374,13 +373,10 @@ export function bindMetal(canvas: HTMLCanvasElement) {
     observer.observe(canvas)
     resize()
   }, 'metal.window')
-  player.addEventListener('click', activate, options)
   player.addEventListener('pointermove', point, options)
   player.addEventListener('pointerdown', point, options)
   player.addEventListener('pointerup', point, options)
   player.addEventListener('pointerleave', leave, options)
-  player.addEventListener('pointercancel', leave, options)
-  motion.addEventListener('change', leave, options)
 
   const sync = effect(() => {
     state.set([
@@ -388,6 +384,7 @@ export function bindMetal(canvas: HTMLCanvasElement) {
       volume(),
       preamp(),
       ...getEqualizerGains(),
+      Number(isPlaying()),
     ])
     needsSurface = true
     requestDraw()
@@ -423,6 +420,7 @@ export function bindMetal(canvas: HTMLCanvasElement) {
   canvas.addEventListener('webglcontextrestored', start, options)
   start()
   return () => {
+    unbindControls()
     events.abort()
     syncWindow.unsubscribe()
     observer.disconnect()
