@@ -208,6 +208,9 @@ export class Wink {
     }
   }
 
+  /** A foot touches the ground, from 0 to 1. */
+  onStep?: (force: number) => void
+
   /** The eye closes for a moment, like a camera. */
   blink() {
     this.blinkTime = 0
@@ -237,9 +240,13 @@ export class Wink {
 
   /** `speed` is steps in a second, `climb` is the slope under the feet. */
   update(dt: number, speed: number) {
+    const before = Math.floor(this.walk)
     this.time += dt
     this.gait += (Number(speed > 0) - this.gait) * Math.min(1, dt * 14)
     this.walk += dt * (speed || 3.8 * this.gait)
+    // A foot comes down at each whole number.
+    if (Math.floor(this.walk) > before && this.gait > 0.2)
+      this.onStep?.(this.gait * (speed > 3 ? 1 : 0.5))
     const phase = this.walk * PI
     this.legs.forEach(({ foot, shin, side }) => {
       const a = phase + (side > 0 ? PI : 0)

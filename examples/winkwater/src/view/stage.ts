@@ -53,6 +53,8 @@ interface Piece {
   object: THREE.Group
   /** Pose on the screen. It runs after the rules. */
   live: number
+  /** The last place that it came to. */
+  notch?: number
 }
 /** A finger holds a part. */
 interface Pull {
@@ -96,9 +98,32 @@ const COLORS = {
   sky: ['#7fb8dc', '#f3e6d2'],
 }
 
+/** Moments that a player can hear. Each comes with the first picture of it. */
+export interface StageEvents {
+  /** The finger turns the garden. 1 is a view, 0 is far away or already there. */
+  near: (warmth: number) => void
+  join: () => void
+  open: () => void
+  step: (force: number) => void
+  /** How many tiles have water, in every frame. */
+  water: (tiles: number) => void
+  fountain: () => void
+  stem: () => void
+  cup: () => void
+  fern: () => void
+  notch: (kind: string, value: number) => void
+  butterfly: () => void
+  petals: () => void
+  no: () => void
+  pour: () => void
+  bloom: () => void
+  breaks: () => void
+}
+
 export class Stage {
   readonly wink: Wink
   private readonly canvas: HTMLCanvasElement
+  private readonly events: Partial<StageEvents>
   private readonly renderer: THREE.WebGLRenderer
   private readonly scene = new THREE.Scene()
   private readonly world = new THREE.Group()
@@ -198,8 +223,9 @@ export class Stage {
   private readonly raycaster = new THREE.Raycaster()
   private unsubscribe = () => {}
 
-  constructor(canvas: HTMLCanvasElement) {
+  constructor(canvas: HTMLCanvasElement, events: Partial<StageEvents> = {}) {
     this.canvas = canvas
+    this.events = events
     this.renderer = new THREE.WebGLRenderer({
       canvas,
       antialias: true,
@@ -214,6 +240,7 @@ export class Stage {
     this.sky = new Sky(this.materials)
     this.wink = new Wink(this.materials)
     this.wink.root.scale.setScalar(WINK)
+    this.wink.onStep = (force) => this.events.step?.(force)
     this.butterfly = new Butterfly(this.materials)
     this.critters = new Critters(this.materials)
     for (let i = 0; i < 7; i++) {
@@ -424,6 +451,7 @@ export class Stage {
     const missed = effect(() => {
       if (!game.misses()) return
       this.wink.no()
+      this.events.no?.()
     }, 'stage.miss')
     this.unsubscribe = () => {
       missed.unsubscribe()
@@ -814,6 +842,7 @@ export class Stage {
 
   /** A stem along the line of the look. */
   private growStem(id: string): Stem {
+    this.events.stem?.()
     const { level, state } = this.game!
     const { ends } = place(level, state())
     const [a, b] = [id, state().stems[id]].map((e) =>
@@ -990,6 +1019,8 @@ export class Stage {
       this.pullTo(press.pull, x, y, dx, dy)
     } else {
       game.turn((-dx / this.width) * SWIPE_YAW, (dy / this.width) * SWIPE_PITCH)
+      const { view, warmth } = game.seen()
+      this.events.near?.(view === null ? warmth : 0)
     }
     press.x = x
     press.y = y
@@ -1248,10 +1279,13 @@ export class Stage {
     const state = game.state()
     if (state.view !== this.lastView) {
       if (state.view) {
+        this.events.join?.()
         this.wink.blink()
         this.wink.joy(0.34)
         if (peek(game.hint)?.kind === 'turn') game.hint.set(null)
-      }
+        // A stem or a butterfly stays joined, and then its view is gone.
+      } else if (game.views().some((v) => same(v.direction, this.lastView!)))
+        this.events.open?.()
       this.lastView = state.view
     }
     this.placeGates(dt, close, warmth)
@@ -1259,6 +1293,7 @@ export class Stage {
     this.placeWink(dt)
     // The flower opens when the water arrives.
     const wet = this.isTitle || (won && this.wonTime > 1.15)
+    if (won && passes(this.wonTime, dt, 1.15)) this.events.bloom?.()
     this.bloom += (Number(wet) - this.bloom) * Math.min(1, dt * 3.2)
     if (this.isTitle) this.bloom = 1
     const over = Math.sin(this.bloom * Math.PI) * 0.12
@@ -1388,7 +1423,9 @@ export class Stage {
       return this.wholeLook()
     }
     if (this.intro >= INTRO) return null
-    this.intro += dt * (this.press ? 4 : 1)
+    const step = dt * (this.press ? 4 : 1)
+    this.intro += step
+    if (passes(this.intro, step, INTRO * 0.12)) this.events.breaks?.()
     const k = Math.max(0, Math.min(1, this.intro / INTRO) - 0.12) / 0.88
     const ease = k * k * (3 - 2 * k)
     const [from, to] = [this.wholeLook(), this.game!.level.look]
@@ -1428,6 +1465,7 @@ export class Stage {
         piece.live += Math.sign(gap) * Math.min(Math.abs(gap), by)
       else if (!isHeld) piece.live = to
       const moving = isHeld || piece.live !== to
+      this.placeNotch(piece, part.kind, to)
       if (part.kind === 'lily')
         busy ||= moving || (state.wet && piece.live < part.rise)
       else loose ||= moving
@@ -1462,6 +1500,7 @@ export class Stage {
       busy ||= to !== fern.grown
       // It waits for the water, and then it rolls out.
       const k = Math.max(0, (fern.grown - 0.45) / 0.55)
+      if (k > 0 && !fern.object.visible) this.events.fern?.()
       fern.object.visible = k > 0
       fern.object.scale.set(1, 1, Math.max(0.01, k * (2 - k)))
       fern.curl.visible = k < 1
@@ -1491,6 +1530,16 @@ export class Stage {
     }
   }
 
+  /** The sunflower turns alone, so it sounds when it starts, not at the end. */
+  private placeNotch(piece: Piece, kind: string, to: number) {
+    const at = kind === 'sun' ? to : piece.live
+    const notch = Math.round(at)
+    if (kind === 'lily' || notch === piece.notch || Math.abs(at - notch) > 0.03)
+      return
+    if (piece.notch !== undefined) this.events.notch?.(kind, notch)
+    piece.notch = notch
+  }
+
   /** The halves meet, the animal wakes up and opens the flower in the path. */
   private placeButterfly(dt: number) {
     const game = this.game!
@@ -1513,6 +1562,8 @@ export class Stage {
     }
     this.flight += dt
     const t = this.flight
+    if (passes(t, dt, 0.5)) this.events.butterfly?.()
+    if (passes(t, dt, 2.4)) this.events.petals?.()
     root.visible = true
     const real =
       level.halves.find((h) => !h.mirror && h.part) ?? level.halves[0]
@@ -1595,9 +1646,11 @@ export class Stage {
       w.mesh.visible = w.fill > 0.02
       w.mesh.position.y = -0.09 * (1 - w.fill)
     }
+    this.events.water?.(this.wets.filter((w) => w.fill > 0.15).length)
     for (const cup of this.cups) {
       const full = Number(!!state.cups[cup.tile])
       cup.full += (full - cup.full) * Math.min(1, dt * 4)
+      if (cup.full > 0.03 && !cup.water.visible) this.events.cup?.()
       cup.water.visible = cup.full > 0.03
       cup.water.scale.setScalar(
         Math.max(0.01, cup.full * (1 + 0.03 * Math.sin(this.time * 3))),
@@ -1608,6 +1661,7 @@ export class Stage {
     }
     for (const { piece, object } of this.fountains) {
       const high = this.pieces.find((p) => p.id === piece)!.live
+      if (high > 0.02 && !object.visible) this.events.fountain?.()
       object.visible = high > 0.02
       object.scale.set(1, high + 0.03, 1)
       object.rotation.y = this.time * 3
@@ -1687,8 +1741,10 @@ export class Stage {
       // The spout is at the side of the eye.
       this.facing.copy(v3(to)).setY(0).normalize().applyAxisAngle(Y, -SPOUT)
     }
-    if (game.won() && this.wonTime > 0.15 && this.wonTime - dt <= 0.15)
+    if (game.won() && this.wonTime > 0.15 && this.wonTime - dt <= 0.15) {
+      this.events.pour?.()
       this.wink.pour()
+    }
     if (game.won() && this.wonTime > 1.7 && this.wonTime - dt <= 1.7)
       this.wink.joy()
     if (!step && (!game.won() || this.wonTime > 1.9)) {
@@ -1742,6 +1798,9 @@ const dispose = (object: THREE.Object3D) =>
   object.traverse((o) => {
     if (o instanceof THREE.Mesh) o.geometry.dispose()
   })
+/** True in the one frame in which a clock goes over a time. */
+const passes = (time: number, dt: number, at: number) =>
+  time > at && time - dt <= at
 /** To the right and up on the screen. */
 const axesOf = ({ yaw, pitch }: Look): [Vec, Vec] => {
   const [a, b] = [(yaw * Math.PI) / 180, (pitch * Math.PI) / 180]

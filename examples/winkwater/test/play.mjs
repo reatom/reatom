@@ -17,6 +17,8 @@ const { values: args } = parseArgs({
     width: { type: 'string', default: '390' },
     height: { type: 'string', default: '844' },
     log: { type: 'boolean' },
+    /** Counts the moments that the stage sends to the sound. */
+    sounds: { type: 'boolean' },
   },
 })
 const size = { width: +args.width, height: +args.height }
@@ -54,6 +56,21 @@ const play = async (index) => {
     args.shots &&
     page.screenshot({
       path: `${args.shots}/${index + 1}-${String(shots++).padStart(2, '0')}-${name}.png`,
+    })
+  if (args.sounds)
+    await page.evaluate(() => {
+      const { events } = window.winkwater.stage
+      window.heard = {}
+      for (const [name, play] of Object.entries(events))
+        events[name] = (...values) => {
+          const quiet = name === 'near' || name === 'water'
+          const key =
+            quiet || !values.length
+              ? name
+              : `${name} ${values.map((v) => (name === 'step' ? '' : v)).join(' ')}`.trim()
+          window.heard[key] = (window.heard[key] ?? 0) + 1
+          play(...values)
+        }
     })
   await page.evaluate((i) => window.winkwater.open(i), index)
   await wait(500)
@@ -110,6 +127,11 @@ const play = async (index) => {
   console.log(
     `${state.won && !problems.length ? '✔' : '✖'} garden ${index + 1}: ${gestures} gestures ${problems.join('\n')}`,
   )
+  if (args.sounds)
+    console.log(
+      `  ${index + 1}`,
+      JSON.stringify(await page.evaluate(() => window.heard)),
+    )
   await context.close()
   return !problems.length
 }
