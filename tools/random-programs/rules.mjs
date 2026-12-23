@@ -13,6 +13,7 @@ export default {
     return {
       fields: NAMES.map(() => ({
         isAsync: r.chance(0.5),
+        isPartly: r.chance(0.3),
         value: r.int(3),
         // `less`: not less than another field. `form`, `other`: read a validation.
         rule: r.pick(kinds ?? ['none', 'less', 'form', 'other']),
@@ -23,7 +24,7 @@ export default {
       // `--set race=1`: the last submit comes in the same tick as the last change.
       race: settings.race === '1',
       steps: Array.from({ length: 2 + r.int(8) }, () => ({
-        op: r.weighted({ change: 5, submit: 2, trigger: 1, tick: 5 }),
+        op: r.weighted({ change: 5, submit: 2, trigger: 1, check: 1, tick: 5 }),
         name: r.pick(NAMES),
         value: r.int(4),
       })),
@@ -49,7 +50,7 @@ export default {
         return 'less'
       return undefined
     }
-    const validate = (name, { isAsync, rule, other }) => {
+    const validate = (name, { isAsync, isPartly, rule, other }) => {
       const check = (state) => {
         if (state === 0) return 'empty'
         const field = form.fields[other]
@@ -62,7 +63,10 @@ export default {
         totals.checks++
         if (++checks > LIMIT) return undefined // do not freeze the page
         const error = check(state)
-        return isAsync ? wrap(sleep(1)).then(() => error) : error
+        // Some checks ask the server only for some values.
+        return isAsync && (!isPartly || state % 2)
+          ? wrap(sleep(1)).then(() => error)
+          : error
       }
     }
     const form = reatomForm(
@@ -99,6 +103,7 @@ export default {
         values[name] = value
       } else if (op === 'submit') submit()
       else if (op === 'trigger') form.fields[name].validation.trigger()
+      else if (op === 'check') form.validation.trigger()
       else await settle()
     }
     if (!race) await pause()
