@@ -10,7 +10,10 @@ import {
   type Computed,
   type Ext,
   type Fn,
+  type Frame,
   noop,
+  STACK,
+  top,
 } from '@reatom/core'
 
 export interface PreactExt<State> {
@@ -111,14 +114,25 @@ export function withPreact<Target extends Atom>(): Ext<
     if (cached.preact) return { preact: cached.preact }
 
     let subscription = noop
+    let frame: undefined | Frame
+
+    // Preact updates the DOM and calls handlers later, outside of the context
+    // that the signal is connected to.
+    let run = <T>(fn: (...params: any[]) => T, ...params: any[]): T =>
+      frame && STACK[STACK.length - 1]?.root !== frame.root
+        ? frame.run(fn, ...params)
+        : fn(...params)
+
     let preact = preactSignal<AtomState<Target>>(undefined as never, {
       watched() {
+        frame = top().root.frame
         subscription = target.subscribe((state) => {
           descriptor.set!.call(preact, state)
         })
       },
       unwatched() {
         subscription()
+        frame = undefined
       },
       name: target.name,
     })
@@ -142,7 +156,7 @@ export function withPreact<Target extends Atom>(): Ext<
     Object.defineProperty(preact, 'value', {
       get() {
         let signalState = this[accessor]
-        let state = target()
+        let state = run(target)
 
         if (!init) {
           init = true
@@ -157,7 +171,7 @@ export function withPreact<Target extends Atom>(): Ext<
         if (!target.set) {
           throw new Error('Atom is not writable')
         }
-        target.set(value)
+        run(target.set, value)
         return descriptor.set!.call(this, value)
       },
       configurable: true,
