@@ -32,12 +32,13 @@ export const stock = share({ atoms: { items }, actions: { add, take } })
 
 ```ts
 // client.ts
-const sync = await connectTab(stock, (request) =>
-  fetch('/sync', { method: 'POST', body: JSON.stringify(request) }).then(
-    (response) =>
-      response.ok ? response.json() : Promise.reject(new Error('No answer')),
-  ),
-)
+const send = async (request) => {
+  const body = JSON.stringify(request)
+  const response = await fetch('/sync', { method: 'POST', body })
+  if (!response.ok) throw new Error('No answer')
+  return response.json()
+}
+const sync = await connectTab(stock, send, 'stock:ann')
 // Call sync() when the server may have news: a live event, `online`, a timer.
 ```
 
