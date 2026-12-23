@@ -818,6 +818,7 @@ export const withBaseField =
       )
       focus.set(fieldInitFocus)
 
+      validation.errors.set([])
       validation.set(fieldInitValidation)
       validation.trigger.abort('reset')
     }, `${name}._reset`)

@@ -913,6 +913,35 @@ describe('submit during an async validation', () => {
     expect(onSubmit).toHaveBeenCalledTimes(1)
   })
 
+  test('a reset form is not stopped by an old server error', async () => {
+    const name = reatomField('free', 'resetError.name')
+    const onSubmit = vi.fn(async (state: { name: string }) => {
+      if (state.name !== 'taken') return
+      name.validation.errors.set([{ source: 'server', message: 'taken' }])
+      throw new Error('taken')
+    })
+    const form = reatomForm(
+      {
+        name,
+        email: reatomField('ok', {
+          name: 'resetError.email',
+          validate: async () => void (await wrap(sleep())),
+        }),
+      },
+      { name: 'resetError', onSubmit },
+    )
+    name.change('taken')
+    await wrap(sleep())
+    await wrap(expect(form.submit()).rejects.toThrow('taken'))
+
+    form.reset()
+    await wrap(sleep())
+    expect(name.validation.errors()).toEqual([])
+    await wrap(form.submit())
+    await wrap(form.submit())
+    expect(onSubmit).toHaveBeenCalledTimes(3)
+  })
+
   test('a value that comes back clears a server error', async () => {
     const name = reatomField('a', { name: 'back.name', validate: () => {} })
     const onSubmit = vi.fn()
