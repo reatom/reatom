@@ -34,16 +34,16 @@ export default {
   summary:
     'One click on the button reaches two handlers, the button and the card, and each of them calls playSound. That is two sounds. “Before” counts four. The page only counts, it plays no sound.',
   state:
-    'Work in progress: this commit keeps the last payload of each subscribed action in memory. A correction will follow.',
+    'Work in progress: this page shows an earlier commit of the pull request. A new one will follow.',
   artifact: 'https://github.com/reatom/reatom/pull/1447/artifacts/1',
   builds: [
     { label: 'Before', ...v1001['4d324083'] },
     {
       label: 'This PR',
       branch: 't3/kernel-deliver-each-action-call-once',
-      commit: 'e6fbce9e10d06f5568cd0b908684029ad835d887',
+      commit: 'a76de5fdf5fe64b8490569d7b412ab8993de5481',
       packages: {
-        '@reatom/core': '2e0998232efc9d127a4b8e889993f96a89183d0894633b30b6435d0703becf8d',
+        '@reatom/core': '08115903c22586f1443d3a4b861b63fd4fba6d307328626a62c8d173413572be',
       },
     },
   ],
