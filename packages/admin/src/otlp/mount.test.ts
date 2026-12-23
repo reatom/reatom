@@ -33,6 +33,8 @@ const captureSearchApp = async () => {
         target.set(3)
       }),
     )
+    // Automatic tracing skips connect hooks, so trace this one explicitly.
+    history.__reatom.onConnect!.extend(instance.withOTel())
     results.subscribe(() => {})
     history.subscribe(() => {})
     setQuery('reatom')
