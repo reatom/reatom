@@ -24,9 +24,21 @@ export const Title = () => (
         rgba(28, 26, 72, 0.08) 60%,
         rgba(28, 26, 72, 0.75)
       );
+      @media (orientation: landscape) and (max-height: 560px) {
+        flex-direction: row;
+        padding: 24px 9vw;
+        background: linear-gradient(
+          90deg,
+          rgba(28, 26, 72, 0.8),
+          rgba(28, 26, 72, 0.1) 55%
+        );
+        header {
+          max-width: 50vw;
+        }
+      }
       h1 {
         margin: 0;
-        font-size: clamp(42px, 13vw, 84px);
+        font-size: min(13vw, 84px, 22vh);
         letter-spacing: -0.02em;
         line-height: 1;
         font-weight: 800;

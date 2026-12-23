@@ -40,6 +40,10 @@ const Intro = ({ game }: { game: Game }) => {
           opacity: 0.9;
           text-wrap: balance;
         }
+        @media (orientation: landscape) and (max-height: 560px) {
+          inset-inline: 24px 66%;
+          text-align: start;
+        }
         @keyframes intro {
           0% {
             opacity: 0;
@@ -96,6 +100,10 @@ const Won = () => {
           box-shadow:
             0 0 0 9px rgba(255, 216, 118, 0.25),
             0 8px 40px rgba(60, 30, 80, 0.4);
+        }
+        @media (orientation: landscape) and (max-height: 560px) {
+          inset-inline: auto 24px;
+          bottom: calc(env(safe-area-inset-bottom) + 20px);
         }
         @keyframes rise {
           from {

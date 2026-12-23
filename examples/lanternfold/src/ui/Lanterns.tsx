@@ -60,6 +60,7 @@ const Lantern = ({ index }: { index: number }) => {
           display: grid;
           place-items: center;
           font: inherit;
+          font-style: normal;
           font-size: 27px;
           font-weight: 800;
           color: #8d86c4;

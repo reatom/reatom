@@ -120,7 +120,7 @@ export class Stage {
   private readonly quaternion = new THREE.Quaternion()
   private facing: Vec = [0, 0, 1]
   /** Pixels at the top and the bottom that belong to the buttons. */
-  inset = { top: 84, bottom: 56 }
+  private inset = { top: 84, bottom: 56 }
 
   constructor(canvas: HTMLCanvasElement, events: StageEvents = {}) {
     this.canvas = canvas
@@ -408,6 +408,11 @@ export class Stage {
     const { canvas, bounds } = this
     this.width = canvas.clientWidth || 1
     this.height = canvas.clientHeight || 1
+    // On a phone that lies on its side the buttons are beside the level.
+    this.inset =
+      this.width > this.height && this.height < 560
+        ? { top: 6, bottom: 0 }
+        : { top: 84, bottom: 56 }
     this.renderer.setSize(this.width, this.height, false)
     this.renderer.getDrawingBufferSize(shared.uScreen.value)
     const free = Math.max(120, this.height - this.inset.top - this.inset.bottom)
