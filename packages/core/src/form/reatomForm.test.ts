@@ -786,8 +786,11 @@ describe('a blur while a submit waits for an async schema', () => {
   } = {}) => {
     let taken = 'taken'
     const onSubmit = vi.fn()
+    // A held check ends only when the test calls `open`, not after some time.
+    let gate: undefined | PromiseWithResolvers<void>
+    const hold = () => (gate = Promise.withResolvers<void>()).resolve
     const check = async <T>(result: T) => {
-      await sleep(5)
+      await (gate ? gate.promise : sleep(5))
       return result
     }
     const form = reatomForm(
@@ -814,17 +817,19 @@ describe('a blur while a submit waits for an async schema', () => {
     const { name, city } = form.fields
     const messages = () => name.validation.errors().map((e) => e.message)
     const setTaken = (value: string) => (taken = value)
-    return { form, name, city, onSubmit, messages, setTaken }
+    return { form, name, city, onSubmit, messages, setTaken, hold }
   }
 
   test('the form is sent once', async () => {
-    const { form, name, city, onSubmit } = setup()
+    const { form, name, city, onSubmit, hold } = setup()
+    const open = hold()
 
     const submit = form.submit()
     await wrap(sleep())
     name.focus.out()
     await wrap(sleep())
     city.focus.out()
+    open()
     await wrap(submit)
 
     expect(onSubmit).toHaveBeenCalledTimes(1)
@@ -832,12 +837,14 @@ describe('a blur while a submit waits for an async schema', () => {
   })
 
   test('an invalid form is not sent and shows the message', async () => {
-    const { form, name, onSubmit, messages } = setup()
+    const { form, name, onSubmit, messages, hold } = setup()
+    const open = hold()
 
     name.change('taken')
     const submit = form.submit().catch(noop)
     await wrap(sleep())
     name.focus.out()
+    open()
     await wrap(submit)
 
     expect(onSubmit).not.toHaveBeenCalled()
@@ -851,12 +858,14 @@ describe('a blur while a submit waits for an async schema', () => {
   ])(
     'a blur after an edit checks the new value, the old one is sent: $value',
     async ({ value, expected }) => {
-      const { form, name, onSubmit, messages } = setup()
+      const { form, name, onSubmit, messages, hold } = setup()
+      const open = hold()
 
       const submit = form.submit()
       await wrap(sleep())
       name.change(value)
       name.focus.out()
+      open()
       await wrap(submit)
       await wrap(sleep(10))
 
@@ -867,12 +876,14 @@ describe('a blur while a submit waits for an async schema', () => {
   )
 
   test('a check by hand uses a rule that has changed during the submit', async () => {
-    const { form, name, onSubmit, messages, setTaken } = setup()
+    const { form, name, onSubmit, messages, setTaken, hold } = setup()
+    const open = hold()
 
     const submit = form.submit().catch(noop)
     await wrap(sleep())
     setTaken('free')
     name.validation.trigger()
+    open()
     await wrap(submit)
     await wrap(sleep(10))
 
@@ -883,7 +894,8 @@ describe('a blur while a submit waits for an async schema', () => {
   test.each(['abort, blur', 'blur, abort', 'reset, blur'])(
     'the blur is still checked if the submit stops: %s',
     async (order) => {
-      const { form, name, onSubmit, messages, setTaken } = setup()
+      const { form, name, onSubmit, messages, setTaken, hold } = setup()
+      const open = hold()
       setTaken('free')
 
       const submit = form.submit().catch(noop)
@@ -894,6 +906,7 @@ describe('a blur while a submit waits for an async schema', () => {
         await wrap(sleep())
         form.submit.abort()
       }
+      open()
       await wrap(submit)
       await wrap(sleep(10))
 
@@ -903,13 +916,15 @@ describe('a blur while a submit waits for an async schema', () => {
   )
 
   test('a second submit after the blur is sent', async () => {
-    const { form, name, onSubmit } = setup()
+    const { form, name, onSubmit, hold } = setup()
+    const open = hold()
 
     const first = form.submit().catch(noop)
     await wrap(sleep())
     name.focus.out()
     await wrap(sleep())
     const second = form.submit()
+    open()
     await wrap(Promise.all([first, second]))
 
     expect(onSubmit).toHaveBeenCalledTimes(1)
@@ -917,6 +932,7 @@ describe('a blur while a submit waits for an async schema', () => {
 
   test('a successful submit does not leave an error on the reset form', async () => {
     const onSubmit = vi.fn()
+    const gate = Promise.withResolvers<void>()
     const form = reatomForm(
       { name: '' },
       {
@@ -928,7 +944,7 @@ describe('a blur while a submit waits for an async schema', () => {
             vendor: 'test',
             validate: (value: any) =>
               value.name
-                ? sleep(5).then(() => ({ value }))
+                ? gate.promise.then(() => ({ value }))
                 : { issues: [{ message: 'required', path: ['name'] }] },
           },
         },
@@ -940,6 +956,7 @@ describe('a blur while a submit waits for an async schema', () => {
     const submit = form.submit()
     await wrap(sleep())
     name.focus.out()
+    gate.resolve()
     await wrap(submit)
     await wrap(sleep(10))
 
@@ -949,8 +966,9 @@ describe('a blur while a submit waits for an async schema', () => {
   })
 
   test('a blur during validateBeforeSubmit is checked at once', async () => {
+    const gate = Promise.withResolvers<void>()
     const { form, name, messages, setTaken } = setup({
-      validateBeforeSubmit: () => sleep(30),
+      validateBeforeSubmit: () => gate.promise,
     })
 
     const submit = form.submit()
@@ -960,6 +978,7 @@ describe('a blur while a submit waits for an async schema', () => {
     await wrap(sleep(10))
     expect(form.submit.pending()).toBe(1)
     expect(messages()).toEqual(['taken'])
+    gate.resolve()
     await wrap(submit)
   })
 
