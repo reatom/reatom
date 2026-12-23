@@ -69,6 +69,8 @@ not answer for 4 seconds, or runs out of memory, is reported as a `hang`.
   never after a reset.
   Half of the validators read their own validation or that of the form. A check that
   repeats without an end stops at a limit and is a failure.
+  An async check that reads the form can start again at any time, so only its result
+  is compared.
 - **persist**: two tabs with one storage. What a tab shows, what the storage has, with
   its version and expiry, and what is there after a reload.
 - **transaction**: a journal of writes for each atom. The value is the last write that was

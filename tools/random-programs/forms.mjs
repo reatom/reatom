@@ -259,7 +259,27 @@ export default {
       submitted = false
     }
 
+    // An async check that reads the form starts again when another field changes. The
+    // time of it is free, but a finished check must have the right result.
+    const isFree = (m) =>
+      m.kind === 'async' &&
+      /^form/.test(reads[['a', 'b', 'c'][plainFields.indexOf(m)] ?? 'item'])
     const adopt = () => {
+      for (const m of all()) {
+        if (!isFree(m) || m.disabled) continue
+        const { triggered, validating } = core.peek(m.real.validation)
+        m.errors = core
+          .peek(m.real.validation.errors)
+          .map(({ message }) => message)
+        m.done = triggered
+        m.pending = validating ? { value: m.value } : false
+        if (triggered && !validating)
+          same(
+            'result of a check that reads the form',
+            m.errors,
+            [problem(m.value)].filter(Boolean),
+          )
+      }
       // A submit checks a field again if it was edited or its check was aborted.
       // The time of this is free, but the result must fit the current value.
       if (latest)
@@ -416,7 +436,10 @@ export default {
                 each.pending && !checks.some((other) => other.owner === each),
             )
             for (const each of waiting)
-              if (core.peek(each.real.validation).validating === undefined) {
+              if (
+                !isFree(each) &&
+                core.peek(each.real.validation).validating === undefined
+              ) {
                 if (each.pending.value !== call.state)
                   throw new Mismatch('an old check ended a new validation')
                 each.errors = [problem(each.value)].filter(Boolean)
