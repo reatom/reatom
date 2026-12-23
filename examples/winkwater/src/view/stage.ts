@@ -832,7 +832,8 @@ export class Stage {
 
   private buildGoal() {
     const { level } = this.game!
-    this.flower = new Bloom(this.materials)
+    const [lx, , lz] = add(level.pot, level.goal, -1)
+    this.flower = new Bloom(this.materials, [lx * 0.3, lz * 0.3])
     // A little away from Wink, so no petal touches the can.
     const away = scale(add(level.pot, level.goal, -1), 0.14)
     this.flower.root.position.set(...add(add(level.pot, away), [0, 0.5, 0]))
@@ -1167,7 +1168,20 @@ export class Stage {
     const short = Math.min(1, (width * 0.6) / (Math.hypot(dx, dy) || 1))
     dx *= short
     dy *= short
-    const at: [number, number] = [width / 2 - dx / 2, height * 0.76 - dy / 2]
+    const inside = (v: number, size: number) =>
+      Math.max(size * 0.08, Math.min(size * 0.92, v))
+    // It begins where no part is, because there a finger would pull the part.
+    let at: [number, number] = [width / 2 - dx / 2, height * 0.76 - dy / 2]
+    search: for (const y of [0.76, 0.84, 0.66, 0.9, 0.55, 0.4, 0.25])
+      for (const x of [0, 0.14, -0.14, 0.26, -0.26]) {
+        const place: [number, number] = [
+          inside(width * (0.5 + x) - dx / 2, width),
+          inside(height * y - dy / 2, height),
+        ]
+        if (this.pick(...place)) continue
+        at = place
+        break search
+      }
     return [at, [at[0] + dx, at[1] + dy]]
   }
   /** Where a finger goes for a move, from 0 to 1. */
@@ -1268,9 +1282,16 @@ export class Stage {
     // Under a finger the picture follows at once. Into a view it glides.
     const k = Math.min(1, dt * 22)
     const isThere = Math.hypot(turn, lift) < 0.04
+    // Without a finger the camera is never faster than this, also after Wink
+    // held the picture.
+    const most = game.held() ? Infinity : dt * 420
+    const slow = Math.min(1, most / (Math.hypot(turn, lift) * k || 1))
     this.look = isThere
       ? { ...wanted }
-      : { yaw: this.look.yaw + turn * k, pitch: this.look.pitch + lift * k }
+      : {
+          yaw: this.look.yaw + turn * k * slow,
+          pitch: this.look.pitch + lift * k * slow,
+        }
     this.lean = game.held() ? Infinity : this.lean + dt
     const aside = Math.sin(Math.min(1, this.lean / LEAN) * Math.PI) ** 2
     const before = this.introLook(dt)
@@ -1677,6 +1698,25 @@ export class Stage {
   }
 
   private isTurning = false
+  /** Degrees beside the player, so that the spout is not in a block. */
+  private sideOf(at: THREE.Vector3) {
+    const game = this.game!
+    const { boxes } = place(game.level, game.state())
+    const isFree = (side: number) => {
+      const a = ((this.look.yaw + side) * Math.PI) / 180 + SPOUT
+      return [0.6, 0.95].every((far) => {
+        const p = [
+          at.x + Math.sin(a) * far,
+          at.y + 0.75 + far * 0.45,
+          at.z + Math.cos(a) * far,
+        ]
+        return !boxes.some(({ min, max }) =>
+          p.every((v, i) => v > min[i] - 0.1 && v < max[i] + 0.1),
+        )
+      })
+    }
+    return [-12, 14, -34, 32].find(isFree) ?? -12
+  }
   /** To the player. Close to a view, to the place where the way goes on. */
   private gazeOf(at: THREE.Vector3) {
     const { level, seen, state, step, views, won } = this.game!
@@ -1701,6 +1741,7 @@ export class Stage {
     const step = game.step()
     const at = this.floorOf(step?.from ?? state.at)
     let speed = 0
+    let isStepping = false
     if (step) {
       const { link, from, to, start, ms } = step
       const back = link.b === from
@@ -1709,14 +1750,16 @@ export class Stage {
       const end = this.floorOf(to)
       const k = Math.max(0, Math.min(1, (performance.now() - start) / ms))
       const ahead = new THREE.Vector3()
-      speed = 3.8
+      speed = 1000 / ms
       if (link.kind === 'stem') {
         const parts = [
           at.distanceTo(out),
           out.distanceTo(into),
           into.distanceTo(end),
         ]
-        let way = k * parts.reduce((a, b) => a + b)
+        const long = parts.reduce((a, b) => a + b)
+        speed = (long * 1000) / ms
+        let way = k * long
         const points = [at.clone(), out, into, end]
         let i = 0
         while (i < 2 && way > parts[i]) way -= parts[i++]
@@ -1752,14 +1795,15 @@ export class Stage {
       // Wink shows the face to the player, a little from the side.
       const now = (Math.atan2(this.facing.x, this.facing.z) * 180) / Math.PI
       const off = turnBy(this.look.yaw, now)
-      const to = this.look.yaw - 12
-      if (Math.abs(off) > 34) this.isTurning = true
+      const to = this.look.yaw + this.sideOf(at)
+      if (Math.abs(off) > 34 || Math.abs(turnBy(now, to)) > 40)
+        this.isTurning = true
       if (this.isTurning) {
         const left = turnBy(now, to)
         this.isTurning = Math.abs(left) > 4
         const a = ((now + left * Math.min(1, dt * 7)) * Math.PI) / 180
         this.facing.set(Math.sin(a), 0, Math.cos(a))
-        if (Math.abs(left) > 12) speed = 2.6
+        isStepping = Math.abs(left) > 12
       }
     }
     this.wink.lookTo(this.gazeOf(at), dt)
@@ -1769,7 +1813,7 @@ export class Stage {
     )
     this.wink.root.quaternion.slerp(turn, dt === 0 ? 1 : Math.min(1, dt * 13))
     this.wink.root.position.copy(at)
-    this.wink.update(dt, speed)
+    this.wink.update(dt, speed, isStepping)
   }
 
   render() {

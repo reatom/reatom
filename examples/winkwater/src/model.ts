@@ -41,7 +41,7 @@ export interface Step {
   ms: number
 }
 
-const STEP_MS = 260
+const STEP_MS = 320
 const WAIT_MS = 30
 
 export const reatomGarden = (
@@ -73,11 +73,22 @@ export const reatomGarden = (
   const found = computed(() => views(level, state()), `${name}.views`)
   const links = computed(() => linksOf(level, state()), `${name}.links`)
 
+  /**
+   * Wink is on a joint, or steps on or off a leaf or another part. Until the
+   * foot is down, the picture stays, and no floor sinks away.
+   */
+  const holds = computed(() => {
+    const now = step()
+    if (!now) return false
+    const isPart = [now.from, now.to].some((i) => level.blocks[i].part)
+    return now.link.kind === 'joint' || isPart
+  }, `${name}.holds`)
+
   /** The picture does not come apart while Wink is on a joint. */
   const seen = computed<Seen>(() => {
     const free = { look: look(), view: null, close: null, warmth: 0 }
     if (won() || loose() || !isLive()) return free
-    if (step()?.link.kind === 'joint') {
+    if (holds()) {
       const list = found()
       const index = list.findIndex(
         (v) => state().view && same(v.direction, state().view!),
@@ -111,7 +122,7 @@ export const reatomGarden = (
    * exactly in the view, so nobody walks over a visible gap.
    */
   const rest = action((isThere: boolean) => {
-    if (won() || step()?.link.kind === 'joint') return
+    if (won() || holds()) return
     const { view } = seen()
     const { q } = state()
     let next = state()

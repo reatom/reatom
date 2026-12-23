@@ -22,7 +22,11 @@ export class Bloom {
   }[] = []
   private readonly sepals: THREE.Object3D[] = []
 
-  constructor(materials: Record<string, THREE.Material>) {
+  /** `lean` moves the head away from Wink, so no petal touches the can. */
+  constructor(
+    materials: Record<string, THREE.Material>,
+    [x, z]: readonly [number, number],
+  ) {
     const pen = new Pen()
     pen.alive = 0.25
     pen.rod(
@@ -40,8 +44,8 @@ export class Bloom {
     pen.tube(
       [
         [0, 0.3, 0],
-        [0.07, 0.75, 0.03],
-        [0, HIGH, 0],
+        [0.07 + x * 0.35, 0.75, 0.03 + z * 0.35],
+        [x, HIGH, z],
       ],
       0.058,
       (k) => mix('#3a8a4a', '#86c95c', k),
@@ -122,7 +126,7 @@ export class Bloom {
       )
     }
     this.head.add(heart.build(materials))
-    this.head.position.y = HIGH
+    this.head.position.set(x, HIGH, z)
     this.root.add(this.head)
     this.pose(0, 0, 0)
   }

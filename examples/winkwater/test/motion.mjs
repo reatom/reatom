@@ -138,7 +138,6 @@ function install({ fps }) {
       )
         return []
       const top = s.floorOf(i)
-      if (kind === 'lily') top.y += 0.1
       return [{ top, i, kind, h: kind && kind !== 'lift' ? 0.1 : 1 }]
     })
     const pot = s.flower.root.position,

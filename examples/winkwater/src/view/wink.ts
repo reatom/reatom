@@ -6,6 +6,8 @@ const RED = '#f0452f'
 const BRASS = '#eeb043'
 const DARK = '#4a2f40'
 const HIP = 0.34
+/** How far a foot goes to the front and to the back. */
+const STRIDE = 0.22
 /** The spout is at the side, so it never covers the eye. */
 export const SPOUT = 0.8
 const { PI, sin, cos } = Math
@@ -27,6 +29,7 @@ export class Wink {
   private readonly drops: THREE.Group
   private walk = 0
   private gait = 0
+  private reach = STRIDE
   private blinkAt = 2
   private blinkTime = -1
   private shake = 0
@@ -243,20 +246,31 @@ export class Wink {
     this.gaze.lerp(to, Math.min(1, dt * 9))
   }
 
-  /** `speed` is steps in a second, `climb` is the slope under the feet. */
-  update(dt: number, speed: number) {
+  /**
+   * `speed` is tiles in a second. A foot on the ground goes back exactly as
+   * fast as Wink goes forward, so it does not slide.
+   */
+  update(dt: number, speed: number, isStepping = false) {
     const before = Math.floor(this.walk)
     this.time += dt
-    this.gait += (Number(speed > 0) - this.gait) * Math.min(1, dt * 14)
-    this.walk += dt * (speed || 3.8 * this.gait)
+    const goes = speed > 0 || isStepping
+    // The first and the last step are short.
+    this.gait += (Number(goes) - this.gait) * Math.min(1, dt * 26)
+    if (speed > 0) this.reach = STRIDE
+    else if (isStepping) this.reach = 0.05
+    const cadence = speed > 0 ? speed / (2 * STRIDE * this.root.scale.x) : 3.4
+    if (goes || this.gait > 0.05) this.walk += dt * cadence
     // A foot comes down at each whole number.
     if (Math.floor(this.walk) > before && this.gait > 0.2)
-      this.onStep?.(this.gait * (speed > 3 ? 1 : 0.5))
+      this.onStep?.(this.gait * (speed > 0 ? 0.8 : 0.4))
     const phase = this.walk * PI
     this.legs.forEach(({ foot, shin, side }) => {
-      const a = phase + (side > 0 ? PI : 0)
-      const z = cos(a) * 0.17 * this.gait
-      const y = Math.max(0, -sin(a)) * 0.13 * this.gait
+      // From 0 to 1 on the ground, from 1 to 2 in the air.
+      const t = (this.walk + (side > 0 ? 1 : 0)) % 2
+      const isDown = t < 1
+      const far = this.reach * this.gait
+      const z = isDown ? far * (1 - 2 * t) : -far * cos((t - 1) * PI)
+      const y = isDown ? 0 : sin((t - 1) * PI) * 0.12 * this.gait
       foot.position.set(side * 0.15, y, z)
       foot.rotation.x = -y * 1.6
       const hip = this.body.position.y + 0.05
