@@ -106,3 +106,74 @@ test('subscribes when the element moves before its first render', () =>
     expect(element.shadowRoot?.textContent).toBe('2')
     element.remove()
   }))
+
+test('keeps one subscription when lifecycle callbacks move the element', () =>
+  context.start(async () => {
+    const count = atom(1, 'count')
+    const Base = withReatomElement(
+      class extends LitElement {
+        override render() {
+          return html`${count()}`
+        }
+      },
+    )
+    const check = async (tag: string, Element: typeof Base) => {
+      customElements.define(tag, Element)
+      const element = document.createElement(tag) as LitElement
+      document.body.append(element)
+      await wrap(element.updateComplete)
+      count.set((n) => n + 1)
+      await wrap(sleep())
+      await wrap(element.updateComplete)
+      expect(element.shadowRoot?.textContent).toBe(String(count()))
+
+      element.remove()
+      await wrap(sleep())
+      expect(isConnected(count)).toBe(false)
+      return element
+    }
+
+    await wrap(
+      check(
+        'moves-in-first-updated',
+        class extends Base {
+          override firstUpdated() {
+            document.body.append(this)
+          }
+        },
+      ),
+    )
+    await wrap(
+      check(
+        'renders-in-connected-callback',
+        class extends Base {
+          override connectedCallback() {
+            super.connectedCallback()
+            this.performUpdate()
+          }
+        },
+      ),
+    )
+
+    let leave = false
+    const element = await wrap(
+      check(
+        'leaves-in-connected-callback',
+        withReatomElement(
+          class extends LitElement {
+            override connectedCallback() {
+              super.connectedCallback()
+              if (leave) this.remove()
+            }
+            override render() {
+              return html`${count()}`
+            }
+          },
+        ),
+      ),
+    )
+    leave = true
+    document.body.append(element)
+    await wrap(sleep())
+    expect(isConnected(count)).toBe(false)
+  }))
