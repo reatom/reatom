@@ -34,7 +34,7 @@ import {
   wing,
 } from './parts.ts'
 import { Bloom } from './bloom.ts'
-import { passes } from './clock.ts'
+import { passes, spring } from './clock.ts'
 import { Critters } from './critters.ts'
 import { Land, shadeCorners } from './land.ts'
 import { aim, mix, Pen, v3 } from './shapes.ts'
@@ -448,7 +448,7 @@ export class Stage {
     this.facing.set(1, 0, 0)
     this.resize()
     // Every part begins at its place.
-    for (let i = 0; i < 200; i++) this.placePieces(0.02)
+    this.placePieces(10)
     this.placeWink(0)
 
     // Only what the drawing must start at the right moment.
@@ -1491,9 +1491,8 @@ export class Stage {
         piece.live = to
         piece.speed = 0
       } else {
-        const force = SPRING * SPRING * gap - 2 * SPRING * piece.speed
-        piece.speed += force * dt
-        piece.live += piece.speed * dt
+        const now = [piece.live, piece.speed] as const
+        ;[piece.live, piece.speed] = spring(now, to, SPRING, dt)
       }
       const moving = isHeld || piece.live !== to
       this.placeNotch(piece, part.kind, to)
