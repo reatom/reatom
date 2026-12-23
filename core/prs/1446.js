@@ -48,8 +48,26 @@ const live = (expected, run) => async (core) => {
 }
 const ignore = () => {}
 
+/** The browser waits for a `sleep` promise, and an aborted call waits for it too. */
+const browserWaits = (consume) => async ({ action, sleep, withAbort, wrap }) => {
+  const shared = sleep(50)
+  let done = false
+  consume(shared).then(() => (done = true))
+  const wait = action(async () => wrap(shared), 'wait').extend(withAbort())
+  wait().catch(ignore)
+  wait.abort()
+  await pause(300)
+  return {
+    value: done ? 'it continues' : 'it never ends',
+    ok: done,
+    text: done ? 'right' : 'the promise never resolves for the browser',
+  }
+}
+
 export default {
-  title: 'sleep clears its timer after an abort',
+  title: 'sleep clears its timer after an abort: an idea that is not safe',
+  state:
+    'This is not a proposed fix. It clears the timers, but it breaks browser features that wait for the same promise. See the last two rows.',
   summary:
     'A search field waits 3 seconds after each letter, and a new letter aborts the wait before. Type in the fields or press the buttons, and watch the number of live timers.',
   artifact: 'https://github.com/reatom/reatom/pull/1446/artifacts/1',
@@ -128,7 +146,7 @@ export default {
       }),
     },
     {
-      name: 'Two consumers wait for one sleep, one is aborted: the other gets its result',
+      name: 'Another await of the same sleep, after the abort',
       async check({ action, sleep, withAbort, wrap }) {
         const shared = sleep(50)
         const wait = action(async () => wrap(shared), 'wait').extend(withAbort())
@@ -140,6 +158,23 @@ export default {
         return { value: done ? 'it continues' : 'it hangs', ok: done }
       },
     },
+    {
+      name: 'navigator.locks waits for the same sleep, after the abort',
+      check: browserWaits((shared) =>
+        navigator.locks.request(`sleep-${crypto.randomUUID()}`, () => shared),
+      ),
+    },
+    {
+      name: 'A ReadableStream starts with the same sleep, after the abort',
+      check: browserWaits((shared) =>
+        new ReadableStream({ start: () => shared, pull: (stream) => stream.close() })
+          .getReader()
+          .read(),
+      ),
+    },
   ],
-  notes: ['The page counts the timers by replacing setTimeout and clearTimeout inside each iframe, in the same way on both sides.'],
+  notes: [
+    'The change finds other consumers through JavaScript code that a promise runs when somebody awaits it. The browser subscribes to a promise without that code, so the change does not see it and clears the timer.',
+    'The page counts the timers by replacing setTimeout and clearTimeout inside each iframe, in the same way on both sides.',
+  ],
 }
