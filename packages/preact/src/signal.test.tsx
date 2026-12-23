@@ -5,6 +5,7 @@ import {
   computed,
   context,
   rAF,
+  STACK,
   take,
   top,
   wrap,
@@ -199,6 +200,45 @@ describe('toPreact in JSX without reatomComponent', () => {
       await wrap(tick())
       expect(inputAtom()).toBe('typed value')
     }))
+
+  test('input works in its own context after the global one is cleared', async () => {
+    const globalStack = STACK.splice(0)
+    try {
+      const frame = context.start()
+      const inputAtom = atom('initial', 'input')
+      const input = document.createElement('div')
+      document.body.append(input)
+
+      frame.run(() =>
+        render(
+          <input
+            value={toPreact(inputAtom)}
+            onInput={(e) => {
+              toPreact(inputAtom).value = e.currentTarget.value
+            }}
+          />,
+          input,
+        ),
+      )
+      const element = input.querySelector('input')!
+      const paint = () => new Promise((resolve) => setTimeout(resolve, 50))
+
+      frame.run(() => inputAtom.set('from atom'))
+      await paint()
+      expect(element.value).toBe('from atom')
+
+      element.value = 'typed'
+      element.dispatchEvent(new Event('input', { bubbles: true }))
+      await paint()
+      expect(frame.run(inputAtom)).toBe('typed')
+      expect(element.value).toBe('typed')
+
+      render(null, input)
+      input.remove()
+    } finally {
+      STACK.push(...globalStack)
+    }
+  })
 
   test('nested components with toPreact', () =>
     context.start(async () => {
