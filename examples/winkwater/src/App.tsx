@@ -4,9 +4,18 @@ import { effect, peek, wrap } from '@reatom/core'
 import { h } from '@reatom/jsx'
 
 import { levels } from './levels/index.ts'
-import { finish, game, levelIndex, open, screen, soundOn } from './model.ts'
+import {
+  done,
+  finish,
+  game,
+  levelIndex,
+  open,
+  screen,
+  soundOn,
+} from './model.ts'
 import { setGarden, setSound, sounds, stopSound, wakeSound } from './sound.ts'
 import { Guide } from './ui/Guide.tsx'
+import { Menu } from './ui/Menu.tsx'
 import { RoundButton } from './ui/RoundButton.tsx'
 import { SoundButton } from './ui/SoundButton.tsx'
 import { Wordmark } from './ui/Wordmark.tsx'
@@ -72,6 +81,10 @@ const Play = () => {
           justify-content: space-between;
           pointer-events: none;
         }
+        nav > span {
+          display: flex;
+          gap: 10px;
+        }
         nav > * {
           pointer-events: auto;
         }
@@ -85,7 +98,20 @@ const Play = () => {
       `}
     >
       <nav>
-        <RoundButton icon="again" label="Restart" onPress={() => open(index)} />
+        <span>
+          {levels.length > 1 && (
+            <RoundButton
+              icon="menu"
+              label="Gardens"
+              onPress={() => screen.setMenu()}
+            />
+          )}
+          <RoundButton
+            icon="again"
+            label="Restart"
+            onPress={() => open(index)}
+          />
+        </span>
         <SoundButton />
         <RoundButton
           icon="hand"
@@ -102,7 +128,11 @@ const Play = () => {
               label="Next"
               big
               onPress={() =>
-                index + 1 < levels.length ? open(index + 1) : screen.setTitle()
+                index + 1 < levels.length
+                  ? open(index + 1)
+                  : levels.length > 1
+                    ? screen.setMenu()
+                    : screen.setTitle()
               }
             />
           )
@@ -149,6 +179,7 @@ export const App = () => (
   >
     <canvas ref={run} />
     {() => screen() === 'play' && <Play />}
+    {() => screen() === 'menu' && <Menu />}
     {() =>
       screen() === 'title' && (
         <div
@@ -172,7 +203,14 @@ export const App = () => (
             <SoundButton />
           </div>
           <Wordmark />
-          <RoundButton icon="play" label="Play" big onPress={() => open(0)} />
+          <RoundButton
+            icon="play"
+            label="Play"
+            big
+            onPress={() =>
+              done().length && levels.length > 1 ? screen.setMenu() : open(0)
+            }
+          />
         </div>
       )
     }

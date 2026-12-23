@@ -816,7 +816,7 @@ export class Stage {
     }
     if (level.pond) {
       this.pond = new Pond(level.pond, this.materials)
-      this.world.add(this.pond.root)
+      this.world.add(this.pond.root, this.pond.plants)
     }
     for (const h of level.halves ?? []) {
       const pen = new Pen()
@@ -1875,7 +1875,11 @@ export class Stage {
       Y,
       Math.atan2(this.facing.x, this.facing.z),
     )
-    this.wink.root.quaternion.slerp(turn, dt === 0 ? 1 : Math.min(1, dt * 13))
+    // A quick turn, but never a jump.
+    const { quaternion } = this.wink.root
+    const left = quaternion.angleTo(turn)
+    const by = Math.min(left * Math.min(1, dt * 13), 9 * dt)
+    quaternion.rotateTowards(turn, dt === 0 ? left : by)
     this.wink.root.position.copy(at)
     this.wink.update(dt, speed, isStepping)
   }
@@ -1887,6 +1891,7 @@ export class Stage {
       this.camera,
       this.target,
       this.time,
+      this.sky.root,
     )
     this.renderer.render(this.scene, this.camera)
   }

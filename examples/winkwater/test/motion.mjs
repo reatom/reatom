@@ -41,6 +41,8 @@ function install({ fps }) {
     const [x, y] = s.toScreen(point),
       [u, v] = s.toScreen(last)
     const d = Math.hypot(x - u, y - v)
+    // The ring under the finger appears at each new place.
+    if (o === s.marker) return
     if (d > Math.max(9, (18 * s.zoom) / fps)) {
       const roots = {
         wink: w.root,

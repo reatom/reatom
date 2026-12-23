@@ -310,7 +310,7 @@ export const reatomGarden = (
 }
 export type Garden = ReturnType<typeof reatomGarden>
 
-export const screen = reatomEnum(['title', 'play'], 'screen')
+export const screen = reatomEnum(['title', 'menu', 'play'], 'screen')
 export const done = atom<readonly string[]>([], 'done').extend(
   withLocalStorage('winkwater.done'),
 )
@@ -335,3 +335,8 @@ export const open = action((index: number) => {
 export const finish = action((id: string) => {
   if (!done().includes(id)) done.set((list) => [...list, id])
 }, 'finish')
+/** The next garden opens when the one before it is green. */
+export const isOpenAt = (index: number) =>
+  index === 0 ||
+  done().includes(levels[index].id) ||
+  done().includes(levels[index - 1].id)

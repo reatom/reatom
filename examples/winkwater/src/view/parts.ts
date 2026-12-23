@@ -265,6 +265,8 @@ export class Butterfly {
 /** A pond: walls, and water that shows the world upside down. */
 export class Pond {
   readonly root = new THREE.Group()
+  /** They stand at the edge, and the water shows them too. */
+  readonly plants = new THREE.Group()
   private readonly target = new THREE.WebGLRenderTarget(1, 1, {
     type: THREE.HalfFloatType,
     samples: 4,
@@ -314,6 +316,7 @@ export class Pond {
         },
       )
     this.root.add(pen.build(materials))
+    this.buildPlants(level, min, max, materials)
     this.surface = new THREE.Mesh(
       new THREE.PlaneGeometry(w, d).rotateX(-PI / 2),
       new THREE.ShaderMaterial({
@@ -321,6 +324,7 @@ export class Pond {
           mirror: { value: this.target.texture },
           size: { value: new THREE.Vector2() },
           time: { value: 0 },
+          halfSize: { value: new THREE.Vector2(w / 2, d / 2) },
         },
         vertexShader: /* glsl */ `
           varying vec2 at;
@@ -333,14 +337,24 @@ export class Pond {
           uniform sampler2D mirror;
           uniform vec2 size;
           uniform float time;
+          uniform vec2 halfSize;
           varying vec2 at;
           void main() {
             vec2 p = gl_FragCoord.xy / size;
             vec4 back = texture2D(mirror, vec2(p.x, 1. - p.y));
-            vec3 water = vec3(.10, .42, .58);
-            vec3 c = mix(water, back.rgb * vec3(.80, .95, 1.), back.a * .88);
-            float wave = sin(at.y * 9. + sin(at.x * 3. + time) * .8 + time * .7);
-            c += .10 * smoothstep(.985, 1., wave) * (1. - back.a);
+            // Light at the edge, dark in the middle: the pond is deep.
+            vec2 far = halfSize - abs(at);
+            float deep = smoothstep(0., 1.3, min(far.x, far.y));
+            vec3 water = mix(vec3(.36, .78, .80), vec3(.04, .26, .42), deep);
+            vec3 c = mix(water, back.rgb * vec3(.82, .95, 1.), back.a * .92);
+            // Thin lines of light move. The picture under them stays exact.
+            float a = sin(at.y * 7. + sin(at.x * 2.6 + time * .8) * 1.1 + time * .6);
+            float b = sin(at.x * 5. - at.y * 3.1 + sin(at.y * 2.2 - time * .7));
+            c += vec3(.55, .8, .85) * smoothstep(.93, 1., a * .6 + b * .4) * (1. - back.a * .8);
+            // Small waves come to the edge.
+            float edge = min(far.x, far.y);
+            float foam = smoothstep(.05, .0, abs(edge - .07 - .045 * sin(time * 1.3 + (at.x + at.y) * 2.)));
+            c = mix(c, vec3(.93, 1., 1.), foam * .7);
             gl_FragColor = vec4(c, 1.);
             #include <colorspace_fragment>
           }`,
@@ -351,6 +365,102 @@ export class Pond {
     this.clip = new THREE.Plane(new THREE.Vector3(0, 1, 0), -level)
   }
 
+  /** Reeds and leaves. None of them is where the wing shows in the water. */
+  private buildPlants(
+    level: number,
+    min: readonly number[],
+    max: readonly number[],
+    materials: Record<string, THREE.Material>,
+  ) {
+    const pen = new Pen()
+    const reeds = (x: number, z: number, count: number, high: number) => {
+      for (let i = 0; i < count; i++) {
+        const a = i * 2.4
+        const p: Vec = [
+          x + sin(a) * 0.09 * i,
+          level,
+          z + sin(a + 1.6) * 0.06 * i,
+        ]
+        const tall = high * (0.75 + 0.25 * sin(i * 3.7))
+        const lean = sin(i * 5.1) * 0.12
+        pen.alive = 0.8
+        pen.sway = 0.35
+        pen.ground = level
+        pen.inside({ p, r: [lean, 0, lean] }, () => {
+          pen.rod(
+            0.022,
+            0.014,
+            tall,
+            '#5fa84c',
+            { p: [0, tall / 2, 0] },
+            'matte',
+            5,
+          )
+          if (i % 2)
+            pen.rod(
+              0.05,
+              0.05,
+              0.26,
+              '#8a5636',
+              { p: [0, tall - 0.05, 0] },
+              'matte',
+              9,
+            )
+          else
+            pen.petal(
+              tall * 0.8,
+              0.05,
+              0.5,
+              (k) => mix('#4f9f42', '#b4e06a', k),
+              { r: [0.15, a, 0] },
+              'leaf',
+            )
+        })
+      }
+      pen.sway = 0
+    }
+    reeds(max[0] - 0.35, min[1] + 0.3, 7, 1.5)
+    reeds(max[0] - 1.0, min[1] + 0.25, 4, 1.1)
+    reeds(max[0] - 0.3, max[1] - 0.4, 5, 0.9)
+    for (const [x, z, r, turn] of [
+      [max[0] - 0.75, min[1] + 1.15, 0.42, 0.6],
+      [max[0] - 0.55, max[1] - 1.45, 0.34, 2.4],
+      [max[0] - 1.35, min[1] + 0.75, 0.27, 4],
+      [min[0] + 0.5, max[1] - 0.45, 0.3, 1.2],
+    ]) {
+      const p: Vec = [x, level + 0.03, z]
+      pen.alive = 0.8
+      pen.add(
+        new THREE.CylinderGeometry(
+          r,
+          r * 0.94,
+          0.035,
+          24,
+          1,
+          false,
+          0.3,
+          PI * 2 - 0.6,
+        ),
+        (k) => mix('#3a8f56', '#86cf6c', k),
+        { p, r: [0, turn, 0] },
+        'matte',
+      )
+      if (r < 0.33) continue
+      pen.alive = 0.6
+      for (let i = 0; i < 8; i++)
+        pen.inside(
+          { p: add(p, [0, 0.03, 0]), r: [0, (i / 8) * PI * 2, 0] },
+          () =>
+            pen.petal(0.2, 0.075, 0.5, (k) => mix('#ff8fc0', '#ffffff', k), {
+              p: [0, 0, 0.03],
+              r: [i % 2 ? 0.6 : 1.05, 0, 0],
+            }),
+        )
+      pen.ball(0.045, '#ffd34d', { p: add(p, [0, 0.08, 0]) }, 'gloss', 8)
+    }
+    this.plants.add(pen.build(materials))
+  }
+
   /** Looks from below the water, along the line that the water sends back. */
   reflect(
     renderer: THREE.WebGLRenderer,
@@ -358,6 +468,7 @@ export class Pond {
     from: THREE.OrthographicCamera,
     middle: THREE.Vector3,
     time: number,
+    sky: THREE.Object3D,
   ) {
     const { camera, target, surface, level } = this
     const { size } = surface.material.uniforms
@@ -373,7 +484,8 @@ export class Pond {
     camera.updateProjectionMatrix()
     const { background } = scene
     scene.background = null
-    this.root.visible = false
+    // The water keeps its own colour where nothing stands above it.
+    this.root.visible = sky.visible = false
     renderer.clippingPlanes = [this.clip]
     renderer.setRenderTarget(target)
     renderer.setClearColor(0, 0)
@@ -381,7 +493,7 @@ export class Pond {
     renderer.render(scene, camera)
     renderer.setRenderTarget(null)
     renderer.clippingPlanes = []
-    this.root.visible = true
+    this.root.visible = sky.visible = true
     scene.background = background
   }
 

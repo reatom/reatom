@@ -288,7 +288,9 @@ export async function play({
     mark('next')
     document.querySelector('[aria-label="Next"]').click()
     await advance(fps * 0.4)
-    if (game() === g && !s.isTitle) throw Error('next')
+    // After the last garden the menu opens.
+    const isMenu = document.querySelector('[aria-label="Title"]')
+    if (game() === g && !s.isTitle && !isMenu) throw Error('next')
   } else {
     await advance(3.4 * fps)
     mark('green')
