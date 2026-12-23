@@ -4,9 +4,9 @@ import { runInNewContext } from 'node:vm'
 import { catalog, expect, subscribe, test, vi } from 'test'
 
 import { withAbort } from '../extensions'
-import { abortVar, getStackTrace } from '../methods'
+import { abortVar, getStackTrace, variable } from '../methods'
 import type { Action, Frame } from './'
-import { _read, action, computed, notify, withMiddleware } from './'
+import { _read, action, atom, computed, notify, withMiddleware } from './'
 
 test('action', () => {
   const name = 'action'
@@ -142,6 +142,48 @@ test('a throwing callback does not cancel the next calls', () => {
   }
 
   expect(seen).toEqual([1, 2])
+})
+
+test('calls of one batch are delivered without a notification between them', () => {
+  const from = atom(0, 'from')
+  const to = atom(1, 'to')
+  const edit = action((target: typeof from, value: number) => {
+    return { target, value }
+  }, 'edit')
+  const ranges: string[] = []
+  const range = computed(() => `${from()}-${to()}`, 'range')
+  range.subscribe((value) => ranges.push(value))
+  edit.subscribe(({ target, value }) => target.set(value))
+
+  edit(from, 3)
+  edit(to, 5)
+  notify()
+
+  expect(ranges).toEqual(['0-1', '3-5'])
+})
+
+test('a call made by a callback does not change the context of the next calls', () => {
+  const source = variable<string>('source')
+  const act = action((n: number) => n, 'act')
+  const nested = action(() => {
+    source.set('nested')
+    act(3)
+  }, 'nested')
+  const seen: Array<[number, undefined | string]> = []
+  act.subscribe((n) => {
+    if (n === 1) nested()
+    seen.push([n, source.get()])
+  })
+
+  act(1)
+  act(2)
+  notify()
+
+  expect(seen).toEqual([
+    [1, undefined],
+    [2, undefined],
+    [3, 'nested'],
+  ])
 })
 
 test('a new subscriber does not receive the calls before it', () => {

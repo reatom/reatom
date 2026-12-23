@@ -1,7 +1,7 @@
 import type { AbortExt } from '../extensions'
 import type { ReatomAbortController } from '../methods'
 import { type Fn, isAbort, type Rec, type Unsubscribe } from '../utils'
-import type { Action, Ext } from './'
+import type { Action, ActionState, Ext } from './'
 import { _enqueue, type Extend, extend, notify } from './'
 import { _createGlobal, ensureReatomGlobal, VERSION } from './globalStore'
 
@@ -726,6 +726,7 @@ function subscribe(this: AtomLike, userCb?: Fn, errorCb?: Fn) {
 
   let active = true
   let nextCall = isActionSubscription && frame.state.length
+  let calls: ActionState = []
 
   let listener = () => {
     // an unsubscribed listener still updates the atom for the other subscribers
@@ -742,12 +743,15 @@ function subscribe(this: AtomLike, userCb?: Fn, errorCb?: Fn) {
         let state = frame.state
 
         if (isActionSubscription) {
-          while (nextCall < state.length) {
-            let call = state[nextCall++]
-            _enqueue(() => {
+          while (nextCall < state.length) calls.push(state[nextCall++])
+          // Each call runs the listener. The first effect delivers all calls,
+          // the others continue if a callback throws.
+          _enqueue(() => {
+            let call
+            while ((call = calls.shift())) {
               if (active) frame.run(userCb, call.payload, call.params)
-            }, 'effect')
-          }
+            }
+          }, 'effect')
         } else {
           _enqueue(() => {
             if (active && frameSnapshot === frame) frame.run(userCb, state)
