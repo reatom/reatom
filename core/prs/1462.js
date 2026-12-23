@@ -43,9 +43,9 @@ export default {
     {
       label: 'All together',
       branch: 'explore/kernel-together',
-      commit: '69542e5263991de7dc528e925c31f9241cc5e5c9',
+      commit: '873b20288f1623eba7b832e33486cf9a2b86accb',
       packages: {
-        '@reatom/core': '88bd4eac1acfac5cb91dd141fcbb0e0db35d241f37daa2a11f6358698203d5dd',
+        '@reatom/core': '5617949c05eacb6381b50f58fff6d01e42dcea865d394b232804d86a4f58214b',
         '@reatom/react': 'f0624174ba04cfcd972c687bf028e7e7a81d23c46e530e46649b488278f35996',
         '@reatom/jsx': 'bdd3b82a37af2dcf0d27e7c7f5231218b3fe95002a17ed91ddb32ee5bf67cd88',
       },
@@ -55,7 +55,6 @@ export default {
     'The scenarios of #1475 can freeze a page. They run in workers, and the page stops a frozen worker on purpose after 1.5 seconds.',
     'Not on this page: a small graph that updates very often is slower in this build. The benchmarks took about 8% to 17% longer. The numbers are in the artifact.',
     'Atoms, queries and forms are created more slowly in a long loop. This cost comes from #1456, and its page explains it.',
-    'Not on this page: a form with “validateOnChange” can still send an invalid value if a field goes to another value and back in one tick. This is an old bug that no pull request here covers. The case is in the artifact.',
     '#1426 and #1432 are not part of this build, because they do not fit into the size limit together with the others.',
   ],
   scenarios: pullRequests.flatMap(({ number, title, scenarios }) =>
