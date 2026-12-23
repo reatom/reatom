@@ -66,3 +66,9 @@ It shows the preview next to an editor, and the first opening can stay on "Cloni
 repo" until a reload.
 
 To run the previews locally: `node server.mjs`.
+
+## Drizzlewink
+
+`drizzlewink/live.html` is the game from `examples/drizzlewink` in one file, built from a clean copy with exact versions of the released packages. The first comment in the file names the source commit. Open it with
+
+    https://htmlpreview.github.io/?https://github.com/reatom/reatom/blob/<commit of this branch>/drizzlewink/live.html
