@@ -91,13 +91,19 @@ jobs:
         run: pnpm --filter @reatom/core run build
 
       # Not here yet: solid-js (needs #1240) and eslint-plugin (needs #1437).
+      # `-C` fails when a package or its script is missing, `--filter` does not.
       - name: Run adapter tests
-        run: pnpm --filter @reatom/lit --filter @reatom/preact --filter @reatom/vite --filter @reatom/vue --no-bail run test
+        run: |
+          failed=0
+          for package in lit preact vite vue; do
+            pnpm -C packages/$package run test || failed=1
+          done
+          exit $failed
 
       - name: Run admin tests
         if: ${{ !cancelled() }}
-        run: pnpm --filter @reatom/admin run test:unit
+        run: pnpm -C packages/admin run test:unit
 
       - name: Run admin smoke stories
         if: ${{ !cancelled() }}
-        run: pnpm --filter @reatom/admin run test:stories:smoke
+        run: pnpm -C packages/admin run test:stories:smoke
