@@ -2,7 +2,7 @@ import type { AbortExt } from '../extensions'
 import type { ReatomAbortController } from '../methods'
 import { type Fn, isAbort, type Rec, type Unsubscribe } from '../utils'
 import type { Action, ActionState, Ext } from './'
-import { _enqueue, type Extend, extend, isAction, notify } from './'
+import { _enqueue, type Extend, extend, notify } from './'
 import { _createGlobal, ensureReatomGlobal, VERSION } from './globalStore'
 
 /*
@@ -723,27 +723,28 @@ export let _trackAction = (target: Action, parentFrame: Frame): Frame => {
 }
 
 function subscribe(this: AtomLike, userCb?: Fn, errorCb?: Fn) {
-  let isActionSubscription = isAction(this)
+  let isActionSubscription = !this.__reatom.reactive
 
   let parentFrame = top()
 
   // initiate the target frame
   let initError: unknown
+  // call root to prevent reactive tracking
+  STACK.push(parentFrame.root.frame)
   try {
-    // call root to prevent reactive tracking
-    parentFrame.root.frame.run(() => {
-      if (isActionSubscription) {
-        _trackAction(this as Action, parentFrame)
-      } else {
-        this()
-      }
-    })
+    if (isActionSubscription) {
+      _trackAction(this as Action, parentFrame)
+    } else {
+      this()
+    }
   } catch (error) {
     if (errorCb) {
       initError = error
     } else if (!(error instanceof Promise) && !isAbort(error)) {
       throw error
     }
+  } finally {
+    STACK.pop()
   }
 
   let frame = _getFrame(this, parentFrame.root)!
