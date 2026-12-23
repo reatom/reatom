@@ -7,14 +7,14 @@ A small puzzle game for a phone. The moon went out. Pim, a robot with magnet fee
 - **Tap** a place to go there.
 - **Drag** a coloured part to turn or pull it. A tap on a wheel moves it by one notch.
 - **The eye** moves the camera and shows how the trick really works.
-- **The lamp** shows the next move. It also comes when nobody plays for a while.
+- **The lamp button** shows the next move. It also comes when nobody plays for a while.
 
 ```sh
 pnpm install
 pnpm dev
 ```
 
-The game has no server and no files to load: the shapes, the pictures on the walls and the sounds are all made in code. Progress stays in `localStorage`. The texts are in English and Russian.
+The game has no server and no files to load: the shapes, the pictures on the walls and the sounds are all made in code. Progress stays in `localStorage`. **There is no text on the screen**, only the name of the game and icons: the picture has to tell everything. The buttons have names for a screen reader, in English and Russian.
 
 ## How it works
 
@@ -39,7 +39,7 @@ The model does not know about pixels. [`src/view/stage.ts`](src/view/stage.ts) d
 ```sh
 pnpm test            # every level can be solved, only with an illusion, from anywhere
 pnpm dev --port 5199 # then, in another terminal:
-pnpm test:play       # plays all levels with real touches, then clumsy ones
+pnpm test:play       # plays all levels with real touches, then clumsy ones, and looks for texts
 ```
 
 ## The public link

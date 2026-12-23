@@ -2,7 +2,8 @@
 //
 // 1. Same depth: two faces at the same place flicker. Which one wins depends
 //    on the order of drawing. So every picture is drawn twice, the second time
-//    in the opposite order, and both must be equal.
+//    in the opposite order, and both must be equal. This is done at rest and
+//    with every part in the middle of a move.
 // 2. Seams: in every view that joins, the floor must go on over the edge. The
 //    colours on both sides of the edge are read from the picture, in the middle
 //    of the path: a kerb in front may hide a strip at the side.
@@ -98,6 +99,7 @@ const check = async (level) => {
     const flicker = []
     const seams = []
     let joined = 0
+    let moving = 0
     const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
     const poses = g.states
     for (const pose of poses) {
@@ -115,6 +117,28 @@ const check = async (level) => {
           // A few pixels on the edge of a face are no flicker.
           if (differ > 12) flicker.push([yaw, Math.round(pitch), differ, where])
         }
+      }
+
+      // On the way to the next pose: the same two drawings, from six sides.
+      for (const piece of stage.pieces) {
+        const { model } = piece
+        if (!model || model.value() === model.mover.max) continue
+        for (const part of [0.12, 0.5, 0.88]) {
+          // As if a finger holds it there.
+          stage.press = { pull: { piece } }
+          piece.live = model.value() + part
+          stage.placePieces(0)
+          for (let yaw = -170; yaw < 180; yaw += 60) {
+            const { differ, where } = at({ yaw, pitch: (low + high) / 2 })
+            moving++
+            if (differ > 12) {
+              flicker.push([yaw, `${piece.part.id} +${part}`, differ, where])
+            }
+          }
+        }
+        piece.live = model.value()
+        stage.press = null
+        stage.placePieces(0)
       }
 
       for (const [i, view] of g.scene().views.entries()) {
@@ -166,13 +190,14 @@ const check = async (level) => {
       flicker,
       seams,
       views: joined,
+      moving,
       poses: poses.length,
     }
   }, level)
   const good = !result.flicker.length && !result.seams.length
   if (!good) bad++
   console.log(
-    `${good ? '✔' : '✖'} ${result.id}: pictures from all sides in ${result.poses} poses, ${result.views} joined views`,
+    `${good ? '✔' : '✖'} ${result.id}: pictures from all sides in ${result.poses} poses, ${result.views} joined views, ${result.moving} pictures of moving parts`,
   )
   if (result.flicker.length) {
     const worst = result.flicker.sort((a, b) => b[2] - a[2]).slice(0, 5)

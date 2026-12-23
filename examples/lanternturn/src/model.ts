@@ -89,6 +89,12 @@ export const reatomTurnGame = (
   /** False joints that the robot went over in this level. */
   const crossed = atom(0, `${name}.crossed`)
 
+  /** The gates that the robot went through, two by two. */
+  const jumps = atom<readonly (readonly [number, number])[]>(
+    [],
+    `${name}.jumps`,
+  )
+
   /** The view under the feet, while the robot goes over a false joint. */
   const crossing = atom<number | null>(null, `${name}.crossing`)
 
@@ -203,7 +209,14 @@ export const reatomTurnGame = (
       step.set({ from: at(), edge, start, ms })
       await wrap(sleep(Math.max(0, clock - performance.now())))
       if (!isLive()) break
-      if (!edge.real) crossed.set((n) => n + 1)
+      if (!edge.real) {
+        crossed.set((n) => n + 1)
+        const { ends } = scene()
+        const gate = (spot: number, port: number) =>
+          ends.findIndex((e) => e.spot === spot && e.port === port)
+        const pair = [gate(at(), edge.out), gate(edge.to, edge.in)] as const
+        jumps.set((list) => [...list, pair])
+      }
       at.set(edge.to)
       step.set(null)
       crossing.set(null)
@@ -251,6 +264,7 @@ export const reatomTurnGame = (
     turned,
     pulled,
     crossed,
+    jumps,
     mayPull,
     pullPart,
     crossing,

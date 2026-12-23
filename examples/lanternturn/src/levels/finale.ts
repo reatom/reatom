@@ -63,8 +63,4 @@ export const finale: TurnLevel = {
   ],
   mood: night,
   key: 0,
-  text: {
-    en: { title: 'Around the world', line: 'Only one lantern is left.' },
-    ru: { title: 'Вокруг света', line: 'Остался один фонарь.' },
-  },
 }

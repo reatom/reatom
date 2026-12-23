@@ -43,6 +43,14 @@
         box-shadow: 0 0 40px #ffd876;
         animation: beat 1.2s ease-in-out infinite alternate;
       }
+      #wait button {
+        align-self: start;
+        border: 0;
+        background: none;
+        color: inherit;
+        font: inherit;
+        font-size: 44px;
+      }
       #wait p {
         align-self: start;
       }
@@ -80,8 +88,9 @@
           wait.remove()
           console.info(`Lanternturn ${commit}`)
         } catch (error) {
-          wait.querySelector('p').textContent =
-            `Could not start: ${error.message}`
+          console.error(error)
+          wait.innerHTML = '<button aria-label="Restart">↻</button>'
+          wait.onclick = () => location.reload()
         }
       })()
     </script>

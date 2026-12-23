@@ -23,12 +23,12 @@ import { play as sounds, setKey, setSound, wakeSound } from '../sound.ts'
 import { Stage } from '../view/stage.ts'
 import { GlobalStyles } from './GlobalStyles.tsx'
 import { Hand } from './Hand.tsx'
-import { Caption, Hud } from './Hud.tsx'
+import { Hud } from './Hud.tsx'
 import { Icon } from './icons.tsx'
 import { Lanterns } from './Lanterns.tsx'
 import { RoundButton } from './RoundButton.tsx'
 import { Title } from './Title.tsx'
-import { language, words } from './words.ts'
+import { words } from './words.ts'
 
 const run = (canvas: HTMLCanvasElement) => {
   const stage = new Stage(canvas, {
@@ -59,6 +59,9 @@ const run = (canvas: HTMLCanvasElement) => {
     if (won()) {
       stage.robot.joy()
       sounds.win()
+      if (peek(levelIndex) === levels.length - 1) {
+        stage.celebrate(levels.map((level) => level.mood.tones[2]![0]))
+      }
       const done = game()
       peek(() => {
         finish(done)
@@ -100,11 +103,10 @@ const Play = () => {
   return (
     <div>
       <Hud
-        text={current.level.text[language]}
         progress={progress}
         won={current.won}
         helps={() => !peeking()}
-        end={last ? words.end : undefined}
+        last={last}
         onRestart={restart}
         onHelp={() => current.help()}
         onNext={() => (last ? screen.setMap() : play(levelIndex() + 1))}
@@ -120,9 +122,6 @@ const Play = () => {
           <Icon name="eye" />
         </RoundButton>
       </Hud>
-      {() =>
-        peeking() || revealing() ? <Caption>{words.peekOn}</Caption> : null
-      }
       <Hand game={current} />
     </div>
   )
@@ -169,7 +168,6 @@ export const App = () => (
       screen() === 'title' && (
         <Title
           name="fold"
-          story={words.story}
           onPlay={() => (progress.lit().length ? screen.setMap() : play(0))}
         />
       )

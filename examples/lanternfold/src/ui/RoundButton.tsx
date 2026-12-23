@@ -9,7 +9,6 @@ export const RoundButton = ({
 }: { label: string; children?: unknown } & JSX.IntrinsicElements['button']) => (
   <button
     aria-label={label}
-    title={label}
     {...props}
     css={`
       width: 50px;

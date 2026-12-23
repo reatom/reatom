@@ -8,7 +8,7 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "test": "node --test test/*.test.ts",
-    "test:play": "node test/play.mjs && node test/touch.mjs && node test/picture.mjs"
+    "test:play": "node test/play.mjs && node test/touch.mjs && node test/picture.mjs && node ../lanternfold/test/quiet.mjs http://localhost:5299/ lanternturn"
   },
   "dependencies": {
     "@reatom/core": "1001.*.*",

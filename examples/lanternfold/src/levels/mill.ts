@@ -84,11 +84,4 @@ export const mill: Level = {
   sparks: [{ at: [1, 4, 5] }],
   mood: mint,
   key: 2,
-  text: {
-    en: {
-      title: 'The mill that feeds itself',
-      line: 'Give the water its way back.',
-    },
-    ru: { title: 'Мельница сама для себя', line: 'Верни воде дорогу назад.' },
-  },
 }

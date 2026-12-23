@@ -56,8 +56,4 @@ export const pair: TurnLevel = {
   ],
   mood: rose,
   key: 4,
-  text: {
-    en: { title: 'Two friends', line: 'The boat and the lift have to meet.' },
-    ru: { title: 'Два друга', line: 'Лодке и лифту надо встретиться.' },
-  },
 }

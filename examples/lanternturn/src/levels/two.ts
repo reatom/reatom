@@ -57,8 +57,4 @@ export const two: TurnLevel = {
   ],
   mood: sand,
   key: 5,
-  text: {
-    en: { title: 'Two looks', line: 'One road, seen from two sides.' },
-    ru: { title: 'Два взгляда', line: 'Одна дорога, но с двух сторон.' },
-  },
 }

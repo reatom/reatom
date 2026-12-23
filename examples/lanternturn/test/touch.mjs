@@ -293,7 +293,7 @@ const tests = {
     const t = await open('ferry')
     const kind = () => t.ask('return g.hint()?.kind ?? null')
     const press = async () => {
-      await t.page.getByLabel('Help').tap()
+      await t.page.getByLabel('Hint').tap()
       await t.wait(200)
       return kind()
     }

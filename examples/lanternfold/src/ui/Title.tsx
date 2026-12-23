@@ -7,12 +7,10 @@ import { words } from './words.ts'
 
 export const Title = ({
   name,
-  story,
   onPlay,
 }: {
   /** What comes after "Lantern". */
   name: string
-  story: string
   onPlay: () => void
 }) => (
   <section
@@ -54,21 +52,12 @@ export const Title = ({
         color: #ffdd8a;
         text-shadow: 0 0 34px rgba(255, 214, 120, 0.75);
       }
-      p {
-        margin: 14px auto 0;
-        max-width: 19em;
-        font-size: 17px;
-        line-height: 1.4;
-        opacity: 0.88;
-        text-wrap: balance;
-      }
     `}
   >
     <header>
       <h1>
         Lan<span>t</span>ern{name}
       </h1>
-      <p>{story}</p>
     </header>
     <button
       aria-label={words.play}

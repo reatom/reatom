@@ -62,8 +62,4 @@ export const behind: TurnLevel = {
   covered: [{ state: { tower: 1 }, ends: [0, 1] }],
   mood: violet,
   key: 7,
-  text: {
-    en: { title: 'Behind the tower', line: 'Something is in the way.' },
-    ru: { title: 'За башней', line: 'Что-то мешает смотреть.' },
-  },
 }

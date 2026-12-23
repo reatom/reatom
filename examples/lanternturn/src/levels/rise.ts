@@ -44,8 +44,4 @@ export const rise: TurnLevel = {
   wanted: [{ state: { lift: 3 }, ends: [2, 3] }],
   mood: mint,
   key: 2,
-  text: {
-    en: { title: 'Higher!', line: 'Ride up. Then look again.' },
-    ru: { title: 'Выше!', line: 'Поднимись. И посмотри ещё раз.' },
-  },
 }

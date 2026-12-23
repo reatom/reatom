@@ -1,5 +1,4 @@
 import {
-  type LevelText,
   type Mood,
   type Part,
   PartBuilder,
@@ -13,7 +12,6 @@ export interface TurnLevel extends TurnShape {
   mood: Mood
   /** Root of the chords: semitones from C. */
   key: number
-  text: { en: LevelText; ru: LevelText }
 }
 
 /** Tone 2 is only for parts that move. Everything else keeps off it. */

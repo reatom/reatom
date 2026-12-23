@@ -40,11 +40,4 @@ export const first: Level = {
   sparks: [{ at: [6, 3, 0] }],
   mood: peach,
   key: 0,
-  text: {
-    en: {
-      title: 'The first lantern',
-      line: 'If it looks joined, it is joined.',
-    },
-    ru: { title: 'Первый фонарь', line: 'Выглядит вместе — значит вместе.' },
-  },
 }

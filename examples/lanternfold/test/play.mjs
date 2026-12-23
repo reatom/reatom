@@ -110,7 +110,7 @@ async function playLevels(list) {
     })
 
   const titles = await page.evaluate(() =>
-    window.lanternfold.levels.map((l) => l.text.en.title),
+    window.lanternfold.levels.map((l) => l.id),
   )
 
   await shot('title')
@@ -118,9 +118,7 @@ async function playLevels(list) {
   await wait(500)
   let failed = false
   for (const index of list) {
-    const now = await page.evaluate(
-      () => window.lanternfold.game().level.text.en.title,
-    )
+    const now = await page.evaluate(() => window.lanternfold.game().level.id)
     if (now !== titles[index]) {
       await page.evaluate((i) => window.lanternfold.open(i), index)
       await wait(500)

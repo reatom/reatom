@@ -50,8 +50,4 @@ export const ferry: TurnLevel = {
   ],
   mood: sea,
   key: 9,
-  text: {
-    en: { title: 'The ferry', line: 'Turn the boat. Then find the view.' },
-    ru: { title: 'Паром', line: 'Поверни лодку. Потом найди взгляд.' },
-  },
 }

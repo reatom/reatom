@@ -1,33 +1,35 @@
-const en = {
-  play: 'Play',
-  next: 'Next lantern',
-  again: 'Play again',
-  lanterns: 'Lanterns',
-  sound: 'Sound',
-  peek: 'Look behind the trick',
-  peekOn: 'And this is how it really is!',
-  restart: 'Start again',
-  help: 'Help',
-  back: 'Back',
-  closed: 'still dark',
-  story: 'The moon went out. Pim lights the lanterns, one by one.',
-  end: 'The moon is awake. Thank you, Pim!',
-}
-const ru: typeof en = {
-  play: 'Играть',
-  next: 'Следующий фонарь',
-  again: 'Сыграть ещё раз',
-  lanterns: 'Фонари',
-  sound: 'Звук',
-  peek: 'Заглянуть за фокус',
-  peekOn: 'А на самом деле — вот так!',
-  restart: 'Начать заново',
-  help: 'Подсказка',
-  back: 'Назад',
-  closed: 'пока темно',
-  story: 'Луна погасла. Пим зажигает фонари, один за другим.',
-  end: 'Луна проснулась. Спасибо, Пим!',
+/**
+ * Names of the buttons for a screen reader. Nothing of this is ever drawn: the
+ * picture has to tell everything. So they are short and literal.
+ */
+export const labels = {
+  en: {
+    play: 'Play',
+    next: 'Next level',
+    levels: 'Levels',
+    level: 'Level',
+    locked: 'locked',
+    done: 'done',
+    sound: 'Sound',
+    peek: 'Show from the side',
+    restart: 'Restart',
+    help: 'Hint',
+    back: 'Back',
+  },
+  ru: {
+    play: 'Играть',
+    next: 'Следующий уровень',
+    levels: 'Уровни',
+    level: 'Уровень',
+    locked: 'закрыт',
+    done: 'пройден',
+    sound: 'Звук',
+    peek: 'Показать сбоку',
+    restart: 'Заново',
+    help: 'Подсказка',
+    back: 'Назад',
+  },
 }
 
-export const language = /^(ru|be|uk|kk)/i.test(navigator.language) ? 'ru' : 'en'
-export const words = language === 'ru' ? ru : en
+export const words =
+  labels[/^(ru|be|uk|kk)/i.test(navigator.language) ? 'ru' : 'en']

@@ -7,26 +7,28 @@ A small puzzle game for a phone. The roads fell apart, and Pim, a robot, wants t
 - **Swipe** to look from another side. Close to the right view, the picture goes there by itself.
 - **Tap** a place to go there.
 - **Drag** a wheel to turn a boat, or a lift to pull it up and down. Pim can ride on both.
-- **The lamp** shows the next move. It also comes when nobody plays for a while.
+- **The lamp button** shows the next move. It also comes when nobody plays for a while.
 
 ```sh
 pnpm install
 pnpm dev
 ```
 
-The game has no server and no files to load. Progress stays in `localStorage`. The texts are in English and Russian.
+The game has no server and no files to load. Progress stays in `localStorage`. **There is no text on the screen**, only the name of the game and icons. The buttons have names for a screen reader, in English and Russian.
 
 ## Seven levels
 
-| Level            | Idea                                                                   |
-| ---------------- | ---------------------------------------------------------------------- |
-| One look         | One view makes the whole road.                                         |
-| Two looks        | The road needs two views, one after the other.                         |
-| Higher!          | From below the island is too steep. A lift changes which views exist.  |
-| The ferry        | A boat takes Pim in through one view and lets Pim out through another. |
-| Behind the tower | A tower hides the road. Down, it opens the view; up, it carries Pim.   |
-| Two friends      | A boat and a lift can meet only when both are in the right place.      |
-| Around the world | All of this, with four views.                                          |
+| Level | File     | Idea                                                                   |
+| ----- | -------- | ---------------------------------------------------------------------- |
+| 1     | `look`   | One view makes the whole road.                                         |
+| 2     | `two`    | The road needs two views, one after the other.                         |
+| 3     | `rise`   | From below the island is too steep. A lift changes which views exist.  |
+| 4     | `ferry`  | A boat takes Pim in through one view and lets Pim out through another. |
+| 5     | `behind` | A tower hides the road. Down, it opens the view; up, it carries Pim.   |
+| 6     | `pair`   | A boat and a lift can meet only when both are in the right place.      |
+| 7     | `finale` | All of this, with four views.                                          |
+
+After a win the camera swings to the side, and a line of light shows how far apart the gates really are.
 
 ## How it works
 
@@ -72,7 +74,7 @@ A level is a file in [`src/levels`](src/levels). [`ferry.ts`](src/levels/ferry.t
   - `boatAt` and `liftAt` in [`build.ts`](src/levels/build.ts) make the two usual ones.
 - **A gate** is an entry in `ends`: `{ at, out, group }`. `at` and `out` say where the gate is in **pose 0** of its part, also when the part begins in another pose. Only gates can join. All other sides get a low wall by themselves.
 - **A joint** is an entry in `wanted`: `{ state, ends: [i, k] }`, with the poses of the parts and two gates by index. A part that is not in `state` does not matter. The list does not create joints. It says which ones you expect, and the test compares it with what really exists. `covered` does the same for joints that a part hides completely.
-- **The camera** has `look` (where it begins) and `pitch` (how low and how high it can go). A joint outside of `pitch` does not exist. "Higher!" is built on this.
+- **The camera** has `look` (where it begins) and `pitch` (how low and how high it can go). A joint outside of `pitch` does not exist. `rise` is built on this.
 
 The gap between two gates decides everything. Its direction is the view, so `(1, 2, 2)` always means yaw 27° and pitch 42°. Short gaps forgive more: the picture holds for 0.45 tiles on the screen, but never less than 4° and never more than 8°.
 
@@ -99,6 +101,7 @@ For another idea, write another `chain()`. Most layouts fail because a floor is 
 
 ### Another look
 
+- **No text.** No sentence, no level name, no thanks. If something is not clear, change the picture, the light, the camera or the sound. [`quiet.mjs`](../lanternfold/test/quiet.mjs) reads every screen and fails when it finds a word.
 - Colours are a `Mood` in [`moods.ts`](src/levels/moods.ts). **Tone 2 is only for parts that move.** It blinks until the first pull, and a roof in this tone looks like a handle.
 - Trees, houses and other shapes are `Decor` in [`mesh.ts`](../lanternfold/src/view/mesh.ts). The rules know only blocks. A shape that is wider than its tile can hide a joint, and only the picture check sees that.
 - High things belong behind the lantern, seen from the **last** view. Otherwise the goal is hidden in the best moment.
@@ -111,6 +114,7 @@ They need a running server, `pnpm dev --port 5299`, or any other address.
 ```sh
 node test/picture.mjs [url]                       # finished pictures from all sides, in all poses
 node test/touch.mjs [url]                         # one finger with three jobs
+node ../lanternfold/test/quiet.mjs [url] lanternturn # no text on any screen
 node test/play.mjs [--url …] [--levels 1,5] [--log] [--shots dir] [--video dir]
 ```
 

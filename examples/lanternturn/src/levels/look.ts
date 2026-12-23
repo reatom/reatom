@@ -55,11 +55,4 @@ export const look: TurnLevel = {
   ],
   mood: peach,
   key: 0,
-  text: {
-    en: { title: 'One look', line: 'Turn the world until the road is whole.' },
-    ru: {
-      title: 'Один взгляд',
-      line: 'Поверни мир, пока дорога не станет целой.',
-    },
-  },
 }

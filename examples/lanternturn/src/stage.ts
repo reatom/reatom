@@ -13,10 +13,12 @@ import {
   scale,
   type Vec,
 } from '../../lanternfold/src/engine/world.ts'
+import { Beads } from '../../lanternfold/src/view/beads.ts'
 import { glowTexture, makeLamp } from '../../lanternfold/src/view/lamp.ts'
 import { notchesOf } from '../../lanternfold/src/view/gesture.ts'
 import { Mesher, partGeometry, place } from '../../lanternfold/src/view/mesh.ts'
 import { Robot } from '../../lanternfold/src/view/robot.ts'
+import { SkyLights } from '../../lanternfold/src/view/skylights.ts'
 import {
   blockMaterial,
   setMood,
@@ -114,6 +116,8 @@ export class TurnStage {
   private zoom = 40
   private facing = new THREE.Vector3(1, 0, 0)
   private flash = 0
+  private readonly beads = new Beads()
+  private readonly lights = new SkyLights()
   private lastView: number | null = null
   /** Seconds since nobody plays. */
   private rest = 0
@@ -180,6 +184,8 @@ export class TurnStage {
       this.glow,
       this.spark,
       this.marker,
+      this.beads.group,
+      this.lights.group,
     )
 
     canvas.addEventListener('pointerdown', this.down)
@@ -325,6 +331,8 @@ export class TurnStage {
     this.ends = []
     this.pieces = []
     this.world.clear()
+    this.beads.clear()
+    this.lights.clear()
   }
 
   resize() {
@@ -337,9 +345,9 @@ export class TurnStage {
     const { reach, rise } = this
     const across = this.width / (reach * 2 + 1.5)
     // Seen from above and from the side, with a tower and the rock below.
-    // On a lying phone the texts are at the side.
-    const texts = this.width > this.height ? 24 : 150
-    const up = (this.height - texts) / (Math.hypot(reach, rise) * 2 + 2.5)
+    // Room for the buttons. On a lying phone they are at the side.
+    const buttons = this.width > this.height ? 24 : 150
+    const up = (this.height - buttons) / (Math.hypot(reach, rise) * 2 + 2.5)
     this.zoom = Math.min(80, across, up)
     this.aim(this.look)
   }
@@ -681,10 +689,7 @@ export class TurnStage {
     if (free) {
       // Around the building: now everybody sees how far apart it is.
       if (this.rest === dt) game.glide.setTrue()
-      const go = game.won()
-        ? Math.min(1, Math.max(0, this.rest - 1.3) / 2)
-        : 0.5
-      if (!game.held()) game.drift(dt * 14 * go)
+      if (!game.held()) game.drift(dt * this.driftSpeed(game.won()))
     } else if (!game.held()) game.settle(dt)
     const { look: wanted, close, warmth } = game.seen()
     this.follow(wanted, dt)
@@ -733,6 +738,9 @@ export class TurnStage {
     const call = game.parts.length && !game.pulled() && !game.won() ? 1 : 0
     shared.uCall.value += (call - shared.uCall.value) * Math.min(1, dt * 4)
     this.placeTrail(dt)
+    this.placeBeads(time)
+    this.lights.group.position.copy(this.lamp.position)
+    this.lights.update(dt)
 
     const lit = shared.uLit
     lit.value += Math.max(
@@ -748,6 +756,38 @@ export class TurnStage {
     this.marker.visible = this.markerLife > 0
     this.marker.scale.setScalar(0.7 + 0.6 * (1 - this.markerLife))
     this.marker.material.opacity = this.markerLife
+  }
+
+  /** Degrees in a second. After a win: a swing to the side, then a slow turn. */
+  private driftSpeed(won: boolean) {
+    if (!won) return 7
+    const since = this.rest - 1.1
+    if (since < 0) return 0
+    return Math.min(1, since * 2) * (9 + 46 * Math.exp(-since / 1.1))
+  }
+
+  /**
+   * Lines of light between the gates that the robot went through. In the right
+   * view each one is a point, and the swing of the camera pulls it apart.
+   */
+  private placeBeads(time: number) {
+    const game = this.game!
+    if (game.won() && this.beads.isEmpty) {
+      const { ends } = game.scene()
+      const unique = new Map(game.jumps().map((j) => [[...j].sort().join(), j]))
+      this.beads.show(
+        [...unique.values()].map(
+          ([a, b]) => [ends[a]!.edge, ends[b]!.edge] as const,
+        ),
+      )
+    }
+    const shown = game.won() ? Math.min(1, Math.max(0, this.rest - 0.7) * 2) : 0
+    this.beads.update(time, shown)
+  }
+
+  /** After the last lantern of the game. */
+  celebrate(colors: readonly string[]) {
+    this.lights.start(colors)
   }
 
   private placePieces(dt: number) {
@@ -930,6 +970,8 @@ export class TurnStage {
     canvas.removeEventListener('pointercancel', this.cancel)
     canvas.removeEventListener('lostpointercapture', this.cancel)
     this.clear()
+    this.beads.dispose()
+    this.lights.dispose()
     this.material.dispose()
     this.renderer.dispose()
   }

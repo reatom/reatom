@@ -19,7 +19,9 @@ import {
 import type { Game } from '../model.ts'
 import { Mesher, partGeometry, place, wheelGeometry } from './mesh.ts'
 import { notchesOf } from './gesture.ts'
+import { Beads } from './beads.ts'
 import { glowTexture, makeLamp } from './lamp.ts'
+import { SkyLights } from './skylights.ts'
 import { Robot } from './robot.ts'
 import {
   blockMaterial,
@@ -57,13 +59,6 @@ const viewFrom = (yaw: number, pitch: number) =>
     Math.sin(pitch),
     Math.cos(yaw) * Math.cos(pitch),
   )
-
-const BEAD = new THREE.SphereGeometry(0.075, 12, 10)
-const BEAD_PAINT = new THREE.MeshBasicMaterial({
-  color: '#ffe58f',
-  transparent: true,
-  depthTest: false,
-})
 
 interface Drag {
   /** Pose without the limits. */
@@ -121,7 +116,8 @@ export class Stage {
   peekTo = 0
   private sway = 0
   private peekTime = 0
-  private readonly gaps = new THREE.Group()
+  private readonly gaps = new Beads()
+  private readonly lights = new SkyLights()
   private litTo = 0
   private flash = 0
   moon = 0
@@ -228,7 +224,7 @@ export class Stage {
     const { post, light } = makeLamp()
     this.lampLight = light
     this.lamp.add(post, light)
-    this.scene.add(this.lamp, this.gaps)
+    this.scene.add(this.lamp, this.gaps.group, this.lights.group)
 
     canvas.addEventListener('pointerdown', this.down)
     canvas.addEventListener('pointermove', this.move)
@@ -252,6 +248,7 @@ export class Stage {
 
   load(game: Game) {
     this.clear()
+    this.lights.clear()
     this.press = null
     this.game = game
     const { level } = game
@@ -947,6 +944,8 @@ export class Stage {
     // It rests at the clearest side, and sways a little to show the depth.
     this.sway = Math.sin(this.peekTime * 0.8) * 0.13
     this.placeGaps()
+    this.lights.group.position.copy(this.glow.position).y -= 1.79
+    this.lights.update(dt)
     shared.uFoldOn.value = this.peek > 0 ? 0 : 1
     if (before !== this.peek || this.peek > 0 || this.intro < 0.999)
       this.aimCamera()
@@ -978,12 +977,7 @@ export class Stage {
    */
   private placeGaps() {
     const game = this.game!
-    this.gaps.visible = this.peek > 0
-    if (!this.gaps.visible) {
-      if (this.gaps.children.length) this.gaps.clear()
-      return
-    }
-    if (!this.gaps.children.length) {
+    if (this.peek > 0 && this.gaps.isEmpty) {
       const { edges, spots } = game.graph()
       const joints = game.crossed().length
         ? game.crossed()
@@ -995,30 +989,21 @@ export class Stage {
       const unique = new Map(
         joints.map((j) => [[j.from, j.to].sort().join(), j]),
       )
-      const pairs = game.level.gaps?.(game.state()) ?? []
-      for (const joint of unique.values()) {
-        pairs.push([
+      this.gaps.show([
+        ...(game.level.gaps?.(game.state()) ?? []),
+        ...[...unique.values()].map((joint): [Vec, Vec] => [
           spots[joint.from]!.ports[joint.out]!.mid,
           spots[joint.to]!.ports[joint.in]!.mid,
-        ])
-      }
-      for (const pair of pairs) {
-        const a = v3(pair[0])
-        const b = v3(pair[1])
-        const count = Math.round(a.distanceTo(b) * 2.2)
-        for (let i = 0; i <= count; i++) {
-          const bead = new THREE.Mesh(BEAD, BEAD_PAINT)
-          bead.position.copy(a).lerp(b, i / count)
-          bead.renderOrder = 5
-          this.gaps.add(bead)
-        }
-      }
+        ]),
+      ])
     }
-    BEAD_PAINT.opacity = this.peek
-    const time = shared.uTime.value
-    this.gaps.children.forEach((bead, i) =>
-      bead.scale.setScalar(1 + 0.45 * Math.sin(time * 6 - i * 0.7)),
-    )
+    if (this.peek === 0) this.gaps.clear()
+    this.gaps.update(shared.uTime.value, this.peek)
+  }
+
+  /** After the last lantern of the game. */
+  celebrate(colors: readonly string[]) {
+    this.lights.start(colors)
   }
 
   private landed(view: View) {
@@ -1216,6 +1201,8 @@ export class Stage {
     canvas.removeEventListener('pointercancel', this.cancel)
     canvas.removeEventListener('lostpointercapture', this.cancel)
     this.clear()
+    this.lights.dispose()
+    this.gaps.dispose()
     this.scene.traverse((object) => {
       if (object instanceof THREE.Mesh || object instanceof THREE.Points) {
         object.geometry.dispose()
