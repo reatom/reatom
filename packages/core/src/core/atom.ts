@@ -611,13 +611,17 @@ function frameDependsOn(
 function markComputingReaders(changedAtom: AtomLike) {
   for (let i = STACK.length - 2; i >= 0; i--) {
     let activeFrame = STACK[i]!
-    let meta = getMeta(activeFrame)
 
-    if (meta.reactive && meta.processing === 0) break
-    if (!meta.linking) continue
+    if (
+      getMeta(activeFrame).reactive &&
+      getMeta(activeFrame).processing === 0
+    ) {
+      break
+    }
+    if (!getMeta(activeFrame).linking) continue
 
     if (frameDependsOn(activeFrame, changedAtom, new Set())) {
-      meta.processing++
+      getMeta(activeFrame).processing++
     }
   }
 }
@@ -627,14 +631,13 @@ function link(frame: Frame) {
 
   for (let i = 1; i < pubs.length; i++) {
     let pub = pubs[i]!
-    if (pub.subs.push(atom) === 1) connect(pub)
+    if (pub.subs.push(atom) === 1) {
+      if (getMeta(pub).onConnect !== undefined) {
+        _enqueue(getMeta(pub).onConnect!, 'effect')
+      }
+      link(pub)
+    }
   }
-}
-
-function connect(frame: Frame) {
-  let { onConnect } = getMeta(frame)
-  if (onConnect !== undefined) _enqueue(onConnect, 'effect')
-  link(frame)
 }
 
 // The algorithm might look sub-optimal and have extra "complexity",
@@ -651,16 +654,23 @@ function unlink(sub: AtomLike, oldPubs: Frame['pubs']) {
     if (subs[subs.length - 1] === sub) {
       subs.pop()
       if (subs.length === 0) {
-        let { onConnect } = getMeta(pub)
-        if (onConnect !== undefined) _enqueue(onConnect.abort, 'effect')
+        if (getMeta(pub).onConnect !== undefined) {
+          _enqueue(getMeta(pub).onConnect!.abort, 'effect')
+        }
         unlink(pub.atom, pub.pubs)
       }
     } else {
       let idx = subs.lastIndexOf(sub)
       if (idx === -1) continue
 
-      // The last element is not `sub` here, so move it to avoid a shift.
-      subs[idx] = subs.pop()!
+      // Search the suitable element (not effect) from the end to reduce the shift (`splice`) complexity.
+      let shiftIdx = subs.findLastIndex((el) => el !== sub)
+
+      if (shiftIdx === -1) {
+        shiftIdx = idx
+      }
+      subs[idx] = subs[shiftIdx]!
+      subs.splice(shiftIdx, 1)
     }
   }
 }
@@ -783,7 +793,12 @@ function subscribe(this: AtomLike, userCb?: Fn, errorCb?: Fn) {
     }
   }
 
-  if (frame.subs.push(listener) === 1) connect(frame)
+  if (frame!.subs.push(listener) === 1) {
+    if (getMeta(frame).onConnect !== undefined) {
+      _enqueue(getMeta(frame).onConnect!, 'effect')
+    }
+    relink(frame!, [null])
+  }
 
   if (initError !== undefined) {
     frame.run(errorCb!, initError)
@@ -804,8 +819,9 @@ function subscribe(this: AtomLike, userCb?: Fn, errorCb?: Fn) {
     if (frame.subs.length === 0) {
       STACK.push(parentFrame.root.frame)
       try {
-        let { onConnect } = getMeta(frame)
-        if (onConnect !== undefined) _enqueue(onConnect.abort, 'effect')
+        if (getMeta(frame).onConnect !== undefined) {
+          _enqueue(getMeta(frame).onConnect!.abort, 'effect')
+        }
         unlink(this, _getFrame(this, parentFrame.root)!.pubs)
       } finally {
         STACK.pop()
@@ -850,94 +866,92 @@ export let addGlobalExtension = (extension: Ext) => {
   __GLOBAL_ATOMS.forEach(extension)
 }
 
-/**
- * The list that a dependency may see while it is called from the check. It may
- * subscribe to the checked atom, and only checked dependencies may be linked,
- * as the others may be outdated.
- */
-function takeChecked(pubs: Frame['pubs'], end: number) {
-  let checked: Frame['pubs'] = [null]
-  for (let i = 1; i < end; i++) checked.push(pubs[i]!)
-  return checked
-}
-
-/**
- * This MUTATES frame.pubs: refreshes its elements from the `from` index. `pubs`
- * may be the same list, as `_copy` gives each frame its own one.
- */
+/** This MUTATES frame.pubs */
 export function _isPubsChanged(
   frame: Frame,
   pubs: Frame['pubs'],
   from: number,
 ) {
-  let target = frame.pubs
   let hasCycleDep = false
 
-  for (let i = from; i < pubs.length; i++) {
-    let pub = pubs[i]!
-    let meta = getMeta(pub)
-    // try to reduce extra atom calls
-    let freshFrame = (
-      singleContext ? meta._frame : _getFrame(pub.atom, frame.root)
-    )!
-    let freshState = freshFrame.state
+  pubLoop: for (let i = from; i < pubs.length; i++) {
+    let { error: pubError, state: pubState, atom: pubAtom } = pubs[i]!
+    let meta = getMeta(pubs[i]!)
+    let pubFreshState = pubState
+    let pubFreshError = pubError
 
-    if (meta.processing > 0 && Object.is(freshState, pub.state)) {
+    // try to reduce extra atom calls
+    let pubFreshFrame = (
+      singleContext ? meta._frame : _getFrame(pubAtom, frame.root)
+    )!
+
+    if (meta.processing > 0 && Object.is(pubFreshFrame.state, pubState)) {
       // Cycle. Cache self last state, do not fall to recompute on pub old state
       hasCycleDep = true
-      target[i] = pub
+      frame.pubs.push(pubs[i]!)
       continue
-    }
-
-    if (
-      freshFrame.pubs.length !== 1 &&
-      (freshFrame.pubs[0] === null || freshFrame.subs.length === 0)
+    } else if (
+      pubFreshFrame.pubs.length === 1 ||
+      (pubFreshFrame.pubs[0] !== null && pubFreshFrame.subs.length !== 0)
     ) {
-      if (target === pubs) frame.pubs = takeChecked(pubs, i)
+      pubFreshState = pubFreshFrame.state
+      pubFreshError = pubFreshFrame.error
+    } else {
       try {
-        // a middleware may return not the same value as in the frame
-        freshState = pub.atom()
-      } catch {
-        freshState = pub.state
+        pubFreshState = pubAtom()
+      } catch (error) {
+        pubFreshError = error as Frame['error']
       }
-      freshFrame = (
-        singleContext ? meta._frame : _getFrame(pub.atom, frame.root)
+      pubFreshFrame = (
+        singleContext ? meta._frame : _getFrame(pubAtom, frame.root)
       )!
+      pubFreshError = pubFreshFrame.error
     }
 
     if (
-      !hasCycleDep &&
-      (!Object.is(pub.state, freshState) ||
-        !Object.is(pub.error, freshFrame.error))
+      !Object.is(pubState, pubFreshState) ||
+      !Object.is(pubError, pubFreshError)
     ) {
+      if (hasCycleDep) {
+        // Defer recomputation: a cycle dep holds a stale value that would
+        // produce a wrong intermediate result. Track the fresh dep and let
+        // the outer computation resolve the cycle first.
+        frame.pubs.push(pubFreshFrame)
+        continue
+      }
       for (let j = i + 1; j < pubs.length; j++) {
-        let nextPub = pubs[j]!
-        let nextMeta = getMeta(nextPub)
+        let pubFrameJ = pubs[j]!
+
+        // try to reduce extra atom calls
+        let pubFreshFrameJ = (
+          singleContext
+            ? getMeta(pubFrameJ)._frame
+            : _getFrame(pubFrameJ.atom, frame.root)
+        )!
 
         if (
-          nextMeta.processing > 0 &&
-          Object.is(_getFrame(nextPub.atom, frame.root)!.state, nextPub.state)
+          getMeta(pubFrameJ).processing > 0 &&
+          Object.is(pubFreshFrameJ.state, pubFrameJ.state)
         ) {
-          // Defer recomputation: a cycle dep holds a stale value that would
-          // produce a wrong intermediate result. Track the fresh dep and let
-          // the outer computation resolve the cycle first.
+          // Cycle. Cache self last state, do not fall to recompute on pub old state
           hasCycleDep = true
-          break
+          frame.pubs.push(pubFreshFrame)
+          continue pubLoop
         }
       }
 
-      if (!hasCycleDep) {
-        if (from === 1) frame.pubs = [null]
-        else frame.pubs.length = from
-
-        return true
+      if (from === 1) {
+        frame.pubs = [null]
+      } else {
+        frame.pubs.length = from
       }
+
+      return true
     }
 
-    target[i] = freshFrame
+    frame.pubs.push(pubFreshFrame)
   }
 
-  frame.pubs = target
   return false
 }
 
@@ -957,7 +971,7 @@ function _computedImpl(next: Fn, args: null | any[]) {
   let invalid =
     computed &&
     (dirty || (dependent && !subscribed)) &&
-    (!dependent || _isPubsChanged(frame, pubs, 1))
+    (!dependent || ((frame.pubs = [null]), _isPubsChanged(frame, pubs, 1)))
 
   // the second loop may come from push to emptyComputed
   while (push || invalid) {
