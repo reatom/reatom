@@ -99,9 +99,12 @@ async function checkCore(page, pr, control) {
   if (await steps.count()) {
     const screens = async () =>
       (await Promise.all(frames.map((frame) => text(frame.locator('#root'))))).join(' | ')
-    for (const name of JSON.parse(await steps.getAttribute('data-order'))) {
+    const order = JSON.parse(await steps.getAttribute('data-order'))
+    for (const [i, name] of order.entries()) {
+      if (typeof name === 'number') continue
       await steps.getByRole('button', { name, exact: true }).click()
-      await page.waitForTimeout(900)
+      // A number after a name is an extra wait in ms, for a demo with a slow server.
+      await page.waitForTimeout(900 + (typeof order[i + 1] === 'number' ? order[i + 1] : 0))
       rows.push(`after "${name}": ${await screens()}`)
     }
   }

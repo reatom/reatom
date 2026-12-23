@@ -47,7 +47,7 @@ the pull requests.
 
    `demo(core, libs, root)` is optional. It draws a live example in both iframes and
    returns `steps`, the buttons that act on both sides, and `stop`. `demoOrder` lists
-   the buttons that the check presses.
+   the buttons that the check presses. A number after a button is an extra wait in ms.
 
 3. Run `node scripts/build-core.mjs <number>`. It writes `core/<number>.html`. After a
    change of `core/app.js`, `core/frame.js` or `style.css`, run it without a number.
