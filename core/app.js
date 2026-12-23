@@ -227,8 +227,38 @@ async function start() {
     )
   }
 
+  // A long page has closed areas. Each area has its own part of the table, so the
+  // scenarios can run in another order than the one on the page.
+  const areas = new Map()
+  function addArea(name) {
+    const body = h('tbody', { hidden: true })
+    const button = h('button', { className: 'link', ariaExpanded: 'false' }, name)
+    button.onclick = () => {
+      body.hidden = !body.hidden
+      button.ariaExpanded = String(!body.hidden)
+    }
+    const totals = builds.map(() => h('td', { className: 'total' }, '…'))
+    const heading = h('tr', { className: 'area' }, h('th', {}, button), ...totals)
+    document.querySelector('#results').append(h('tbody', {}, heading), body)
+    return { body, totals, rows: [], timed: 0 }
+  }
+  function showTotals() {
+    for (const { totals, rows, timed } of areas.values()) {
+      const checks = rows.filter((cells) => cells[0].className)
+      totals.forEach((total, i) => {
+        const right = checks.filter((cells) => cells[i].className === 'right').length
+        total.className = `total ${right === checks.length ? 'right' : 'wrong'}`
+        total.replaceChildren(h('strong', {}, `${right} of ${checks.length} right`))
+        if (timed) total.append(h('small', {}, `and ${timed} speed comparisons`))
+      })
+    }
+  }
+
   let lastGroup
-  const rows = config.scenarios.map(({ name, group }) => {
+  const rows = config.scenarios.map(({ name, group, time }) => {
+    if (group?.area && !areas.has(group.area)) areas.set(group.area, addArea(group.area))
+    const area = areas.get(group?.area)
+    const target = area?.body ?? results
     if (group && group.number !== lastGroup) {
       lastGroup = group.number
       const heading = h(
@@ -237,10 +267,14 @@ async function start() {
         pageLink(group.number, `#${group.number}`),
         ` ${group.title}`,
       )
-      results.append(h('tr', {}, heading))
+      target.append(h('tr', {}, heading))
     }
     const cells = builds.map(() => h('td', {}, '…'))
-    results.append(h('tr', {}, h('th', {}, name), ...cells))
+    target.append(h('tr', {}, h('th', {}, name), ...cells))
+    if (area) {
+      area.rows.push(cells)
+      if (time) area.timed++
+    }
     return cells
   })
 
@@ -311,6 +345,7 @@ async function start() {
     const checks = config.scenarios.flatMap(({ check }, i) =>
       check && rows[i].some(({ className }) => className) ? [rows[i]] : [],
     )
+    showTotals()
     const right = builds.map(
       ({ label }, i) => `${label} ${checks.filter((cells) => cells[i].className === 'right').length}`,
     )

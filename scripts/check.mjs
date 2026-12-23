@@ -84,7 +84,13 @@ async function checkCore(page, pr, control) {
   const done = page.getByRole('status').filter({ hasText: /^Done/ })
   await done.or(page.getByRole('alert')).waitFor({ timeout: 90_000 })
   const rows = [await text(page.getByRole('status'))]
+  // Read the results with all areas open, and close them again for the screenshot.
+  const areas = await page.locator('.area button').all()
+  for (const area of areas) await area.click()
   for (const row of await page.locator('#results tr').all()) rows.push(await text(row))
+  const hidden = await page.locator('#results tr:not(:visible)').count()
+  if (hidden) throw new Error(`${hidden} rows stay hidden`)
+  for (const area of areas) await area.click()
   // Ask the frames, and do not trust the text of the page.
   const frames = page.frames().filter((frame) => frame.parentFrame() === page.mainFrame())
   const own = await Promise.all(
@@ -179,7 +185,9 @@ async function checkPage(name) {
   await page.screenshot({ path: join(shots, `${shot}.png`), fullPage: kind === 'core' })
   if (kind === 'core') {
     const cells = await page.locator('#results td').evaluateAll((all) =>
-      all.filter(({ className }) => className).map((cell) => `${cell.className}: ${cell.innerText.replace(/\s+/g, ' ')}`),
+      all
+        .filter(({ className }) => ['right', 'wrong'].includes(className))
+        .map((cell) => `${cell.className}: ${[...cell.children].map(({ textContent }) => textContent).join(' ')}`),
     )
     writeFileSync(join(shots, `${shot}.json`), JSON.stringify(cells, null, 1))
   }
