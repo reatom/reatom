@@ -777,137 +777,132 @@ test('submit with params and return type', async () => {
 })
 
 describe('a blur while a submit waits for an async schema', () => {
-  const setup = (options?: {
-    validateBeforeSubmit?: () => Promise<void>
-    other?: FieldValidateOption<string>
-  }) => {
-    const check = vi.fn()
+  const setup = ({ isAsync = true } = {}) => {
+    let taken = 'taken'
     const onSubmit = vi.fn()
+    const check = async <T>(result: T) => {
+      await sleep(5)
+      return result
+    }
     const form = reatomForm(
-      {
-        name: 'valid',
-        other: reatomField('', { validate: options?.other }),
-      },
+      { name: 'free', city: '' },
       {
         validateOnBlur: true,
-        validateBeforeSubmit: options?.validateBeforeSubmit,
         schema: {
           '~standard': {
             version: 1,
             vendor: 'test',
-            validate: async (value: any) => {
-              check(value.name)
-              await sleep(5)
-              return value.name === 'invalid'
-                ? { issues: [{ message: 'bad name', path: ['name'] }] }
-                : { value }
+            validate: (value: any) => {
+              const result =
+                value.name === taken
+                  ? { issues: [{ message: 'taken', path: ['name'] }] }
+                  : { value }
+              return isAsync ? check(result) : result
             },
           },
         },
         onSubmit,
       },
     )
-    const { name } = form.fields
+    const { name, city } = form.fields
     const messages = () => name.validation.errors().map((e) => e.message)
-    return { form, name, check, onSubmit, messages }
+    const setTaken = (value: string) => (taken = value)
+    return { form, name, city, onSubmit, messages, setTaken }
   }
 
-  test('the form is sent, and the schema runs once', async () => {
-    const { form, name, check, onSubmit } = setup()
+  test('the form is sent once', async () => {
+    const { form, name, city, onSubmit } = setup()
 
-    name.focus.in()
     const submit = form.submit()
     await wrap(sleep())
     name.focus.out()
+    await wrap(sleep())
+    city.focus.out()
     await wrap(submit)
 
     expect(onSubmit).toHaveBeenCalledTimes(1)
-    expect(check).toHaveBeenCalledTimes(1)
+    expect(form.submitted()).toBe(true)
   })
 
-  test('the error of the schema stops the submit with a message', async () => {
+  test('an invalid form is not sent and shows the message', async () => {
     const { form, name, onSubmit, messages } = setup()
 
-    name.change('invalid')
+    name.change('taken')
     const submit = form.submit().catch(noop)
     await wrap(sleep())
     name.focus.out()
     await wrap(submit)
 
     expect(onSubmit).not.toHaveBeenCalled()
-    expect(form.submit.error()?.message).toBe('bad name')
-    expect(messages()).toEqual(['bad name'])
+    expect(form.submit.error()?.message).toBe('taken')
+    expect(messages()).toEqual(['taken'])
   })
 
-  test('a blur during validateBeforeSubmit does not run the schema again', async () => {
-    const { form, name, check, onSubmit } = setup({
-      validateBeforeSubmit: () => sleep(10),
-    })
+  test.each([
+    { value: 'taken', expected: ['taken'] },
+    { value: 'other', expected: [] },
+  ])(
+    'a blur after an edit does not send the new value: $value',
+    async ({ value, expected }) => {
+      const { form, name, onSubmit, messages } = setup()
 
-    const submit = form.submit()
-    await wrap(sleep(10))
-    name.focus.out()
-    await wrap(submit)
+      const submit = form.submit().catch(noop)
+      await wrap(sleep())
+      name.change(value)
+      name.focus.out()
+      await wrap(submit)
+      await wrap(sleep(10))
 
-    expect(onSubmit).toHaveBeenCalledTimes(1)
-    expect(check).toHaveBeenCalledTimes(1)
-  })
+      expect(onSubmit).not.toHaveBeenCalled()
+      expect(messages()).toEqual(expected)
+    },
+  )
 
-  test('a blur after an edit checks the new value', async () => {
-    const { form, name, check, messages } = setup()
+  test('a new check uses a rule that has changed during the submit', async () => {
+    const { form, name, onSubmit, messages, setTaken } = setup()
 
     const submit = form.submit().catch(noop)
     await wrap(sleep())
-    name.change('invalid')
-    name.focus.out()
-    await wrap(submit)
-    await wrap(sleep(10))
-
-    expect(check).toHaveBeenLastCalledWith('invalid')
-    expect(messages()).toEqual(['bad name'])
-  })
-
-  test('a blur after an aborted submit runs the schema', async () => {
-    const { form, name, messages } = setup()
-
-    name.change('invalid')
-    const submit = form.submit().catch(noop)
-    await wrap(sleep())
-    form.submit.abort()
-    await wrap(submit)
-    name.focus.out()
-    await wrap(sleep(10))
-
-    expect(messages()).toEqual(['bad name'])
-  })
-
-  test('a blur shows the schema error if a field stops the submit', async () => {
-    let error: string | undefined
-    const { form, name, onSubmit, messages } = setup({
-      other: async () => {
-        await wrap(sleep(15))
-        return error
-      },
-    })
-
-    name.change('invalid')
-    await wrap(form.submit().catch(noop))
-    expect(messages()).toEqual(['bad name'])
-
-    name.validation.clearErrors()
-    error = 'bad other'
-    form.fields.other.validation.set({
-      error: undefined,
-      triggered: false,
-      validating: undefined,
-    })
-    const submit = form.submit().catch(noop)
-    await wrap(sleep())
-    name.focus.out()
+    setTaken('free')
+    name.validation.trigger()
     await wrap(submit)
 
     expect(onSubmit).not.toHaveBeenCalled()
-    expect(form.submit.error()?.message).toBe('bad other')
-    expect(messages()).toEqual(['bad name'])
+    expect(form.submit.error()?.message).toBe('taken')
+    expect(messages()).toEqual(['taken'])
+  })
+
+  test.each(['abort, blur', 'blur, abort', 'reset, blur'])(
+    'the blur is still checked if the submit stops: %s',
+    async (order) => {
+      const { form, name, onSubmit, messages, setTaken } = setup()
+      setTaken('free')
+
+      const submit = form.submit().catch(noop)
+      if (order === 'abort, blur') form.submit.abort()
+      if (order === 'reset, blur') form.reset()
+      name.focus.out()
+      if (order === 'blur, abort') {
+        await wrap(sleep())
+        form.submit.abort()
+      }
+      await wrap(submit)
+      await wrap(sleep(10))
+
+      expect(onSubmit).not.toHaveBeenCalled()
+      expect(messages()).toEqual(['taken'])
+    },
+  )
+
+  test('a blur after a sync schema is checked', async () => {
+    const { form, name, messages, setTaken } = setup({ isAsync: false })
+    setTaken('free')
+
+    const submit = form.submit().catch(noop)
+    name.reset()
+    name.focus.out()
+    await wrap(submit)
+
+    expect(messages()).toEqual(['taken'])
   })
 })
