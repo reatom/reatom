@@ -101,6 +101,8 @@ not answer for 4 seconds, or runs out of memory, is reported as a `hang`.
 - forms: `schema`, `validateBeforeSubmit`, `disabled` during a check, nested arrays, validators
   that read the validation of another field. With
   `--set reset=1` also a reset of a changed array (#1325).
+- contexts: computeds that throw, async atoms, `context.reset`, and more than two
+  contexts.
 - transaction: custom `onRollback`, several transaction scopes, `withComputed`.
 - react: `<Suspense>` with a component that waits next to a transition, `Activity`, two
   contexts and `abortOnUnmount`.
