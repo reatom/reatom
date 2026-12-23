@@ -973,11 +973,35 @@ Tricky
 
 - The page does not repaint while the gate is closed, and its buttons and links do not get clicks. Use it for short work, or load the data first. Browsers cancel the animation after about 4 seconds, and the source continues.
 - The browser takes the old view in the next frame. If the source changes the view before that, for example because it has nothing to load, there is nothing to animate from. Wait for the frame first: `await wrap(new Promise((r) => requestAnimationFrame(() => setTimeout(r))))`.
-- React commits a little after the promise settles, so the default gate opens too early and nothing is animated. With React, set a delay that is longer than the work. `@reatom/jsx` updates the DOM in time.
+- React commits on its own schedule, so the default gate can open before the new view is in the DOM. See the example below. `@reatom/jsx` updates the DOM in time.
 - A new promise replaces the running animation of the same target. It does not abort its work, use **withAbort** for that.
 - `cssTransition` turns off only the named animation for reduced motion. Add `cssTransition('root', {})` to turn off the page fade too.
 - The browser sets `mix-blend-mode` of the `old` and `new` parts with its own animation. To change it, write `mix-blend-mode: normal !important;`.
 - Without View Transitions support or a DOM, the source runs as usual and the view changes at once.
+
+With React, a longer delay is only an approximation for ordinary updates. It does
+not guarantee a commit, for example in `startTransition` or with a lazy view. The
+reliable way is a source that settles when the new view is in the DOM:
+
+```tsx
+const photoShown = action(() => {}, 'photoShown')
+
+const openPhoto = action(async (id: string) => {
+  openedPhoto.set(await wrap(loadPhoto(id)))
+  // Wait until the view is in the DOM, but not longer than a second.
+  await wrap(Promise.race([take(photoShown), sleep(1000)]))
+}, 'openPhoto').extend(withAbort(), withCssTransition())
+
+const PhotoView = reatomComponent(() => {
+  const photo = openedPhoto()
+  const onShown = useAction(photoShown)
+  useLayoutEffect(() => void onShown(), [photo, onShown])
+  return <img src={photo?.src} />
+}, 'PhotoView')
+```
+
+The time limit and **withAbort** open the gate if the view never appears, so the page
+does not stay blocked.
 
 ### **withInit** and **isInit**
 
