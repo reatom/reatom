@@ -792,8 +792,11 @@ test('submit with params and return type', async () => {
 describe('submit during an async validation', () => {
   const setup = (options: { validateOnChange?: boolean } = {}) => {
     const sent: Array<string> = []
+    // A held check ends only when the test calls `open`, not after some time.
+    let gate: undefined | PromiseWithResolvers<void>
+    const hold = () => (gate = Promise.withResolvers<void>()).resolve
     const validate = vi.fn(async ({ state }: { state: string }) => {
-      await wrap(sleep(5))
+      await wrap(gate ? gate.promise : sleep(5))
       return state.startsWith('taken') ? 'taken' : undefined
     })
     const form = reatomForm(
@@ -804,7 +807,7 @@ describe('submit during an async validation', () => {
         ...options,
       },
     )
-    return { form, sent, validate, email: form.fields.email }
+    return { form, sent, validate, hold, email: form.fields.email }
   }
 
   test('a double click does not send an invalid value', async () => {
@@ -818,17 +821,21 @@ describe('submit during an async validation', () => {
   })
 
   test('an edit is validated before it is sent', async () => {
-    const { form, sent, email } = setup()
+    const { form, sent, email, hold } = setup()
+    let open = hold()
     email.change('free')
     const promise = form.submit()
     await wrap(sleep())
     email.change('taken too')
+    open()
     await wrap(expect(promise).rejects.toThrow('taken'))
     expect(sent).toEqual([])
 
+    open = hold()
     const second = form.submit().catch(noop)
     await wrap(sleep())
     email.change('free')
+    open()
     await wrap(second)
     await wrap(form.submit())
     expect(sent.every((value) => value === 'free')).toBe(true)
@@ -836,10 +843,12 @@ describe('submit during an async validation', () => {
   })
 
   test('a reset of a field does not let its value through', async () => {
-    const { form, sent, email } = setup()
+    const { form, sent, email, hold } = setup()
+    const open = hold()
     const promise = form.submit()
     await wrap(sleep())
     email.reset()
+    open()
     await wrap(expect(promise).rejects.toThrow('taken'))
     expect(sent).toEqual([])
   })
@@ -1561,9 +1570,9 @@ test('a double click with a validator that reads the form keeps the error', asyn
     { name: 'form', onSubmit },
   )
   form.validation.subscribe(() => {})
-  form.submit().catch(noop)
-  form.submit().catch(noop)
-  await wrap(sleep(10))
+  const first = form.submit().catch(noop)
+  const second = form.submit().catch(noop)
+  await wrap(Promise.all([first, second]))
   expect(onSubmit).not.toHaveBeenCalled()
   expect(form.fields.email.validation().error).toBe('taken')
   expect(checks).toBe(2)
