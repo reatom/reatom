@@ -32,7 +32,7 @@ export default {
     {
       label: 'This PR',
       branch: 'fix/transaction-own-call',
-      commit: '4adb9fa612343ebd22d8dacd93dae71161891eb1',
+      commit: 'b004c79cb8409293e2535629a137011963354dc6',
       packages: { '@reatom/core': 'ced751b085bae7c9d54e1f8592b40ac27d2be134c97aca463c5b5bb4986c3334' },
     },
   ],
