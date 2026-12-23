@@ -1,8 +1,20 @@
 import { describe, expect, test, vi } from 'test'
 import { z } from 'zod'
 
-import { noop, notify, reatomBoolean, sleep, withCallHook, wrap } from '../'
 import {
+  type Atom,
+  atom,
+  computed,
+  noop,
+  notify,
+  reatomBoolean,
+  sleep,
+  withCallHook,
+  withComputed,
+  wrap,
+} from '../'
+import {
+  type FieldAtom,
   type FieldValidateOption,
   reatomField,
   reatomFieldArray,
@@ -773,5 +785,212 @@ test('submit with params and return type', async () => {
   expect(form.submit.data()).toMatchObject({
     state: { email: '' },
     skipDebounce: true,
+  })
+})
+
+describe('validation that reads another field stays reactive', () => {
+  const setup = (password: string, isAsync: boolean) => {
+    const passwordField = reatomField(password)
+    const validate = vi.fn(({ state }: { state: string }) => {
+      const error = passwordField() === state ? undefined : 'mismatch'
+      return isAsync ? wrap(sleep()).then(() => error) : error
+    })
+    const repeat = reatomField('a', { validate, validateOnBlur: true })
+    const onSubmit = vi.fn()
+    const form = reatomForm({ password: passwordField, repeat }, { onSubmit })
+    const submit = () => wrap(form.submit().catch(noop))
+    return { form, repeat, validate, onSubmit, submit }
+  }
+
+  const cases: Record<
+    string,
+    (model: ReturnType<typeof setup>) => Promise<unknown>
+  > = {
+    'one submit': ({ submit }) => submit(),
+    'two submits': async ({ submit }) => {
+      await wrap(submit())
+      await wrap(submit())
+    },
+    'three submits': async ({ submit }) => {
+      await wrap(submit())
+      await wrap(submit())
+      await wrap(submit())
+    },
+    'an aborted submit': async ({ form, submit }) => {
+      await wrap(submit())
+      form.submit.abort()
+      await wrap(sleep())
+    },
+    'a reset between submits': async ({ form, submit }) => {
+      await wrap(submit())
+      form.reset()
+      await wrap(sleep())
+      await wrap(submit())
+      await wrap(submit())
+    },
+    'two blurs': async ({ repeat }) => {
+      repeat.focus.out()
+      await wrap(sleep(5))
+      repeat.focus.out()
+      await wrap(sleep(5))
+    },
+  }
+
+  for (const isAsync of [false, true])
+    for (const [name, act] of Object.entries(cases)) {
+      const title = `${name}, ${isAsync ? 'async' : 'sync'}`
+
+      test(`${title}: a new mismatch blocks submit`, async () => {
+        const model = setup('a', isAsync)
+        await wrap(act(model))
+        model.onSubmit.mockClear()
+
+        model.form.fields.password.change('b')
+        await wrap(sleep(5))
+        await wrap(model.submit())
+
+        expect(model.onSubmit).not.toHaveBeenCalled()
+        expect(model.form.submit.error()?.message).toBe('mismatch')
+      })
+
+      test(`${title}: a corrected mismatch does not block submit`, async () => {
+        const model = setup('b', isAsync)
+        await wrap(act(model))
+        expect(model.onSubmit).not.toHaveBeenCalled()
+
+        model.form.fields.password.change('a')
+        await wrap(sleep(5))
+        await wrap(model.submit())
+
+        expect(model.onSubmit).toHaveBeenCalledTimes(1)
+      })
+    }
+
+  test('an item of a field array', async () => {
+    const limit = reatomField(1)
+    const onSubmit = vi.fn()
+    const form = reatomForm(
+      {
+        limit,
+        items: reatomFieldArray([1], {
+          create: (count: number) =>
+            reatomField(count, {
+              validate: ({ state }) => (state > limit() ? 'limit' : undefined),
+            }),
+        }),
+      },
+      { onSubmit },
+    )
+
+    await wrap(form.submit())
+    await wrap(form.submit())
+    onSubmit.mockClear()
+
+    limit.change(0)
+    await wrap(sleep())
+    await wrap(form.submit().catch(noop))
+    expect(onSubmit).not.toHaveBeenCalled()
+
+    limit.change(1)
+    await wrap(sleep())
+    await wrap(form.submit())
+    expect(onSubmit).toHaveBeenCalledTimes(1)
+  })
+
+  test('unchanged fields are not validated again', async () => {
+    const other = reatomField('')
+    const validate = vi.fn(async () => {
+      other()
+      name.value()
+    })
+    const name: FieldAtom<string> = reatomField('', { validate })
+    const form = reatomForm({ other, name })
+
+    await wrap(form.submit())
+    await wrap(form.submit())
+    expect(validate).toHaveBeenCalledTimes(1)
+
+    other.change('new')
+    await wrap(form.submit())
+    expect(validate).toHaveBeenCalledTimes(2)
+  })
+
+  test('fields that read the validation of each other do not loop', async () => {
+    const validate = vi.fn((other: FieldAtom) => other.validation().error)
+    const a: FieldAtom<string> = reatomField('', {
+      validate: () => validate(b),
+    })
+    const b: FieldAtom<string> = reatomField('', {
+      validate: () => validate(a),
+    })
+    const form = reatomForm({ a, b })
+    form.validation.subscribe()
+
+    await wrap(form.submit())
+    const calls = validate.mock.calls.length
+    await wrap(form.submit())
+
+    expect(validate).toHaveBeenCalledTimes(calls)
+  })
+
+  test('an atom that throws and recovers', async () => {
+    const text = atom('1', 'text')
+    const parsed = computed(() => {
+      if (text() === '') throw new Error('empty')
+      return Number(text())
+    }, 'parsed')
+    const field = reatomField(0, { validate: () => void parsed() })
+    const form = reatomForm({ field })
+
+    await wrap(form.submit())
+    await wrap(form.submit())
+    text.set('')
+    await wrap(form.submit().catch(noop))
+    await wrap(form.submit().catch(noop))
+    expect(form.submit.error()?.message).toBe('empty')
+
+    text.set('1')
+    await wrap(form.submit())
+    expect(form.validation().errors).toEqual([])
+  })
+
+  test('atoms that depend on each other', async () => {
+    const gross: Atom<number> = atom(4, 'gross').extend(
+      withComputed(() => net() * 2),
+    )
+    const net: Atom<number> = atom(2, 'net').extend(
+      withComputed(() => gross() / 2),
+    )
+    const validate = vi.fn(() => void net())
+    const form = reatomForm({ field: reatomField('', { validate }) })
+
+    await wrap(form.submit())
+    await wrap(form.submit())
+    expect(validate).toHaveBeenCalledTimes(1)
+  })
+
+  test('a query that validate does not need anymore is not started', async () => {
+    const key = atom('', 'key')
+    const request = vi.fn(async () => {})
+    const query = computed(async () => {
+      key()
+      await wrap(request())
+    }, 'query')
+    const field = reatomField('', {
+      validateOnBlur: true,
+      validate: async ({ focus }) => {
+        if (focus.active) await wrap(query())
+      },
+    })
+    const form = reatomForm({ field })
+
+    field.focus.in()
+    await wrap(form.submit())
+    await wrap(form.submit())
+    key.set('new')
+    field.focus.out()
+    await wrap(sleep())
+
+    expect(request).toHaveBeenCalledTimes(1)
   })
 })

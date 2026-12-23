@@ -264,7 +264,8 @@ export const reatomFieldSet = <InitState extends FieldSetInitState>(
   }, `${name}.validation`).extend(withMemo(), (target) => ({
     trigger: action(() => {
       for (const field of fieldsList()) {
-        if (!field.validation().triggered) field.validation.trigger()
+        if (!field.validation().triggered || field.validation.isOutdated())
+          field.validation.trigger()
       }
 
       return target()

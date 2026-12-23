@@ -1,6 +1,7 @@
 import type { StandardSchemaV1 } from '@standard-schema/spec'
 
 import {
+  _read,
   type AbortExt,
   type Action,
   action,
@@ -14,6 +15,7 @@ import {
   type BooleanAtom,
   computed,
   effect,
+  type Frame,
   isAbort,
   isCausedBy,
   isDeepEqual,
@@ -181,6 +183,13 @@ export interface ValidationAtom extends AtomLike<FieldValidation> {
 
   /** Full list of all errors related to the field */
   errors: ArrayAtom<FieldError>
+
+  /**
+   * Checks if an atom that `validate` has read changed after the last check.
+   *
+   * @internal
+   */
+  isOutdated: () => boolean
 
   /** Action to clear all errors by passed sources. */
   clearErrors: Action<[...sources: FieldErrorSource[]], FieldValidation>
@@ -393,6 +402,21 @@ export const fieldInitValidationLess: FieldValidation = {
   error: undefined,
   triggered: true,
   validating: undefined,
+}
+
+/**
+ * Compares a frame with the last one of its atom, and does the same for its
+ * dependencies. It does not run any atom, so it can not start a new request.
+ */
+const isFrameOutdated = (frame: Frame, checked: Set<Frame>): boolean => {
+  if (checked.has(frame) || !frame.atom.__reatom.reactive) return false
+  checked.add(frame)
+  const last = _read(frame.atom)!
+  return (
+    !Object.is(last.state, frame.state) ||
+    !Object.is(last.error, frame.error) ||
+    last.pubs.slice(1).some((pub) => isFrameOutdated(pub!, checked))
+  )
 }
 
 const runValidation = <State, Value = State>({
@@ -686,6 +710,9 @@ export const withBaseField =
       }),
     )
 
+    // The frames of the atoms that `validate` has read.
+    const validateDeps = atom<Array<Frame>>([], `${name}._validateDeps`)
+
     const validation = reatomRecord(
       fieldInitValidationLess,
       `${name}._validation`,
@@ -717,10 +744,17 @@ export const withBaseField =
         }),
       )
       .extend((validationTarget) => ({
+        // The effect of `trigger` stops with the submit that has called it, so
+        // it can miss a change.
+        isOutdated: () => {
+          const checked = new Set<Frame>()
+          return peek(validateDeps).some((dep) => isFrameOutdated(dep, checked))
+        },
         trigger: action(() => {
           const validationState = validationTarget()
 
-          if (validationState.triggered) return validationState
+          if (validationState.triggered && !validation.isOutdated())
+            return validationState
 
           const { shouldValidate, keepErrorDuringValidating } =
             fieldOptions.value()
@@ -755,12 +789,15 @@ export const withBaseField =
                 }
               })
 
+              const { pubs } = top()
+              const ownPubs = pubs.length
               const propsToMerge = runValidation({
                 validateFn,
                 validationAtom: validationTarget,
                 validationState,
                 ...validationArgs,
               })
+              validateDeps.set(pubs.slice(ownPubs) as Array<Frame>)
               return validationTarget.merge(propsToMerge)
             }, `${validationTarget.name}.trigger.validationEffect`)()!
           }
@@ -789,6 +826,7 @@ export const withBaseField =
 
       validation.set(fieldInitValidation)
       validation.trigger.abort('reset')
+      validateDeps.set([])
     }, `${name}._reset`)
 
     return Object.assign(target, {
