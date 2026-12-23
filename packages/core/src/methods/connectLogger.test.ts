@@ -157,6 +157,29 @@ test('a widget that is built again logs each update once', () => {
   vi.restoreAllMocks()
 })
 
+test('another widget does not reveal a value that a filter hides', () => {
+  const groupSpy = vi
+    .spyOn(console, 'groupCollapsed')
+    .mockImplementation(() => {})
+  vi.spyOn(console, 'groupEnd').mockImplementation(() => {})
+  vi.spyOn(console, 'log').mockImplementation(() => {})
+
+  connectLogger({ match: (name) => name !== 'privateInput' })
+  const privateInput = atom('', 'privateInput')
+  privateInput()
+
+  connectLogger()
+  privateInput.set('secret')
+  notify()
+  connectLogger({ match: (name) => name !== 'noise' })
+  privateInput.set('another secret')
+  notify()
+
+  expect(groupSpy).not.toHaveBeenCalled()
+
+  vi.restoreAllMocks()
+})
+
 test('two copies of the package on one page share the log', async () => {
   const secondCopy = './connectLogger?copy'
   const copy = await wrap(import(/* @vite-ignore */ secondCopy))

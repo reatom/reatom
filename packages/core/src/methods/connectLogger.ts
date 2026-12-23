@@ -159,8 +159,9 @@ let connectLoggerScratch = _createGlobal(
  * `._`) are not logged.
  *
  * It is safe to call it again, for example when a widget is built again or a
- * module is hot reloaded: the logger stays connected once, and the last `match`
- * is used.
+ * module is hot reloaded: the logger stays connected once. A new `match` is
+ * used for `log` and for atoms and actions created after the call. The others
+ * keep their filter, so a value that it hides stays hidden.
  *
  * @example
  *   connectLogger()
@@ -197,6 +198,8 @@ export let connectLogger = ({
 
     let isLogLabel = target.name === log.label.name
     let isLogMethod = target.name === log.name || isLogLabel
+    // keep the filter that was set when the atom was created
+    let { match } = connectLoggerScratch
     let isOnReject = target.name.endsWith('.onReject')
     let isOnFulfill = target.name.endsWith('.onFulfill')
     let style = ''
@@ -305,8 +308,8 @@ export let connectLogger = ({
                   isLogLabel && typeof params[0] === 'string'
                     ? params[0]
                     : target.name
-                let matchResult =
-                  connectLoggerScratch.match?.(displayName, frame) ?? true
+                if (isLogMethod) match = connectLoggerScratch.match
+                let matchResult = match?.(displayName, frame) ?? true
                 if (!matchResult) return
                 let filterColor =
                   typeof matchResult === 'string' ? matchResult : undefined
