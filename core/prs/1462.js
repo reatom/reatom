@@ -57,7 +57,7 @@ export default {
     'The scenarios of #1475 can freeze a page. They run in workers, and the page stops a frozen worker on purpose after 1.5 seconds. The form checks that repeat without an end stop after 50 or 60 times.',
     'Atoms, queries and forms are created more slowly in a long loop. This cost comes from #1456, and its page explains it.',
     'Not on this page: the known failures of this build. The text of the pull request lists them.',
-    'Not on this page: the cost in speed. On a quiet machine, one update of a small graph took 6% to 32% longer, and the creation of a small graph without names took about 44% longer. This was measured on the build before this one, which has the same kernel. The table is in the text of the pull request.',
+    'Not on this page: the measured cost in speed. Updates of a small graph have no measurable cost. The creation of a small graph without names takes about 32% longer (#1456), a call of a subscribed action 12% longer (#1451), and one submit of a form with 50 fields 48% longer, about 40 µs (#1485). An update of many named atoms takes about 16% less time. The table is in the text of the pull request.',
     'Not part of this build: #1444, #1449, #1453, #1492, #1426 and #1432. The text of the pull request says why.',
   ],
   scenarios: pullRequests.flatMap(({ number, title, scenarios }) =>
