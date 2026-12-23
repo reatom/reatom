@@ -1089,13 +1089,19 @@ export class Stage {
     const piece = this.pieces.find((p) => p.id === id)!
     const part = this.game!.level.parts[id]
     if (part.kind === 'lift') {
-      const [x, y] = this.toScreen(this.pivotOf(piece).addScaledVector(Y, -1))
+      // A place of the bamboo that no island covers.
+      const places = [-1, -0.7, -1.5, -2, -2.6, -3.2, 0].map((high) =>
+        this.toScreen(this.pivotOf(piece).addScaledVector(Y, high)),
+      )
+      const found = places.find(([x, y]) => this.pick(x, y)?.piece === piece)
+      if (!found) return null
+      const [x, y] = found
       const way = this.notch(part.pace) * (value - piece.live)
       return (k: number): [number, number] => [x, y - way * k]
     }
     const by = turnBy(piece.live * 90, value * 90)
     const front = this.look.yaw - by / 2
-    return (k: number) => {
+    const at = (k: number) => {
       const a = ((front + by * k) * Math.PI) / 180
       return this.toScreen(
         this.pivotOf(piece).add(
@@ -1103,6 +1109,7 @@ export class Stage {
         ),
       )
     }
+    return this.pick(...at(0))?.piece === piece ? at : null
   }
 
   private toScreen(p: THREE.Vector3): [number, number] {
@@ -1137,7 +1144,11 @@ export class Stage {
       if (move.to !== goal) return () => this.spotOnScreen(move.to)
       return () => this.toScreen(v3(add(level.pot, [0, 1.6, 0])))
     }
-    if (move.kind === 'part') return this.handlePath(move.id, move.value)
+    if (move.kind === 'part') {
+      const way = this.handlePath(move.id, move.value)
+      if (way) return way
+      // Something is in front of the handle: look from another side first.
+    }
     const now = this.game!.look()
     let [yaw, pitch] = [60, 0]
     if (move.kind === 'turn') {
