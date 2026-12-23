@@ -373,6 +373,7 @@ const VERDICTS = {
     1227: 'dfc351fc',
     1240: 'b4c78eea',
     1249: '0771a1ba',
+    1477: '99f0b98a',
   },
 }
 
@@ -958,6 +959,10 @@ const merge = () => {
       conflicts,
       commit,
       files,
+      tests: files?.filter(
+        (file) =>
+          isTest(file) && packageOf(file) in SUITES && existsIn(commit, file),
+      ),
     })
   }
 }
