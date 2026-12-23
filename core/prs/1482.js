@@ -20,7 +20,7 @@ function signUp({ reatomForm, reatomField, sleep, wrap }, delay) {
     form,
     sent,
     input: (text) => form.fields.email.change(text),
-    submit: () => void form.submit().catch(() => {}),
+    submit: () => form.submit().catch(() => {}),
   }
 }
 
@@ -46,7 +46,7 @@ function newsletter({ reatomForm, reatomField }) {
       form.fields.email.change(text)
       form.fields.email.change(text.trim())
     },
-    submit: () => void form.submit().catch(() => {}),
+    submit: () => form.submit().catch(() => {}),
   }
 }
 
@@ -91,6 +91,8 @@ function draw({ computed, context }, create, { title, button, isValid }) {
   const { form, sent, input, submit } = frame.run(create)
   const { email } = form.fields
 
+  // The list of sent values is not an atom, so draw it after each submit.
+  const send = () => frame.run(submit).then(() => setTimeout(show))
   const server = element('div', {})
   const message = element('div', {})
   const field = element('input', {
@@ -108,7 +110,7 @@ function draw({ computed, context }, create, { title, button, isValid }) {
       className: 'card',
       onsubmit(event) {
         event.preventDefault()
-        frame.run(submit)
+        send()
       },
     },
     element('strong', {}, title),
@@ -136,7 +138,7 @@ function draw({ computed, context }, create, { title, button, isValid }) {
   return {
     nodes: [server, card],
     stop,
-    submit: () => frame.run(submit),
+    submit: send,
     type(text) {
       field.value = text
       field.oninput()
