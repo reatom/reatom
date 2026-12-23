@@ -13,7 +13,7 @@ import {
 import { withCallHook, withComputed } from '../extensions'
 import { cacheVar, type CacheVarState } from '../extensions/withCache'
 import { withMemo } from '../extensions/withMemo'
-import { getCalls, memoKey } from '../methods'
+import { getCalls, memoKey, peek } from '../methods'
 import { isAbort } from '../utils'
 import type { AsyncDataExt } from './withAsyncData'
 import type {
@@ -212,11 +212,13 @@ export const withAsyncStatus =
       withComputed((state) => {
         const meta = getMeta()
 
-        const pending = asyncTarget.pending!()
+        // A new call and a settled one both update this status, so it does not
+        // subscribe to `pending`: a body can read its own status.
+        const call = isAction(target) ? getCalls(target).at(-1) : target()
+        const pending = peek(asyncTarget.pending!)
         const started = pending - meta.pending
         meta.pending = pending
 
-        const call = isAction(target) ? getCalls(target).at(-1) : target()
         const isCalled = !!call && call !== meta.call
         if (isCalled) {
           meta.call = call
