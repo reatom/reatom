@@ -1,7 +1,7 @@
 import { catalog, expect, subscribe, test, vi } from 'test'
 
 import { withComputed, withConnectHook } from '../extensions'
-import { effect, reset } from '../methods'
+import { effect, reset, wrap } from '../methods'
 import { identity } from '../utils'
 import {
   _read,
@@ -128,7 +128,7 @@ test('an unsubscribe looks for each link only once', () => {
   const fee = atom(1, 'fee')
   const price = atom(1, 'price')
   const rows = Array.from({ length: 100 }, (_, i) =>
-    computed(() => (isFree() ? 0 : fee()) + price(), `row${i}`),
+    computed(() => (isFree() ? 0 : fee()) + price() + price() / 10, `row${i}`),
   )
   const off = computed(() => rows.map((row) => row()), 'table').subscribe()
   // `price` moves to another place in the dependencies of each row
@@ -137,7 +137,7 @@ test('an unsubscribe looks for each link only once', () => {
 
   const search = vi.spyOn(_read(price)!.subs, 'lastIndexOf')
   off()
-  expect(search).toBeCalledTimes(rows.length)
+  expect(search).toBeCalledTimes(rows.length * 2)
   expect(isConnected(price)).toBe(false)
 })
 
@@ -181,6 +181,37 @@ test('a root subscription from before a context reset keeps new ones', () =>
 
     expect(disconnect).not.toBeCalled()
     expect(listener).toHaveBeenLastCalledWith(2)
+  }))
+
+test('an action from before a context reset keeps new connections', () =>
+  context.start(async () => {
+    const disconnect = vi.fn()
+    const isOn = atom(false, 'isOn')
+    const isShown = atom(true, 'isShown')
+    const source = atom(1, 'source').extend(withConnectHook(() => disconnect))
+    const query = computed(() => isOn() && source(), 'query')
+    const view = computed(() => isShown() && query(), 'view')
+    const load = action(async () => {
+      try {
+        await wrap(Promise.resolve())
+      } finally {
+        isShown.set(false)
+        view()
+      }
+    }, 'load')
+
+    view.subscribe()
+    isOn.set(true)
+    query()
+    const promise = load().catch(identity)
+    context.reset()
+    source.subscribe()
+    notify()
+    await wrap(promise)
+    notify()
+
+    expect(isConnected(source)).toBe(true)
+    expect(disconnect).not.toBeCalled()
   }))
 
 test('reading', () => {

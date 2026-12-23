@@ -630,15 +630,20 @@ function unlink(sub: AtomLike, oldPubs: Frame['pubs']) {
         }
         unlink(pub.atom, pub.pubs)
         // `pub` can be a frame from before a dependency switch. Then the last
-        // frame has other dependencies, so unlink those too.
+        // frame has other dependencies, so unlink those too. After a context
+        // reset the last frame belongs to other subscribers.
         let last = _getFrame(pub.atom, pub.root)!
-        if (last !== pub) {
-          let known = new Set(pub.pubs.map((dep) => dep?.atom))
+        if (last !== pub && pub.root === pub.root.frame.root) {
+          let counts = new Map<AtomLike, number>()
+          for (let dep of pub.pubs.slice(1))
+            counts.set(dep!.atom, (counts.get(dep!.atom) ?? 0) + 1)
           unlink(
             pub.atom,
-            last.pubs.filter(
-              (dep, i) => !i || !known.delete(dep!.atom),
-            ) as Frame['pubs'],
+            last.pubs.filter((dep, i) => {
+              let count = i && counts.get(dep!.atom)
+              if (count) counts.set(dep!.atom, count - 1)
+              return !count
+            }) as Frame['pubs'],
           )
         }
       }
