@@ -54,6 +54,8 @@ the pull requests.
 4. Check it, commit it with the source, and push. Other threads push here too: fetch and
    rebase first, and never force.
 
+`core/demo.js` has `draw()` for live examples that are only text.
+
 `core/prs/1462.js` runs the scenarios of several pull requests against one build. It
 imports their files, so a new pull request needs only its number in one of the `areas`.
 Each area is a closed group on the page. Build it again when one of the files changes.
