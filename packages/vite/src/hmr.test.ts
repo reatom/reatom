@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -413,7 +413,7 @@ if (import.meta.hot) import.meta.hot.accept()`
           ? `${source}
 if (import.meta.hot) {
   import.meta.hot.accept()
-  globalThis.page.seen = { ...import.meta.hot.data }
+  globalThis.page.seen = structuredClone(import.meta.hot.data)
   import.meta.hot.data.routes = { page: 'users' }
   import.meta.hot.data.mounts = 1
 }`
@@ -434,6 +434,33 @@ if (import.meta.hot) {
       routes: { page: 'users' },
       mounts: 1,
     })
+  })
+
+  // The module runner has no `location`, like every server environment.
+  test('removes the routes of a module that is no longer imported', async () => {
+    await startPage(
+      {
+        'layout.ts': importCore + layoutCode('one'),
+        'child.ts': importLayout + childCode('a'),
+      },
+      './layout.ts',
+    )
+    const app = await readFile(join(root, 'app.ts'), 'utf8')
+
+    await edit('app.ts', app.replace(`import './child.ts'`, ''))
+    await expectPage('one[]', ['layoutRoute'])
+  })
+
+  test('ignores a route-like helper without a parent', async () => {
+    const helper = `const api = { reatomRoute: () => ({ name: 'other' }) }
+api.reatomRoute()
+`
+    const code = (text: string) =>
+      importCore + helper + layoutCode('one') + childCode(text)
+    await startPage({ 'routes.ts': code('a') }, './routes.ts')
+
+    await edit('routes.ts', code('b'))
+    await expectPage('one[b]', all)
   })
 
   test('moves the children of other modules to an edited layout', async () => {

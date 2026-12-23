@@ -29,7 +29,7 @@ export const homeRoute = layoutRoute.reatomRoute('')
     expect(result!.code).toContain(
       'retryComputed as __REATOM_VITE_retryComputed',
     )
-    expect(result!.code).toContain('delete parent.routes[name]')
+    expect(result!.code).toContain('delete parent?.routes[name]')
     expect(result!.code).toContain('delete __REATOM_VITE_urlAtom.routes[name]')
     expect(result!.code).toContain(
       'if (route.parent && "outlet" in route.parent) __REATOM_VITE_retryComputed(route.parent.outlet)',

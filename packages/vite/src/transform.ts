@@ -143,40 +143,49 @@ const ${MOUNT_TRACK} = (result) => (${MOUNT_LIST}.push(result), result);
 `
 
 // Vite calls `dispose` only for a module that accepts updates, so the next
-// evaluation of a module removes what the previous one has left.
+// evaluation of a module removes what the previous one has left. The keys are
+// symbols to keep `hot.data` of the application as it was written.
 const buildHotHeader = (routes: boolean, jsx: boolean): string => {
-  let body = ''
+  const routesKey = `import.meta.hot.data[Symbol.for("${ROUTE_LIST}")]`
+  const mountsKey = `import.meta.hot.data[Symbol.for("${MOUNT_LIST}")]`
+  let clean = ''
+  let keep = ''
 
   if (routes) {
     // Old children stay on an old parent of the same module. Importers render
     // that tree until they are updated, so emptying it would blank the page.
-    body += `
-  const stale = import.meta.hot.data.${ROUTE_LIST} ?? [];
-  import.meta.hot.data.${ROUTE_LIST} = ${ROUTE_LIST};
-  for (const { name, parent } of stale) {
-    delete ${URL_ATOM}.routes[name];
-    if (!stale.includes(parent)) delete parent.routes[name];
-    if (parent !== ${URL_ATOM} && ${URL_ATOM}.routes[parent.name] === parent) ${RETRY}(parent.outlet);
-  }
-  // React takes a route with a capital name for a component and accepts the
-  // update of its module, so importers would keep the old route.
-  if (stale.some(({ name }) => /^[A-Z]/.test(name))) import.meta.hot.invalidate();`
+    clean += `
+    const stale = ${routesKey}?.splice(0) ?? [];
+    for (const { name, parent } of stale) {
+      delete ${URL_ATOM}.routes[name];
+      if (!stale.includes(parent)) delete parent?.routes[name];
+      if (parent && parent !== ${URL_ATOM} && ${URL_ATOM}.routes[parent.name] === parent) ${RETRY}(parent.outlet);
+    }
+    // React takes a route with a capital name for a component and accepts the
+    // update of its module, so importers would keep the old route.
+    if (stale.some(({ name }) => /^[A-Z]/.test(name))) import.meta.hot.invalidate();`
+    keep += `
+  ${routesKey} = ${ROUTE_LIST};`
   }
 
   if (jsx) {
-    body += `
-  for (const mounted of import.meta.hot.data.${MOUNT_LIST} ?? []) mounted.unmount();
-  import.meta.hot.data.${MOUNT_LIST} = ${MOUNT_LIST};`
+    clean += `
+    for (const mounted of ${mountsKey}?.splice(0) ?? []) mounted.unmount();`
+    keep += `
+  ${mountsKey} = ${MOUNT_LIST};`
   }
 
   // Importers can hold the old routes, so a module with routes accepts nothing.
   if (!routes) {
-    body += `
+    keep += `
   import.meta.hot.accept();`
   }
 
-  return `if (import.meta.hot) {${body}
-  import.meta.hot.prune(() => globalThis.location?.reload());
+  return `if (import.meta.hot) {
+  const clean = () => {${clean}
+  };
+  clean();
+  import.meta.hot.prune(clean);${keep}
 }
 `
 }
