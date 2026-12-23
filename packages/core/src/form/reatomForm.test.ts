@@ -842,23 +842,24 @@ describe('a blur while a submit waits for an async schema', () => {
     { value: 'taken', expected: ['taken'] },
     { value: 'other', expected: [] },
   ])(
-    'a blur after an edit does not send the new value: $value',
+    'a blur after an edit checks the new value, the old one is sent: $value',
     async ({ value, expected }) => {
       const { form, name, onSubmit, messages } = setup()
 
-      const submit = form.submit().catch(noop)
+      const submit = form.submit()
       await wrap(sleep())
       name.change(value)
       name.focus.out()
       await wrap(submit)
       await wrap(sleep(10))
 
-      expect(onSubmit).not.toHaveBeenCalled()
+      expect(onSubmit).toHaveBeenCalledTimes(1)
+      expect(onSubmit).toHaveBeenCalledWith({ name: 'free', city: '' })
       expect(messages()).toEqual(expected)
     },
   )
 
-  test('a new check uses a rule that has changed during the submit', async () => {
+  test('a check by hand uses a rule that has changed during the submit', async () => {
     const { form, name, onSubmit, messages, setTaken } = setup()
 
     const submit = form.submit().catch(noop)
@@ -866,9 +867,9 @@ describe('a blur while a submit waits for an async schema', () => {
     setTaken('free')
     name.validation.trigger()
     await wrap(submit)
+    await wrap(sleep(10))
 
     expect(onSubmit).not.toHaveBeenCalled()
-    expect(form.submit.error()?.message).toBe('taken')
     expect(messages()).toEqual(['taken'])
   })
 

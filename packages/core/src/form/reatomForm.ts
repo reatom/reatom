@@ -19,6 +19,9 @@ import {
   isFieldAtom,
   isRec,
   named,
+  noop,
+  take,
+  throwAbort,
   withAbort,
   withAsync,
   withAsyncData,
@@ -530,7 +533,11 @@ export function reatomForm<
     if (schema) {
       field.validation.trigger.extend(
         withCallHook(() => {
-          if (!isCausedBy(submit)) triggerSchemaValidation()
+          if (isCausedBy(submit)) return
+          // To run now would abort the schema run that a submit waits for.
+          if (isCausedBy(field.focus.out) && triggerValidation.pending())
+            validateSchemaAfterSubmit().catch(noop)
+          else triggerSchemaValidation()
         }),
       )
     }
@@ -581,12 +588,6 @@ export function reatomForm<
     }),
   )
 
-  type SchemaResult = StandardSchemaV1.Result<SchemaState>
-  const lastSchemaRun = atom<null | SchemaResult | Promise<SchemaResult>>(
-    null,
-    `${name}._lastSchemaRun`,
-  )
-
   const triggerSchemaValidation = action(() => {
     if (!schema) throw new Error('Triggering schema validation without schema')
 
@@ -628,12 +629,15 @@ export function reatomForm<
       return result
     }
 
-    return lastSchemaRun.set(
-      validation instanceof Promise
-        ? validation.then(wrap(placeErrors))
-        : placeErrors(validation),
-    )!
+    return validation instanceof Promise
+      ? validation.then(wrap(placeErrors))
+      : placeErrors(validation)
   }, `${name}.triggerSchemaValidation`).extend(withAbort())
+
+  const validateSchemaAfterSubmit = async () => {
+    await wrap(take(triggerValidation.ready, (ready) => ready || throwAbort()))
+    await wrap(triggerSchemaValidation())
+  }
 
   const origTriggerValidation = fieldSet.validation.trigger
   const triggerValidation = action(async () => {
@@ -647,21 +651,9 @@ export function reatomForm<
     let state: any
 
     if (schema) {
-      const checkedState = fieldSet()
-      let run = triggerSchemaValidation()
-      let schemaValidationResult: undefined | SchemaResult
-      while (!schemaValidationResult) {
-        try {
-          schemaValidationResult =
-            run instanceof Promise ? await wrap(run) : run
-        } catch (error) {
-          // A blur aborts this run with a new one: wait for it, if it checks
-          // the same values.
-          const lastRun = lastSchemaRun()!
-          if (lastRun === run || fieldSet() !== checkedState) throw error
-          run = lastRun
-        }
-      }
+      const promise = triggerSchemaValidation()
+      const schemaValidationResult =
+        promise instanceof Promise ? await wrap(promise) : promise
       if (schemaValidationResult.issues)
         throw new Error(
           schemaValidationResult.issues[0]?.message ?? 'Unknown schema error',
