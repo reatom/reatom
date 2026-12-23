@@ -475,3 +475,54 @@ test('a subscribed signal respects the context of the caller', () => {
   }
   expect(b.run(() => signal.value)).toBe(3)
 })
+
+test('the default context keeps its own state next to a subscribed context', () => {
+  const count = atom(0, 'count')
+  const signal = toPreact(count)
+  const own = context.start()
+  own.run(() => count.set(10))
+  count.set(20)
+
+  const dispose = own.run(() => preactEffect(() => void signal.value))
+  expect(signal.value).toBe(20)
+  signal.value = 22
+  expect([own.run(count), count()]).toEqual([10, 22])
+  own.run(dispose)
+})
+
+test('buttons of two roots change only their own context', async () => {
+  const count = atom(0, 'count')
+  const own = context.start()
+  own.run(() => count.set(1))
+  count.set(2)
+
+  const roots = [own, context()].map((frame) => {
+    const root = document.createElement('div')
+    document.body.append(root)
+    const add = () => {
+      toPreact(count).value++
+    }
+    frame.run(() =>
+      render(
+        // The default context needs no `wrap`.
+        <button onClick={frame === own ? wrap(add, own) : add}>
+          {toPreact(count)}
+        </button>,
+        root,
+      ),
+    )
+    return root
+  })
+  const click = async (root: Element) => {
+    root.querySelector('button')!.click()
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    return [own.run(count), count()]
+  }
+
+  expect(await click(roots[1]!)).toEqual([1, 3])
+  expect(await click(roots[0]!)).toEqual([2, 3])
+  for (const root of roots) {
+    render(null, root)
+    root.remove()
+  }
+})
