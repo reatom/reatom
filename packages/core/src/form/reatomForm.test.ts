@@ -1438,3 +1438,28 @@ test('a double click with a validator that reads the form keeps the error', asyn
   expect(form.fields.email.validation().error).toBe('taken')
   expect(checks).toBe(2)
 })
+
+test('a check that starts again keeps the finished checks of other fields', async () => {
+  const start = reatomField(1, 'start')
+  const end = reatomField(2, {
+    name: 'end',
+    validate: ({ state }) => (state >= start() ? undefined : 'late'),
+  })
+  const other = reatomField('a', {
+    name: 'other',
+    validate: ({ state }): any =>
+      state === 'a' ? wrap(sleep(10)).then(() => undefined) : undefined,
+  })
+  const onSubmit = vi.fn(async () => {})
+  const form = reatomForm({ start, end, other }, { name: 'form', onSubmit })
+
+  const validation = form.validation.trigger()
+  await wrap(sleep(3))
+  other.change('b')
+  await wrap(validation)
+  start.change(3)
+  await wrap(sleep(1))
+  expect(end.validation().error).toBe('late')
+  await wrap(expect(form.submit()).rejects.toThrow('late'))
+  expect(onSubmit).toBeCalledTimes(0)
+})
