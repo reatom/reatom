@@ -830,118 +830,31 @@ describe('fieldArray own state in form aggregates', () => {
       expect(form.submit.error()?.message).toBe('empty')
     })
 
-  for (const isAsync of [false, true])
-    test(`a schema error of an array stays when another field stops the submit, async: ${isAsync}`, async () => {
-      const onSubmit = vi.fn()
-      const tags = reatomFieldArray(new Array<string>(), {
-        validate: () =>
-          isAsync ? wrap(sleep()).then(() => undefined) : undefined,
-      })
-      const form = reatomForm(
-        {
-          title: reatomField('title', {
-            validate: ({ state }) => (state ? undefined : 'required'),
-          }),
-          tags,
-        },
-        {
-          schema: z.object({
-            title: z.string(),
-            tags: z.array(z.string()).min(1, 'At least one tag'),
-          }),
-          onSubmit,
-        },
-      )
-      await wrap(form.submit().catch(noop))
-
-      form.fields.title.change('')
-      await wrap(form.submit().catch(noop))
-      expect(form.submit.error()?.message).toBe('required')
-      expect(tags.validation.errors()).toMatchObject([
-        { message: 'At least one tag' },
-      ])
-
-      form.fields.title.change('new')
-      tags.create('reatom')
-      await wrap(form.submit())
-      expect(onSubmit).toHaveBeenCalledTimes(1)
-      expect(tags.validation.errors()).toEqual([])
-    })
-
-  for (const [when, pause] of [
-    ['before the submit', 5],
-    ['during the check of the array', 0],
-  ] as const)
-    test(`a schema error that comes ${when} stays when another field stops the submit`, async () => {
-      const tags = reatomFieldArray(new Array<string>(), {
-        validate: async () => {
-          await wrap(sleep(10))
-        },
-      })
-      const title = reatomField('', {
-        validate: ({ state }) => (state ? undefined : 'required'),
-      })
-      const form = reatomForm(
-        { title, tags },
-        {
-          validateOnBlur: true,
-          schema: {
-            '~standard': {
-              version: 1,
-              vendor: 'test',
-              validate: async () => {
-                await wrap(sleep(pause ? 0 : 5))
-                return {
-                  issues: [{ path: ['tags'], message: 'At least one tag' }],
-                }
-              },
-            },
-          },
-        },
-      )
-
-      title.focus.out()
-      await wrap(sleep(pause))
-      await wrap(form.submit().catch(noop))
-      expect(form.submit.error()?.message).toBe('required')
-      expect(tags.validation.errors()).toMatchObject([
-        { message: 'At least one tag' },
-      ])
-
-      form.reset()
-      await wrap(sleep(10))
-      expect(tags.validation.errors()).toEqual([])
-    })
-
-  test('a schema error of a corrected array does not come back when another field stops the submit', async () => {
-    const tags = reatomFieldArray(new Array<string>(), {
-      keepErrorOnChange: false,
+  test('an old schema error of a reset array does not come back when another field stops the submit', async () => {
+    const tags = reatomFieldArray(['bad'])
+    const title = reatomField('title', {
+      validate: ({ state }) => (state ? undefined : 'required'),
     })
     const form = reatomForm(
-      {
-        title: reatomField('title', {
-          validate: ({ state }) => (state ? undefined : 'required'),
-        }),
-        tags,
-      },
+      { title, tags },
       {
         schema: z.object({
           title: z.string(),
-          tags: z.array(z.string()).min(1, 'At least one tag'),
+          tags: z
+            .array(z.string())
+            .refine((all) => !all.includes('bad'), 'bad'),
         }),
       },
     )
     await wrap(form.submit().catch(noop))
-    expect(tags.validation.errors()).toMatchObject([
-      { message: 'At least one tag' },
-    ])
+    expect(tags.validation().error).toBe('bad')
 
-    form.fields.title.change('')
-    tags.create('reatom')
-    await wrap(form.submit().catch(noop))
+    tags.reset(['good'])
+    title.change('')
     await wrap(sleep())
+    await wrap(form.submit().catch(noop))
     expect(form.submit.error()?.message).toBe('required')
-    expect(tags.validation.errors()).toEqual([])
+    expect(tags.validation().error).toBe(undefined)
   })
 
   test('an old error of a corrected array does not block submit', async () => {

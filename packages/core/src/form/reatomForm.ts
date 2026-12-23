@@ -297,8 +297,6 @@ export interface FormOptionsWithoutSchema<
   schema?: undefined
 }
 
-const isSchemaError = ({ source }: FieldError) => source === 'schema'
-
 /**
  * Resolves a field atom by its path within a form's field set. Useful for
  * mapping backend validation errors to the corresponding form fields,
@@ -582,19 +580,12 @@ export function reatomForm<
   fieldSet.reset.extend(
     withCallHook(() => {
       submitted.set(false)
-      arraySchemaErrors.set([])
       submit.error.set(undefined)
       submit.data.set(undefined)
 
       if (!isCausedBy(submit)) submit.abort(`${name}.reset`)
     }),
   )
-
-  // A check of an array removes the errors of the schema. They are kept here for
-  // a submit that stops before the schema runs again.
-  const arraySchemaErrors = atom<
-    Array<{ array: FieldArrayAtom; state: unknown; errors: FieldError[] }>
-  >([], `${name}._arraySchemaErrors`)
 
   const triggerSchemaValidation = action(() => {
     if (!schema) throw new Error('Triggering schema validation without schema')
@@ -631,14 +622,6 @@ export function reatomForm<
         }
       }
 
-      arraySchemaErrors.set(
-        fieldSet.fieldArraysList().map((array) => ({
-          array,
-          state: array(),
-          errors: array.validation.errors().filter(isSchemaError),
-        })),
-      )
-
       return result
     }
 
@@ -664,18 +647,7 @@ export function reatomForm<
     const error = status.errors.find(
       ({ source }) => !schema || source !== 'schema',
     )
-    if (error) {
-      for (const { array, state, errors } of arraySchemaErrors())
-        if (
-          errors.length &&
-          (array() === state || array.options().keepErrorOnChange)
-        )
-          array.validation.errors.set((current) => [
-            ...errors,
-            ...current.filter((error) => !isSchemaError(error)),
-          ])
-      throw new Error(error.message)
-    }
+    if (error) throw new Error(error.message)
 
     let state: any
 
