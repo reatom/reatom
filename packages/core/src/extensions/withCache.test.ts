@@ -227,6 +227,29 @@ test('status shows the data of a call that ends after a reset', async () => {
   expect(load.status()).toMatchObject({ isEverPending: false, data: 'data' })
 })
 
+test('a late refresh does not replace the data of another page', async () => {
+  let endRefresh!: (value: string) => void
+  let refreshing = false
+  // the request does not know about the abort
+  const loadPage = action(
+    (page: string) =>
+      refreshing && page === 'A'
+        ? new Promise<string>((resolve) => (endRefresh = resolve))
+        : Promise.resolve(page),
+    'withCache.lateRefresh.loadPage',
+  ).extend(withAsyncData(), withCache({ swr: true }))
+
+  await wrap(loadPage('A'))
+  refreshing = true
+  loadPage('A').catch(noop)
+  await wrap(loadPage('B'))
+  expect(loadPage.data()).toBe('B')
+
+  endRefresh('A, but newer')
+  await wrap(sleep())
+  expect(loadPage.data()).toBe('B')
+})
+
 test('withCache dataAtom mapper', async () => {
   const name = 'withCache.dataMapper'
   const fetchData = action(async (n: number) => n, `${name}.fetch`).extend(

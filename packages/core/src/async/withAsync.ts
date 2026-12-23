@@ -337,6 +337,11 @@ export let withAsync: {
 
       const cacheState = cacheVar.first()
       const isCacheHit = cacheState !== undefined
+      // A newer call aborts the promise of this call, but its request can go on.
+      // So follow the promise, or an old refresh could replace newer data.
+      if (cacheState?.isSWR && !target.__reatom.reactive) {
+        cacheState.promise = promise
+      }
       const promiseToTrack = cacheState?.isSWR
         ? cacheState.promise
         : isCacheHit
