@@ -17,7 +17,7 @@ const root = document.getElementById('app')!
 
 if (person) {
   zone.set(person.zone)
-  mount(root, <Client name={person.name} sync={start(key)} />)
+  mount(root, <Client name={person.name} sync={await start(key)} />)
 } else {
   mount(root, <Overview clients={Object.keys(people)} />)
 }

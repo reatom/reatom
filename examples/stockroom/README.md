@@ -9,7 +9,7 @@ pnpm --filter stockroom dev
 ```
 
 - [`src/model.ts`](src/model.ts): the actions. Both sides run this file.
-- [`src/client.ts`](src/client.ts): the transport, a live channel that carries only a revision number, and the journal in `localStorage`.
+- [`src/client.ts`](src/client.ts): the transport, a live channel that carries only a revision number, and a journal for each tab in `localStorage`.
 - [`server/http.ts`](server/http.ts): the server, plain `node:http` with one record in memory.
 
 The page lists what to try. Ann and Bob live in different time zones, so "today" differs between them and on the server.

@@ -39,6 +39,8 @@ export interface Journal {
   /** The encoded state that the server confirmed. */
   base: string
   pending: Command[]
+  /** How many of `pending` were sent already, so the server may have them. */
+  sent: number
 }
 
 /** What the server keeps for one shared state. Plain JSON. */
@@ -51,6 +53,13 @@ export interface ServerRecord {
 
 export interface RefusedCommand {
   id: string
+  /**
+   * - `rule`: a `Refusal`, `reason` is its message
+   * - `error`: the action failed
+   * - `unknown`: the server has no such action, this page is older or newer
+   * - `unsure`: the server lost track of this client and may have run it or not
+   */
+  cause: 'rule' | 'error' | 'unknown' | 'unsure'
   reason: string
 }
 
@@ -64,7 +73,7 @@ export interface SyncRequest {
 }
 
 export type SyncAnswer =
-  /** The server does not know where these commands continue its chain. */
+  /** The server does not know where these commands continue. It ran nothing. */
   | { fork: true }
   | {
       fork?: undefined
@@ -102,7 +111,7 @@ export interface ShareOptions {
   check?: boolean
 }
 
-/** A refused command, as the application hears of it. */
+/** A command that did not run, as the application hears of it. */
 export interface RefusedCall extends RefusedCommand {
   name: string
   params: unknown[]
@@ -110,19 +119,21 @@ export interface RefusedCall extends RefusedCommand {
 
 export interface Shared {
   journal: Atom<Journal>
-  /** Called when the server refused a command. Follow it with `withCallHook`. */
+  /**
+   * Called for each command that is not saved. Follow it with `withCallHook`:
+   * together with the saved state it is the only outcome a command can have.
+   */
   refused: Action<[call: RefusedCall], RefusedCall>
   /**
    * Called with the names of the commands when the server got another result
    * than this client from the same state. A lost answer loses this signal.
    */
   drifted: Action<[names: string[]], string[]>
-  /** Drops the commands the server did not confirm and begins a new chain. */
-  discard: Action<[], void>
   /** @internal */
   _: {
     actions: Record<string, Action<any[], any>>
     codec: Codec
+    isolated<T>(cb: () => T): T
     initial(): string
     encode(): string
     rebuild(): void
@@ -130,7 +141,7 @@ export interface Shared {
       state: string,
       commands: readonly Command[],
       allow?: Allow,
-    ): { state: string; failed: { id: string; error: unknown }[] }
+    ): { state: string; failed: { id: string; name: string; error: unknown }[] }
   }
 }
 
@@ -251,6 +262,15 @@ function digest(text: string): string {
   return `${text.length}.${(4294967296 * (2097151 & b) + (a >>> 0)).toString(36)}`
 }
 
+let begin = (base: string, revision: number): Journal => ({
+  client: crypto.randomUUID(),
+  last: null,
+  revision,
+  base,
+  pending: [],
+  sent: 0,
+})
+
 /**
  * Makes actions shared: a call runs here at once and is kept as a command, and
  * the server runs the same action on its own state. The actions are extended in
@@ -291,12 +311,15 @@ export function share(
 
   let replay: Shared['_']['replay'] = (state, commands, allow) =>
     isolated(() => {
-      let failed: { id: string; error: unknown }[] = []
+      let failed: { id: string; name: string; error: unknown }[] = []
       write(codec.parse(state))
       for (let command of commands) {
         let before = read()
         let misused = false
         try {
+          if (!Object.hasOwn(actions, command.name)) {
+            throw new Error(`Unknown action "${command.name}"`)
+          }
           let params = codec.parse(command.params)
           execute({ command, codec, owner: atoms, replayed: true }, () => {
             misused = isPromise(allow?.(command.name, params))
@@ -304,21 +327,13 @@ export function share(
           })
         } catch (error) {
           write(before)
-          failed.push({ id: command.id, error })
+          failed.push({ id: command.id, name: command.name, error })
         }
         // A mistake in the server's code: no command may pay for it.
         if (misused) throw new TypeError('`allow` must be synchronous')
       }
       return { state: encode(), failed }
     })
-
-  let begin = (base: string, revision: number): Journal => ({
-    client: crypto.randomUUID(),
-    last: null,
-    revision,
-    base,
-    pending: [],
-  })
 
   let journal = atom<Journal>(() => begin(initial(), 0), `${name}.journal`)
 
@@ -420,12 +435,80 @@ export function share(
     journal,
     refused: action((call: RefusedCall) => call, `${name}.refused`),
     drifted: action((names: string[]) => names, `${name}.drifted`),
-    discard: action(() => {
-      journal.set(({ base, revision }) => begin(base, revision))
-      rebuild()
-    }, `${name}.discard`),
-    _: { actions, codec, initial, encode, rebuild, replay },
+    _: { actions, codec, isolated, initial, encode, rebuild, replay },
   }
+}
+
+/** One request and its answer. Every command in it is saved or told after that. */
+async function exchange(
+  shared: Shared,
+  transport: Transport,
+  tell: (call: RefusedCall) => void,
+  isStopped = () => false,
+): Promise<void> {
+  let { journal, drifted, _ } = shared
+  let before = journal()
+  let { client, last, revision, base, pending, sent } = before
+  let expected = pending.length ? _.encode() : base
+  if (pending.length > sent) journal.set({ ...before, sent: pending.length })
+
+  let answer = await wrap(
+    transport({
+      client,
+      after: last,
+      commands: pending,
+      revision,
+      digest: digest(expected),
+    }),
+  )
+  if (isStopped()) return
+
+  let again = () => exchange(shared, transport, tell, isStopped)
+  let explain = (
+    command: Command,
+    { cause, reason }: Omit<RefusedCommand, 'id'>,
+  ) =>
+    tell({
+      id: command.id,
+      name: command.name,
+      params: _.codec.parse(command.params),
+      cause,
+      reason,
+    })
+  let now = journal()
+  // Replaced or confirmed by another connection meanwhile.
+  if (now.client !== client || now.last !== last || now.revision !== revision) {
+    return again()
+  }
+
+  if (answer.fork) {
+    // This request ran nothing. Only what an earlier one carried is in doubt,
+    // the rest goes on in a new chain.
+    journal.set({ ...begin(base, revision), pending: now.pending.slice(sent) })
+    _.rebuild()
+    for (let command of now.pending.slice(0, sent)) {
+      explain(command, { cause: 'unsure', reason: 'It may be saved or not' })
+    }
+    return again()
+  }
+
+  journal.set({
+    client,
+    last: pending.at(-1)?.id ?? last,
+    revision: answer.revision,
+    base: answer.state ?? expected,
+    pending: now.pending.slice(pending.length),
+    sent: 0,
+  })
+  if (answer.state !== undefined) _.rebuild()
+
+  for (let refused of answer.refused) {
+    explain(
+      pending.find(({ id }) => id === refused.id)!,
+      refused,
+    )
+  }
+  if (answer.drift) drifted(pending.map(({ name }) => name))
 }
 
 /**
@@ -435,67 +518,21 @@ export function share(
  * commands stay then, and the next call or the next command tries again.
  */
 export function connect(shared: Shared, transport: Transport) {
-  let { journal, refused, drifted, discard, _ } = shared
+  let { journal, refused, _ } = shared
   let running: null | Promise<void> = null
   let queued: null | Promise<void> = null
   let stopped = false
-
-  let exchange = async (): Promise<void> => {
-    let { client, last, revision, base, pending: sent } = journal()
-    let expected = sent.length ? _.encode() : base
-    let answer = await wrap(
-      transport({
-        client,
-        after: last,
-        commands: sent,
-        revision,
-        digest: digest(expected),
-      }),
-    )
-    if (stopped) return
-
-    let now = journal()
-    // Discarded, replaced or confirmed by another connection meanwhile.
-    if (
-      now.client !== client ||
-      now.last !== last ||
-      now.revision !== revision
-    ) {
-      return exchange()
-    }
-
-    if (answer.fork) {
-      if (now.pending.length) {
-        throw Object.assign(
-          new Error('The server cannot tell which commands it already has'),
-          { name: 'ForkError' },
-        )
-      }
-      discard()
-      return exchange()
-    }
-
-    journal.set({
-      client,
-      last: sent.at(-1)?.id ?? last,
-      revision: answer.revision,
-      base: answer.state ?? expected,
-      pending: now.pending.slice(sent.length),
-    })
-    if (answer.state !== undefined) _.rebuild()
-
-    for (let { id, reason } of answer.refused) {
-      let { name, params } = sent.find((command) => command.id === id)!
-      refused({ id, name, params: _.codec.parse(params), reason })
-    }
-    if (answer.drift) drifted(sent.map(({ name }) => name))
-  }
 
   let start = (): Promise<void> => {
     queued = null
     // Stopped while this exchange waited for its turn.
     if (stopped) return Promise.resolve()
-    return (running = exchange().finally(() => {
+    return (running = exchange(
+      shared,
+      transport,
+      refused,
+      () => stopped,
+    ).finally(() => {
       running = null
     }))
   }
@@ -509,8 +546,8 @@ export function connect(shared: Shared, transport: Transport) {
   let quietly = () => void sync().catch(() => {})
 
   _.rebuild()
-  let unsubscribe = journal.subscribe(({ pending }) => {
-    if (pending.length) quietly()
+  let unsubscribe = journal.subscribe(({ pending, sent }) => {
+    if (pending.length > sent) quietly()
   })
   if (!running) quietly()
 
@@ -523,6 +560,95 @@ export function connect(shared: Shared, transport: Transport) {
   })
 }
 
+/**
+ * `connect` for a page: the journal survives in the browser's storage. Each tab
+ * has a journal and a chain of its own, and holds a lock on it while it lives.
+ * A new tab goes on with a journal that nobody holds. When the server answers,
+ * a tab also sends what closed tabs left behind.
+ *
+ * `key` names the person and the shared state. Needs a secure page.
+ */
+export async function connectTab(
+  shared: Shared,
+  transport: Transport,
+  key: string,
+  {
+    storage = localStorage as Pick<
+      Storage,
+      'length' | 'key' | 'getItem' | 'setItem' | 'removeItem'
+    >,
+    locks = navigator.locks as Pick<LockManager, 'request'>,
+  } = {},
+) {
+  let { journal, refused, _ } = shared
+  let tell = bind(refused)
+  let release = () => {}
+
+  let names = () =>
+    Array.from({ length: storage.length }, (_, i) => storage.key(i)!).filter(
+      (name) => name.startsWith(`${key}:`),
+    )
+  let load = (name: string): Journal => JSON.parse(storage.getItem(name)!)
+  let save = (name: string, state: Journal) =>
+    storage.setItem(name, JSON.stringify(state))
+
+  /** Takes a journal for the life of this tab, if no tab holds it. */
+  let take = (name: string) =>
+    new Promise<boolean>((resolve, reject) => {
+      locks
+        .request(name, { ifAvailable: true }, (lock) => {
+          resolve(!!lock)
+          return lock && new Promise<void>((free) => (release = free))
+        })
+        .catch(reject)
+    })
+
+  /** Sends what a closed tab left, in its own chain, and removes its journal. */
+  let finish = (name: string) =>
+    locks.request(name, { ifAvailable: true }, async (lock) => {
+      if (!lock || !storage.getItem(name)) return
+      if (load(name).pending.length) {
+        await _.isolated(() => {
+          journal.set(load(name))
+          _.rebuild()
+          let done = exchange(shared, transport, tell)
+          save(name, journal())
+          return done
+        })
+      }
+      storage.removeItem(name)
+    })
+
+  let own = `${key}:${crypto.randomUUID()}`
+  let left = names().sort(
+    (a, b) => load(b).pending.length - load(a).pending.length,
+  )
+  for (let name of [...left, own]) {
+    if (await wrap(take(name))) {
+      own = name
+      break
+    }
+  }
+  if (storage.getItem(own)) journal.set(load(own))
+  let unsubscribe = journal.subscribe((state) => save(own, state))
+
+  let sync = connect(shared, async (request) => {
+    let answer = await transport(request)
+    for (let name of names()) finish(name).catch(() => {})
+    return answer
+  })
+
+  let { stop } = sync
+  return Object.assign(sync, {
+    /** Ends the connection. Another tab may then finish this journal. */
+    stop() {
+      stop()
+      unsubscribe()
+      release()
+    },
+  })
+}
+
 export interface ReceiveOptions {
   /**
    * Rules only the server knows, and checks of the arguments. Runs before each
@@ -530,17 +656,16 @@ export interface ReceiveOptions {
    * it. Synchronous: load what it needs before `receive`.
    */
   allow?: Allow
-  /** Hears of errors in an action that are not a `Refusal`. */
+  /** Hears of errors that are not a `Refusal`, and of unknown actions. */
   onError?: (error: unknown) => void
 }
 
 let isText = (value: unknown, max = Infinity): value is string =>
   typeof value === 'string' && value.length <= max
 
-let isCommand = (value: any, names: object): value is Command =>
+let isCommand = (value: any): value is Command =>
   isText(value?.id, 64) &&
   isText(value.name) &&
-  Object.hasOwn(names, value.name) &&
   isText(value.params) &&
   typeof value.inputs === 'object' &&
   value.inputs !== null &&
@@ -549,8 +674,8 @@ let isCommand = (value: any, names: object): value is Command =>
 /**
  * The server's part: runs the commands it has not seen on its record. Pure, so
  * the application reads and stores the record in one transaction. `null` is a
- * state nobody changed yet. It throws on a malformed request and on an action
- * it does not know: nothing is stored then, and the client keeps its commands.
+ * state nobody changed yet. It throws on a malformed request: nothing is stored
+ * then, and the client keeps its commands.
  */
 export function receive(
   shared: Shared,
@@ -563,9 +688,9 @@ export function receive(
     !isText(client, 64) ||
     !(after === null || isText(after, 64)) ||
     !Array.isArray(commands) ||
-    !commands.every((command) => isCommand(command, shared._.actions))
+    !commands.every(isCommand)
   ) {
-    throw new TypeError('Malformed request or unknown action')
+    throw new TypeError('Malformed request')
   }
 
   record ??= { revision: 0, state: shared._.initial(), clients: {} }
@@ -587,10 +712,17 @@ export function receive(
 
   if (fresh.length) {
     let result = shared._.replay(state, fresh, allow)
-    for (let { id, error } of result.failed) {
-      let meant = error instanceof Refusal
-      if (!meant) onError?.(error)
-      refused.push({ id, reason: meant ? (error as Error).message : 'Failed' })
+    for (let { id, name, error } of result.failed) {
+      if (error instanceof Refusal) {
+        refused.push({ id, cause: 'rule', reason: error.message })
+        continue
+      }
+      onError?.(error)
+      refused.push(
+        Object.hasOwn(shared._.actions, name)
+          ? { id, cause: 'error', reason: 'Failed' }
+          : { id, cause: 'unknown', reason: 'Unknown action' },
+      )
     }
     if (result.state !== state) revision++
     state = result.state

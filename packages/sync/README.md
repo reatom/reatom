@@ -32,7 +32,7 @@ export const stock = share({ atoms: { items }, actions: { add, take } })
 
 ```ts
 // client.ts
-const sync = connect(stock, (request) =>
+const sync = await connectTab(stock, (request) =>
   fetch('/sync', { method: 'POST', body: JSON.stringify(request) }).then(
     (response) =>
       response.ok ? response.json() : Promise.reject(new Error('No answer')),
@@ -55,21 +55,54 @@ writeRecord(record)
 
 - A client keeps the state the server confirmed (`base`) and its own commands that wait (`pending`). It shows `base` with `pending` run on top. Nothing is rolled back.
 - The server runs each command once, on its own state, and answers with its revision. It sends the state only when the client's expectation is wrong. The client sends a digest of that expectation.
-- A command that throws on the server is refused alone. The commands after it still run.
-- One exchange runs at a time. A request says after which command it continues, so a lost answer, a repeated request and two clients with one journal are all recognised by the same rule.
+- A command that cannot run is refused alone. The commands after it still run.
+- **Every command has one outcome: it is saved, or `refused` tells about it.** Until then it is in `journal().pending`.
+- One exchange runs at a time. A request says after which command it continues, so the server recognises a lost answer and a repeated request.
 
 ## API
 
 | Export                                                   | What it does                                                                      |
 | -------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| `share({ atoms, actions, codec?, check? }, name?)`       | Makes the actions travel. Returns `journal`, `refused`, `drifted` and `discard`.  |
-| `connect(shared, transport)`                             | The client. Returns the `sync` action with `pending()`, `error()` and `stop()`.   |
+| `share({ atoms, actions, codec?, check? }, name?)`       | Makes the actions travel. Returns `journal`, `refused` and `drifted`.             |
+| `connectTab(shared, transport, key)`                     | A page in a browser. Keeps the journal on the device, one for each tab.           |
+| `connect(shared, transport)`                             | The same without storage, for a test, a script or another platform.               |
 | `receive(shared, record, request, { allow?, onError? })` | The server, as a pure function: record and request in, record and answer out.     |
 | `recorded(name, read)`                                   | A value from the surroundings, read once on the device and sent with the command. |
 | `uid(name)`                                              | A new id that is the same in every run of the command.                            |
 | `Refusal`                                                | Throw it when a rule forbids the call. The user may read its message.             |
 
-`stock.journal().pending` lists what the server did not confirm, also while the client is offline. `sync.pending()` counts calls of `sync` that are not finished.
+Both connections return the `sync` action with `pending()`, `error()` and `stop()`. `stock.journal().pending` lists what the server did not confirm, also while the client is offline. `sync.pending()` counts calls of `sync` that are not finished.
+
+## When a command is not saved
+
+```ts
+stock.refused.extend(
+  withCallHook(({ name, params, cause, reason }) => {
+    /* tell the person */
+  }),
+)
+```
+
+| `cause`   | Meaning                                                                               | What to say          |
+| --------- | ------------------------------------------------------------------------------------- | -------------------- |
+| `rule`    | A `Refusal`                                                                           | `reason`             |
+| `error`   | The action failed on the server                                                       | Something went wrong |
+| `unknown` | The server has no such action                                                         | Reload the page      |
+| `unsure`  | The server lost its record of this client, and an earlier request carried the command | Look if it is there  |
+
+## Changing an action
+
+An open tab keeps the old code, and a saved journal keeps old commands. So a new name, new arguments or a new meaning is a new action. The old one stays in the list for as long as old tabs may live, as a translation:
+
+```ts
+const takeOut = action(({ id, count }) => { … }, 'takeOut')
+/** Old tabs. Remove it in March. */
+const take = action((id, count) => takeOut({ id, count }), 'take')
+
+share({ atoms: { items }, actions: { takeOut, take } })
+```
+
+Without the old name the command is refused as `unknown`, and everything around it is saved. Update the server before the pages: it cannot tell an old name from one that it does not know yet.
 
 ## Rules for a shared action
 
@@ -85,23 +118,21 @@ writeRecord(record)
 
 A write outside a shared action throws, because the server would never hear of it. Give such a change an action of its own that carries what it needs, and let it refuse when the state moved on.
 
-## Persistence
+## Tabs
 
-`journal` is an atom with plain JSON. Extend it before `connect`:
+`connectTab` gives each tab its own journal under `key`, and a lock that ends with the tab. A new tab goes on with a journal that nobody holds, so edits survive a reload and a closed window. When the server answers a tab, the tab also sends what closed tabs left, each in its own chain. It needs a secure page and Web Locks.
 
-```ts
-stock.journal.extend(withLocalStorage({ key: 'stock', subscribe: false }))
-```
+`key` names the person and the state, for example `stock:ann`. A tab does not show what another tab waits with.
 
-Each running client needs its own key. When two clients share a journal, the second one stops with an error and keeps its commands: `sync` rejects with an error named `ForkError` until `discard()`. That call drops the commands here. It cannot take back one that the server already ran.
+On another platform `journal` is an atom with plain JSON: load it before `connect`, and save it when it changes. Two running clients must not use one journal.
 
 ## Limits
 
 - One shared state is one text. Every exchange parses, runs and writes all of it.
 - Shared atoms must survive the codec. With JSON, a `Map` or a `Date` does not, and an `undefined` field disappears.
-- A command with an action the server does not know is not lost: the exchange fails until the server knows it, or until `discard()`.
-- The server keeps one small entry per client, together with the state. Do not drop one or restore them apart: a client whose first answer got lost would run its commands twice.
-- A server restored from a backup loses what came after it. A client with nothing to send takes the old state, another one stops with a `ForkError`.
+- The server keeps one small entry for each journal, together with the state. Do not drop one or restore them apart: a client whose first answer got lost would run its commands twice.
+- A server restored from a backup loses what came after it. Its clients go on by themselves, and `unsure` names the commands that were on their way.
+- When the device's storage is full, waiting edits live only as long as their tab.
 - `drifted` is a hint. A lost answer loses it, and it says nothing when the client was behind.
-- When every client reaches the server and no `ForkError` stands, all copies are equal. That does not mean everybody's intent survived: the later of two renames wins.
+- When every client reaches the server, all copies are equal. That does not mean everybody's intent survived: the later of two renames wins.
 - Hooks and effects do not run in a replay, but synchronous middleware such as `withTap` does.

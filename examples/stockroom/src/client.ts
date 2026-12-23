@@ -1,13 +1,6 @@
 /** The browser's side: transport, live news, what is kept on the device. */
-import {
-  action,
-  atom,
-  computed,
-  withCallHook,
-  withLocalStorage,
-  wrap,
-} from '@reatom/core'
-import { connect, type Transport } from '@reatom/sync'
+import { action, atom, computed, withCallHook, wrap } from '@reatom/core'
+import { connectTab, type Transport } from '@reatom/sync'
 
 import { stock } from './model.ts'
 
@@ -15,8 +8,14 @@ export const online = atom(true, 'online')
 export const refusals = atom<{ id: string; reason: string }[]>([], 'refusals')
 
 stock.refused.extend(
-  withCallHook(({ id, reason }) => {
-    refusals.set((list) => [...list, { id, reason }].slice(-3))
+  withCallHook(({ id, name, cause, reason }) => {
+    const text = {
+      rule: reason,
+      error: `${name} failed on the server`,
+      unknown: 'This page is older than the server. Reload it.',
+      unsure: `${name} may be saved or not. Please look.`,
+    }[cause]
+    refusals.set((list) => [...list, { id, reason: text }])
   }),
 )
 stock.drifted.extend(
@@ -37,13 +36,15 @@ const post: Transport = async (request) => {
   return response.json()
 }
 
-export const start = action((name: string) => {
-  // Each client keeps a journal of its own.
-  stock.journal.extend(
-    withLocalStorage({ key: `stockroom:${name}`, subscribe: false }),
-  )
-  const sync = connect(stock, (request) =>
-    online() ? post(request) : Promise.reject(new Error('Offline')),
+export const start = action(async (name: string) => {
+  // Each tab keeps a journal of its own under this person's name.
+  const sync = await wrap(
+    connectTab(
+      stock,
+      (request) =>
+        online() ? post(request) : Promise.reject(new Error('Offline')),
+      `stockroom:${name}`,
+    ),
   )
 
   let live: EventSource | undefined

@@ -4,26 +4,36 @@ import { type Faults, runSchedule } from './schedules.ts'
 
 const run = async (from: number, to: number, faults?: Faults) => {
   const total = { issued: 0, refused: 0, drifts: 0, omitted: 0 }
+  const seen: Record<string, number> = {}
   const problems: string[] = []
   for (let seed = from; seed < to; seed++) {
     const result = await runSchedule(seed, { faults })
     total.issued += result.issued
     total.refused += result.refused
     total.drifts += result.drifts
-    total.omitted += result.seen.omitted
+    total.omitted += result.seen.omitted ?? 0
+    for (const key in result.seen) {
+      seen[key] = (seen[key] ?? 0) + result.seen[key]!
+    }
     problems.push(...result.problems.map((text) => `seed ${seed}: ${text}`))
   }
-  return { ...total, problems }
+  return { ...total, seen, problems }
 }
 
-test('two clients and the server end with one state', async () => {
-  const { problems, drifts, issued, refused, omitted } = await run(0, 500)
+test('every edit is saved or told, and all copies end equal', async () => {
+  const { problems, drifts, issued, refused, omitted, seen } = await run(0, 500)
   expect(problems).toEqual([])
   expect(drifts).toBe(0)
   expect(issued).toBeGreaterThan(5000)
   expect(refused).toBeGreaterThan(100)
   // Most answers need no state.
   expect(omitted).toBeGreaterThan(5000)
+  // The schedules contain what they are for.
+  for (const key of ['upgrade', 'unknown', 'secondTab', 'closedWithEdits']) {
+    expect(seen[key], key).toBeGreaterThan(200)
+  }
+  // The server never lost a chain here, so nothing is in doubt.
+  expect(seen.unsure).toBeUndefined()
 }, 60_000)
 
 test('an unrecorded input is noticed, and the copies still converge', async () => {
@@ -42,4 +52,11 @@ test('the checks see a server that forgets which commands it has', async () => {
   const { problems } = await run(0, 50, { forgetful: true })
   const twice = problems.filter((text) => text.endsWith('a command ran twice'))
   expect(twice.length).toBeGreaterThan(10)
+}, 30_000)
+
+test('the checks see two tabs that use one journal', async () => {
+  const { problems } = await run(0, 50, { noLocks: true })
+  expect(
+    problems.filter((text) => text.includes('neither saved nor told')).length,
+  ).toBeGreaterThan(10)
 }, 30_000)

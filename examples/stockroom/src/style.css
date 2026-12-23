@@ -183,8 +183,7 @@ form input {
   display: grid;
   gap: 6px;
 }
-.refusals li,
-.fork {
+.refusals li {
   display: flex;
   justify-content: space-between;
   align-items: center;

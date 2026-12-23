@@ -11,6 +11,7 @@ import { describe, expect, test, vi } from 'vitest'
 
 import {
   connect,
+  connectTab,
   receive,
   recorded,
   Refusal,
@@ -19,6 +20,7 @@ import {
   type SyncRequest,
   uid,
 } from './index.ts'
+import { browser } from './schedules.ts'
 
 type Todo = { id: string; text: string; day: string; done?: boolean }
 
@@ -89,6 +91,7 @@ const setup = (options: { check?: boolean; codec?: typeof devalue } = {}) => {
     open,
     server,
     requests,
+    restore: (older: ServerRecord) => (record = older),
     record: () => record!,
   }
 }
@@ -261,7 +264,7 @@ test('a lost answer does not run a command twice', async () => {
 })
 
 describe('one journal in two running clients', () => {
-  test('stops the second chain and keeps its commands until it is discarded', async () => {
+  test('goes on in a chain of its own, and nothing is lost', async () => {
     const t = setup()
     const ann = t.open()
     ann.run(() => t.add('milk'))
@@ -272,14 +275,15 @@ describe('one journal in two running clients', () => {
     copy.run(() => t.shared.journal.set(saved))
     ann.run(() => t.add('bread'))
     await settled()
-    await copy.run(() => {
-      t.add('eggs')
-      return expect(copy.sync()).rejects.toThrow('cannot tell')
-    })
-    expect(copy.run(t.shared.journal).pending).toHaveLength(1)
-    copy.run(() => t.shared.discard())
-    await copy.run(() => copy.sync())
-    expect(copy.run(t.todos)).toEqual(ann.run(t.todos))
+    copy.run(() => t.add('eggs'))
+    await settled()
+    expect(t.server().map((todo) => todo.text)).toEqual([
+      'milk',
+      'bread',
+      'eggs',
+    ])
+    expect(copy.run(t.todos)).toEqual(t.server())
+    expect(t.told).not.toHaveBeenCalled()
   })
 
   test('goes on by itself when nothing waits', async () => {
@@ -295,6 +299,225 @@ describe('one journal in two running clients', () => {
     copy.run(() => t.shared.journal.set(saved))
     await copy.run(() => copy.sync())
     expect(copy.run(t.todos)).toEqual(ann.run(t.todos))
+  })
+})
+
+test('a server with an older record is told apart: only what it may have run is in doubt', async () => {
+  const t = setup()
+  const ann = t.open()
+  ann.run(() => t.add('milk'))
+  await settled()
+  const backup = t.record()
+  ann.run(() => t.add('bread'))
+  await settled()
+  t.network.loseAnswer = true
+  ann.run(() => t.add('eggs'))
+  await settled()
+  t.network.loseAnswer = false
+  t.restore(backup)
+  ann.run(() => t.add('salt'))
+  await settled()
+  expect(t.told.mock.calls).toEqual([['add', 'It may be saved or not']])
+  expect(t.server().map((todo) => todo.text)).toEqual(['milk', 'salt'])
+  expect(ann.run(t.todos)).toEqual(t.server())
+  expect(ann.run(t.shared.journal).pending).toEqual([])
+})
+
+describe('an upgrade of the server', () => {
+  const version = (actions: 'old' | 'new' | 'new with old names') => {
+    const count = atom(10, 'count')
+    const calls: [string, string, unknown][] = []
+    const takeOut = action(({ amount }: { amount: number }) => {
+      count.set((n) => n - amount)
+    }, 'takeOut')
+    // Before the upgrade it was the action itself, after it a translation.
+    const take = action((amount: number) => takeOut({ amount }), 'take')
+    const put = action(() => count.set((n) => n + 1), 'put')
+    const shared = share({
+      atoms: { count },
+      actions:
+        actions === 'old'
+          ? { take, put }
+          : actions === 'new'
+            ? { takeOut, put }
+            : { takeOut, take, put },
+    })
+    shared.refused.extend(
+      withCallHook((_, [{ name, cause, params }]) => {
+        calls.push([name, cause, params[0]])
+      }),
+    )
+    return { count, take, put, shared, calls }
+  }
+  /** An old tab with edits meets the server `next`. */
+  const meet = async (next: ReturnType<typeof version>, lost = false) => {
+    const tab = version('old')
+    const server = {
+      version: tab,
+      record: null as ServerRecord | null,
+      lose: lost,
+      online: lost,
+    }
+    const errors: string[] = []
+    const frame = context.start()
+    const sync = frame.run(() =>
+      connect(tab.shared, async (request) => {
+        if (!server.online) throw new Error('offline')
+        const result = receive(server.version.shared, server.record, request, {
+          onError: (error) => errors.push(`${error}`),
+        })
+        server.record = result.record
+        if (server.lose) throw new Error('lost')
+        return result.answer
+      }),
+    )
+    frame.run(() => {
+      tab.put()
+      tab.take(3)
+      tab.put()
+    })
+    await settled()
+    Object.assign(server, { version: next, online: true, lose: false })
+    await frame.run(() => sync())
+    return {
+      tab,
+      errors,
+      shown: frame.run(tab.count),
+      saved: JSON.parse(server.record!.state).count,
+      pending: frame.run(tab.shared.journal).pending.length,
+    }
+  }
+
+  test('refuses the unknown action alone and says which one it was', async () => {
+    const { tab, ...rest } = await meet(version('new'))
+    expect(rest).toEqual({
+      shown: 12,
+      saved: 12,
+      pending: 0,
+      errors: ['Error: Unknown action "take"'],
+    })
+    expect(tab.calls).toEqual([['take', 'unknown', 3]])
+  })
+
+  test('runs an old name that is kept as an action', async () => {
+    const { tab, ...rest } = await meet(version('new with old names'))
+    expect(rest).toEqual({ shown: 9, saved: 9, pending: 0, errors: [] })
+    expect(tab.calls).toEqual([])
+  })
+
+  test('does not refuse what ran before it, when only the answer was lost', async () => {
+    const { tab, ...rest } = await meet(version('new'), true)
+    expect(rest).toEqual({ shown: 9, saved: 9, pending: 0, errors: [] })
+    expect(tab.calls).toEqual([])
+  })
+
+  test('one action can have two names', () => {
+    const count = atom(0, 'count')
+    const inc = action(() => count.set((n) => n + 1), 'inc')
+    const shared = share({ atoms: { count }, actions: { inc, plus: inc } })
+    context.start(() => {
+      inc()
+      expect(count()).toBe(1)
+      expect(shared.journal().pending).toHaveLength(1)
+    })
+  })
+})
+
+describe('tabs of one person', () => {
+  const setupTabs = () => {
+    const t = setup()
+    const device = browser()
+    const open = async () => {
+      const page = device.tab()
+      const frame = context.start()
+      const sync = await frame.run(() =>
+        connectTab(
+          t.shared,
+          async (request) => {
+            if (!t.network.online) throw new Error('offline')
+            const result = receive(t.shared, t.record(), request)
+            t.restore(result.record)
+            return result.answer
+          },
+          'ann',
+          page,
+        ),
+      )
+      return { run: <T>(cb: () => T) => frame.run(cb), sync, close: page.close }
+    }
+    const saved = () => t.server().map((todo) => todo.text)
+    return { ...t, open, device, saved }
+  }
+
+  test('both edited offline: both edits arrive', async () => {
+    const t = setupTabs()
+    const [one, two] = [await t.open(), await t.open()]
+    await settled()
+    t.network.online = false
+    one.run(() => t.add('milk'))
+    two.run(() => t.add('bread'))
+    await settled()
+    t.network.online = true
+    await one.run(() => one.sync())
+    await two.run(() => two.sync())
+    await one.run(() => one.sync())
+    expect(t.saved()).toEqual(['milk', 'bread'])
+    expect(one.run(t.todos)).toEqual(two.run(t.todos))
+    expect(t.told).not.toHaveBeenCalled()
+  })
+
+  test('a tab that lives finishes what a closed one left', async () => {
+    const t = setupTabs()
+    const [one, two] = [await t.open(), await t.open()]
+    await settled()
+    t.network.online = false
+    two.run(() => t.add('bread'))
+    await settled()
+    two.close()
+    t.network.online = true
+    await one.run(() => one.sync())
+    await settled()
+    expect(t.saved()).toEqual(['bread'])
+    expect(t.device.journals()).toHaveLength(1)
+  })
+
+  test('it tells what the server refused of a closed one, in its own page', async () => {
+    const t = setupTabs()
+    const [one, two] = [await t.open(), await t.open()]
+    const id = one.run(() => t.add('milk'))
+    await settled()
+    await two.run(() => two.sync())
+    t.network.online = false
+    two.run(() => t.edit(id, { done: true }))
+    await settled()
+    two.close()
+    t.network.online = true
+    const told = vi.fn()
+    one.run(() => t.shared.refused.subscribe(told))
+    told.mockClear()
+    one.run(() => t.remove(id))
+    await settled()
+    await settled()
+    expect(told).toHaveBeenCalledTimes(1)
+    expect(told.mock.calls[0]![0]).toMatchObject({
+      name: 'edit',
+      cause: 'rule',
+    })
+  })
+
+  test('the last tab was closed offline: the next one shows and sends its edit', async () => {
+    const t = setupTabs()
+    const one = await t.open()
+    await settled()
+    t.network.online = false
+    one.run(() => t.add('milk'))
+    await settled()
+    one.close()
+    const next = await t.open()
+    expect(next.run(t.todos).map((todo) => todo.text)).toEqual(['milk'])
+    t.network.online = true
+    await next.run(() => next.sync())
+    expect(t.saved()).toEqual(['milk'])
   })
 })
 
@@ -419,7 +642,7 @@ describe('arguments', () => {
   })
 })
 
-test('the server rejects what it does not know, and stores nothing', () => {
+test('the server rejects a malformed request, and stores nothing', () => {
   const t = setup()
   const request = (command: object): any => ({
     client: 'c',
@@ -438,8 +661,7 @@ test('the server rejects what it does not know, and stores nothing', () => {
   })
   expect(receive(t.shared, null, request({})).record.revision).toBe(1)
   for (const command of [
-    { name: 'constructor' },
-    { name: 'later' },
+    { name: 1 },
     { id: 1 },
     { params: [] },
     { inputs: null },
@@ -447,6 +669,10 @@ test('the server rejects what it does not know, and stores nothing', () => {
   ]) {
     expect(() => receive(t.shared, null, request(command))).toThrow('Malformed')
   }
+  // Not an action of the list, whatever the object inherits.
+  expect(
+    receive(t.shared, null, request({ name: 'constructor' })).answer,
+  ).toMatchObject({ refused: [{ cause: 'unknown' }] })
 })
 
 describe('found in review', () => {

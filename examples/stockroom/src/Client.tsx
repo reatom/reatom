@@ -8,7 +8,6 @@ import {
   putItem,
   removeItem,
   renameItem,
-  stock,
   takeItem,
 } from './model.ts'
 
@@ -19,9 +18,10 @@ const attempt = action((edit: () => void) => {
   } catch (error) {
     if (!(error instanceof Refusal)) throw error
     const { message } = error
-    refusals.set((list) =>
-      [...list, { id: crypto.randomUUID(), reason: message }].slice(-3),
-    )
+    refusals.set((list) => [
+      ...list,
+      { id: crypto.randomUUID(), reason: message },
+    ])
   }
 }, 'attempt')
 
@@ -75,7 +75,7 @@ export const Client = ({
   sync,
 }: {
   name: string
-  sync: ReturnType<typeof start>
+  sync: Awaited<ReturnType<typeof start>>
 }) => {
   const draft = atom('', 'draft')
   const status = () => {
@@ -138,21 +138,6 @@ export const Client = ({
           ))
         }
       </ul>
-      {() =>
-        sync.error()?.name === 'ForkError' && (
-          <p class="fork">
-            The server lost track of this device.{' '}
-            <button
-              on:click={() => {
-                stock.discard()
-                sync().catch(() => {})
-              }}
-            >
-              Drop {waiting()} unsent changes
-            </button>
-          </p>
-        )
-      }
     </main>
   )
 }

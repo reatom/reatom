@@ -72,6 +72,14 @@ export const Overview = ({ clients }: { clients: string[] }) => (
         <b>Restart.</b> Reload the page while somebody is offline: the waiting
         changes are still there.
       </li>
+      <li>
+        <b>Two tabs.</b> Open{' '}
+        <a href="/?client=ann" target="_blank">
+          a second tab of Ann
+        </a>
+        , turn it offline, change something and close it. Ann's other tab sends
+        the change with its next exchange.
+      </li>
     </ol>
   </main>
 )
