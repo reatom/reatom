@@ -409,6 +409,9 @@ export const fieldInitValidationLess: FieldValidation = {
 
 /** Checks if an atom that a validator has read has another result now. */
 const isFrameOutdated = (frame: Frame): boolean => {
+  // To read an action would call it.
+  if (!frame.atom.__reatom.reactive) return false
+
   const isChanged = ({ atom, state, error }: Frame) => {
     const last = _read(atom)!
     return !Object.is(last.state, state) || !Object.is(last.error, error)
@@ -429,7 +432,7 @@ const isFrameOutdated = (frame: Frame): boolean => {
   } catch {
     // the error is in the frame
   }
-  return frames.has(frame) && isChanged(frame)
+  return isChanged(frame)
 }
 
 // A check must not run again because of its own result, or without an end because

@@ -6,6 +6,7 @@ import {
   type Atom,
   atom,
   computed,
+  getCalls,
   isConnected,
   noop,
   notify,
@@ -2469,6 +2470,21 @@ describe('validation that reads another field stays reactive', () => {
     await wrap(form.submit())
     await wrap(form.submit())
     expect(validate).toHaveBeenCalledTimes(1)
+  })
+
+  test('an action that validate has read is not called', async () => {
+    const email = reatomField('ann@site')
+    const repeat = reatomField('ann@site', {
+      validate: () => void getCalls(email.change),
+    })
+    const onSubmit = vi.fn()
+    const form = reatomForm({ email, repeat }, { onSubmit })
+
+    await wrap(form.submit())
+    await wrap(form.submit())
+
+    expect(email()).toBe('ann@site')
+    expect(onSubmit).toHaveBeenCalledTimes(2)
   })
 
   for (const read of ['query', 'data'] as const)
