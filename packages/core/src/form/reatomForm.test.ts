@@ -982,6 +982,17 @@ describe('a blur while a submit waits for an async schema', () => {
     await wrap(submit)
   })
 
+  test('a blur after a submit does not cancel a newer check', async () => {
+    const { form, name } = setup()
+
+    await wrap(form.submit())
+    name.focus.out()
+    notify()
+    const result = await wrap(form.validation.triggerSchemaValidation())
+
+    expect(result).toEqual({ value: { name: 'free', city: '' } })
+  })
+
   test('a blur after a sync schema is checked', async () => {
     const { form, name, messages, setTaken } = setup({ isAsync: false })
     setTaken('free')

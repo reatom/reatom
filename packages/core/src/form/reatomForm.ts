@@ -663,6 +663,7 @@ export function reatomForm<
       submitSchemaRun.set(promise instanceof Promise ? promise : null)
       const schemaValidationResult =
         promise instanceof Promise ? await wrap(promise) : promise
+      submitSchemaRun.set(null)
       if (schemaValidationResult.issues)
         throw new Error(
           schemaValidationResult.issues[0]?.message ?? 'Unknown schema error',
