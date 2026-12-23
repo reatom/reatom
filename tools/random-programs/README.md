@@ -45,6 +45,7 @@ not answer for 4 seconds, or runs out of memory, is reported as a `hang`.
 | `--set rollback=1`   | `list`: failed actions with `withTransaction` and `withRollback`    |
 | `--set kind=range`   | `pagination`: only `index`, `cursor`, `range` or `loading`          |
 | `--set equal=1`      | `transaction`: the writes repeat the same three values              |
+| `--set reads=0`      | `forms`: no validator reads a validation                            |
 | `--set late=1`       | `forms`: added items must have the options of the form              |
 | `--browser chromium` | runs the programs in tabs of a browser                              |
 | `--reduce 0`         | only counts, no reduced programs                                    |
@@ -66,6 +67,8 @@ not answer for 4 seconds, or runs out of memory, is reported as a `hang`.
 - **forms**: values, `dirty`, `touched`, `active`, errors and `validating` of each field
   and of the form. `onSubmit` runs only with valid values, only for the last submit and
   never after a reset.
+  Half of the validators read their own validation or that of the form. A check that
+  repeats without an end stops at a limit and is a failure.
 - **persist**: two tabs with one storage. What a tab shows, what the storage has, with
   its version and expiry, and what is there after a reload.
 - **transaction**: a journal of writes for each atom. The value is the last write that was
@@ -82,7 +85,8 @@ not answer for 4 seconds, or runs out of memory, is reported as a `hang`.
 
 - jsx: `ErrorBoundary`, SVG, `css`, `model:*`, and lists next to other children, which the
   types forbid.
-- forms: `schema`, `validateBeforeSubmit`, `disabled` during a check, nested arrays. With
+- forms: `schema`, `validateBeforeSubmit`, `disabled` during a check, nested arrays, validators
+  that read the validation of another field. With
   `--set reset=1` also a reset of a changed array (#1325).
 - transaction: custom `onRollback`, several transaction scopes, `withComputed`.
 - react: `<Suspense>` with a component that waits next to a transition, `Activity`, two

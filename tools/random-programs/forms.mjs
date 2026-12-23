@@ -62,6 +62,15 @@ export default {
       arrayReset,
       late: settings.late === '1',
       steps: Array.from({ length: 6 + r.int(35) }, () => step(r, { array })),
+      // The last draws, so a seed keeps its steps. `--set reads=0` turns it off.
+      reads: Object.fromEntries(
+        ['a', 'b', 'c', 'item'].map((key) => [
+          key,
+          settings.reads === '0'
+            ? 'none'
+            : r.pick(['none', 'none', 'own', 'ownErrors', 'form', 'formPart']),
+        ]),
+      ),
     }
   },
   async run(
@@ -77,17 +86,31 @@ export default {
       arrayReset,
       late,
       steps,
+      reads,
     },
   ) {
     await settle()
     core.context.reset()
     const name = `p${++programs}`
     const checks = [] // running async validations of the program
-    const validateOf = (kind) => {
+    // What a validator reads. Its own result must not start it again.
+    const READS = {
+      none: () => {},
+      own: (real) => real().validation(),
+      ownErrors: (real) => real().validation.errors(),
+      form: () => form.validation(),
+      formPart: () => form.validation().triggered,
+    }
+    let count = 0
+    const limit = 60 + steps.length * 10
+    const validateOf = (kind, read, real) => {
       if (kind === 'none') return {}
       return {
         validate: ({ state }) => {
           totals.validations++
+          // Do not throw here: the form shows it as an error of the field.
+          if (++count > limit) return undefined
+          READS[read](real)
           if (kind === 'sync') return problem(state)
           return new Promise((resolve) =>
             checks.push({ state, give: () => resolve(problem(state)) }),
@@ -118,25 +141,26 @@ export default {
       (formName) => ({
         a: core.reatomField(init.a, {
           name: `${formName}.a`,
-          ...validateOf(kinds.a),
+          ...validateOf(kinds.a, reads.a, () => form.fields.a),
         }),
         b: core.reatomField(init.b, {
           name: `${formName}.b`,
-          ...validateOf(kinds.b),
+          ...validateOf(kinds.b, reads.b, () => form.fields.b),
         }),
         c: core.reatomField(init.c, {
           name: `${formName}.c`,
-          ...validateOf(kinds.c),
+          ...validateOf(kinds.c, reads.c, () => form.fields.c),
         }),
         ...(tags && {
           tags: core.reatomFieldArray({
             initState: tags,
-            create: (value, itemName) => ({
-              name: core.reatomField(value, {
+            create: (value, itemName) => {
+              const itemField = core.reatomField(value, {
                 name: `${itemName}.name`,
-                ...validateOf(item),
-              }),
-            }),
+                ...validateOf(item, reads.item, () => itemField),
+              })
+              return { name: itemField }
+            },
             name: `${formName}.tags`,
           }),
         }),
@@ -248,6 +272,7 @@ export default {
         }
     }
     const check = () => {
+      if (count > limit) throw new Mismatch('a check repeats without an end')
       same('state', core.peek(form), plain())
       adopt()
       for (const m of all()) {
@@ -511,6 +536,11 @@ export default {
     if (latest?.mismatch) throw latest.mismatch
     check()
     off?.forEach((stop) => stop())
+    // A check follows the other values that its validator reads until it is aborted.
+    // Stop the submit first, it would start the aborted checks again.
+    form.submit.abort('end')
+    await quiet()
+    for (const { real } of models.values()) real.validation.trigger.abort('end')
     await quiet()
     for (const each of [
       form,
