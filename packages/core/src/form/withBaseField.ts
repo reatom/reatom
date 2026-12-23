@@ -406,18 +406,24 @@ export const fieldInitValidationLess: FieldValidation = {
   validating: undefined,
 }
 
-/**
- * Compares a frame with the last one of its atom, and does the same for its
- * dependencies. It does not run any atom, so it can not start a new request.
- */
-const isFrameOutdated = (frame: Frame, visited: Set<Frame>): boolean => {
-  if (visited.has(frame) || !frame.atom.__reatom.reactive) return false
-  visited.add(frame)
-  const last = _read(frame.atom)!
+/** Checks if an atom that a validator has read has another result now. */
+const isFrameOutdated = ({ atom, state, error }: Frame): boolean => {
+  if (!atom.__reatom.reactive) return false
+  // An async computed can start a request that the next check does not need, so
+  // only its dependencies are checked.
+  const isAsync = state instanceof Promise
+  if (!isAsync) {
+    try {
+      peek(atom)
+    } catch {
+      // the error is in the frame
+    }
+  }
+  const last = _read(atom)!
   return (
-    !Object.is(last.state, frame.state) ||
-    !Object.is(last.error, frame.error) ||
-    last.pubs.slice(1).some((pub) => isFrameOutdated(pub!, visited))
+    !Object.is(last.state, state) ||
+    !Object.is(last.error, error) ||
+    (isAsync && last.pubs.slice(1).some((pub) => isFrameOutdated(pub!)))
   )
 }
 
@@ -856,8 +862,11 @@ export const withBaseField =
       }),
     )
 
-    // The frames of the atoms that `validate` has read.
-    const validateDeps = atom<Array<Frame>>([], `${name}._validateDeps`)
+    // The last check, and which of its dependencies `validate` has read.
+    const lastCheck = atom<null | { check: AtomLike; from: number }>(
+      null,
+      `${name}._lastCheck`,
+    )
 
     const validation = reatomRecord(
       fieldInitValidationLess,
@@ -896,8 +905,13 @@ export const withBaseField =
         // The effect of `trigger` stops with the submit that has called it, so
         // it can miss a change.
         isOutdated: () => {
-          const visited = new Set<Frame>()
-          return peek(validateDeps).some((dep) => isFrameOutdated(dep, visited))
+          const last = peek(lastCheck)
+          return (
+            !!last &&
+            _read(last.check)!
+              .pubs.slice(last.from)
+              .some((pub) => isFrameOutdated(pub!))
+          )
         },
         trigger: action(() => {
           const validationState = validationTarget()
@@ -947,7 +961,7 @@ export const withBaseField =
                 }
               })
 
-              const ownPubs = top().pubs.length
+              lastCheck.set({ check, from: top().pubs.length })
               const result = runValidation({
                 check,
                 validateFn,
@@ -956,8 +970,6 @@ export const withBaseField =
                 validationState,
                 ...validationArgs,
               })
-              // Read them after the write of the result, it renews them.
-              validateDeps.set(top().pubs.slice(ownPubs) as Array<Frame>)
               checked.add(_read(target)!)
               return result
             }, `${validationTarget.name}.trigger.validationEffect`)()!
@@ -988,7 +1000,7 @@ export const withBaseField =
       validation.errors.set([])
       validation.set(fieldInitValidation)
       validation.trigger.abort('reset')
-      validateDeps.set([])
+      lastCheck.set(null)
     }, `${name}._reset`)
 
     return Object.assign(target, {

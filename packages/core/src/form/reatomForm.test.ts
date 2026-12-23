@@ -828,6 +828,44 @@ describe('fieldArray own state in form aggregates', () => {
       expect(form.submit.error()?.message).toBe('empty')
     })
 
+  for (const isAsync of [false, true])
+    test(`a schema error of an array stays when another field stops the submit, async: ${isAsync}`, async () => {
+      const onSubmit = vi.fn()
+      const tags = reatomFieldArray(new Array<string>(), {
+        validate: () =>
+          isAsync ? wrap(sleep()).then(() => undefined) : undefined,
+      })
+      const form = reatomForm(
+        {
+          title: reatomField('title', {
+            validate: ({ state }) => (state ? undefined : 'required'),
+          }),
+          tags,
+        },
+        {
+          schema: z.object({
+            title: z.string(),
+            tags: z.array(z.string()).min(1, 'At least one tag'),
+          }),
+          onSubmit,
+        },
+      )
+      await wrap(form.submit().catch(noop))
+
+      form.fields.title.change('')
+      await wrap(form.submit().catch(noop))
+      expect(form.submit.error()?.message).toBe('required')
+      expect(tags.validation.errors()).toMatchObject([
+        { message: 'At least one tag' },
+      ])
+
+      form.fields.title.change('new')
+      tags.create('reatom')
+      await wrap(form.submit())
+      expect(onSubmit).toHaveBeenCalledTimes(1)
+      expect(tags.validation.errors()).toEqual([])
+    })
+
   test('an old error of a corrected array does not block submit', async () => {
     const onSubmit = vi.fn()
     const tags = reatomFieldArray(new Array<string>(), {
@@ -2188,6 +2226,29 @@ describe('validation that reads another field stays reactive', () => {
     expect(form.validation().errors).toEqual([])
   })
 
+  test('a computed with an equal result does not start the check again', async () => {
+    const role = reatomField('owner')
+    const isAllowed = computed(() => role() !== 'guest', 'isAllowed')
+    const field = reatomField('', {
+      validate: () => (isAllowed() ? undefined : 'forbidden'),
+    })
+    const onSubmit = vi.fn()
+    const form = reatomForm({ role, field }, { onSubmit })
+    await wrap(form.submit())
+    await wrap(form.submit())
+    onSubmit.mockClear()
+
+    field.validation.errors.set([{ source: 'server', message: 'declined' }])
+    role.change('editor')
+    await wrap(form.submit().catch(noop))
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(form.submit.error()?.message).toBe('declined')
+
+    role.change('guest')
+    await wrap(form.submit().catch(noop))
+    expect(form.submit.error()?.message).toBe('forbidden')
+  })
+
   test('atoms that depend on each other', async () => {
     const gross: Atom<number> = atom(4, 'gross').extend(
       withComputed(() => net() * 2),
@@ -2274,7 +2335,7 @@ describe('validation that reads another field stays reactive', () => {
 
         for (let i = 0; i < 3; i++) await wrap(form.submit().catch(noop))
         await wrap(sleep(5))
-        expect(validate.mock.calls.length).toBeLessThan(10)
+        expect(validate).toHaveBeenCalledTimes(1)
         expect(onSubmit).not.toHaveBeenCalled()
         expect(form.submit.error()?.message).toBe('invalid')
 
