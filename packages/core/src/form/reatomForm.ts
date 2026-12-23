@@ -629,12 +629,18 @@ export function reatomForm<
 
   const origTriggerValidation = fieldSet.validation.trigger
   const triggerValidation = action(async () => {
-    const status = origTriggerValidation()
-    const validationResult = status.validating
-      ? await wrap(status.validating)
-      : status
-    const { errors } = validationResult
-    if (errors.length) throw new Error(errors[0]!.message)
+    let status = origTriggerValidation()
+    while (status.validating) {
+      await wrap(status.validating)
+      // An edit, a reset or another submit can abort a check, then it starts again.
+      status = fieldSet.validation()
+      if (!status.triggered) status = origTriggerValidation()
+    }
+    // The schema runs again below, its old errors must not stop it.
+    const error = status.errors.find(
+      ({ source }) => !schema || source !== 'schema',
+    )
+    if (error) throw new Error(error.message)
 
     let state: any
 

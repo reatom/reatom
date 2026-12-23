@@ -1,7 +1,9 @@
 import type { StandardSchemaV1 } from '@standard-schema/spec'
 
 import {
+  _read,
   type AbortExt,
+  abortVar,
   type Action,
   action,
   type ArrayAtom,
@@ -14,6 +16,7 @@ import {
   type BooleanAtom,
   computed,
   effect,
+  type Frame,
   isAbort,
   isCausedBy,
   isDeepEqual,
@@ -403,7 +406,9 @@ const runValidation = <State, Value = State>({
   keepErrorDuringValidating,
   validateFn,
   validationAtom,
+  caller,
 }: {
+  caller: Frame
   validationAtom: RecordAtom<FieldValidation> & Pick<ValidationAtom, 'errors'>
   validationState: FieldValidation
   state: State
@@ -480,7 +485,7 @@ const runValidation = <State, Value = State>({
   }
 
   if (promise instanceof Promise) {
-    const validationPromise = (async () => {
+    const validationPromise: FieldValidation['validating'] = (async () => {
       try {
         const errors = await wrap(promise)
 
@@ -493,7 +498,16 @@ const runValidation = <State, Value = State>({
         return { errors }
       } catch (error) {
         if (isAbort(error)) {
-          validationAtom.merge({ validating: undefined })
+          // A newer check keeps its own state.
+          if (validationAtom().validating === validationPromise)
+            validationAtom.merge({
+              // Without a result, if the submit that asked for it was aborted.
+              triggered: !abortVar.find(
+                (controller) => controller?.signal.aborted || undefined,
+                caller,
+              ),
+              validating: undefined,
+            })
           return { errors: validationAtom.errors() }
         }
 
@@ -578,6 +592,9 @@ export const withBaseField =
 
     const name = target.name
 
+    // The updates of the field that were checked.
+    const checked = new WeakSet<Frame>()
+
     const fieldOptions = reatomRecord(
       {
         validateOnChange: validateOnChangeInit,
@@ -647,13 +664,20 @@ export const withBaseField =
         if (isCausedBy(reset, 1)) return
 
         focus.merge({ touched: true })
+
+        // The hook is delayed: this tick could already check this update,
+        // for example by a submit or by another change.
+        const { triggered, validating } = validation()
+        if (triggered && checked.has(_read(target)!)) return
+
         validation.trigger.abort('change')
 
         const { keepErrorOnChange, validateOnChange } = fieldOptions.value()
 
         if (!keepErrorOnChange) validation.errors.set([])
 
-        validation.merge({ validating: undefined })
+        if (validating)
+          validation.merge({ triggered: false, validating: undefined })
 
         if (!disabled() && validateOnChange) validation.trigger()
       }),
@@ -719,8 +743,11 @@ export const withBaseField =
       .extend((validationTarget) => ({
         trigger: action(() => {
           const validationState = validationTarget()
+          const caller = top().pubs[0]!
 
-          if (validationState.triggered) return validationState
+          // This call has aborted a running check, so it starts again.
+          if (validationState.triggered && !validationState.validating)
+            return validationState
 
           const { shouldValidate, keepErrorDuringValidating } =
             fieldOptions.value()
@@ -734,6 +761,7 @@ export const withBaseField =
             const state = target()
             const propsToMerge = runValidation({
               validateFn,
+              caller,
               validationAtom: validationTarget,
               validationState,
               focus: focus(),
@@ -741,6 +769,7 @@ export const withBaseField =
               value: getValue(state),
               keepErrorDuringValidating,
             })
+            checked.add(_read(target)!)
             return validationTarget.merge(propsToMerge)
           } else {
             return effect(() => {
@@ -757,10 +786,12 @@ export const withBaseField =
 
               const propsToMerge = runValidation({
                 validateFn,
+                caller,
                 validationAtom: validationTarget,
                 validationState,
                 ...validationArgs,
               })
+              checked.add(_read(target)!)
               return validationTarget.merge(propsToMerge)
             }, `${validationTarget.name}.trigger.validationEffect`)()!
           }
