@@ -628,6 +628,11 @@ function unlink(sub: AtomLike, oldPubs: Frame['pubs']) {
         if (pub.atom.__reatom.onConnect !== undefined) {
           _enqueue(pub.atom.__reatom.onConnect.abort, 'effect')
         }
+        // `pub` can be a frame from before a dependency switch. While the atom
+        // computes, its new list is not complete yet.
+        if (pub.atom.__reatom.processing === 0) {
+          pub = _getFrame(pub.atom, pub.root)!
+        }
         unlink(pub.atom, pub.pubs)
       }
     } else {

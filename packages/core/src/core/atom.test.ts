@@ -51,6 +51,44 @@ test('linking', () => {
   expect(testEffectFrame.subs.length).toBe(0)
 })
 
+test('the last unsubscribe disconnects a switched dependency', () => {
+  const folder = atom('inbox', 'folder')
+  const inbox = atom(1, 'inbox')
+  const archive = atom(2, 'archive')
+  const letters = computed(
+    () => (folder() === 'inbox' ? inbox() : archive()),
+    'letters',
+  )
+  const label = computed(() => `${letters()} letters`, 'label')
+  const off = label.subscribe()
+
+  folder.set('archive')
+  expect(letters()).toBe(2)
+  off()
+  notify()
+
+  expect(isConnected(inbox)).toBe(false)
+  expect(isConnected(archive)).toBe(false)
+})
+
+test('the last unsubscribe disconnects a dependency that computes', () => {
+  const source = atom(0, 'source')
+  const other = atom(0, 'other')
+  const dependency = computed(() => {
+    if (source() === 1) off()
+    return source() + other()
+  }, 'dependency')
+  const result = computed((): number => dependency(), 'result')
+  const off = result.subscribe()
+
+  source.set(1)
+  dependency()
+  notify()
+
+  expect(isConnected(source)).toBe(false)
+  expect(isConnected(other)).toBe(false)
+})
+
 test('reading', () => {
   const bFn = vi.fn(() => catalog.page())
   const bMiddleware = vi.fn((state: number) => state)
