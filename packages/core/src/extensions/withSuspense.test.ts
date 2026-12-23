@@ -1,8 +1,18 @@
-import { catalog, expect, reatomCatalog, subscribe, test } from 'test'
+import {
+  catalog,
+  describe,
+  expect,
+  reatomCatalog,
+  subscribe,
+  test,
+  vi,
+} from 'test'
 
 import { atom, computed, context, isConnected, notify } from '../core'
 import { wrap } from '../methods'
-import { sleep } from '../utils'
+import { noop, sleep } from '../utils'
+import { withChangeHook } from './withChangeHook'
+import { withComputed } from './withComputed'
 import { suspense, withSuspense, withSuspenseInit } from './withSuspense'
 
 test('suspense', async () => {
@@ -250,4 +260,97 @@ test('sync-thrown suspense atom healed via .set notifies passive subscribers', a
   await wrap(sleep())
 
   expect(track).toHaveBeenCalledWith('DATA')
+})
+
+describe('withSuspenseInit and a write during the request', () => {
+  type User = null | string
+  const setup = () => {
+    const request = Promise.withResolvers<User>()
+    const user = atom(
+      async (): Promise<User> => request.promise,
+      'user',
+    ).extend(withSuspenseInit())
+    const read = () => {
+      try {
+        return user()
+      } catch (error) {
+        return error instanceof Promise ? 'loading' : `${error}`
+      }
+    }
+    return { user, read, request }
+  }
+
+  test('the answer does not replace the write', async () => {
+    const { user, read, request } = setup()
+    const track = subscribe(computed(read, 'page'))
+    expect(read()).toBe('loading')
+    user.set('Ann')
+    expect(read()).toBe('Ann')
+    request.resolve(null)
+    await wrap(sleep())
+    expect(read()).toBe('Ann')
+    expect(track.mock.calls).toEqual([['loading'], ['Ann']])
+  })
+
+  test('the error does not replace the write', async () => {
+    const { user, read, request } = setup()
+    expect(read()).toBe('loading')
+    user.set('Ann')
+    request.reject(new Error('401'))
+    await wrap(sleep())
+    expect(read()).toBe('Ann')
+  })
+
+  test('a write before the first read is kept', async () => {
+    const { user, read, request } = setup()
+    user.set('Ann')
+    expect(read()).toBe('Ann')
+    request.reject(new Error('401'))
+    await wrap(sleep())
+    expect(read()).toBe('Ann')
+  })
+
+  test('a write in one context keeps the answer in another', async () => {
+    const { user, read, request } = setup()
+    const [first, second] = [context.start(), context.start()]
+    expect(first.run(read)).toBe('loading')
+    expect(second.run(read)).toBe('loading')
+    first.run(() => user.set('Ann'))
+    request.resolve('Bob')
+    await wrap(sleep())
+    expect(first.run(read)).toBe('Ann')
+    expect(second.run(read)).toBe('Bob')
+  })
+
+  test('an updater function waits for the initial state', async () => {
+    const { user, read, request } = setup()
+    expect(() => user.set((name) => `${name}!`)).toThrow()
+    request.resolve('Ann')
+    await wrap(sleep())
+    expect(read()).toBe('Ann')
+    user.set((name) => `${name}!`)
+    expect(read()).toBe('Ann!')
+  })
+
+  test('an updater function during the request does not keep the promise', async () => {
+    const { user, read, request } = setup()
+    expect(read()).toBe('loading')
+    user.set((name) => name)
+    request.resolve('Ann')
+    await wrap(sleep())
+    expect(read()).toBe('Ann')
+  })
+
+  test('a write before the first read goes to the next extensions', async () => {
+    const hook = vi.fn()
+    const user = atom('seed', 'user').extend(
+      withSuspenseInit(() => new Promise<string>(noop)),
+      withComputed((name) => name.toUpperCase()),
+      withChangeHook((name) => hook(name)),
+    )
+    user.set('Ann')
+    expect(user()).toBe('ANN')
+    await wrap(sleep())
+    expect(hook.mock.calls).toEqual([['ANN']])
+  })
 })
