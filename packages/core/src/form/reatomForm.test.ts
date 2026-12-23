@@ -777,7 +777,13 @@ test('submit with params and return type', async () => {
 })
 
 describe('a blur while a submit waits for an async schema', () => {
-  const setup = ({ isAsync = true } = {}) => {
+  const setup = ({
+    isAsync = true,
+    validateBeforeSubmit,
+  }: {
+    isAsync?: boolean
+    validateBeforeSubmit?: () => Promise<void>
+  } = {}) => {
     let taken = 'taken'
     const onSubmit = vi.fn()
     const check = async <T>(result: T) => {
@@ -788,6 +794,7 @@ describe('a blur while a submit waits for an async schema', () => {
       { name: 'free', city: '' },
       {
         validateOnBlur: true,
+        validateBeforeSubmit,
         schema: {
           '~standard': {
             version: 1,
@@ -894,6 +901,67 @@ describe('a blur while a submit waits for an async schema', () => {
       expect(messages()).toEqual(['taken'])
     },
   )
+
+  test('a second submit after the blur is sent', async () => {
+    const { form, name, onSubmit } = setup()
+
+    const first = form.submit().catch(noop)
+    await wrap(sleep())
+    name.focus.out()
+    await wrap(sleep())
+    const second = form.submit()
+    await wrap(Promise.all([first, second]))
+
+    expect(onSubmit).toHaveBeenCalledTimes(1)
+  })
+
+  test('a successful submit does not leave an error on the reset form', async () => {
+    const onSubmit = vi.fn()
+    const form = reatomForm(
+      { name: '' },
+      {
+        validateOnBlur: true,
+        resetOnSubmit: true,
+        schema: {
+          '~standard': {
+            version: 1,
+            vendor: 'test',
+            validate: (value: any) =>
+              value.name
+                ? sleep(5).then(() => ({ value }))
+                : { issues: [{ message: 'required', path: ['name'] }] },
+          },
+        },
+        onSubmit,
+      },
+    )
+    const { name } = form.fields
+    name.change('Ann')
+    const submit = form.submit()
+    await wrap(sleep())
+    name.focus.out()
+    await wrap(submit)
+    await wrap(sleep(10))
+
+    expect(onSubmit).toHaveBeenCalledTimes(1)
+    expect(name()).toBe('')
+    expect(name.validation.errors()).toEqual([])
+  })
+
+  test('a blur during validateBeforeSubmit is checked at once', async () => {
+    const { form, name, messages, setTaken } = setup({
+      validateBeforeSubmit: () => sleep(30),
+    })
+
+    const submit = form.submit()
+    await wrap(sleep(10))
+    setTaken('free')
+    name.focus.out()
+    await wrap(sleep(10))
+    expect(form.submit.pending()).toBe(1)
+    expect(messages()).toEqual(['taken'])
+    await wrap(submit)
+  })
 
   test('a blur after a sync schema is checked', async () => {
     const { form, name, messages, setTaken } = setup({ isAsync: false })

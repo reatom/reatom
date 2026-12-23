@@ -20,8 +20,6 @@ import {
   isRec,
   named,
   noop,
-  take,
-  throwAbort,
   withAbort,
   withAsync,
   withAsyncData,
@@ -534,9 +532,8 @@ export function reatomForm<
       field.validation.trigger.extend(
         withCallHook(() => {
           if (isCausedBy(submit)) return
-          // To run now would abort the schema run that a submit waits for.
-          if (isCausedBy(field.focus.out) && triggerValidation.pending())
-            validateSchemaAfterSubmit().catch(noop)
+          if (isCausedBy(field.focus.out) && submitSchemaRun())
+            validateSchemaAfterSubmit()
           else triggerSchemaValidation()
         }),
       )
@@ -634,10 +631,21 @@ export function reatomForm<
       : placeErrors(validation)
   }, `${name}.triggerSchemaValidation`).extend(withAbort())
 
-  const validateSchemaAfterSubmit = async () => {
-    await wrap(take(triggerValidation.ready, (ready) => ready || throwAbort()))
-    await wrap(triggerSchemaValidation())
-  }
+  const submitSchemaRun = atom<null | Promise<unknown>>(
+    null,
+    `${name}._submitSchemaRun`,
+  )
+
+  // A blur must not abort the schema run that a submit waits for.
+  const validateSchemaAfterSubmit = action(async () => {
+    const state = fieldSet()
+    let run
+    while (run !== submitSchemaRun()) {
+      run = submitSchemaRun()
+      await wrap(run?.catch(noop))
+    }
+    if (fieldSet() === state) await wrap(triggerSchemaValidation())
+  }, `${name}._validateSchemaAfterSubmit`).extend(withAbort())
 
   const origTriggerValidation = fieldSet.validation.trigger
   const triggerValidation = action(async () => {
@@ -652,6 +660,7 @@ export function reatomForm<
 
     if (schema) {
       const promise = triggerSchemaValidation()
+      submitSchemaRun.set(promise instanceof Promise ? promise : null)
       const schemaValidationResult =
         promise instanceof Promise ? await wrap(promise) : promise
       if (schemaValidationResult.issues)
