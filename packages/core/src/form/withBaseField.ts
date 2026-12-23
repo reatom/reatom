@@ -409,14 +409,14 @@ export const fieldInitValidationLess: FieldValidation = {
  * Compares a frame with the last one of its atom, and does the same for its
  * dependencies. It does not run any atom, so it can not start a new request.
  */
-const isFrameOutdated = (frame: Frame, checked: Set<Frame>): boolean => {
-  if (checked.has(frame) || !frame.atom.__reatom.reactive) return false
-  checked.add(frame)
+const isFrameOutdated = (frame: Frame, visited: Set<Frame>): boolean => {
+  if (visited.has(frame) || !frame.atom.__reatom.reactive) return false
+  visited.add(frame)
   const last = _read(frame.atom)!
   return (
     !Object.is(last.state, frame.state) ||
     !Object.is(last.error, frame.error) ||
-    last.pubs.slice(1).some((pub) => isFrameOutdated(pub!, checked))
+    last.pubs.slice(1).some((pub) => isFrameOutdated(pub!, visited))
   )
 }
 
@@ -774,8 +774,8 @@ export const withBaseField =
         // The effect of `trigger` stops with the submit that has called it, so
         // it can miss a change.
         isOutdated: () => {
-          const checked = new Set<Frame>()
-          return peek(validateDeps).some((dep) => isFrameOutdated(dep, checked))
+          const visited = new Set<Frame>()
+          return peek(validateDeps).some((dep) => isFrameOutdated(dep, visited))
         },
         trigger: action(() => {
           const validationState = validationTarget()
