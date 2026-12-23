@@ -38,6 +38,7 @@ import { internalName } from '../internalName.ts'
 import { isObserving, observe, suppressTracing } from '../observation.ts'
 import { readExportResponse } from '../parseExportResponse.ts'
 import { resolveQueueOptions } from '../queueOptions.ts'
+import type { CapturedRecord } from '../records.ts'
 import { reatomReadonlyView } from '../readonlyView.ts'
 import {
   retryWithBackoff,
@@ -66,6 +67,13 @@ export interface OTLPInput extends OTLPOptions {
   maxBatchSize?: number
   maxQueueSize?: number
   exportTimeoutMs?: number
+  /**
+   * Opt into priority admission per signal. Higher scores win at capacity and
+   * unload. Return undefined to use the built-in score (0 resource, 1
+   * atom/computed, 2 ordinary, 3 request group, 4 page view, 5 conversion, 6
+   * error). Active candidates are bounded separately by maxQueueSize.
+   */
+  priority?: boolean | ((record: CapturedRecord) => number | undefined)
   useBeacon?: boolean
   retry?: Pick<
     RetryWithBackoffInput,
@@ -78,6 +86,28 @@ export type OTLP = Atom<OTLPOptions> & {
   stats: Computed<TelemetryStats>
   transport: Action<[TransportBatch], Promise<TransportResult>>
 }
+const defaultPriority = (record: CapturedRecord) => {
+  const { attributes } = record
+  const name = record.type === 'span' ? record.name : record.eventName
+  if (
+    record.type === 'span'
+      ? record.status?.code === 'error'
+      : record.severityNumber >= 17 || name === 'exception'
+  )
+    return 6
+  if (/(^|[.])conversion$/.test(name)) return 5
+  if (/(^|[.])page_view( |$)/.test(name)) return 4
+  if (typeof attributes['http.request.count'] === 'number') return 3
+  const kind = attributes['reatom.kind']
+  if (kind === 'computed' || kind === 'atom') return 1
+  if (
+    name === 'browser.performance.resource' ||
+    attributes['measurement.type'] === 'browser-resource'
+  )
+    return 0
+  return 2
+}
+
 const capturedText = (value: OtlpAttrValue): string =>
   typeof value === 'string'
     ? value
@@ -152,7 +182,27 @@ export const createOTLP = (
   const name = instance.instanceName
   const settings = readSettings(input)
   assertDestination(settings, name)
-  const queueOptions = resolveQueueOptions(input)
+  const policy = input.priority
+  if (
+    policy !== undefined &&
+    typeof policy !== 'boolean' &&
+    typeof policy !== 'function'
+  )
+    throw new RangeError('Invalid queue option priority')
+  const queueOptions = {
+    ...resolveQueueOptions(input),
+    priority: policy
+      ? ({ record }: DeliveryItem) => {
+          const score =
+            typeof policy === 'function'
+              ? observe(() => policy(record))
+              : undefined
+          return score !== undefined && Number.isFinite(score)
+            ? score
+            : defaultPriority(record)
+        }
+      : undefined,
+  }
   const pageDocument = typeof document === 'undefined' ? undefined : document
   let disposed = false
   let host: CaptureHost
@@ -552,6 +602,7 @@ export const createOTLP = (
   const flushNow = () => {
     if (disposed || !pageDocument) return
     if (!hasExportDestination()) return
+    host.beforeUnload()
     host.closePendingSpans()
     if (isOffline()) return
     const tracesLease = queue.takeForUnload()
@@ -725,8 +776,7 @@ export const createOTLP = (
         commit(item) {
           if (!prepare(item)) return false
           finished = true
-          reservation.commit(item)
-          return true
+          return reservation.commit(item)
         },
       }
     },

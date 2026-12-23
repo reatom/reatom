@@ -84,6 +84,108 @@ such as `apiKey`, `authorization` and `password`. Use `strictValueCapture` to
 scrub patterns inside strings or `captureValues: false` to omit automatic
 bodies. Choose explicit attributes and manual log contents with care.
 
+## Choose the analytics profile
+
+For traffic and engagement, start with a Reatom Core model. Consent defaults to
+off. Grant it after the visitor opts in. The first page view is automatic.
+
+```ts
+import { reatomAnalyticsLite } from '@reatom/opentelemetry'
+
+const analytics = reatomAnalyticsLite({ endpoint: '/analytics' })
+analytics.setConsent(true)
+analytics.track('signup')
+await analytics.flush()
+```
+
+Lite measures visible time, activity, scroll depth and campaign tags without
+persistent identifiers. Add `monitoring: liteMonitoring()` for error categories,
+Web Vitals, navigation and slow or failed resource timings. Resource Timing
+coverage depends on browser support and response headers.
+
+Extend Lite with the same collectors you use on a full analytics client.
+Attach only the ones you need or use `withWebEvents()` to install all four.
+The extension takes over from the matching built-in handler.
+
+```ts
+import { withWebForms, withWebScroll } from '@reatom/opentelemetry'
+
+const checkout = analytics.extend(
+  withWebForms(),
+  withWebScroll({ thresholds: [25, 50, 90] }),
+)
+checkout.webScroll.setFalse()
+```
+
+The endpoint must accept the [compact JSON protocol](src/lite/README.md).
+On your server, validate and convert the body with
+`analyticsLiteToOtlp(rawJsonBody, serviceName)` before forwarding to OTLP logs.
+Limit incoming bodies to 16 KiB. Lite uses best-effort delivery without retries.
+Run `pnpm size:analytics` for gzip measurements with shared and bundled Core.
+
+For correlated diagnostics, use the browser or full tracer with an OTLP
+collector. Install URL rules before collectors that read the current location.
+
+```ts
+import {
+  aggregateRequests,
+  reatomOpentelemetry,
+  withBrowserNetworkMonkeypatch,
+  withOTLP,
+  withUrlSanitization,
+  withWebAnalyticsPreset,
+} from '@reatom/opentelemetry'
+
+const shop = reatomOpentelemetry({
+  name: 'shop',
+  serviceName: 'shop-web',
+  captureValues: false,
+  keepRecords: false,
+}).extend(
+  withOTLP({ endpoint: location.origin + '/otel', priority: true }),
+  withUrlSanitization({ uuid: true, query: [], hash: false }),
+  withWebAnalyticsPreset({
+    consent: true, // only after a grant
+    scroll: { thresholds: [25, 50, 90], throttleMs: 200 },
+  }),
+  withBrowserNetworkMonkeypatch({
+    aggregate: aggregateRequests({ transferSize: true }),
+  }),
+)
+
+shop.analytics.track('app.conversion', { 'goal.name': 'signup' })
+```
+
+The preset includes clicks, outbound links, downloads, forms, scroll and
+impressions. For a smaller build, call `.extend(withWebAnalytics(options))`
+then `.extend(withWebForms(), withWebScroll())` or select other collectors
+individually. Scroll thresholds and maximum depth travel with engagement.
+Mark UI elements with stable, public labels such as `data-analytics-form="order"`,
+`data-analytics-field="city"`, `data-analytics-click="buy"` or
+`data-analytics-impression="offer"`. Add `data-analytics-ignore` to skip a
+subtree. One `app.field_visit` summarizes focus, input count and end time.
+It omits field values. Analytics events respect consent, including manual
+`analytics.track()` calls. Revocation can also cancel the retry of other
+records sharing the same batch.
+
+With Reatom JSX, add `withJsxInteractions(jsxEvent)` using `jsxEvent` from
+`@reatom/jsx`. The same interaction ID links DOM events to application work.
+`withFormAnalytics(form, 'order')` links validation, submit and outcome by
+attempt. Use `view.id` and `session.id` to group work across multiple traces.
+
+Overlapping requests with a common parent, method and sanitized URL share a
+span within a view and interaction. It reports successes, failures, cancellations,
+pending requests, latency percentiles and bounded examples. Single requests
+keep their usual span. Transfer sizes cover only matched resource timings.
+At capacity, OTLP priority favors exceptions and conversions over state updates.
+Pass a scoring function returning a number or `undefined` for the default score.
+
+To use route templates, pass `route: reatomRoutePattern(resolveRoute)` where
+`resolveRoute(url)` returns a matched Reatom route, or provide a function
+returning a public pathname pattern directly. Missing matches suppress that
+URL. Review campaign tags and custom attributes separately. URL sanitization
+does not inspect arbitrary event data.
+
 ## Instrumentation scope
 
 The full tracer defaults to `instrumentation: 'application'`. For request-local
@@ -95,7 +197,8 @@ and skip automatic core logs. Browser collectors still observe page-wide APIs.
 A duplicate live name throws within its scope. Dispose the old instance on
 hot reload or set `onDuplicate: 'replace'` to opt into replacement.
 
-Automatic tracing skips reactive names ending in `.elementRef` and action
+Automatic tracing skips initialization reads and keeps subsequent computed updates.
+It also skips reactive names ending in `.elementRef` and action
 names ending in `.withConnectHook`. Use `.extend(otel.withOTel())` to inspect
 one explicitly. Ordinary `.value` atoms and actions started by hooks remain
 observable.
@@ -181,6 +284,7 @@ ESM bundlers remove unused exports; no subpath imports are needed.
 | ------------------------ | --------------------------------------------------------------------------------------------------------------------- |
 | `reatomOpentelemetry`    | Automatic action spans, reactive updates and causal debugging; supports all browser, analytics and consent extensions |
 | `reatomBrowserTelemetry` | Manual spans and the same browser/analytics extensions, without automatic Reatom model instrumentation                |
+| `reatomAnalyticsLite`    | Reatom Core analytics and optional monitoring with a compact server protocol                                          |
 | `reatomTelemetry`        | Lightweight manual/action tracing with explicit value capture, history and delivery sinks                             |
 
 For a small action tracer:
@@ -202,8 +306,8 @@ const telemetry = reatomTelemetry({
 
 Use `captureAttributes` when you want unknown-value snapshots and
 `reatomOTLPSink` or `reatomFaroSink` for delivery. `combineSinks` can retain local
-history alongside remote export. The integrated browser/analytics/consent
-extensions require `reatomOpentelemetry` or `reatomBrowserTelemetry`.
+history alongside remote export. The browser diagnostics, consent management and full analytics preset
+require `reatomOpentelemetry` or `reatomBrowserTelemetry`.
 
 ## Documentation
 

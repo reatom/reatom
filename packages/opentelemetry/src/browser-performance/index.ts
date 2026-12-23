@@ -1,3 +1,5 @@
+import { parseTraceparent } from '../traceparent.ts'
+import { capturedUrl } from '../urlPolicy.ts'
 import { mintIdentityId } from '../ids.ts'
 import type { BooleanAtom, Ext } from '@reatom/core'
 import { assertFeature, featureControl } from '../feature.ts'
@@ -7,6 +9,11 @@ import { navigationEntryId } from '../browserNavigationId.ts'
 import type { OtlpAttrValue } from '../toOtlpValue.ts'
 
 export interface BrowserPerformanceOptions {
+  /**
+   * Exact origins allowed to supply Server-Timing traceparent IDs. Off by
+   * default.
+   */
+  serverTimingOrigins?: readonly string[]
   /** Native performance events or legacy measurements (default). */
   format?: 'measurements' | 'events'
   /**
@@ -31,9 +38,11 @@ export interface BrowserPerformanceOptions {
 }
 
 const safeUrl = (
+  otel: BrowserTelemetry,
+  type: 'navigation' | 'resource',
   name: string,
   ignoreUrl?: BrowserPerformanceOptions['ignoreUrl'],
-): string | undefined => {
+) => {
   // Bound input before parsing as well as serialized output.
   if (name.length > 8192) return
   try {
@@ -42,7 +51,12 @@ const safeUrl = (
     // Give user code a clone: mutations cannot alter the exported safe URL.
     // A throwing predicate fails closed for this entry only.
     if (ignoreUrl?.(new URL(url.href))) return
-    return `${url.origin}${url.pathname}`.slice(0, 2048)
+    const full = capturedUrl(
+      otel,
+      url,
+      type === 'navigation' ? 'page' : 'resource',
+    )
+    return full ? { full, origin: url.origin, host: url.host } : undefined
   } catch {
     return
   }
@@ -90,7 +104,7 @@ const installBrowserPerformance = (
         for (const entry of list.getEntries().slice(0, 100)) {
           if (entry.entryType !== type || capture.isTransportUrl(entry.name))
             continue
-          const url = safeUrl(entry.name, options.ignoreUrl)
+          const url = safeUrl(otel, type, entry.name, options.ignoreUrl)
           if (!active) return
           if (!url) continue
           const timing = entry as PerformanceResourceTiming
@@ -115,8 +129,22 @@ const installBrowserPerformance = (
           const attributes: Record<string, OtlpAttrValue> = {
             'measurement.type': `browser-${type}`,
             'measurement.values': values,
-            'url.full': url,
+            'url.full': url.full,
             'performance.entry_type': type,
+          }
+          if (options.serverTimingOrigins?.includes(url.origin)) {
+            try {
+              const header = timing.serverTiming?.find(
+                (item) => item.name === 'traceparent',
+              )?.description
+              const parent = parseTraceparent(header)
+              if (parent) {
+                attributes['performance.server_trace_id'] = parent.traceId
+                attributes['performance.server_span_id'] = parent.spanId
+              }
+            } catch {
+              // An inaccessible Server-Timing entry must not discard the measurement.
+            }
           }
           if (type === 'resource')
             attributes['performance.initiator_type'] =
@@ -189,7 +217,7 @@ const installBrowserPerformance = (
             attributes['performance.protocol'] = timing.nextHopProtocol
             attributes['performance.visibility_state'] =
               document.visibilityState
-            attributes['performance.http_host'] = new URL(url).host
+            attributes['performance.http_host'] = url.host
             const blocking = (
               timing as PerformanceResourceTiming & {
                 renderBlockingStatus?: string

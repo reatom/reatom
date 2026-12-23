@@ -30,10 +30,6 @@ afterEach(() => {
   }
   urlAtom.routes = {}
   vi.unstubAllGlobals()
-  Reflect.deleteProperty(
-    globalThis,
-    Symbol.for('reatom.opentelemetry.analytics.pageViews'),
-  )
 })
 
 const remember = <T extends { dispose?: { (): void } | (() => void) }>(

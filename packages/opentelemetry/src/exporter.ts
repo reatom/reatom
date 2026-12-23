@@ -12,7 +12,7 @@ export type DeliveryItem = {
   record: CapturedRecord
   provenance: {
     root: object
-    signalClass: 'traces' | 'diagnosticLogs' | 'publicLogs'
+    signalClass: 'traces' | 'diagnosticLogs' | 'publicLogs' | 'analyticsLogs'
     epoch: number
   }
 }
@@ -33,6 +33,7 @@ export interface ExporterBinding {
 export interface CaptureHost {
   canDeliver(item: DeliveryItem): boolean
   onStatsChange(): void
+  beforeUnload(): void
   closePendingSpans(): void
   attachCleanup(cleanup: () => void): () => void
 }

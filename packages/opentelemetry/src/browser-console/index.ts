@@ -1,3 +1,4 @@
+import { sanitizeConsoleArgs, sanitizeErrorText } from '../urlPolicy.ts'
 import type { BooleanAtom, Ext } from '@reatom/core'
 import { assertFeature, featureControl } from '../feature.ts'
 import type { BrowserTelemetry } from '../captureEngine.ts'
@@ -65,18 +66,21 @@ const installBrowserConsole = (
                 if (errors[0] && value.capture('enabled', true) !== undefined) {
                   attributes['exception.type'] = value.capture(
                     'name',
-                    errors[0].name,
+                    sanitizeErrorText(sub.otel, errors[0].name),
                   )!
                   attributes['exception.message'] = value.capture(
                     'message',
-                    errors[0].message,
+                    sanitizeErrorText(sub.otel, errors[0].message),
                   )!
                   attributes['exception.stacktrace'] = value.capture(
                     'stack',
-                    errors[0].stack,
+                    sanitizeErrorText(sub.otel, errors[0].stack),
                   )!
                 }
-                const body = value.capture('arguments', args)
+                const body = value.capture(
+                  'arguments',
+                  sanitizeConsoleArgs(sub.otel, args),
+                )
                 const snapshot = sink.snapshot()
                 if (!sub.active || !sink.enabled('logs') || !sub.active)
                   continue

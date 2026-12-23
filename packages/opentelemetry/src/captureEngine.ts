@@ -243,6 +243,7 @@ export interface BrowserTelemetry extends Atom<OtelOptions> {
 
 type Tracing = ReturnType<typeof createWithOTel>
 
+import { skipFieldLabel } from './interaction.ts'
 import { internalsByInstance } from './instanceInternals.ts'
 
 export interface ReatomOpentelemetry extends BrowserTelemetry {
@@ -529,13 +530,13 @@ export const createCaptureEngine = (
   const heldLogs = createErrorRing<DeliveryItem>()
   function invalidate(
     root: object | undefined,
-    closed: Record<DeliveryItem['provenance']['signalClass'], boolean>,
+    closed: Partial<Record<DeliveryItem['provenance']['signalClass'], boolean>>,
   ) {
     const { traces, diagnosticLogs } = closed
     const affected = (item: DeliveryItem) =>
       !root || item.provenance.root === root
     exporterOf(instance)?.dropQueued(
-      (item) => affected(item) && closed[item.provenance.signalClass],
+      (item) => affected(item) && !!closed[item.provenance.signalClass],
     )
     if (traces) {
       tracing?.cancelPendingSpans(root)
@@ -789,12 +790,11 @@ export const createCaptureEngine = (
   }
   const makeItem = (
     record: CapturedRecord,
-    root: object,
-    signalClass: DeliveryItem['provenance']['signalClass'],
+    provenance: DeliveryItem['provenance'],
     sampled = captureSampling(record.attributes),
   ): DeliveryItem => {
     recordSampling.set(record, sampled)
-    return { record, provenance: policy.provenance(root, signalClass) }
+    return { record, provenance }
   }
   type CaptureLease = {
     readonly exportRefused: boolean
@@ -1000,7 +1000,11 @@ export const createCaptureEngine = (
                 rememberRecord(record, span.local, root)
               return
             }
-            const item = makeItem(record, root, 'traces', capturedSampling)
+            const item = makeItem(
+              record,
+              policy.provenance(root, 'traces'),
+              capturedSampling,
+            )
             if (!lease.prepare(item)) {
               if (span.local !== undefined && localValuesActive())
                 rememberRecord(record, span.local, root)
@@ -1120,9 +1124,10 @@ export const createCaptureEngine = (
       if (/\.go$/.test(name)) routeMachine?.sync()
     },
   }
+  type LogSource = 'tracer' | 'publicLogs' | DeliveryItem['provenance']
   const commitLogRecord = (
     input: LogRecordInput,
-    source: 'tracer' | 'public' = 'public',
+    source: LogSource = 'publicLogs',
     local?: LocalValues,
     lease = reserveCapture('logs'),
     resources = snapshotResources(),
@@ -1168,8 +1173,12 @@ export const createCaptureEngine = (
       }
       const item = makeItem(
         record,
-        capturedRoot,
-        source === 'tracer' ? 'diagnosticLogs' : 'publicLogs',
+        typeof source === 'string'
+          ? policy.provenance(
+              capturedRoot,
+              source === 'tracer' ? 'diagnosticLogs' : source,
+            )
+          : source,
         capturedSampling,
       )
       if (!lease.prepare(item)) {
@@ -1329,7 +1338,7 @@ export const createCaptureEngine = (
     eventName: string,
     attributes?: Record<string, OtlpAttrValue>,
     body?: OtlpAttrValue,
-    source: 'tracer' | 'public' = 'public',
+    source: LogSource = 'publicLogs',
     local?: LocalValues,
     timeMs = Date.now(),
   ) => {
@@ -1396,6 +1405,8 @@ export const createCaptureEngine = (
     }
     observe(() => {
       const current = runtimeOptions()
+      if (emission.kind === 'label' && skipFieldLabel.get(instance)?.(emission))
+        return
       const captureOff = !liveFlags().logs || current.captureValues === false
       const attributes: Record<string, OtlpAttrValue> = {}
       const label =
@@ -1505,6 +1516,7 @@ export const createCaptureEngine = (
     internalName(name, 'lifetime'),
     true,
   )
+  const unloadCallbacks = new Set<(manual?: boolean) => void>()
   const connectorKeys = new Map<string, () => void>()
   const attachCleanup = (cleanup: () => void, key?: string) => {
     let active = true
@@ -1541,6 +1553,7 @@ export const createCaptureEngine = (
       for (const pending of [...pendingBrowserSpans]) pending.cancel()
       disposed = true
       for (const listener of disposedListeners) observe(() => listener(true))
+      unloadCallbacks.clear()
       lifetime.abort('disposed')
       unregisterInstance(entry)
       routeMachine?.dispose()
@@ -1614,6 +1627,7 @@ export const createCaptureEngine = (
     stats: reatomReadonlyView(statsState, internalName(name, 'stats')),
     flush: action(
       async () => {
+        for (const callback of unloadCallbacks) observe(() => callback(true))
         closeBrowserSpans()
         await Promise.resolve()
         await exporterOf(instance)?.flush()
@@ -1648,6 +1662,7 @@ export const createCaptureEngine = (
   }
   installBrowserCapture(instance, {
     diagnosticsChanged: policy.diagnosticsChanged,
+    revokeAnalytics: policy.revokeAnalytics,
     preflightConsent() {
       if (
         disposed ||
@@ -1772,6 +1787,9 @@ export const createCaptureEngine = (
         try {
           operation = {
             context,
+            get finished() {
+              return finished
+            },
             cancel: () => {
               if (finished) return
               complete()
@@ -1819,6 +1837,9 @@ export const createCaptureEngine = (
   installCaptureHost(instance, {
     canDeliver: policy.canDeliver,
     onStatsChange: invalidateStats,
+    beforeUnload() {
+      for (const callback of unloadCallbacks) observe(callback)
+    },
     closePendingSpans: () => {
       tracing?.closePendingSpans()
       closeBrowserSpans()
@@ -1826,17 +1847,25 @@ export const createCaptureEngine = (
     attachCleanup,
   })
   internalsByInstance.set(instance, {
-    logAt: (name, attributes, timeMs) =>
-      observe(() =>
-        commitNamedLog(
-          name,
-          attributes,
-          undefined,
-          'public',
-          undefined,
-          timeMs,
-        ),
-      ),
+    beforeUnload(callback) {
+      if (!disposed) unloadCallbacks.add(callback)
+      return () => unloadCallbacks.delete(callback)
+    },
+    analyticsChanged: policy.analyticsChanged,
+    analyticsLogs(name, attributes, timeMs) {
+      const provenance = policy.analyticsProvenance(rootNow())
+      if (provenance)
+        observe(() =>
+          commitNamedLog(
+            name,
+            attributes,
+            undefined,
+            provenance,
+            undefined,
+            timeMs,
+          ),
+        )
+    },
     registerLocalTrace: sampler.remote,
     recordedExceptions: tracing?.recordedExceptions ?? new WeakSet(),
     rateLimitDrops,

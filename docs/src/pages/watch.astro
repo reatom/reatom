@@ -1,0 +1,370 @@
+---
+import { resolveBase } from '../components/landing/resolve-base'
+import Diagram from '../components/watch/Diagram.astro'
+import Icon from '../components/watch/Icon.astro'
+import Explorer from '../components/watch/Explorer.astro'
+import Measurements from '../components/watch/Measurements.astro'
+import { catalog } from '../components/watch/catalog'
+import { colors, ids, groups, profiles } from '../components/watch/map'
+import { stories } from '../components/watch/stories'
+import '../components/watch/watch.css'
+import '../components/watch/explorer.css'
+
+const title = 'Watch — Reatom architecture map'
+const description =
+  'Explore the Reatom architecture. Follow guided stories through state, routing, analytics, tracing and monitoring, or build a map of your own stack.'
+const canonical = new URL(resolveBase('/watch/'), Astro.site)
+const icons = [
+  'router',
+  'forms',
+  'analytics',
+  'lite',
+  'auto',
+  'admin',
+  'state',
+  'kernel',
+  'consent',
+] as const
+---
+
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={canonical} />
+    <link rel="icon" type="image/svg+xml" href={resolveBase('/favicon.svg')} />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Reatom" />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta
+      property="og:image"
+      content={new URL(resolveBase('/assets/logo.png'), Astro.site).href}
+    />
+  </head>
+  <body>
+    <header>
+      <a class="brand" href={resolveBase('/')}>
+        <img src={resolveBase('/favicon.svg')} width="31" height="31" alt="" />
+        Reatom
+      </a>
+      <h1>Watch</h1>
+      <button id="search" aria-label="Search modules and APIs">
+        <Icon name="search" size={16} />
+        <span>Find a module or API</span>
+        <kbd>/</kbd>
+      </button>
+      <button
+        id="units"
+        aria-label="Bundle size settings and methodology"
+        aria-haspopup="dialog"
+      >
+        <span>gzip</span>
+        <Icon name="down" size={14} />
+      </button>
+      <button
+        class="small"
+        id="motion"
+        aria-pressed="true"
+        aria-label="Map animation"
+        title="Map animation"
+      >
+        <Icon name="motion" size={21} />
+      </button>
+      <button
+        class="small"
+        id="help"
+        aria-label="Help and shortcuts"
+        title="Help and shortcuts"
+      >
+        <Icon name="help" size={20} />
+      </button>
+      <a class="docs" href={resolveBase('/start/base/')}>
+        Docs <Icon name="open" size={15} />
+      </a>
+    </header>
+    <main>
+      <section id="panel" aria-label="Map controls">
+        <Explorer />
+        <div id="tabs">
+          <button aria-pressed="true" data-tab="stories">
+            <Icon name="stories" size={16} />
+            Stories
+          </button>
+          <button aria-pressed="false" data-tab="bundles">
+            <Icon name="state" size={16} />
+            Bundles
+          </button>
+        </div>
+        <div id="stories" class="scroll">
+          <button id="overview" class="row">
+            <Icon name="overview" />
+            Overview <Icon name="arrow" size={16} />
+          </button>
+          <button id="api-entry" class="row">
+            <Icon name="tree" />
+            Extension tree <span></span>
+          </button>
+          <div class="label">
+            Guided stories <span>{stories.length}</span>
+          </div>
+          {stories.map((story, i) => (
+            <button
+              class="row story"
+              data-story={story.id}
+              aria-description={story.summary}
+            >
+              <Icon name={icons[i]} />
+              {story.title}
+              <span>{story.steps.length} steps</span>
+              <Icon name="play" size={14} />
+            </button>
+          ))}
+          <p class="hint">
+            Pick a story or open a module to explore its APIs and bundle size.
+          </p>
+        </div>
+        <div id="bundles" class="scroll" hidden>
+          <div class="label">Bundle profiles</div>
+          <div id="profiles">
+            {Object.keys(profiles).map((name) => (
+              <button class="chip" data-profile={name}>
+                {name}
+              </button>
+            ))}
+          </div>
+          <p class="hint">
+            Filter the APIs in each package. Core stays in every profile. Search
+            can reveal an API outside your selection.
+          </p>
+          <div id="bench">
+            <label for="bench-selector" class="label">
+              Compare builds
+            </label>
+            <select id="bench-selector"></select>
+            <div id="bench-report"></div>
+            <button class="chip" id="bench-api">
+              API map <Icon name="arrow" size={14} />
+            </button>
+            <button class="chip" id="bench-highlight" aria-pressed="false">
+              Highlight
+            </button>
+          </div>
+          {(
+            [
+              'Core',
+              'Application',
+              'Analytics',
+              'Capture',
+              'Tracing',
+              'Delivery',
+            ] as const
+          ).map((group) => (
+            <>
+              <div class="label">{group}</div>
+              {ids
+                .filter((id) => groups[id] === group)
+                .map((id) => (
+                  <label class="row filter" style={`--color:${colors[group]}`}>
+                    {id === 'core' ? <Icon name="lock" /> : <Icon name={id} />}
+                    {catalog[id].title}
+                    <input
+                      type="checkbox"
+                      checked
+                      disabled={id === 'core'}
+                      data-filter={id}
+                    />
+                  </label>
+                ))}
+            </>
+          ))}
+        </div>
+
+        <aside id="route-info" hidden class="scroll">
+          <div class="backline">
+            <button id="route-close" class="back">
+              <Icon name="back" />
+              Back to map
+            </button>
+          </div>
+          <div class="label">Router comparison</div>
+          <h2 id="route-label"></h2>
+          <p>
+            Pick a page, then flip the Router switch to compare what reaches
+            analytics.
+          </p>
+          <div id="visits">
+            {['/goods/42', '/goods/63', '/checkout'].map((url, i) => (
+              <button>
+                <span>{i + 1}</span>
+                <code>{url}</code>
+                <Icon name="arrow" size={16} />
+              </button>
+            ))}
+          </div>
+          <div id="router-impact"></div>
+          <div id="route-output" aria-live="polite">
+            <div class="label">Page view</div>
+            <code id="route-path"></code>
+            <p id="route-copy"></p>
+            <div class="label">Trace boundary</div>
+            <p id="route-trace"></p>
+          </div>
+        </aside>
+
+        <div id="tour" hidden>
+          <div class="backline">
+            <button class="back" id="exit">
+              <Icon name="back" />
+              Stories
+            </button>
+            <button class="chip" id="speed" title="Playback speed">
+              1×
+            </button>
+          </div>
+          <div class="scroll">
+            <div class="label" id="tour-title"></div>
+            <div id="progress"></div>
+            <div id="caption" aria-live="polite" aria-atomic="true">
+              <h2 id="step-title"></h2>
+              <p id="step-text"></p>
+              <code id="step-code"></code>
+            </div>
+            <button id="step-api" class="chip"></button>
+            <div id="timeline"></div>
+          </div>
+          <div id="playback">
+            <button
+              class="small"
+              id="prev"
+              title="Previous step"
+              aria-label="Previous step"
+            >
+              <Icon name="prev" />
+            </button>
+            <button id="play">
+              <Icon name="play" />
+              <Icon name="pause" />
+              <span>Play</span>
+            </button>
+            <button
+              class="small"
+              id="next"
+              title="Next step"
+              aria-label="Next step"
+            >
+              <Icon name="next" />
+            </button>
+          </div>
+        </div>
+
+        <div hidden>
+          {ids.map((id) => {
+            const item = catalog[id]
+            return (
+              'link' in item &&
+              item.link && (
+                <a class="guide" data-guide={id} href={resolveBase(item.link)}>
+                  Read the guide <Icon name="arrow" size={15} />
+                </a>
+              )
+            )
+          })}
+        </div>
+      </section>
+      <section id="canvas" aria-label="Map">
+        <Diagram />
+      </section>
+    </main>
+    <Measurements />
+    <aside id="tip" hidden role="tooltip">
+      <strong></strong>
+      <p></p>
+    </aside>
+    <dialog id="finder" aria-label="Search modules and APIs">
+      <div>
+        <Icon name="search" size={21} />
+        <input
+          type="search"
+          id="query"
+          placeholder="Find a module or API"
+          aria-label="Find a module or API"
+          autocomplete="off"
+          autofocus
+        />
+        <button class="small" aria-label="Close search">
+          <Icon name="close" />
+        </button>
+      </div>
+      <section id="results"></section>
+    </dialog>
+    <dialog id="guide" aria-labelledby="help-title">
+      <button class="small" aria-label="Close help">
+        <Icon name="close" />
+      </button>
+      <h2 id="help-title">Reading Watch</h2>
+      <p>
+        Start at Reatom Core. Follow the branches around each feature to find
+        its packages. Zoom toward a package to see the methods around it. A
+        package can appear on several branches, each with a different set of
+        exports.
+      </p>
+      <p>
+        Bundles filters the methods, package sizes and connections together.
+        Each area measures an example with the selected modules. A story
+        temporarily reveals every module it needs. Switch Reatom Router to
+        compare how a product page becomes a view.
+      </p>
+      <p>
+        Drag to pan. Scroll or pinch over a branch to see more detail. Click a
+        label to frame it. Zoom out or press Esc to step back. Use the kB switch
+        to keep sizes visible. Select the compression in the header to change
+        the measurement basis.
+      </p>
+      <p>
+        Choose a method to explore its connections. A link back to the previous
+        method shows the same relationship from the other end. Arrows run from a
+        consumer to what it uses. Direct shows both directions, including
+        compatible integrations marked ↔. Uses and Used by follow only directed
+        links. Zoom further into any linked API to explore its own links. Follow
+        any branch or use Esc to retrace your path.
+      </p>
+      <p>
+        Requires marks a necessary model or capability. Includes marks built-in
+        composition. Option marks a configurable argument. An integration
+        connects separate features. Use the legend buttons to show or hide each
+        kind. Your choices are restored when you return to a branch.
+      </p>
+      <dl>
+        <dt>
+          <kbd>/</kbd>
+        </dt>
+        <dd>Find an API</dd>
+        <dt>
+          <kbd>Space</kbd>
+        </dt>
+        <dd>Play or pause a story</dd>
+        <dt>
+          <kbd>←</kbd> <kbd>→</kbd>
+        </dt>
+        <dd>Step through a story</dd>
+        <dt>
+          <kbd>0</kbd>
+        </dt>
+        <dd>Fit the map</dd>
+        <dt>
+          <kbd>Esc</kbd>
+        </dt>
+        <dd>Go back</dd>
+      </dl>
+    </dialog>
+    <noscript>Turn on JavaScript to play stories and explore the map.</noscript>
+    <script>
+      import '../components/watch/controller'
+    </script>
+  </body>
+</html>

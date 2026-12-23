@@ -1,3 +1,4 @@
+import { withUrlSanitization } from '../urlPolicy.ts'
 import { context } from '@reatom/core'
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest'
 
@@ -351,4 +352,38 @@ test('buffered navigation keeps application snapshot across toggles while resour
   expect(log.mock.calls[1]![0].snapshot.attributes['page.id']).toBe(
     'new-login-page',
   )
+})
+
+test('only allowlisted original origins contribute valid Server-Timing trace IDs', () => {
+  const { otel, log, deliver } = setup()
+  otel.extend(withUrlSanitization({ query: ['utm_source'] }))
+  applyPerformance(otel, {
+    resources: true,
+    navigation: false,
+    serverTimingOrigins: ['https://site.test'],
+  })
+  const traceId = 'a'.repeat(32)
+  const spanId = 'b'.repeat(16)
+  const valid = '00-' + traceId + '-' + spanId + '-01'
+  for (const [origin, description] of [
+    ['site.test', valid],
+    ['other.test', valid],
+    ['site.test', valid.replace(traceId, '0'.repeat(32))],
+  ] as const) {
+    deliver({
+      ...entry,
+      name: 'https://' + origin + '/file?secret=x&utm_source=y#z',
+      serverTiming: [
+        { name: 'traceparent', description, duration: 0, toJSON: () => ({}) },
+      ],
+    })
+  }
+  expect(log.mock.calls[0]![0].attributes).toMatchObject({
+    'url.full': 'https://site.test/file?utm_source=y',
+    'performance.server_trace_id': traceId,
+    'performance.server_span_id': spanId,
+  })
+  expect(log.mock.calls).toHaveLength(3)
+  expect(JSON.stringify(log.mock.calls.slice(1)).includes(spanId)).toBe(false)
+  expect(JSON.stringify(log.mock.calls).includes('secret')).toBe(false)
 })
