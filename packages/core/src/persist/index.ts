@@ -70,6 +70,15 @@ export interface PersistStorage<Snapshot = unknown, Options extends Rec = {}> {
     options: Options & { key: string },
     rec: PersistRecord<Snapshot>,
   ): void | Promise<void>
+  /**
+   * Whether a cached record is still the stored one. Without it the cache is
+   * trusted until an event of `subscribe`.
+   */
+  isFresh?(
+    options: Options & { key: string },
+    rec: PersistRecord<Snapshot>,
+  ): boolean
+
   clear?(options: Options & { key: string }): void | Promise<void>
   subscribe?(
     options: Options & { key: string },
@@ -193,7 +202,13 @@ export const reatomPersist = <Snapshot = unknown, Options extends Rec = {}>(
 
           if (cacheRec !== undefined) {
             if (cacheRec === null) return null
-            if (cacheRec.to > Date.now()) {
+            if (
+              cacheRec.to > Date.now() &&
+              storage.isFresh?.(
+                { ...options, cache },
+                cacheRec as PersistRecord<Snapshot>,
+              ) !== false
+            ) {
               return cacheRec
             }
             cache.delete(options.key)
