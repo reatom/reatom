@@ -1,0 +1,16 @@
+{
+  "name": "preview-route-hot-update",
+  "private": true,
+  "type": "module",
+  "scripts": { "start": "node server.mjs" },
+  "dependencies": {
+    "@reatom/core": "https://pkg.pr.new/@reatom/core@6fd8028ee51c51cbba2b543b801cdc2f5d0e17c3",
+    "@reatom/react": "https://pkg.pr.new/@reatom/react@6fd8028ee51c51cbba2b543b801cdc2f5d0e17c3",
+    "@vitejs/plugin-react": "6.4.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "reatom-vite-after": "https://pkg.pr.new/@reatom/vite@373ce52f99eacfe2c5a694725c936ee6ee651554",
+    "reatom-vite-before": "https://pkg.pr.new/@reatom/vite@6fd8028ee51c51cbba2b543b801cdc2f5d0e17c3",
+    "vite": "8.4.5"
+  }
+}

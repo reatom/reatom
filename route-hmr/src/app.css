@@ -1,0 +1,5 @@
+body { margin: 0; padding: 16px; font: 16px/1.5 system-ui, sans-serif; color: #1b1f24; background: #fff; }
+main { border: 2px solid #8b949e; border-radius: 8px; padding: 12px 16px; min-height: 180px; }
+section { border: 2px solid #2da44e; border-radius: 8px; padding: 12px 16px; display: grid; gap: 12px; }
+h1, h2 { font-size: 18px; margin: 0 0 8px; }
+input, button { font: inherit; padding: 6px 10px; max-width: 100%; box-sizing: border-box; }

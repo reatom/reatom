@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" /><link rel="icon" href="data:," />
+    <meta name="viewport" content="width=device-width" />
+    <title>Route hot update, before and after</title>
+    <style>
+      body { margin: 0 auto; max-width: 1100px; padding: 16px; font: 16px/1.5 system-ui, sans-serif; color: #1b1f24; background: #f6f8fa; }
+      h1 { font-size: 20px; } h2 { font-size: 16px; margin: 0 0 8px; }
+      .sides { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+      iframe { width: 100%; height: 320px; border: 1px solid #d0d7de; border-radius: 8px; background: #fff; box-sizing: border-box; }
+      button { font: inherit; padding: 8px 14px; margin: 0 8px 8px 0; cursor: pointer; }
+      code { background: #eaeef2; padding: 1px 5px; border-radius: 4px; }
+    </style>
+  </head>
+  <body>
+    <h1>Hot update of a routes module</h1>
+    <p>Both sides run the same app from the same <code>src/routes.tsx</code>. Only the <code>@reatom/vite</code> build differs. Type in the inputs, click the atom buttons, then edit the file: use a button here, or change <code>src/routes.tsx</code> in the editor and save.</p>
+    <p>
+      <button data-edit="child">Edit the child route</button><button data-edit="layout">Edit the layout route</button><button data-edit="break">Add a syntax error</button><button data-edit="reset">Restore the file</button>
+    </p>
+    <div class="sides">
+      <div><h2>Before: <code>BEFORE</code>, page loads: <span id="before-loads">0</span></h2><iframe id="before" title="before" src="/before/notes"></iframe></div>
+      <div><h2>After: <code>AFTER</code>, page loads: <span id="after-loads">0</span></h2><iframe id="after" title="after" src="/after/notes"></iframe></div>
+    </div>
+    <script>
+      for (const id of ['before', 'after']) {
+        let loads = 0
+        const show = () => (document.getElementById(id + '-loads').textContent = ++loads)
+        document.getElementById(id).addEventListener('load', show)
+      }
+      for (const button of document.querySelectorAll('[data-edit]'))
+        button.onclick = () => fetch('/edit/' + button.dataset.edit, { method: 'POST' })
+    </script>
+  </body>
+</html>
