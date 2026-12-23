@@ -14,6 +14,7 @@ import {
   placeChain,
   reconcileLL,
   recordLL,
+  scheduleClear,
 } from './linkedList'
 import type { LinkedList, LinkedListSource, LLNode } from './reatomLinkedList'
 
@@ -177,6 +178,7 @@ export const reatomListFilter = <Node extends LLNode>(
       const state = peek(filter) as undefined | Value
       if (!state?.head) return
       clearLL(state)
+      scheduleClear(state)
       state.sourceVersion = -1
       // The next read must rebuild even when the source has stayed quiet.
       revision.set((value) => value + 1)

@@ -123,6 +123,20 @@ describe('linked list derivations', () => {
     expect(getListNext(rows, last!)).toBeNull()
   })
 
+  test('a closed filter does not hold removed nodes in its changes', async () => {
+    const list = reatomLinkedList((id: number) => ({ id }), 'closed.source')
+    const visible = reatomListFilter(list, () => true)
+    const view = subscribe(visible)
+    list.createMany([[1], [2]])
+    await wrap(sleep())
+    const closed = visible()
+    expect(closed.changes).toHaveLength(1)
+
+    view.unsubscribe()
+    await wrap(sleep())
+    expect(closed.changes).toEqual([])
+  })
+
   test('a new view of a filter does not continue the changes of the closed one', async () => {
     const list = reatomLinkedList((id: number) => ({ id }), 'replace.source')
     list.createMany([[1], [2]])
