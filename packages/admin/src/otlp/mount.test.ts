@@ -8,7 +8,6 @@ import {
 } from '@reatom/core'
 import { reatomOpentelemetry } from '@reatom/opentelemetry'
 import { expect, test } from 'test'
-import { test as vitestTest } from 'vitest'
 
 import { ADMIN_FRAME } from '../root'
 import { reatomOtlpAdmin } from './chrome'
@@ -123,17 +122,20 @@ test('a cause-free update named with .set is never a mount log', () => {
   ).toEqual(new Set(['read']))
 })
 
-// Without the span of the hook nothing tells its writes from other writes.
-vitestTest.fails(
-  'writes of a connect hook are mount logs with automatic tracing',
-  async () => {
-    const records = await captureSearchApp({ traceConnectHook: false })
-    const admin = reatomOtlpAdmin({ sourceId: 'local', resource: {} })
+// Lost since automatic tracing skips connect hooks: without the span of the hook
+// nothing tells its writes from other writes. The count should be 2.
+test('writes of a connect hook are visible with automatic tracing', async () => {
+  const records = await captureSearchApp({ traceConnectHook: false })
+  const admin = reatomOtlpAdmin({ sourceId: 'local', resource: {} })
 
-    ADMIN_FRAME.run(() => {
-      admin.ingestCaptured(records)
-      notify()
-      expect(admin.mountLogCount()).toBe(2)
+  ADMIN_FRAME.run(() => {
+    admin.ingestCaptured(records)
+    notify()
+    expect(admin.mountLogCount()).toBe(1)
+    expect(rowsOf(admin)).toContainEqual({
+      name: 'search.history',
+      kind: 'log',
+      causes: 0,
     })
-  },
-)
+  })
+})

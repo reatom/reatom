@@ -154,11 +154,22 @@ function WorkspaceBoard() {
   )
 }
 
+// The rows are buttons with `role="row"`, and the contrast of the headers is 4.3, not 4.5.
+const knownViolations = {
+  a11y: {
+    config: {
+      rules: [
+        { id: 'color-contrast', enabled: false },
+        { id: 'aria-allowed-role', enabled: false },
+      ],
+    },
+  },
+}
+
 export const WorkspaceDocked: Story = {
   name: 'Workspace 560x760',
   tags: ['@visual'],
-  // Known: `role="row"` on a button, and a contrast of 4.3.
-  parameters: { a11y: { test: 'todo' } },
+  parameters: knownViolations,
   render: () =>
     ADMIN_FRAME.run(() =>
       renderDesignCanvas(<WorkspaceBoard />, { width: 560, height: 760 }),
@@ -187,8 +198,7 @@ export const WorkspaceDocked: Story = {
 export const WorkspaceWide: Story = {
   name: 'Workspace 1280x800',
   tags: ['@visual'],
-  // Known: `role="row"` on a button, and a contrast of 4.3.
-  parameters: { a11y: { test: 'todo' } },
+  parameters: knownViolations,
   render: () =>
     ADMIN_FRAME.run(() =>
       renderDesignCanvas(<WorkspaceBoard />, { width: 1280, height: 800 }),
