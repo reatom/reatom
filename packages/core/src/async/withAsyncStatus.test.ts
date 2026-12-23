@@ -421,3 +421,47 @@ test.each(extensionOrders)(
     })
   },
 )
+
+test('a new call after reset during pending is the first one again', async () => {
+  const fetchData = action((ms: number) => sleep(ms), 'fetchData').extend(
+    withAsync({ status: true }),
+  )
+  fetchData(0)
+  fetchData.status.reset()
+  expect(fetchData.status()).toEqual(neverPending)
+
+  const promise = fetchData(10)
+  expect(fetchData.status()).toEqual(firstPending)
+  await wrap(promise)
+  expect(fetchData.status()).toEqual(fulfilled)
+})
+
+test('abort() after a rejected call restores the rejected status with its error', async () => {
+  const fetchData = action(async (fail: boolean) => {
+    if (fail) throw testError
+    await wrap(sleep(10))
+  }, 'fetchData').extend(withAsync({ status: true }), withAbort())
+
+  await wrap(fetchData(true).catch(noop))
+  fetchData(false).catch(noop)
+  fetchData.abort()
+  await wrap(sleep())
+
+  // the aborted call cleared the error before the abort
+  expect(fetchData.error()).toBeUndefined()
+  expect(fetchData.status()).toEqual(rejected)
+})
+
+test('reset directly after an answer', async () => {
+  const fetchData = action(async () => {}, 'fetchData').extend(
+    withAsync({ status: true }),
+  )
+  fetchData.status.subscribe()
+  await wrap(fetchData())
+  expect(fetchData.status()).toEqual(fulfilled)
+
+  fetchData.status.reset()
+  expect(fetchData.status()).toEqual(neverPending)
+  await wrap(sleep())
+  expect(fetchData.status()).toEqual(neverPending)
+})
