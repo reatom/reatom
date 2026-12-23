@@ -1,4 +1,6 @@
-/** @jsxImportSource @reatom/jsx */
+// @jsxRuntime classic
+// @jsx h
+import { h } from '@reatom/jsx'
 import { levels } from '../levels/index.ts'
 import {
   type Game,

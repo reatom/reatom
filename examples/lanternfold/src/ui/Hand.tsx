@@ -1,5 +1,7 @@
-/** @jsxImportSource @reatom/jsx */
+// @jsxRuntime classic
+// @jsx h
 import { effect } from '@reatom/core'
+import { h } from '@reatom/jsx'
 
 import { type Game, peeking } from '../model.ts'
 import type { Stage } from '../view/stage.ts'

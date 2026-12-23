@@ -1,4 +1,7 @@
-/** @jsxImportSource @reatom/jsx */
+// @jsxRuntime classic
+// @jsx h
+import { h } from '@reatom/jsx'
+
 const paths = {
   play: 'M8 5.5v13l11-6.5z',
   next: 'M5 12h13M12.5 6l6 6-6 6',

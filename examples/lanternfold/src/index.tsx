@@ -1,5 +1,6 @@
-/** @jsxImportSource @reatom/jsx */
-import { mount } from '@reatom/jsx'
+// @jsxRuntime classic
+// @jsx h
+import { h, mount } from '@reatom/jsx'
 
 import { App } from './ui/App.tsx'
 

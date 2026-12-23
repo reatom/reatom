@@ -1,6 +1,6 @@
 import { defineConfig } from 'vite'
 
-// JSX needs no setup: `jsxImportSource` in tsconfig.json is enough.
+// Every .tsx file names its own JSX factory, so JSX needs no setup here.
 export default defineConfig({
   base: './',
   build: { chunkSizeWarningLimit: 900 },

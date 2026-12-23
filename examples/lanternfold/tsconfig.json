@@ -5,7 +5,7 @@
     "moduleResolution": "bundler",
     "allowImportingTsExtensions": true,
     "skipLibCheck": true,
-    "jsx": "react-jsx",
+    "jsx": "preserve",
     "jsxImportSource": "@reatom/jsx",
     "types": ["vite/client", "node"],
     "noEmit": true,

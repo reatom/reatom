@@ -1,5 +1,6 @@
-/** @jsxImportSource @reatom/jsx */
-import type { JSX } from '@reatom/jsx'
+// @jsxRuntime classic
+// @jsx h
+import { h, type JSX } from '@reatom/jsx'
 
 export const RoundButton = ({
   label,

@@ -1,5 +1,7 @@
-/** @jsxImportSource @reatom/jsx */
+// @jsxRuntime classic
+// @jsx h
 import { effect, peek, wrap } from '@reatom/core'
+import { h } from '@reatom/jsx'
 
 import { levels } from '../levels/index.ts'
 import {
