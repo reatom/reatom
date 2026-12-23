@@ -525,8 +525,8 @@ export default {
       edits: [['if (!isCausedBy(submit)) submit.abort(`${name}.reset`);', '']],
     },
     {
-      name: 'submit ignores the errors',
-      edits: [['if (errors.length) throw new Error(errors[0].message);', '']],
+      name: 'a reset keeps the form submitted',
+      edits: [['submitted.set(false);', '']],
     },
   ],
 }
