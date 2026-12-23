@@ -78,6 +78,30 @@ async function checkOldSchemaError({ reatomField, reatomFieldArray, reatomForm }
   )
 }
 
+/** The schema needs a tag. The user sees this, empties the title and submits again. */
+async function checkSchemaErrorStays({ reatomField, reatomFieldArray, reatomForm }) {
+  const tags = reatomFieldArray([], 'tags')
+  const title = reatomField('Release notes', {
+    name: 'title',
+    validate: ({ state }) => (state ? undefined : 'The title is empty'),
+  })
+  const validate = (value) =>
+    value.tags.length ? { value } : { issues: [{ message: 'need tags', path: ['tags'] }] }
+  const form = reatomForm(
+    { title, tags },
+    { name: 'form', schema: { '~standard': { version: 1, vendor: 'demo', validate } } },
+  )
+  await form.submit().catch(() => {})
+  title.change('')
+  await pause(5)
+  await form.submit().catch(() => {})
+  return result(
+    `title: ${title.validation().error ?? 'no message'}, tags: ${tags.validation().error ?? 'no message'}`,
+    'title: The title is empty, tags: need tags',
+    'the message of the tags is gone, and there is still no tag',
+  )
+}
+
 /** The check of the tags reads the errors of the whole form. It can repeat without an end. */
 const LIMIT = 50
 async function checkReadsForm({ reatomFieldArray, reatomForm }) {
@@ -130,9 +154,9 @@ export default {
     {
       label: 'This PR',
       branch: 'fix/form-field-array-aggregates',
-      commit: '1ab8a0958cdfcb89c234ab7da0196fdbcffacfdb',
+      commit: 'f1277f8a72df6a41ea5dc182ddec2ba93611e272',
       packages: {
-        '@reatom/core': 'f14603c356b73b38824715c6e8c019c22f57fcbec40f9300aedb41ee98934593',
+        '@reatom/core': '6dce58b3a29a506b98b808a4bc0f582cb17e74298efbe0b5e043529a041eea66',
       },
     },
   ],
@@ -236,6 +260,7 @@ export default {
     { name: 'The server declined the title, and the tags are checked async', check: checkServerError },
     { name: 'The check of the tags reads its form, and there is no tag', check: checkReadsForm },
     { name: 'The tags are reset after an error of the schema, and then the title stops the submit', check: checkOldSchemaError },
+    { name: 'The schema needs a tag. The user empties the title and submits again', check: checkSchemaErrorStays },
   ],
   notes: [
     'The page also shows an earlier version of this PR, which was wrong in two rows. The last row was wrong only in another earlier version, fbee68b1.',

@@ -159,7 +159,7 @@ export default {
     {
       label: 'This PR',
       branch: 'fix/form-validation-after-resubmit',
-      commit: '6744a38ea4531655553f908e769178aa77b2f392',
+      commit: '5add665ce5b4a66c312db51fe6cac990faeccc89',
       packages: {
         '@reatom/core': 'af00b503c2af4086ff5486168b6b9163399720a91546c4650733b753b3e15082',
       },
