@@ -2429,6 +2429,32 @@ describe('validation that reads another field stays reactive', () => {
       expect(request).toHaveBeenCalledTimes(1)
     })
 
+  test('an edit of another field while a repeated submit waits', async () => {
+    const start = reatomField(1)
+    const end = reatomField(2, {
+      validate: ({ state }) => (state < start() ? 'late' : undefined),
+    })
+    const email = reatomField('fast', {
+      validate: async ({ state }) => {
+        if (state === 'slow') await wrap(sleep(10))
+      },
+    })
+    const onSubmit = vi.fn()
+    const form = reatomForm({ start, end, email }, { onSubmit })
+    await wrap(form.submit())
+    onSubmit.mockClear()
+
+    email.change('slow')
+    await wrap(sleep())
+    const submit = wrap(form.submit().catch(noop))
+    await wrap(sleep())
+    start.change(3)
+    await wrap(submit)
+
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(form.submit.error()?.message).toBe('late')
+  })
+
   test('a blur during a new async check does not let an invalid value through', async () => {
     const password = reatomField('b')
     const repeat = reatomField('a', {

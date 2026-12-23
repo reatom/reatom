@@ -638,7 +638,10 @@ export function reatomForm<
       // An edit, a reset or another submit can abort a check, then it starts again.
       // A new call of the whole trigger would stop the checks that are finished.
       for (const field of fieldSet.allFieldsList()) {
-        if (!field.disabled() && !field.validation().triggered)
+        if (
+          !field.disabled() &&
+          (!field.validation().triggered || field.validation.isOutdated())
+        )
           field.validation.trigger()
       }
       status = fieldSet.validation()
