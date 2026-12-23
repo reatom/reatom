@@ -48,6 +48,19 @@ and counts atoms. The code of the pull request is not changed. A file in
 `gallery/prs` can also set `sample`, its own folder of photos, and `fact`, one line
 that is read from the page of the gallery.
 
+### One gallery in one file
+
+`node scripts/build-gallery-file.mjs <clean checkout of the commit> <number>` writes
+`gallery/<number>.html`: one build with the same generated photos. It opens at once and
+fills the tab. A note in the corner names the commit. For a comparison, build the base
+commit first with the name `<number>-before`: then both pages link to each other.
+
+    https://htmlpreview.github.io/?https://github.com/reatom/reatom/blob/explore/previews/gallery/1428.html
+
+This address names the branch, so it always shows the latest push. The host does not load
+modules, so the builds in `gallery/builds` do not run there. Links to a folder inside the
+gallery and developing RAW files do not work in these files.
+
 ## Check
 
 `scripts/check.mjs` opens the previews in clean browser sessions, waits for the
