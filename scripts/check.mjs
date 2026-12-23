@@ -92,7 +92,7 @@ async function checkCore(page, pr, control) {
   const app = await visit(page, `/core/index.html?pr=${pr}${control ? '&control' : ''}`)
   const done = app.getByRole('status').filter({ hasText: /^Done/ })
   await done.or(app.getByRole('alert')).waitFor({ timeout: 90_000 })
-  const rows = []
+  const rows = [await text(app.getByRole('status'))]
   for (const row of await app.locator('#results tr, #proof tr').all()) rows.push(await text(row))
   // Ask the frames, and do not trust the text of the page.
   const frames = page.frames().filter((frame) => frame.url().endsWith('frame.html'))

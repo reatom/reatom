@@ -79,7 +79,9 @@ async function start() {
       timed
         ? 'Times come from your browser and your machine, and other tabs change them. The measured result is in '
         : 'The full evidence is in ',
-      link(config.artifact, 'the artifact of the pull request'),
+      config.artifact
+        ? link(config.artifact, 'the artifact of the pull request')
+        : 'the artifacts of each pull request',
       '. ',
       control
         ? link(`?pr=${pr}`, 'Compare the real builds')
@@ -184,7 +186,18 @@ async function start() {
     )
   }
 
-  const rows = config.scenarios.map(({ name }) => {
+  let lastGroup
+  const rows = config.scenarios.map(({ name, group }) => {
+    if (group && group.number !== lastGroup) {
+      lastGroup = group.number
+      const heading = h(
+        'th',
+        { colSpan: builds.length + 1, className: 'group' },
+        link(`?pr=${group.number}`, `#${group.number}`),
+        ` ${group.title}`,
+      )
+      results.append(h('tr', {}, heading))
+    }
     const cells = builds.map(() => h('td', {}, '…'))
     results.append(h('tr', {}, h('th', {}, name), ...cells))
     return cells
@@ -254,7 +267,15 @@ async function start() {
       await pause()
       await (scenario.time ? runTime : runCheck)(index, rows[index])
     }
-    status.textContent = `Done. ${rows.length} scenarios on ${frames.length} builds.`
+    const checks = config.scenarios.flatMap(({ check }, i) =>
+      check && rows[i].some(({ className }) => className) ? [rows[i]] : [],
+    )
+    const right = builds.map(
+      ({ label }, i) => `${label} ${checks.filter((cells) => cells[i].className === 'right').length}`,
+    )
+    status.textContent = `Done. ${rows.length} scenarios on ${frames.length} builds.${
+      checks.length ? ` Right results of ${checks.length}: ${right.join(', ')}.` : ''
+    }`
     again.disabled = false
   }
   const start = () =>

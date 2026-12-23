@@ -29,6 +29,9 @@ the pull requests.
    returns `steps`, the buttons that act on both sides, and `stop`. `demoOrder` lists
    the buttons that the check presses.
 
+`core/prs/1462.js` runs the scenarios of several pull requests against one build. It
+imports their files, so a new pull request needs only its number there.
+
 CI publishes a commit only when it changes a package. For other base commits,
 `core/builds.js` names the published commit with the same `packages/core` tree.
 

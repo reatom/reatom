@@ -40,3 +40,4 @@ iframe { display: block; width: 100%; height: 6rem; border: 0; }
 .banner.busy { background: light-dark(#fff0c9, #453714); }
 .banner.failed { background: light-dark(#fbdcdc, #4a1f1f); }
 pre { overflow-x: auto; padding: 0.75rem 1rem; background: var(--soft); border-radius: 6px; font-size: 0.875rem; }
+.group { padding-top: 1.5rem; font-weight: 700; }
