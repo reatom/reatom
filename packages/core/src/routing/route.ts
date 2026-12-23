@@ -439,7 +439,12 @@ const createRouteFactory = (parent: RouteAtom | UrlAtom) => {
         const parentParams =
           parent !== urlAtom && 'match' in parent ? parent() : null
         if (parentParams) {
-          params = { ...parentParams, ...params }
+          // `params` has the raw path segments of the parents too.
+          params = {
+            ...params,
+            ...parentParams,
+            ...pickParams(params, ownPathParamNames),
+          }
         }
 
         const cachedParamsState = paramsIsCallback
