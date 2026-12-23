@@ -29,6 +29,7 @@ JSX, which exports `core`, `react` (the package), `React` and `createRoot`.
 
 ```sh
 node tools/random-programs/run.mjs transaction --core packages/core/dist/index.js --seeds 8000
+node tools/random-programs/run.mjs rules --core packages/core/dist/index.js --seeds 3000
 node tools/random-programs/run.mjs suspense --core packages/core/dist/index.js --seeds 6000
 node tools/random-programs/run.mjs react --browser chromium --core /tmp/react.mjs --seeds 4000
 ```
@@ -45,6 +46,8 @@ not answer for 4 seconds, or runs out of memory, is reported as a `hang`.
 | `--set rollback=1`   | `list`: failed actions with `withTransaction` and `withRollback`    |
 | `--set kind=range`   | `pagination`: only `index`, `cursor`, `range` or `loading`          |
 | `--set equal=1`      | `transaction`: the writes repeat the same three values              |
+| `--set race=1`       | `rules`: the last submit comes in the tick of the last change       |
+| `--set values=1`     | `rules`: the validators read only values                            |
 | `--set reads=0`      | `forms`: no validator reads a validation                            |
 | `--set late=1`       | `forms`: added items must have the options of the form              |
 | `--browser chromium` | runs the programs in tabs of a browser                              |
@@ -71,6 +74,9 @@ not answer for 4 seconds, or runs out of memory, is reported as a `hang`.
   repeats without an end stops at a limit and is a failure.
   An async check that reads the form can start again at any time, so only its result
   is compared.
+- **rules**: three fields whose validators read the values or the validation of each other,
+  sync and async. A form that is sent must be right, a right form must be sent, and no
+  check may repeat without an end.
 - **persist**: two tabs with one storage. What a tab shows, what the storage has, with
   its version and expiry, and what is there after a reload.
 - **transaction**: a journal of writes for each atom. The value is the last write that was
