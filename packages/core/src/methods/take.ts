@@ -12,7 +12,6 @@ import { withDynamicSubscription } from '../extensions/withDynamicSubscription'
 import type { Fn, Unsubscribe } from '../utils'
 import { isAbort, noop } from '../utils'
 import { getCalls } from './ifChanged'
-import { wrap } from './wrap'
 
 let takeOrdinal = _createGlobal('takeOrdinal', () => ({ n: 0 }))
 
@@ -119,13 +118,14 @@ export function take(
         if (isFirstCall && !map) return
 
         if (value instanceof Promise) {
+          let frame = top()
           isFirstCall = false
-          value = await wrap(value)
+          value = await value
           // aborted or already resolved
-          if (!isConnected(top().atom)) return
-        }
-
-        if (map) value = map(value)
+          if (!frame.run(isConnected, frame.atom)) return
+          // the root frame has the new state after `context.reset()`
+          if (map) value = frame.root.frame.run(map, value)
+        } else if (map) value = map(value)
 
         if (isFirstCall) {
           syncResult = { kind: 'fulfilled', value }

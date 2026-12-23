@@ -1,7 +1,7 @@
 import { catalog, expect, test, vi } from 'test'
 
 import { withAsyncData } from '../async'
-import { action, type Atom, atom, computed, notify } from '../core'
+import { action, type Atom, atom, computed, context, notify } from '../core'
 import { withAbort, withSuspenseInit } from '../extensions'
 import { identity, isAbort, noop, sleep, throwAbort } from '../utils'
 import { take } from './take'
@@ -217,4 +217,23 @@ test('take rejects when map throws after an async target settles', async () => {
   ])
 
   await expect(wrap(result)).rejects.toThrow('map failed')
+})
+
+test('take settles after a context reset', async () => {
+  const name = 'takeReset'
+  const request = Promise.withResolvers<number>()
+  const data = atom<Promise<number>>(request.promise, `${name}.data`)
+  const factor = atom(1, `${name}.factor`)
+  factor.set(10)
+
+  const mapped = take(data, (value) => value * factor())
+  const plain = take(data)
+  data.set(request.promise.then((value) => value))
+  notify()
+  context.reset()
+  request.resolve(2)
+
+  const results = Promise.all([mapped, plain])
+  // `map` reads the new state: `factor` is 1 again
+  expect(await Promise.race([results, sleep(50)])).toEqual([2, 2])
 })
