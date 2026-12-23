@@ -99,7 +99,7 @@ export default {
     },
   ],
   demoHeight: '10rem',
-  demoOrder: ['Load the profile', 'Type Eve'],
+  demoOrder: ['Load the profile'],
   demo(core, libs, root) {
     const place = Object.assign(document.createElement('div'), { className: 'card' })
     const atom = document.createElement('div')

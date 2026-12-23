@@ -3,10 +3,10 @@ import { v1001 } from '../builds.js'
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 /** Two tabs with one fake storage. The storage event reaches the other tab a moment later. */
-function shop({ atom, reatomPersistWebStorage }) {
+function shop({ atom, reatomPersistWebStorage }, optionsOfA) {
   const data = new Map()
   const views = []
-  const openTab = (name) => {
+  const openTab = (name, options) => {
     const view = {
       getItem: (key) => data.get(key) ?? null,
       removeItem: (key) => void data.delete(key),
@@ -21,12 +21,12 @@ function shop({ atom, reatomPersistWebStorage }) {
     }
     views.push(view)
     const cart = atom([], `cart of tab ${name}`).extend(
-      reatomPersistWebStorage(`tab ${name}`, view)('cart'),
+      reatomPersistWebStorage(`tab ${name}`, view)({ key: 'cart', ...options }),
     )
     return { cart, add: (item) => cart.set((items) => [...items, item]) }
   }
   return {
-    a: openTab('A'),
+    a: openTab('A', optionsOfA),
     b: openTab('B'),
     saved: () => (data.has('cart') ? JSON.parse(data.get('cart')).data : []),
   }
@@ -47,6 +47,40 @@ const check = (isShown) => async (core) => {
   return { value, ok, text: ok ? 'right' : 'the bread of tab B is lost' }
 }
 
+/** Tab B has a newer version of the app. It saves the cart in a format that tab A cannot read. */
+async function checkNewerFormat(core) {
+  const { a, b, saved } = shop(core, {
+    fromSnapshot(cart) {
+      if (!Array.isArray(cart)) throw new Error('unknown format of the cart')
+      return cart
+    },
+  })
+  // The new version writes a warning about this record.
+  const { warn, log } = console
+  console.warn = console.log = () => {}
+  a.add('milk')
+  await pause(20)
+  b.cart.set({ version: 2, items: ['milk', 'bread'] })
+  await pause(20)
+  let shown
+  try {
+    a.add('eggs')
+    shown = a.cart().join(', ')
+  } catch (error) {
+    shown = `error: ${error.message}`
+  }
+  await pause(20)
+  Object.assign(console, { warn, log })
+  const record = saved()
+  const isKept = !Array.isArray(record)
+  const ok = isKept && shown === 'milk, eggs'
+  return {
+    value: `saved: ${isKept ? `version 2, ${record.items.join(', ')}` : record.join(', ')}. Tab A: ${shown}`,
+    ok,
+    text: ok ? 'right' : 'tab A replaced the newer data',
+  }
+}
+
 export default {
   title: 'One tab deletes what another tab saved',
   summary:
@@ -57,9 +91,9 @@ export default {
     {
       label: 'This PR',
       branch: 'fix/persist-stale-tab',
-      commit: '2f27f4044bb48a2fd13fa89f70d79bd9df7e3427',
+      commit: '22fee34b8ec0d684d5ee9fd37786a7c046bb7c43',
       packages: {
-        '@reatom/core': '9b3baf8056dc7804924d7840ffda1731433f139025691439e6cd4bbbdb582c79',
+        '@reatom/core': 'a34d0966d4f50f527586acca655c127939b5769669e9912005ad34ecc8cd71d0',
       },
     },
   ],
@@ -114,8 +148,10 @@ export default {
   scenarios: [
     { name: 'Tab A does not show the cart', check: check(false) },
     { name: 'Tab A shows the cart', check: check(true) },
+    { name: 'Tab B has a newer app and saves a format that tab A cannot read. Tab A adds eggs', check: checkNewerFormat },
   ],
   notes: [
+    'After such a newer record, the changes of tab A stay only in this tab, and a reload loses them.',
     'The two tabs and their storage are fake ones inside of each side. The page does not use the real storage of your browser.',
   ],
 }
