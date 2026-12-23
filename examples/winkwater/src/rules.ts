@@ -780,9 +780,10 @@ export interface Seen {
 
 /**
  * What the player sees when the finger asks for `raw`. Close to a view the
- * picture goes there by itself, like a wheel into its notch.
+ * picture goes there by itself, like a wheel into its notch. `more` degrees
+ * make it pull from farther away.
  */
-export const pull = (raw: Look, list: View[]): Seen => {
+export const pull = (raw: Look, list: View[], more = 0): Seen => {
   const d = directionOf(raw)
   let close: number | null = null
   let away = Infinity
@@ -795,7 +796,8 @@ export const pull = (raw: Look, list: View[]): Seen => {
   })
   if (close === null) return { look: raw, view: null, close, warmth: 0 }
   const view = list[close]
-  const { hold, pull } = holdOf(view)
+  const { hold, pull: near } = holdOf(view)
+  const pull = near + more
   const warmth = Math.max(0, 1 - away / 45)
   // The yaw closest to the finger, so nothing jumps by 360 degrees.
   const yaw = raw.yaw + turnBy(raw.yaw, view.look.yaw)

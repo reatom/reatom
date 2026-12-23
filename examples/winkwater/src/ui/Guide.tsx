@@ -25,12 +25,13 @@ export const Guide = ({
     let idle: ReturnType<typeof setTimeout>
     const watch = effect(() => {
       const deeds = game.deeds()
-      const tired = game.misses() >= 3
+      const tired = game.misses() >= 3 || game.lost() >= 4
+      const isOpen = game.isOpen()
       clearTimeout(idle)
       if (game.held() || game.won() || game.hint()) return
       idle = setTimeout(
         wrap(() => void game.help()),
-        tired ? 900 : first && !deeds ? 5500 : 20_000,
+        isOpen ? 3000 : tired ? 900 : first && !deeds ? 5500 : 20_000,
       )
     }, 'guide.watch')
     const show = effect(() => {

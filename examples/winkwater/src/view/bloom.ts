@@ -127,8 +127,11 @@ export class Bloom {
     this.pose(0, 0, 0)
   }
 
-  /** `open` can go a little over 1. Open, it looks to the player. */
-  pose(open: number, time: number, yaw: number) {
+  /**
+   * `call` moves the closed bud. `open` can go a little over 1. Open, it looks
+   * to the player.
+   */
+  pose(open: number, time: number, yaw: number, call = 0) {
     const breath = sin(time * 1.6) * 0.03 * (1 - Math.min(1, open))
     for (const { object, lean, ring } of this.petals) {
       object.rotation.x =
@@ -146,5 +149,9 @@ export class Bloom {
         ),
       )
     this.head.rotation.z += sin(time * 1.3) * 0.03
+    // It calls Wink: two short shakes, and a pause.
+    const beat = Math.max(0, sin(time * 2.4)) ** 3
+    this.head.rotation.z += sin(time * 19) * 0.16 * call * beat
+    this.head.scale.setScalar(1 + 0.14 * call * beat)
   }
 }

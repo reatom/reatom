@@ -18,6 +18,7 @@ import {
   scale,
   SIDES,
   solve,
+  type State,
   turnBy,
   type Vec,
   waterOf,
@@ -149,6 +150,12 @@ export class Stage {
     speed: 3,
   }))
   private trail = 0
+  private call = 0
+  /** Drops of water that run over the open way to the flower. */
+  private readonly lights: THREE.Object3D[] = []
+  private lightTime = 0
+  private lightWay: Vec[] = []
+  private lightState: State | null = null
   private life = 0
   /** The title shows the whole garden, as it was. */
   isTitle = false
@@ -208,6 +215,13 @@ export class Stage {
     this.wink.root.scale.setScalar(WINK)
     this.butterfly = new Butterfly(this.materials)
     this.critters = new Critters(this.materials)
+    for (let i = 0; i < 7; i++) {
+      const pen = new Pen()
+      pen.ball(0.2 - i * 0.02, i % 3 ? '#3fbdf2' : '#b8ecff', {}, 'glow', 12)
+      const light = pen.build(this.materials)
+      this.lights.push(light)
+      this.scene.add(light)
+    }
     this.sun.castShadow = true
     this.quality = new Quality(this.renderer, this.sun, () => this.resize())
     this.sun.shadow.normalBias = 0.04
@@ -982,7 +996,8 @@ export class Stage {
     if (press.pull) {
       const { piece } = press.pull
       game.movePart(piece.id!, Math.round(piece.live))
-    } else if (!press.far) this.tap(press.x, press.y)
+    } else if (press.far) game.release()
+    else this.tap(press.x, press.y)
   })
   private readonly cancel = wrap((event: PointerEvent) => {
     if (this.press?.id !== event.pointerId) return
@@ -1111,7 +1126,11 @@ export class Stage {
   }
   /** Where a finger goes for a move, from 0 to 1. */
   pathOf(move: Move): (k: number) => [number, number] {
-    if (move.kind === 'walk') return () => this.spotOnScreen(move.to)
+    if (move.kind === 'walk') {
+      const { goal, level } = this.game!
+      if (move.to !== goal) return () => this.spotOnScreen(move.to)
+      return () => this.toScreen(v3(add(level.pot, [0, 1.6, 0])))
+    }
     if (move.kind === 'part') return this.handlePath(move.id, move.value)
     const now = this.game!.look()
     let [yaw, pitch] = [60, 0]
@@ -1226,12 +1245,51 @@ export class Stage {
     if (this.isTitle) this.bloom = 1
     const over = Math.sin(this.bloom * Math.PI) * 0.12
     const yaw = (this.look.yaw * Math.PI) / 180
-    this.flower?.pose(this.bloom + over, this.time, yaw)
+    this.call += (Number(game.isOpen()) - this.call) * Math.min(1, dt * 4)
+    this.flower?.pose(this.bloom + over, this.time, yaw, this.call)
+    this.placeLight(dt)
     this.placeLife(dt)
     this.markerLife = Math.max(0, this.markerLife - dt * 1.7)
     this.marker.visible = this.markerLife > 0
     this.marker.scale.setScalar(1.3 - 0.6 * this.markerLife)
     this.marker.material.opacity = this.markerLife
+  }
+
+  /** From Wink to the flower, again and again, until Wink goes. */
+  private placeLight(dt: number) {
+    const game = this.game!
+    const state = game.state()
+    const isOpen = game.isOpen() && game.goal !== state.at
+    if (!isOpen) this.lightState = null
+    else if (this.lightState !== state) {
+      this.lightState = state
+      this.lightTime = 0
+      let at = state.at
+      this.lightWay = [this.floorOf(at).toArray()]
+      for (const { to, link } of game.routeTo(game.goal, at) ?? []) {
+        const [a, b] =
+          link.a === at ? [link.from, link.to] : [link.to, link.from]
+        // Over a gap the light jumps. In the picture it does not.
+        this.lightWay.push(a, b, this.floorOf(to).toArray())
+        at = to
+      }
+    }
+    this.lightTime += dt
+    // Two points for each half of a tile: along the floor, or over a gap.
+    const steps: { from: Vec; to: Vec }[] = []
+    for (let i = 0; i + 1 < this.lightWay.length; i++)
+      if (i % 3 !== 1)
+        steps.push({ from: this.lightWay[i], to: this.lightWay[i + 1] })
+    const run = this.lightTime * 7
+    const pause = steps.length + 12
+    this.lights.forEach((light, i) => {
+      const k = (run % pause) - i * 0.42
+      light.visible = isOpen && k >= 0 && k < steps.length
+      if (!light.visible) return
+      const { from, to } = steps[Math.floor(k)]
+      light.position.copy(v3(from)).lerp(v3(to), k % 1)
+      light.position.y += 0.2
+    })
   }
 
   private grow(index: number, at: THREE.Vector3, to: number, speed: number) {
@@ -1529,12 +1587,15 @@ export class Stage {
     const { close, warmth } = seen()
     const player = v3(directionOf(this.look))
     if (won()) return player
+    if (this.game!.isOpen()) return v3(add(level.pot, [0, 1.5, 0])).sub(at)
     const near = close !== null && warmth > 0.45 && views()[close].joints[0]
     if (near) {
       const end = place(level, state()).ends.find((e) => e.id === near.b)
       return end ? v3(end.edge).sub(at) : player
     }
-    return step() ? v3(add(level.pot, [0, 1.5, 0])).sub(at) : player
+    return step() || this.game!.isOpen()
+      ? v3(add(level.pot, [0, 1.5, 0])).sub(at)
+      : player
   }
 
   private placeWink(dt: number) {

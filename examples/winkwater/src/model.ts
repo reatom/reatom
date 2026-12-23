@@ -65,6 +65,8 @@ export const reatomGarden = (
   const hint = atom<Move | null>(null, `${name}.hint`)
   /** How many tries in a row changed nothing. */
   const misses = atom(0, `${name}.misses`)
+  /** How many turns in a row found no view. */
+  const lost = atom(0, `${name}.lost`)
   /** Counts everything that a player does. */
   const deeds = atom(0, `${name}.deeds`)
 
@@ -91,7 +93,8 @@ export const reatomGarden = (
         }
       }
     }
-    return pull(look(), found())
+    // Who searches for a long time gets more help.
+    return pull(look(), found(), Math.min(28, Math.max(0, lost() - 1) * 7))
   }, `${name}.seen`)
 
   const turn = action((yaw: number, pitch: number) => {
@@ -121,6 +124,11 @@ export const reatomGarden = (
     } else if (isThere) next = see(level, next, found()[view].direction)
     if (next !== state()) state.set(next)
   }, `${name}.rest`)
+
+  /** The finger lifts after a turn. */
+  const release = action(() => {
+    lost.set((n) => (seen().view === null ? n + 1 : 0))
+  }, `${name}.release`)
 
   /** Without a finger the camera rolls the last bit into the view. */
   const settle = action((dt: number) => {
@@ -171,6 +179,17 @@ export const reatomGarden = (
     }
     return way
   }
+
+  /** The way to the flower is open, and Wink does not go yet. */
+  const isOpen = computed(
+    () =>
+      !walking() &&
+      !won() &&
+      isLive() &&
+      links() &&
+      !!routeTo(goal, state().at),
+    `${name}.isOpen`,
+  )
 
   const walk = action(async (to: number) => {
     if (won() || !isLive()) return
@@ -260,6 +279,9 @@ export const reatomGarden = (
     won,
     hint,
     misses,
+    lost,
+    release,
+    isOpen,
     deeds,
     views: found,
     links,
