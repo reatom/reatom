@@ -32,6 +32,9 @@ the pull requests.
 `core/prs/1462.js` runs the scenarios of several pull requests against one build. It
 imports their files, so a new pull request needs only its number there.
 
+If a scenario leaves something behind in its side, set `reloadToRepeat: true`. Then
+“Run again” loads the page again.
+
 CI publishes a commit only when it changes a package. For other base commits,
 `core/builds.js` names the published commit with the same `packages/core` tree.
 

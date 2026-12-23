@@ -286,7 +286,7 @@ async function start() {
       again.disabled = false
       fail(error)
     })
-  again.onclick = start
+  again.onclick = config.reloadToRepeat ? () => location.reload() : start
   await start()
 }
 
