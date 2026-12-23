@@ -46,6 +46,8 @@ export interface TurnShape extends LevelShape {
   pitch: readonly [number, number]
   /** Where the camera begins. */
   look: Look
+  /** The level opens from here, and the camera moves to `look`. */
+  opening?: Look
   /**
    * Every joint that exists: poses of the parts, and two ends. A part that is
    * not named does not matter. The tests compare it with what really happens.

@@ -79,7 +79,7 @@ const playLevels = async (list) => {
         const { stage, game } = window.lanternturn
         const g = game()
         if (g.won()) return { won: true }
-        if (g.walking() || !g.still()) return {}
+        if (g.walking() || !g.still() || g.glide()) return {}
         g.help()
         const move = g.hint()
         if (!move) return { stuck: true }

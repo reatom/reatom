@@ -4,7 +4,7 @@ A small puzzle game for a phone. The roads fell apart, and Pim, a robot, wants t
 
 **[Play it](https://htmlpreview.github.io/?https://github.com/reatom/reatom/blob/t3/lanternturn-find-the-view/examples/lanternturn/live.html)**, best on a phone.
 
-- **Swipe** to look from another side. Close to the right view, the picture goes there by itself.
+- **Swipe** to look from another side. Close to the right view, a line of light shows how far the two ends are apart, and then the picture goes there by itself.
 - **Tap** a place to go there.
 - **Drag** a wheel to turn a boat, or a lift to pull it up and down. Pim can ride on both.
 - **The lamp button** shows the next move. It also comes when nobody plays for a while.
@@ -62,7 +62,7 @@ The link above always opens the newest tested version. [`live.html`](live.html) 
 
 ## Build on it
 
-This part is for a developer who wants other levels, or another look, on the same engine.
+This part is for a developer who wants other levels, or another look, on the same engine. [NOTES.md](NOTES.md) says what went wrong, what no check finds, and what a new rule would touch.
 
 ### How a level is described
 
@@ -74,7 +74,7 @@ A level is a file in [`src/levels`](src/levels). [`ferry.ts`](src/levels/ferry.t
   - `boatAt` and `liftAt` in [`build.ts`](src/levels/build.ts) make the two usual ones.
 - **A gate** is an entry in `ends`: `{ at, out, group }`. `at` and `out` say where the gate is in **pose 0** of its part, also when the part begins in another pose. Only gates can join. All other sides get a low wall by themselves.
 - **A joint** is an entry in `wanted`: `{ state, ends: [i, k] }`, with the poses of the parts and two gates by index. A part that is not in `state` does not matter. The list does not create joints. It says which ones you expect, and the test compares it with what really exists. `covered` does the same for joints that a part hides completely.
-- **The camera** has `look` (where it begins) and `pitch` (how low and how high it can go). A joint outside of `pitch` does not exist. `rise` is built on this.
+- **The camera** has `look` (where it begins) and `pitch` (how low and how high it can go). A joint outside of `pitch` does not exist. `rise` is built on this. With `opening` the level begins from another side, and the camera moves to `look`.
 
 The gap between two gates decides everything. Its direction is the view, so `(1, 2, 2)` always means yaw 27° and pitch 42°. Short gaps forgive more: the picture holds for 0.45 tiles on the screen, but never less than 4° and never more than 8°.
 

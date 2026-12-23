@@ -117,6 +117,13 @@ export class TurnStage {
   private facing = new THREE.Vector3(1, 0, 0)
   private flash = 0
   private readonly beads = new Beads()
+  /** Between two gates that are close to each other on the screen. */
+  private readonly thread = new Beads()
+  private threadKey = ''
+  /** The camera moves slowly at the beginning of a level. */
+  private slow = false
+  /** Where the camera rests after a win. */
+  private restYaw: number | null = null
   private readonly lights = new SkyLights()
   private lastView: number | null = null
   /** Seconds since nobody plays. */
@@ -185,6 +192,7 @@ export class TurnStage {
       this.spark,
       this.marker,
       this.beads.group,
+      this.thread.group,
       this.lights.group,
     )
 
@@ -264,7 +272,9 @@ export class TurnStage {
     this.flash = 0
     this.markerLife = 0
     this.press = null
-    this.look = game.seen().look
+    this.look = level.opening ?? game.seen().look
+    this.slow = !!level.opening
+    game.glide.set(this.slow)
     this.resize()
     this.update(0)
   }
@@ -332,6 +342,9 @@ export class TurnStage {
     this.pieces = []
     this.world.clear()
     this.beads.clear()
+    this.thread.clear()
+    this.threadKey = ''
+    this.restYaw = null
     this.lights.clear()
   }
 
@@ -405,7 +418,14 @@ export class TurnStage {
     if (!press.far && Math.hypot(dx, dy) < 9) return
     // A lift goes up and down. A swipe to the side means the scene.
     const lift = press.grab?.piece.part.mover!.kind === 'slide'
-    if (!press.far && lift && Math.abs(dx) > Math.abs(dy)) press.grab = null
+    if (!press.far && lift) {
+      const { mover, value } = press.grab!.piece.model!
+      const next = normalize(mover, value() - Math.sign(dy))
+      // At the end of its way there is nothing to pull: also the scene.
+      if (Math.abs(dx) > Math.abs(dy) || next === value()) {
+        press.grab = null
+      }
+    }
     press.far = true
     if (press.grab) {
       const { piece, point } = press.grab
@@ -690,6 +710,8 @@ export class TurnStage {
       // Around the building: now everybody sees how far apart it is.
       if (this.rest === dt) game.glide.setTrue()
       if (!game.held()) game.drift(dt * this.driftSpeed(game.won()))
+      // The camera rests where the finger leaves it.
+      else this.restYaw = game.look().yaw - this.sway()
     } else if (!game.held()) game.settle(dt)
     const { look: wanted, close, warmth } = game.seen()
     this.follow(wanted, dt)
@@ -739,6 +761,7 @@ export class TurnStage {
     shared.uCall.value += (call - shared.uCall.value) * Math.min(1, dt * 4)
     this.placeTrail(dt)
     this.placeBeads(time)
+    this.placeThread(time)
     this.lights.group.position.copy(this.lamp.position)
     this.lights.update(dt)
 
@@ -758,12 +781,69 @@ export class TurnStage {
     this.marker.material.opacity = this.markerLife
   }
 
-  /** Degrees in a second. After a win: a swing to the side, then a slow turn. */
+  /** Degrees in a second: slow around the title, and one swing after a win. */
   private driftSpeed(won: boolean) {
     if (!won) return 7
-    const since = this.rest - 1.1
-    if (since < 0) return 0
-    return Math.min(1, since * 2) * (9 + 46 * Math.exp(-since / 1.1))
+    if (this.rest < 1.1) return 0
+    this.restYaw ??= this.clearYaw()
+    // It never stands still: the depth shows only in a movement.
+    const way = this.restYaw + this.sway() - this.game!.look().yaw
+    return way * Math.min(2.4, (this.rest - 1.1) * 4)
+  }
+
+  private sway() {
+    return Math.sin(Math.max(0, this.rest - 1.1) * 0.7) * 7
+  }
+
+  /** A side from where nothing hides the robot and the lantern. */
+  private clearYaw() {
+    const { yaw, pitch } = this.game!.look()
+    const objects = this.pieces.map((p) => p.object)
+    const { position } = this.robot.root
+    let best = yaw + 50
+    let least = Infinity
+    for (const by of [50, -50, 62, -62, 40, -40, 75, -75, 90, -90]) {
+      const to = v3(directionOf({ yaw: yaw + by, pitch }))
+      const hidden = [0.3, 0.7, 1.1, 1.8].filter((high) => {
+        const from = position.clone().addScaledVector(Y, high)
+        this.raycaster.set(from.addScaledVector(to, 100), to.clone().negate())
+        this.raycaster.far = 99.6
+        const [hit] = this.raycaster.intersectObjects(objects, true)
+        this.raycaster.far = Infinity
+        return hit
+      }).length
+      if (hidden < least) {
+        least = hidden
+        best = yaw + by
+      }
+    }
+    return best
+  }
+
+  /**
+   * Close to a view a line of light hangs between its two gates. It gets
+   * shorter on the way to the view, so it shows if the height or the side is
+   * wrong. In the view it is a point.
+   */
+  private placeThread(time: number) {
+    const game = this.game!
+    const { close, warmth } = game.seen()
+    const near = close !== null && game.view() === null && !game.won()
+    if (near) {
+      const { views, ends } = game.scene()
+      const key = `${JSON.stringify(game.state())} ${close}`
+      if (key !== this.threadKey) {
+        this.threadKey = key
+        this.thread.show(
+          views[close]!.joints.map(
+            ({ far, near }) => [ends[far]!.edge, ends[near]!.edge] as const,
+          ),
+        )
+      }
+    }
+    // From 27 degrees on, and clear from 14 degrees on.
+    const shown = near ? Math.min(1, Math.max(0, (warmth - 0.4) / 0.28)) : 0
+    this.thread.update(time, shown * 0.9)
   }
 
   /**
@@ -837,7 +917,8 @@ export class TurnStage {
     const { glide } = this.game!
     // Only now the floors meet on the screen, and the way opens.
     if (glide() && Math.hypot(turn, lift) < 0.05) glide.setFalse()
-    const k = glide() ? Math.min(1, dt * 11) : 1
+    if (!glide()) this.slow = false
+    const k = glide() ? Math.min(1, dt * (this.slow ? 2.2 : 11)) : 1
     this.look =
       k === 1
         ? { yaw, pitch }
@@ -971,6 +1052,7 @@ export class TurnStage {
     canvas.removeEventListener('lostpointercapture', this.cancel)
     this.clear()
     this.beads.dispose()
+    this.thread.dispose()
     this.lights.dispose()
     this.material.dispose()
     this.renderer.dispose()

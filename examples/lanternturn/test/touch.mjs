@@ -30,6 +30,8 @@ const open = async (id, size = { width: 390, height: 844 }) => {
     open(levels.findIndex((l) => l.id === id))
   }, id)
   await page.waitForTimeout(700)
+  // Some levels open with a movement of the camera.
+  await page.waitForFunction(() => !window.lanternturn.game().glide())
   const client = await context.newCDPSession(page)
   const touch = (type, ...points) =>
     client.send('Input.dispatchTouchEvent', {
@@ -240,7 +242,6 @@ const tests = {
         [2, 3],
         [-1, 2],
         [-3, 0],
-        [-1, 0],
       ]) {
         await t.drag(await t.path(by, 'lift'))
         const after = await t.get()
@@ -261,6 +262,63 @@ const tests = {
     const after = await t.get()
     assert.equal(after.value, before.value)
     assert.ok(Math.abs(after.yaw - before.yaw) > 30)
+    return t
+  },
+
+  'a pull at the end of the way tilts the camera': async () => {
+    const t = await open('rise')
+    const before = await t.get()
+    await t.drag(await t.path(-1, 'lift'))
+    const after = await t.get()
+    assert.equal(after.value, 0)
+    assert.ok(Math.abs(after.pitch - before.pitch) > 5)
+    return t
+  },
+
+  'close to a view a line of light shows the way': async () => {
+    const t = await open('two')
+    const shown = () => t.ask('return stage.thread.group.visible')
+    assert.equal(await shown(), false)
+    await t.ask('g.held.setTrue()')
+    await t.look(27, 24)
+    assert.equal(await shown(), true)
+    await t.look(27, 42)
+    await t.wait(200)
+    assert.equal(await shown(), false)
+    return t
+  },
+
+  'after a win nothing hides the robot': async () => {
+    const t = await open('look')
+    const count = await t.page.evaluate(() => window.lanternturn.levels.length)
+    for (let i = 0; i < count; i++) {
+      const hidden = await t.page.evaluate(async (i) => {
+        const { stage, game, open } = window.lanternturn
+        const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+        open(i)
+        const g = game()
+        const last = g.level.wanted.at(-1)
+        for (const part of g.parts) {
+          if (part.id in last.state) part.value.set(last.state[part.id])
+        }
+        await wait(800)
+        g.glide.setFalse()
+        g.look.set(g.scene().views.at(-1).look)
+        g.at.set(g.goal)
+        g.won.setTrue()
+        await wait(3200)
+        const at = stage.robot.root.position.clone()
+        at.y += 0.7
+        stage.rayTo(...stage.toScreen(at))
+        const { ray } = stage.raycaster
+        const [hit] = stage.raycaster.intersectObjects(
+          stage.pieces.map((p) => p.object),
+          true,
+        )
+        return !!hit && hit.distance < ray.origin.distanceTo(at) - 0.4
+      }, i)
+      assert.equal(hidden, false, `level ${i + 1}`)
+    }
     return t
   },
 

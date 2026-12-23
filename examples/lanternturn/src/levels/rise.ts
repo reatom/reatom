@@ -41,6 +41,8 @@ export const rise: TurnLevel = {
   ],
   pitch: [14, 60],
   look: { yaw: 40, pitch: 30 },
+  // Shows that the camera can also go up and down. This level needs it.
+  opening: { yaw: 40, pitch: 60 },
   wanted: [{ state: { lift: 3 }, ends: [2, 3] }],
   mood: mint,
   key: 2,
