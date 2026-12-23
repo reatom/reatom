@@ -119,3 +119,32 @@ test('a ref of a module shows each server request its own state', async () => {
   expect(await Promise.all(pages)).toEqual(['<p>11</p>', '<p>22</p>'])
   scope.stop()
 })
+
+test('a delayed server render without a provider throws', async () => {
+  STACK.length = 0
+  const count = atom(0, 'count')
+  const scope = effectScope()
+  let ref: undefined | { value: number }
+
+  const pages = [11, 22].map((state) =>
+    context.start(() => {
+      count.set(state)
+      ref ??= scope.run(() => reatomRef(count))!
+      const setup = async () => {
+        await new Promise((resolve) => setTimeout(resolve))
+        return () => h('p', String(ref!.value))
+      }
+      const app = createSSRApp({ setup })
+      app.config.warnHandler = () => {}
+      return renderToString(app)
+    }),
+  )
+  // An error is better than the state of another request.
+  for (const page of await Promise.allSettled(pages)) {
+    expect(page).toMatchObject({
+      status: 'rejected',
+      reason: { message: 'missing async stack' },
+    })
+  }
+  scope.stop()
+})

@@ -5,7 +5,6 @@ import {
   isAtom,
   ReatomError,
   STACK,
-  top,
   wrap,
 } from '@reatom/core'
 import type { App, Ref } from 'vue'
@@ -51,18 +50,16 @@ export function reatomRef<T>(
   // TODO fix type inference
   if (!isAtom(target)) throw 42
 
-  const provided = hasInjectionContext()
+  // The context of the app, see `createReatomVue`.
+  const frame = hasInjectionContext()
     ? inject<Frame | null>(ReatomContextKey, null)
     : null
-  const frame = provided ?? top().root.frame
 
-  // Vue renders and calls handlers later, without a context. Without a provider
-  // the context of the caller is used, if there is one.
+  // Vue renders and calls handlers later, outside of the context of the app.
   const run = <I extends any[], O>(fn: (...params: I) => O, ...params: I): O =>
-    STACK.length > 0 &&
-    (!provided || STACK[STACK.length - 1]!.root === frame.root)
-      ? fn(...params)
-      : frame.run(fn, ...params)
+    frame && STACK[STACK.length - 1]?.root !== frame.root
+      ? frame.run(fn, ...params)
+      : fn(...params)
 
   let trigger: () => void
 
