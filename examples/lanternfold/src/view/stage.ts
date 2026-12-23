@@ -52,6 +52,15 @@ interface View {
   folded: 0 | 1
 }
 
+const SHOW_YAW = Math.PI / 4 + 0.85
+const SHOW_PITCH = 0.7
+const viewFrom = (yaw: number, pitch: number) =>
+  new THREE.Vector3(
+    Math.sin(yaw) * Math.cos(pitch),
+    Math.sin(pitch),
+    Math.cos(yaw) * Math.cos(pitch),
+  )
+
 const BEAD = new THREE.SphereGeometry(0.075, 12, 10)
 const BEAD_PAINT = new THREE.MeshBasicMaterial({
   color: '#ffe58f',
@@ -104,15 +113,16 @@ export class Stage {
   private readonly events: StageEvents
   private readonly center = new THREE.Vector3()
   private bounds = { x0: -4, x1: 4, y0: -4, y1: 4 }
-  /** What the camera turns around when it shows the trick. */
+  /** The picture when the camera shows the trick: middle and zoom. */
   private readonly middle = new THREE.Vector3()
-  private reach = 5
+  private wide = 1
+  private points: THREE.Vector3[] = []
   private zoom = 1
   private width = 1
   private height = 1
   private peek = 0
   peekTo = 0
-  private peekYaw = 0
+  private sway = 0
   private peekTime = 0
   private readonly gaps = new THREE.Group()
   private litTo = 0
@@ -159,6 +169,7 @@ export class Stage {
     this.renderer = new THREE.WebGLRenderer({
       canvas,
       antialias: true,
+      stencil: true,
       powerPreference: 'high-performance',
     })
     this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1))
@@ -170,7 +181,6 @@ export class Stage {
     this.scene.add(sky, this.world, this.robot.root)
     // Drawn after the light of the lantern, so the light never hides its face.
     this.robot.material.transparent = true
-    this.robot.root.traverse((o) => (o.renderOrder = 6))
 
     OWN_TONES.forEach((tone, i) =>
       tone.forEach((c, k) => shared.uTones.value[(OWN + i) * 3 + k]!.set(c)),
@@ -218,6 +228,8 @@ export class Stage {
           transparent: true,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
+          // A firefly behind a wall still shines.
+          depthTest: false,
         }),
       )
       result.frustumCulled = false
@@ -306,7 +318,7 @@ export class Stage {
     const { bounds } = this
     bounds.x0 = bounds.y0 = Infinity
     bounds.x1 = bounds.y1 = -Infinity
-    const space = new THREE.Box3()
+    this.points = []
     const everywhere = level.groups.flatMap((group) => {
       const { mover } = group
       if (!mover) return [game.graph()]
@@ -320,7 +332,7 @@ export class Stage {
     })
     for (const { center, active } of everywhere.flatMap((g) => g.spots)) {
       if (!active) continue
-      space.expandByPoint(v3(center))
+      this.points.push(v3(center))
       const [x, y] = project(center)
       bounds.x0 = Math.min(bounds.x0, x - 1)
       bounds.x1 = Math.max(bounds.x1, x + 1)
@@ -336,8 +348,6 @@ export class Stage {
         bounds.y0 = Math.min(bounds.y0, y - 1.7)
       }
     }
-    space.getCenter(this.middle)
-    this.reach = space.getSize(new THREE.Vector3()).length() / 2 + 1
     shared.uMist.value = level.mist ?? bounds.y0 + 0.4
     const frame = level.frame
     if (frame?.pad) {
@@ -468,29 +478,52 @@ export class Stage {
       .set(0, 0, 0)
       .addScaledVector(right, middle[0])
       .addScaledVector(up, middle[1] + shift)
+    this.frameShow()
     this.aimCamera()
+  }
+
+  /** Fits the level into the picture that shows the trick. */
+  private frameShow() {
+    const dir = viewFrom(SHOW_YAW, SHOW_PITCH)
+    const right = new THREE.Vector3(0, 1, 0).cross(dir).normalize()
+    const up = dir.clone().cross(right)
+    const box = new THREE.Box3()
+    for (const p of this.points) {
+      const flat = new THREE.Vector3(p.dot(right), p.dot(up), p.dot(dir))
+      box.expandByPoint(flat.clone().add(new THREE.Vector3(1.4, 2.6, 0)))
+      box.expandByPoint(flat.add(new THREE.Vector3(-1.4, -1, 0)))
+    }
+    const size = box.getSize(new THREE.Vector3())
+    const middle = box.getCenter(new THREE.Vector3())
+    // The words are above the level, and the big button is below it.
+    const [above, below] = this.inset.top > 50 ? [150, 150] : [70, 20]
+    this.wide = Math.min(
+      this.width / size.x,
+      Math.max(120, this.height - above - below) / size.y,
+      this.zoom,
+    )
+    this.middle
+      .set(0, 0, 0)
+      .addScaledVector(right, middle.x)
+      .addScaledVector(up, middle.y + (above - below) / 2 / this.wide)
+      .addScaledVector(dir, middle.z)
   }
 
   private aimCamera() {
     const { camera } = this
-    const wide = Math.min(
-      this.width / 2 / this.reach,
-      (this.height - this.inset.top - 90) / 2 / this.reach,
-      this.zoom,
-    )
     const zoom =
-      (this.zoom + (wide - this.zoom) * this.peek) * (0.94 + 0.06 * this.intro)
+      (this.zoom + (this.wide - this.zoom) * this.peek) *
+      (0.94 + 0.06 * this.intro)
     const center = this.center.clone().lerp(this.middle, this.peek)
     camera.left = -this.width / 2 / zoom
     camera.right = this.width / 2 / zoom
     camera.top = this.height / 2 / zoom
     camera.bottom = -this.height / 2 / zoom
-    const yaw = Math.PI / 4 + this.peekYaw * this.peek
-    const pitch = Math.asin(1 / Math.sqrt(3)) + 0.12 * this.peek
-    const dir = new THREE.Vector3(
-      Math.sin(yaw) * Math.cos(pitch),
-      Math.sin(pitch),
-      Math.cos(yaw) * Math.cos(pitch),
+    const yaw = Math.PI / 4
+    const pitch = Math.asin(1 / Math.sqrt(3))
+    const dir = viewFrom(
+      yaw + (SHOW_YAW + this.sway - yaw) * this.peek,
+      pitch + (SHOW_PITCH - pitch) * this.peek,
     )
     if (this.peek === 0) dir.copy(VIEW)
     camera.position.copy(center).addScaledVector(dir, 100)
@@ -532,8 +565,8 @@ export class Stage {
     const high = arm.dot(axis)
     arm.addScaledVector(axis, -high)
     if (arm.length() < 0.3) {
-      // The handle is the middle of the turn. Take the rim of it.
-      arm.set(0.6, 0.6, 0.6)
+      // The handle is the middle of the turn. The far end shows the way.
+      arm.copy(this.farEnd(view)).sub(pivot)
       arm.addScaledVector(axis, -arm.dot(axis))
     }
     arm.applyAxisAngle(axis, (Math.PI / 2) * by)
@@ -557,9 +590,14 @@ export class Stage {
 
   /** The crank or knob of a part, or the top of its far end. */
   private handle(view: View) {
-    const { decor, blocks, mover } = view.part
+    const { decor } = view.part
     const knob = decor.find((d) => d.kind === 'crank' || d.kind === 'knob')
     if (knob) return v3(knob.at).applyMatrix4(view.object.matrix)
+    return this.farEnd(view)
+  }
+
+  private farEnd(view: View) {
+    const { blocks, mover } = view.part
     const pivot = v3(mover!.pivot ?? blocks[0]!.at)
     const away = (at: Vec) => v3(at).distanceTo(pivot)
     const end = blocks.reduce((a, b) => (away(b.at) > away(a.at) ? b : a))
@@ -620,9 +658,15 @@ export class Stage {
     this.press = null
     if (press.drag) {
       const { live, part, model } = press.grab!.view
+      // A short pull means one notch. Nobody has to finish the whole turn.
+      const way = live - model!.value()
+      const notches =
+        Math.abs(way) < 1
+          ? Math.sign(way) * Number(Math.abs(way) > 0.2)
+          : Math.round(way)
       const { min = -Infinity, max = Infinity } = part.mover!
       // `+ 0` makes a zero of a negative zero.
-      const value = Math.max(min, Math.min(max, Math.round(live))) + 0
+      const value = Math.max(min, Math.min(max, model!.value() + notches)) + 0
       if (
         value !== model!.value() &&
         game.mayMove(model!) &&
@@ -690,6 +734,16 @@ export class Stage {
     return view && !view.part.mover!.auto
       ? { view, onHandle: false, point: hits[0]!.point }
       : null
+  }
+
+  private pivotOf(view: View, high: number) {
+    const mover = view.part.mover!
+    const axis = AXES[mover.axis!]
+      .clone()
+      .applyQuaternion(this.parentTurn(view))
+    return v3(mover.pivot!)
+      .applyMatrix4(this.parentMatrix(view))
+      .addScaledVector(axis, high)
   }
 
   /** Where a point is along the axis of a turn, from the pivot. */
@@ -761,6 +815,11 @@ export class Stage {
       if (by > Math.PI) by -= Math.PI * 2
       if (by < -Math.PI) by += Math.PI * 2
       drag.angle = angle
+      // Close to the pivot an angle says nothing. A swipe does.
+      const [px, py] = this.toScreen(this.pivotOf(view, drag.high))
+      if (Math.hypot(drag.x - px, drag.y - py) < this.zoom * 0.9) {
+        by = ((x - drag.x) / this.zoom) * (mover.axis === 'y' ? 0.9 : -0.9)
+      }
       drag.from += by / (Math.PI / 2)
     }
     drag.x = x
@@ -822,15 +881,31 @@ export class Stage {
       void game.walk(id)
     } else {
       ;(this.marker.material as THREE.MeshBasicMaterial).color.set('#ff8f8a')
-      if (!game.walking()) {
-        const from = spots[game.at()]!
-        const a = project(from.center)
-        const b = project(best.center)
-        this.lookAt(from.normal, b[0] - a[0], b[1] - a[1])
-      }
-      this.robot.no()
-      this.events.onNo?.()
+      void this.goNear(best)
     }
+  }
+
+  /** Goes as far as it can, so the player sees where the way ends. */
+  private async goNear({ center }: PlacedSpot) {
+    const game = this.game!
+    const spots = game.graph().spots
+    const [tx, ty] = project(center)
+    const far = (spot: PlacedSpot) => {
+      const [x, y] = project(spot.center)
+      return Math.hypot(x - tx, y - ty)
+    }
+    const here = spots[game.step()?.edge.to ?? game.at()]!
+    let end = here
+    for (const spot of spots) {
+      if (!spot.active || far(spot) > far(end) - 0.01) continue
+      if (game.canReach(spot.spot.id)) end = spot
+    }
+    const { id } = end.spot
+    if (end !== here) await wrap(game.walk(id))
+    if (game !== this.game || game.at() !== id || game.walking()) return
+    const [x, y] = project(end.center)
+    this.lookAt(end.normal, tx - x, ty - y)
+    this.refuse()
   }
 
   /** Turns the robot to a place on the screen. */
@@ -921,6 +996,10 @@ export class Stage {
     }
     this.flash = Math.max(0, this.flash - dt * 2.2)
 
+    // Parts that move shine until somebody touches the level.
+    const call = game.moves() || game.won() ? 0 : 1
+    shared.uCall.value += (call - shared.uCall.value) * Math.min(1, dt * 4)
+
     if (game.won() && !this.litTo) {
       this.litTo = 1
       // Shows its happy face.
@@ -935,7 +1014,8 @@ export class Stage {
     this.peek += (this.peekTo - this.peek) * Math.min(1, dt * 4.5)
     if (Math.abs(this.peekTo - this.peek) < 0.003) this.peek = this.peekTo
     this.peekTime = this.peek > 0 ? this.peekTime + dt : 0
-    this.peekYaw = Math.sin(this.peekTime * 0.95) * 0.95
+    // It rests at the clearest side, and sways a little to show the depth.
+    this.sway = Math.sin(this.peekTime * 0.8) * 0.13
     this.placeGaps()
     shared.uFoldOn.value = this.peek > 0 ? 0 : 1
     if (before !== this.peek || this.peek > 0 || this.intro < 0.999)
@@ -985,9 +1065,16 @@ export class Stage {
       const unique = new Map(
         joints.map((j) => [[j.from, j.to].sort().join(), j]),
       )
+      const pairs = game.level.gaps?.(game.state()) ?? []
       for (const joint of unique.values()) {
-        const a = v3(spots[joint.from]!.ports[joint.out]!.mid)
-        const b = v3(spots[joint.to]!.ports[joint.in]!.mid)
+        pairs.push([
+          spots[joint.from]!.ports[joint.out]!.mid,
+          spots[joint.to]!.ports[joint.in]!.mid,
+        ])
+      }
+      for (const pair of pairs) {
+        const a = v3(pair[0])
+        const b = v3(pair[1])
         const count = Math.round(a.distanceTo(b) * 2.2)
         for (let i = 0; i <= count; i++) {
           const bead = new THREE.Mesh(BEAD, BEAD_PAINT)
@@ -1129,8 +1216,8 @@ export class Stage {
     color.set('#63658f').lerp(new THREE.Color('#fff0b0'), Math.min(1, lit * 3))
     this.glow.position.set(0, 1.79, 0).applyMatrix4(m)
     const beat = 1 + Math.sin(time * 2.3) * 0.05
-    this.glow.scale.setScalar((0.8 + lit * 2.4) * beat)
-    this.glow.material.opacity = 0.25 + 0.5 * Math.min(1, lit * 2)
+    this.glow.scale.setScalar((0.8 + lit * 1.7) * beat)
+    this.glow.material.opacity = 0.25 + 0.4 * Math.min(1, lit * 2)
   }
 
   private placeSparks(dt: number, time: number, lit: number) {

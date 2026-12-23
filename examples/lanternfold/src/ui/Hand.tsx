@@ -27,7 +27,7 @@ export const Hand = ({ game }: { game: Game }) => {
       if (quiet) {
         idle = setTimeout(
           wrap(() => game.help()),
-          game.moves() ? 22_000 : 4_500,
+          game.moves() ? 22_000 : 3_500,
         )
       }
     }, 'hand.watch')

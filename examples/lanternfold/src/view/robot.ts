@@ -11,11 +11,31 @@ const EYE = 12
 const METAL = 13
 const BULB = 14
 
+/**
+ * Draws the robot where a wall hides it. The stencil keeps the parts of the
+ * body from adding up, so it is one flat shape.
+ */
+const ghost = new THREE.MeshBasicMaterial({
+  color: '#fff3d6',
+  transparent: true,
+  opacity: 0.42,
+  depthFunc: THREE.GreaterDepth,
+  depthWrite: false,
+  stencilWrite: true,
+  stencilRef: 1,
+  stencilFunc: THREE.NotEqualStencilFunc,
+  stencilZPass: THREE.ReplaceStencilOp,
+})
+
 const mesh = (material: THREE.Material, make: (m: Mesher) => void) => {
   const mesher = new Mesher()
   make(mesher)
   const result = new THREE.Mesh(mesher.build(), material)
-  result.frustumCulled = false
+  const hidden = new THREE.Mesh(result.geometry, ghost)
+  result.renderOrder = 6
+  hidden.renderOrder = 3
+  result.frustumCulled = hidden.frustumCulled = false
+  result.add(hidden)
   return result
 }
 

@@ -32,7 +32,7 @@ const Intro = ({ game }: { game: Game }) => {
         animation: intro 5.5s ease both;
         h2 {
           margin: 0 0 6px;
-          font-size: clamp(25px, 7.4vw, 38px);
+          font-size: clamp(21px, min(7.4vw, 3.8vh), 38px);
           font-weight: 800;
           line-height: 1.1;
         }
@@ -185,6 +185,6 @@ export const Hud = ({ game }: { game: Game }) => (
         </div>
       ) : null
     }
-    {() => (game.won() && !peeking() ? <Won /> : null)}
+    {() => (game.won() ? <Won /> : null)}
   </div>
 )

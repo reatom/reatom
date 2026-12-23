@@ -261,10 +261,10 @@ export const peeking = reatomBoolean(false, 'peeking')
 /** The same after a win, for a moment: what was it, really? */
 export const revealing = reatomBoolean(false, 'revealing')
 export const reveal = action(async (done: Game) => {
-  await wrap(sleep(2000))
+  await wrap(sleep(1800))
   if (game() !== done || peeking()) return
   revealing.setTrue()
-  await wrap(sleep(5200))
+  await wrap(sleep(4400))
   if (game() === done) revealing.setFalse()
 }, 'reveal')
 

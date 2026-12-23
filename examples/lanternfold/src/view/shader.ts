@@ -30,6 +30,7 @@ export const paintCode = (paint: Paint) => PAINTS.indexOf(paint)
 export const shared = {
   uTime: { value: 0 },
   uLit: { value: 0 },
+  uCall: { value: 0 },
   uFoldOn: { value: 1 },
   uUp: { value: new THREE.Vector3() },
   uScreen: { value: new THREE.Vector2(1, 1) },
@@ -93,6 +94,7 @@ const fragment = /* glsl */ `
   uniform float uTime;
   uniform float uWet;
   uniform float uFlash;
+  uniform float uCall;
   ${skyCode}
   varying vec3 vNormal2;
   varying vec2 vUv2;
@@ -215,6 +217,7 @@ const fragment = /* glsl */ `
     color = mix(shaded, color, uLit);
     color = mix(color, glowColor * 1.05, glow * mix(.35, .85, uLit) * step(.01, glow));
     color += uFlash * .35 * glowColor;
+    if (vTone == 2) color += uCall * (.09 - .09 * cos(uTime * 3.)) * glowColor;
     float mist = smoothstep(uMist, uMist - 5.5, vHeight);
     color = mix(color, skyAt(gl_FragCoord.y / uScreen.y), mist);
     gl_FragColor = vec4(color, 1.);

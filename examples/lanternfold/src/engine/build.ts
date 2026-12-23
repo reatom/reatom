@@ -189,6 +189,8 @@ export interface Level extends LevelShape {
   text: { en: LevelText; ru: LevelText }
   /** The water runs in these poses. */
   wet?: (state: State) => boolean
+  /** More false joints to show, for example of the water. */
+  gaps?: (state: State) => [Vec, Vec][]
   /** Root of the chords: semitones from C. */
   key: number
   /** Screen height where the mist begins, below the lowest floor. */

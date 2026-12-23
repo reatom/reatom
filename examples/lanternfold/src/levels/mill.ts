@@ -69,6 +69,16 @@ export const mill: Level = {
   groups: [land.part, fall.part, gutter.part, lift.part],
   derive: (state) => ({ ...state, lift: closed(state) ? 4 : 0 }),
   wet: closed,
+  // From the end of the gutter to the top of the fall.
+  gaps: (state) =>
+    closed(state)
+      ? [
+          [
+            [0.5, 0.3, 0],
+            [5.5, 5.3, 5],
+          ],
+        ]
+      : [],
   start: { at: [3, 0, 8], look: '+x' },
   goal: { at: [0, 4, -3] },
   sparks: [{ at: [1, 4, 5] }],

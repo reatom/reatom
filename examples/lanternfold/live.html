@@ -1,9 +1,10 @@
 <!doctype html>
 <!--
-  Starts the game from the sources of one commit, without a build. Open this
-  file with an online HTML viewer that keeps the address of the raw file. A
-  public CDN compiles the sources of the same commit, and all packages have
-  exact versions. For development, use `pnpm dev`, which opens index.html.
+  Starts the last tested commit of the game without a build. Open this file of
+  the branch with an online HTML viewer: the address stays the same, and
+  `tested` below says which commit starts. `#commit=…` tries another one. A
+  public CDN compiles the sources, and all packages have exact versions. For
+  development, use `pnpm dev`, which opens index.html.
 -->
 <html lang="en">
   <head>
@@ -64,13 +65,11 @@
           'three@0.188.0',
         ]
         const wait = document.getElementById('wait')
-        // …/OWNER/REPO/COMMIT/examples/lanternfold/live.html
-        const [, owner, repo, commit] = new URL(
-          document.baseURI,
-        ).pathname.split('/')
+        const tested = 'TESTED'
+        const commit = /commit=(\w+)/.exec(location.hash)?.[1] ?? tested
         const start = () =>
           import(
-            `https://esm.sh/gh/${owner}/${repo}@${commit}/examples/lanternfold/src/index.tsx?deps=${packages}`
+            `https://esm.sh/gh/reatom/reatom@${commit}/examples/lanternfold/src/index.tsx?deps=${packages}`
           )
         try {
           // The first visitor of a new commit waits for the compiler.
@@ -79,6 +78,7 @@
             return start()
           })
           wait.remove()
+          console.info(`Lanternfold ${commit}`)
         } catch (error) {
           wait.querySelector('p').textContent =
             `Could not start: ${error.message}`
