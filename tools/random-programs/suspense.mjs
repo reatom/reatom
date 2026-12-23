@@ -282,28 +282,23 @@ export default {
       name: 'an old promise can set the value',
       edits: [
         [
-          'wrap((value) => _set(target.suspended, () => value))',
-          '(value) => _set(target.suspended, () => value)',
+          'if (target() === promise) _set(target.suspended, getState)',
+          '_set(target.suspended, getState)',
         ],
       ],
     },
     {
-      name: 'a rejected promise waits for ever',
+      name: 'an error is shown as an empty value',
       edits: [
         [
-          'if (settled2.kind === "rejected") {\n    throw settled2.value;\n  }',
-          '',
+          '(error) => settle(() => { throw error; })',
+          '(error) => settle(() => void 0)',
         ],
       ],
     },
     {
       name: 'an init with a promise is not finished',
-      edits: [
-        [
-          'bind((value) => {\n              _set(target, () => value);\n            })',
-          'bind(() => {})',
-        ],
-      ],
+      edits: [['if (!written.has(root)) _set(target, () => value);', '']],
     },
   ],
 }

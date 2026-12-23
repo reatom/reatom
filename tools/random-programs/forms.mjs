@@ -60,12 +60,24 @@ export default {
       watch: r.chance(0.5),
       together: settings.together === '1',
       arrayReset,
+      late: settings.late === '1',
       steps: Array.from({ length: 6 + r.int(35) }, () => step(r, { array })),
     }
   },
   async run(
     core,
-    { options, kinds, item, init, tags, watch, together, arrayReset, steps },
+    {
+      options,
+      kinds,
+      item,
+      init,
+      tags,
+      watch,
+      together,
+      arrayReset,
+      late,
+      steps,
+    },
   ) {
     await settle()
     core.context.reset()
@@ -171,8 +183,9 @@ export default {
       ...(tags && { tags: list.map((each) => ({ name: each.name.value })) }),
     })
     let submitted = false
-    // An item that is added later does not get the options of the form, see the report.
-    const optionsOf = (m) => (m.late ? {} : options)
+    // An item that is added later gets the options of the form only with its own fix:
+    // `--set late=1`.
+    const optionsOf = (m) => (m.late && !late ? {} : options)
     const keepOnChange = (m) =>
       optionsOf(m).keepErrorOnChange ?? !optionsOf(m).validateOnChange
 

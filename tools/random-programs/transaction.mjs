@@ -240,13 +240,8 @@ export default {
   },
   faults: [
     {
-      name: 'the writes of a call are undone in the wrong order',
-      edits: [
-        [
-          'rollbacks.splice(0).reverse().forEach((rollback2) => rollback2())',
-          'rollbacks.splice(0).forEach((rollback2) => rollback2())',
-        ],
-      ],
+      name: 'a rollback restores a state that is undone',
+      edits: [['while (prev?.isUndone)', 'while (false)']],
     },
     {
       name: 'a failed parent keeps the writes of its children',
@@ -257,6 +252,7 @@ export default {
     {
       name: 'a later write is lost by a rollback',
       edits: [
+        ['if (!isCurrent) return;', ''],
         [
           'Object.is(currentState, transactionState) ? beforeState : currentState',
           'beforeState',

@@ -1,4 +1,4 @@
-# Random programs for lists, pagination, routing, JSX, forms and persistence
+# Random programs for lists, pagination, routing, JSX, forms, persistence and more
 
 Each program is a list of steps with the public API: writes, reads, subscribers that
 come and go, several steps in one tick, `batch`, actions, aborts, answers in any order.
@@ -24,6 +24,15 @@ node tools/random-programs/run.mjs forms --core packages/core/dist/index.js --se
 node tools/random-programs/run.mjs persist --core packages/core/dist/index.js --seeds 10000
 ```
 
+Transactions and suspense need only the core. React needs a bundle in the same way as
+JSX, which exports `core`, `react` (the package), `React` and `createRoot`.
+
+```sh
+node tools/random-programs/run.mjs transaction --core packages/core/dist/index.js --seeds 8000
+node tools/random-programs/run.mjs suspense --core packages/core/dist/index.js --seeds 6000
+node tools/random-programs/run.mjs react --browser chromium --core /tmp/react.mjs --seeds 4000
+```
+
 A seed always gives the same steps, so two builds can be compared. A failure is
 reduced to a short program and printed. Programs run in workers: a worker that does
 not answer for 4 seconds, or runs out of memory, is reported as a `hang`.
@@ -35,6 +44,8 @@ not answer for 4 seconds, or runs out of memory, is reported as a `hang`.
 | `--set contexts=2`   | `list`: two contexts that share the atoms                           |
 | `--set rollback=1`   | `list`: failed actions with `withTransaction` and `withRollback`    |
 | `--set kind=range`   | `pagination`: only `index`, `cursor`, `range` or `loading`          |
+| `--set equal=1`      | `transaction`: the writes repeat the same three values              |
+| `--set late=1`       | `forms`: added items must have the options of the form              |
 | `--browser chromium` | runs the programs in tabs of a browser                              |
 | `--reduce 0`         | only counts, no reduced programs                                    |
 
@@ -57,6 +68,14 @@ not answer for 4 seconds, or runs out of memory, is reported as a `hang`.
   never after a reset.
 - **persist**: two tabs with one storage. What a tab shows, what the storage has, with
   its version and expiry, and what is there after a reload.
+- **transaction**: a journal of writes for each atom. The value is the last write that was
+  not rolled back. Calls overlap and nest, fail in any order, stop, and roll back by hand.
+- **react**: the text of a random tree of components after each step: `reatomComponent`,
+  factory components, `useAtom`, `useAction`, `memo`, StrictMode and transitions. An atom
+  is connected exactly when a mounted component uses it.
+- **suspense**: a reader shows the answer for the present key, the last answer with
+  `preserve`, or waits. A write replaces the request of `withSuspenseInit`. The promise of
+  a waiting reader always ends, and no rejection stays without a handler.
 - At the end nothing stays connected.
 
 ## Not in the model
@@ -65,6 +84,10 @@ not answer for 4 seconds, or runs out of memory, is reported as a `hang`.
   types forbid.
 - forms: `schema`, `validateBeforeSubmit`, `disabled` during a check, nested arrays. With
   `--set reset=1` also a reset of a changed array (#1325).
+- transaction: custom `onRollback`, several transaction scopes, `withComputed`.
+- react: `<Suspense>` with a component that waits next to a transition, `Activity`, two
+  contexts and `abortOnUnmount`.
+- suspense: an updater function while the first request loads.
 - persist: cookies, IndexedDB, BroadcastChannel and a full storage. `--set broken=1` adds
   broken records for an atom with a `migration`, `--set remove=1` a record that another
   tab removes. Both are known faults.

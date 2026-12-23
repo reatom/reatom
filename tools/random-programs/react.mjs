@@ -488,14 +488,14 @@ export default {
       name: 'a component does not follow its atoms',
       edits: [
         [
-          'React.useLayoutEffect(mount, [mount, ...deps.map((dep) => props[dep])]);',
+          'import_react2.default.useLayoutEffect(mount, [mount, ...deps.map((dep) => props[dep])]);',
           '',
         ],
       ],
     },
     {
       name: 'a factory component does not stop its effects',
-      edits: [['return () => instance.abort();', '']],
+      edits: [['return () => instance2.abort();', '']],
     },
     {
       name: 'a getter of useAtom ignores its deps',
