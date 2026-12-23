@@ -1,6 +1,7 @@
 import {
   assertPersistRecord,
   createMemStorage,
+  isPersistRecord,
   type PersistRecord,
   reatomPersist,
   type WithPersist,
@@ -52,8 +53,29 @@ export const reatomPersistWebStorage = (
   name: string,
   storage: Storage,
 ): WithPersist => {
+  // The stored text of each record, to see that another tab replaced it.
+  const texts = new WeakMap<PersistRecord, string>()
+
+  /**
+   * The stored text, if it is another record than the cached one and not
+   * expired.
+   */
+  const getNewer = (key: string, cached?: PersistRecord | null) => {
+    // A cached record without a known text could not be saved, so it is newer.
+    if (cached && !texts.has(cached)) return null
+    try {
+      const text = storage.getItem(key)
+      if (!text || (cached && text === texts.get(cached))) return null
+      const rec: unknown = JSON.parse(text)
+      return isPersistRecord(rec) && rec.to > Date.now() ? text : null
+    } catch {
+      return null
+    }
+  }
+
   return reatomPersist({
     name,
+    isFresh: ({ key }, rec) => getNewer(key, rec) === null,
     get({ key }) {
       const dataStr = storage.getItem(key)
 
@@ -65,18 +87,23 @@ export const reatomPersistWebStorage = (
           return null
         }
 
+        texts.set(rec, dataStr)
         return rec
       }
       return null
     },
     set({ key }, rec) {
-      storage.setItem(key, JSON.stringify(rec))
+      const text = JSON.stringify(rec)
+      storage.setItem(key, text)
+      texts.set(rec, text)
     },
     clear({ key }) {
       storage.removeItem(key)
     },
-    subscribe({ key }, cb) {
-      const handler = (event: StorageEvent) => {
+    subscribe({ key, cache }, cb) {
+      const handler = (
+        event: Pick<StorageEvent, 'key' | 'newValue' | 'storageArea'>,
+      ) => {
         if (event.key !== key) return
         // Manually constructed StorageEvents often have storageArea === null.
         if (event.storageArea != null && event.storageArea !== storage) return
@@ -88,12 +115,18 @@ export const reatomPersistWebStorage = (
         try {
           const rec = JSON.parse(event.newValue)
           assertPersistRecord(rec, name)
+          texts.set(rec, event.newValue)
           cb(rec)
         } catch {
           // Malformed storage payload - ignore
         }
       }
       globalThis.addEventListener?.('storage', handler, false)
+
+      // Nobody listened before, so another tab could change the record.
+      const newValue = getNewer(key, cache.get(key))
+      if (newValue) handler({ key, newValue, storageArea: storage })
+
       return () => globalThis.removeEventListener?.('storage', handler, false)
     },
   })
