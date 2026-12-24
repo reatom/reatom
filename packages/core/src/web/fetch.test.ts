@@ -20,3 +20,25 @@ test('fetch sends records as JSON and leaves native request bodies intact', asyn
   expect(await request.fetch(new URLSearchParams({ q: 'a' }))).toBe('q=a')
   expect(await request.fetch()).toBe('default')
 })
+
+test('fetch accepts JSON media types with parameters', async () => {
+  const request = new FetchRequest({
+    url: 'https://example.org/items',
+    transport: async () =>
+      new Response('42', {
+        headers: { 'Content-Type': 'Application/JSON; charset=utf-8' },
+      }),
+  })
+
+  expect(await request.fetch()).toBe(42)
+})
+
+test('fetch rejects a different media type with the same prefix', async () => {
+  const request = new FetchRequest({
+    url: 'https://example.org/items',
+    transport: async () =>
+      new Response('42', { headers: { 'Content-Type': 'application/jsonp' } }),
+  })
+
+  await expect(request.fetch()).rejects.toThrow('Expected Content-Type')
+})

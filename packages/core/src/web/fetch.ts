@@ -41,7 +41,7 @@ const initFetchRequest = () =>
 
         const ct = response.headers.get('Content-Type')
 
-        if (ct !== 'application/json') {
+        if (ct?.split(';', 1)[0]?.trim().toLowerCase() !== 'application/json') {
           throw new Error(
             `Expected Content-Type to be "application/json", got "${ct}"`,
           )
