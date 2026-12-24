@@ -535,7 +535,10 @@ export function _mark(frame: Frame) {
       if (sub.__reatom.processing > 0) {
         if (subFrame.subs.length > 0) {
           _enqueue(() => {
-            _copy(_getFrame(sub, frame.root)!)
+            // `sub` could be recomputed since then, and its subscribers could
+            // read it. A dirty frame stops the marking, so they must be dirty too.
+            let freshFrame = _getFrame(sub, frame.root)!
+            if (freshFrame.pubs[0] !== null) _mark(_copy(freshFrame))
           }, 'compute')
           sub.__reatom.processing++
         }
