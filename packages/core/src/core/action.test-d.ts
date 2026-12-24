@@ -60,10 +60,10 @@ test('few generics action', () => {
   type Return = ReturnType<typeof a>
   //   ^?
 
-  // TODO
-  // // @ts-expect-error
-  // a((value: number) => value)
-  // expectTypeOf(a((value: number) => value, 0)).toBeNumber()
+  // --- TESTS ---
+  // @ts-expect-error the callback needs a param
+  a((value: number) => value)
+  expectTypeOf(a((value: number) => value, 0)).toBeNumber()
 })
 
 test('overload action', () => {
@@ -86,10 +86,13 @@ test('overload action', () => {
   type Return = ReturnType<typeof a>
   //   ^?
 
+  // --- TESTS ---
+  expectTypeOf(a(1)).toEqualTypeOf<number>()
+  expectTypeOf(a('')).toEqualTypeOf<string>()
+  // @ts-expect-error no overload for a boolean
+  a(true)
+
   // --- TESTS --- TODO
   // expectTypeOf(a).parameters.toEqualTypeOf<[string | number]>()
   // expectTypeOf(a).returns.toEqualTypeOf<string | number>()
-
-  // expectTypeOf(a(1)).toBeNumber()
-  // expectTypeOf(a('')).toBeString()
 })

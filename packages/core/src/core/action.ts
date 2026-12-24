@@ -1,5 +1,5 @@
 import type { Fn, Unsubscribe } from '../utils'
-import type { AtomLike, Ext } from './'
+import type { AtomLike, Ext, Extend } from './'
 import {
   _recompile,
   actionMiddleware,
@@ -31,8 +31,24 @@ export interface Action<
   ) => Unsubscribe
 }
 
-/** Action type that supports all overloads of the original function */
-export type GAction<T extends Fn> = T & Action<Parameters<T>, ReturnType<T>>
+/**
+ * Everything that an {@link Action} has except its call signature. `extend` is
+ * declared again to keep its `this` type, which a mapped type like `Omit`
+ * resolves too early.
+ */
+export interface ActionMembers<
+  Params extends any[] = any[],
+  Payload = any,
+> extends Omit<Action<Params, Payload>, 'extend'> {
+  extend: Extend<this>
+}
+
+/**
+ * Action type that keeps the call signatures of the original function: its
+ * generics and all of its overloads.
+ */
+export type GAction<T extends Fn> = T &
+  ActionMembers<Parameters<T>, ReturnType<T>>
 
 /**
  * Type guard to check if a value is a Reatom action.
