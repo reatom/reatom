@@ -11,6 +11,7 @@ import {
   throwAbort,
   withAbort,
   withAsyncData,
+  withChangeHook,
   withDisconnectHook,
   wrap,
 } from '@reatom/core'
@@ -69,6 +70,7 @@ export type ReatomImageOptions = {
   thumbnailOptions?: ThumbnailOptions
   filename?: string
   initialFileInfo?: ImageFileInfo
+  onMetaChange?: (meta: ImageMeta | null | undefined) => void
   readIgnoreExifOrientation?: () => boolean
   readDevelopRaw?: () => boolean
   previewLoadPriority?: Atom<PreviewLoadPriority>
@@ -268,16 +270,26 @@ export function reatomImage(
     )
   }, `${name}.thumbnailMeta`).extend(withAsyncData({ initState: cached?.meta }))
 
-  const meta = computed(async (): Promise<ImageMeta | null> => {
-    using _producer = trackProducer(meta)
-    const blob = await wrap(file())
-    return await wrap(
-      parseImageMeta(blob, {
-        filename: options?.filename,
-        signal: abortVar.require().signal,
-      }),
-    )
-  }, `${name}.meta`).extend(withAsyncData())
+  // The grid only needs the preview metadata. The table, the inspector and
+  // exports create the full query with their first read. The factory reads no
+  // atoms, so it keeps one query for the lifetime of the image. Deactivation
+  // and disposal abort that query together with the other producers.
+  const details = computed(() => {
+    const meta = computed(async (): Promise<ImageMeta | null> => {
+      using _producer = trackProducer(meta)
+      const blob = await wrap(file())
+      return await wrap(
+        parseImageMeta(blob, {
+          filename: options?.filename,
+          signal: abortVar.require().signal,
+        }),
+      )
+    }, `${name}.meta`).extend(withAsyncData())
+    if (options?.onMetaChange) {
+      meta.data.extend(withChangeHook(options.onMetaChange))
+    }
+    return { meta }
+  }, `${name}.details`)
 
   const thumbnailLongEdge = atom(
     cached?.longEdge ?? 0,
@@ -287,10 +299,8 @@ export function reatomImage(
     cached?.artifact ?? null,
     `${name}.thumbnail.artifact`,
   )
-  const thumbnailIgnoreOrientation = atom(
-    cached?.ignoreOrientation ?? false,
-    `${name}.thumbnail.ignoreOrientation`,
-  )
+  // Only the producer compares it, so it does not need to be reactive.
+  let thumbnailIgnoreOrientation = cached?.ignoreOrientation ?? false
   // A virtual row can leave the working set without losing its preview. Transfer
   // the URL before disposal, without retaining the file or embedded JPEG.
   const takeThumbnail = action((): CachedThumbnail | undefined => {
@@ -303,7 +313,7 @@ export function reatomImage(
     return {
       artifact,
       longEdge: peek(thumbnailLongEdge),
-      ignoreOrientation: peek(thumbnailIgnoreOrientation),
+      ignoreOrientation: thumbnailIgnoreOrientation,
       meta: meta ? { ...meta, embeddedPreview: undefined } : null,
       fileInfo: info,
     }
@@ -314,7 +324,7 @@ export function reatomImage(
     if (artifact) revokeThumbnail(artifact)
     thumbnailArtifact.set(null)
     thumbnailLongEdge.set(0)
-    thumbnailIgnoreOrientation.set(false)
+    thumbnailIgnoreOrientation = false
   }
 
   const readReusableThumbnail = (
@@ -326,7 +336,7 @@ export function reatomImage(
       existing !== null &&
       requestedMaxSize > 0 &&
       peek(thumbnailLongEdge) >= requestedMaxSize &&
-      peek(thumbnailIgnoreOrientation) === ignoreOrientation
+      thumbnailIgnoreOrientation === ignoreOrientation
     ) {
       return existing
     }
@@ -429,14 +439,14 @@ export function reatomImage(
           const previewSize = Math.max(preview.width, preview.height)
           if (
             previous &&
-            peek(thumbnailIgnoreOrientation) === ignoreOrientation &&
+            thumbnailIgnoreOrientation === ignoreOrientation &&
             peek(thumbnailLongEdge) >= previewSize
           ) {
             revokeThumbnail(preview)
             return
           }
           thumbnailArtifact.set(preview)
-          thumbnailIgnoreOrientation.set(ignoreOrientation)
+          thumbnailIgnoreOrientation = ignoreOrientation
           thumbnailLongEdge.set(previewSize)
           thumbnail.data.set(preview)
           if (previous) revokeThumbnail(previous)
@@ -467,7 +477,7 @@ export function reatomImage(
         revokeThumbnail(previousThumbnail)
       }
       thumbnailArtifact.set(thumbnailResult)
-      thumbnailIgnoreOrientation.set(ignoreOrientation)
+      thumbnailIgnoreOrientation = ignoreOrientation
       if (maxSize > peek(thumbnailLongEdge)) {
         thumbnailLongEdge.set(maxSize)
       }
@@ -484,7 +494,7 @@ export function reatomImage(
   const viewer = computed(() => {
     if (!active()) return null
     return reatomImageViewer(
-      { file, fileInfo, meta, thumbnailMeta },
+      { file, fileInfo, meta: () => details().meta(), thumbnailMeta },
       name,
       options,
     )
@@ -532,7 +542,7 @@ export function reatomImage(
     file,
     fileInfo,
     thumbnailMeta,
-    meta,
+    details,
     thumbnail,
     viewer,
     thumbnailArtifact,

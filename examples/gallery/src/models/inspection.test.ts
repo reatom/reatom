@@ -15,7 +15,7 @@ test('full metadata is connected only while the details panel is open', () => {
     const image = currentImages()[0]!
     selectImage(image)
     const stop = inspectionExifRows.subscribe()
-    const connected = () => isConnected(image.media.meta.data)
+    const connected = () => isConnected(image.media.details().meta.data)
     expect(connected()).toBe(false)
     lightboxImage.set(image)
     inspectionExifRows()

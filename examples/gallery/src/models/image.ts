@@ -8,7 +8,6 @@ import {
   reatomBoolean,
   reatomSet,
   type SetAtom,
-  withChangeHook,
   withLocalStorage,
 } from '@reatom/core'
 
@@ -117,11 +116,6 @@ class GalleryImage {
         this.name,
         this.owner?.cache?.take(this.source),
       )
-      this.#pipeline.meta.data.extend(
-        withChangeHook((meta) => {
-          if (meta?.exif) this.exifKeys.set(Object.keys(meta.exif))
-        }),
-      )
       if (this.#state === 'disposed') this.#pipeline.dispose()
       else {
         this.owner?.onLoad(this)
@@ -153,7 +147,7 @@ class GalleryImage {
       peek(this.previewLoadPriority) === 'background' ||
       isConnected(media.thumbnail.data) ||
       isConnected(media.display.thumbnail) ||
-      isConnected(media.meta.data) ||
+      isConnected(media.details) ||
       isConnected(media.viewer)
     )
       return false
@@ -200,7 +194,9 @@ function reatomGalleryMedia(
     `${name}.sizedImageActive`,
   )
 
-  const dimensions = computed(() => {
+  // Dimensions and labels are cheap projections of cached atoms. An atom for
+  // each of them would cost more memory than the value it caches.
+  const dimensions = () => {
     const meta = imageModel.thumbnailMeta.data()
     if (!meta) return { width: 0, height: 0 }
     return resolveOrientedMetaDimensions(
@@ -209,7 +205,7 @@ function reatomGalleryMedia(
       meta.exif,
       ignoreExifOrientation(),
     )
-  }, `${name}.dimensions`)
+  }
 
   const displayTargetSize = computed(() => {
     if (!sizedImageActive()) return null
@@ -229,6 +225,9 @@ function reatomGalleryMedia(
     filename: imageSource.name,
     initialFileInfo: imageSource.fileInfo,
     initialThumbnail,
+    onMetaChange: (meta) => {
+      if (meta?.exif) image.exifKeys.set(Object.keys(meta.exif))
+    },
     readIgnoreExifOrientation: ignoreExifOrientation,
     readDevelopRaw: developRawFullSize,
     previewLoadPriority,
@@ -245,15 +244,16 @@ function reatomGalleryMedia(
     readHeicDecodeSupported: heicDecodeSupported,
   })
 
-  const width = computed(() => dimensions().width, `${name}.width`)
+  const width = () => dimensions().width
+  const height = () => dimensions().height
 
-  const height = computed(() => dimensions().height, `${name}.height`)
-
-  const isRawPipeline = computed(() => {
+  const isRawPipeline = () => {
     const preview = imageModel.thumbnailMeta.data()
     if (preview === undefined) return false
-    return isRawImageFormat((preview ?? imageModel.meta.data())?.format)
-  }, `${name}.display.isRawPipeline`)
+    return isRawImageFormat(
+      (preview ?? imageModel.details().meta.data())?.format,
+    )
+  }
 
   // Views keep their <img> across demand changes: a remounted element restarts
   // lazy loading and decoding of the same blob URL, which flashes every tile
@@ -266,32 +266,28 @@ function reatomGalleryMedia(
     `${name}.display.thumbnail`,
   )
 
-  const sizeLabel = computed(() => {
+  const sizeLabel = () => {
     const fileInfo = imageModel.fileInfo()
     return fileInfo === null ? 'Size pending' : formatBytes(fileInfo.size)
-  }, `${name}.display.sizeLabel`)
+  }
 
-  const typeLabel = computed(() => {
+  const typeLabel = () => {
     const fileInfo = imageModel.fileInfo()
     return fileInfo === null ? 'Type pending' : fileInfo.type || 'Unknown'
-  }, `${name}.display.typeLabel`)
+  }
 
-  const lastModifiedLabel = computed(() => {
+  const lastModifiedLabel = () => {
     const fileInfo = imageModel.fileInfo()
     return fileInfo === null
       ? 'Modified pending'
       : formatDate(fileInfo.lastModified)
-  }, `${name}.display.lastModifiedLabel`)
+  }
 
-  const dimensionsLabel = computed(
-    () => formatDimensions(width(), height(), 'Dimensions pending'),
-    `${name}.display.dimensionsLabel`,
-  )
+  const dimensionsLabel = () =>
+    formatDimensions(width(), height(), 'Dimensions pending')
 
-  const summaryLabel = computed(
-    () => `${sizeLabel()} | ${dimensionsLabel()} | ${lastModifiedLabel()}`,
-    `${name}.display.summaryLabel`,
-  )
+  const summaryLabel = () =>
+    `${sizeLabel()} | ${dimensionsLabel()} | ${lastModifiedLabel()}`
 
   return {
     ...imageModel,

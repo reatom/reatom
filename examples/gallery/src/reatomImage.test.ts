@@ -1103,3 +1103,119 @@ test('deactivation immediately clears a pending native image source before decod
     vi.restoreAllMocks()
   }
 })
+
+test('details keep one metadata query, which deactivation aborts and activation resumes', async () => {
+  const signals: AbortSignal[] = []
+  const details = { width: 6, height: 4, exif: { Make: 'Fuji' } }
+  const parse = vi
+    .spyOn(imageEngine, 'parseImageMeta')
+    .mockImplementation((_blob, options) => {
+      signals.push(options!.signal!)
+      return signals.length === 1
+        ? new Promise(() => {})
+        : Promise.resolve(details as unknown as imageEngine.ImageMeta)
+    })
+  try {
+    await context.start(async () => {
+      const onMetaChange = vi.fn()
+      const image = reatomImage(makeJpegBlob(), 'details', { onMetaChange })
+      const { meta } = image.details()
+      const stop = image.details.subscribe()
+      const aborted = meta().catch((error: Error) => error.name)
+      await wrap(vi.waitFor(() => expect(parse).toHaveBeenCalledTimes(1)))
+
+      image.deactivate()
+      expect(signals[0]!.aborted).toBe(true)
+      expect(await wrap(aborted)).toBe('AbortError')
+      expect(image.details().meta).toBe(meta)
+
+      image.activate()
+      expect(await wrap(image.details().meta())).toBe(details)
+      expect(onMetaChange).toHaveBeenCalledWith(details, undefined)
+      stop()
+      // A new observer finds the completed query, not a new one.
+      image.details.subscribe()()
+      expect(image.details().meta).toBe(meta)
+      expect(meta.data()).toBe(details)
+      expect(parse).toHaveBeenCalledTimes(2)
+
+      image.dispose()
+      expect(image.details().meta).toBe(meta)
+    })
+  } finally {
+    vi.restoreAllMocks()
+  }
+})
+
+test('file info starts one read, resumes after deactivation and survives a failure', async () => {
+  await context.start(async () => {
+    const file = new File(['abc'], 'a.jpg', { type: 'image/jpeg' })
+    const pending: Array<PromiseWithResolvers<File>> = []
+    const getFile = vi.fn(() => {
+      const request = Promise.withResolvers<File>()
+      pending.push(request)
+      return request.promise
+    })
+    const handle = { getFile } as unknown as FileSystemFileHandle
+    const settle = () => wrap(new Promise((resolve) => setTimeout(resolve, 0)))
+
+    const image = reatomImage(handle, 'info')
+    const seen: Array<number | undefined> = []
+    const stop = image.fileInfo.subscribe((info) => seen.push(info?.size))
+    expect(getFile).toHaveBeenCalledTimes(1)
+
+    image.deactivate()
+    pending[0]!.resolve(file)
+    await settle()
+    expect(image.fileInfo()).toBeNull()
+
+    image.activate()
+    const resumed = image.file()
+    expect(getFile).toHaveBeenCalledTimes(2)
+    pending[1]!.resolve(file)
+    await wrap(resumed)
+    await settle()
+    expect(image.fileInfo()).toMatchObject({ name: 'a.jpg', size: 3 })
+    expect(await wrap(image.file())).toBe(file)
+    expect(getFile).toHaveBeenCalledTimes(2)
+    expect(seen).toEqual([undefined, 3])
+    stop()
+    image.dispose()
+
+    const broken = reatomImage(handle, 'broken-info')
+    expect(broken.fileInfo()).toBeNull()
+    pending[2]!.reject(new Error('gone'))
+    await settle()
+    expect(broken.fileInfo()).toBeNull()
+    await wrap(expect(broken.file()).rejects.toThrow('gone'))
+    broken.dispose()
+  })
+})
+
+test('a file read aborted at completion does not publish its file info', async () => {
+  await context.start(async () => {
+    const stale = Promise.withResolvers<File>()
+    const getFile = vi
+      .fn()
+      .mockReturnValueOnce(stale.promise)
+      .mockResolvedValue(new File(['ab'], 'a.jpg'))
+    const image = reatomImage(
+      { getFile } as unknown as FileSystemFileHandle,
+      'aborted-info',
+    )
+    const stop = image.fileInfo.subscribe()
+    const first = image.file().catch((error: Error) => error.name)
+    const deactivate = wrap(() => image.deactivate())
+    stale.resolve(new File(['a'], 'a.jpg'))
+    queueMicrotask(deactivate)
+    expect(await wrap(first)).toBe('AbortError')
+    expect(image.fileInfo()).toBeNull()
+
+    image.activate()
+    await wrap(image.file())
+    await wrap(new Promise((resolve) => setTimeout(resolve, 0)))
+    expect(image.fileInfo()?.size).toBe(2)
+    stop()
+    image.dispose()
+  })
+})

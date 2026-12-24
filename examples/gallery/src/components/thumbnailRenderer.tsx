@@ -43,7 +43,7 @@ export function reatomThumbnailRenderer(mode: ViewMode) {
               : () =>
                   resolveImageOrientationStyle(
                     (mode === 'table'
-                      ? image.media.meta
+                      ? image.media.details().meta
                       : image.media.thumbnailMeta
                     ).data()?.exif,
                     ignoreExifOrientation(),

@@ -29,7 +29,7 @@ function fakeImage(options: {
     source: { name: options.name },
     media: {
       file: () => Promise.resolve(options.file),
-      meta: () => Promise.resolve(options.meta),
+      details: () => ({ meta: () => Promise.resolve(options.meta) }),
       viewer: () => ({
         rawDevelopedFullSize: () =>
           Promise.resolve(

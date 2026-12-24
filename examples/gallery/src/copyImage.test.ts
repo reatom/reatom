@@ -21,7 +21,7 @@ function fakeImage(file: Blob, imageMeta = meta) {
     source: { name: imageMeta.format === 'arw' ? 'photo.arw' : 'photo.jpg' },
     media: {
       file: () => Promise.resolve(file),
-      meta: () => Promise.resolve(imageMeta),
+      details: () => ({ meta: () => Promise.resolve(imageMeta) }),
     },
   } as unknown as GalleryImageModel
 }

@@ -35,7 +35,7 @@ test('lightbox uses preview orientation while full EXIF is still loading', () =>
     const image = reatomGalleryImage(createMockImage({ name: 'portrait.jpg' }))
     ignoreExifOrientation.set(false)
     await wrap(image.media.thumbnailMeta())
-    const fullMeta = image.media.meta()
+    const fullMeta = image.media.details().meta()
     lightboxImage.set(image)
 
     // rawDevelopedImage.data is initially undefined, not a decoded artifact.
