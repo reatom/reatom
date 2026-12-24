@@ -18,6 +18,7 @@ export const createTestWithOTel = (input: {
   captureValues?: Parameters<typeof createWithOTel>[0]['captureValues']
 }) => {
   const tracing = createWithOTel({
+    captureSnapshot: () => ({ attributes: {}, metadata: {} }),
     isActive: input.isActive,
     captureValues: input.captureValues,
     reserveSpan: () => ({

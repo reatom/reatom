@@ -1,16 +1,24 @@
+import { webCollector } from '../web-events/dom.ts'
+import { fieldEvents, interactionId } from '../interaction.ts'
+import { analyticsLifecycle } from './hooks.ts'
+import { sanitizeUrl, sanitizeErrorText } from '../urlPolicy.ts'
 import { internalsOf } from '../instanceInternals.ts'
-import { assertFeature, featureControl } from '../feature.ts'
-import { resolveSampling, sampleSessionRatio } from '../sampling.ts'
+import { featureControl } from '../feature.ts'
+import { sampleSessionRatio } from '../sampling.ts'
 import {
   effectiveConsentOf,
+  listenersFor,
   setBrowserMetadata,
   setBrowserSessionSampling,
 } from '../browserCapture.ts'
 import {
   abortVar,
+  bind,
   action,
   atom,
   computed,
+  isAtom,
+  top,
   type BooleanAtom,
   type Computed,
   type Ext,
@@ -39,10 +47,8 @@ import {
   campaignFingerprint,
   DEFAULT_ATTRIBUTION_PARAMS,
   DEFAULT_SESSION_TIMEOUT_MS,
-  deletePrefixedKeys,
   fingerprintFromAttribution,
   hasAttributionValues,
-  hasRecordedPageView,
   hasWindow,
   isSameOriginReferrer,
   isStoredSession,
@@ -53,7 +59,6 @@ import {
   readCampaign,
   readDocumentHasFocus,
   readStorageJson,
-  rememberRecordedPageView,
   resolveConsentSource,
   sessionStorageKey,
   shouldExpireVisitor,
@@ -85,6 +90,7 @@ export type AnalyticsSession = {
 }
 
 export type AnalyticsPage = {
+  id?: string
   path?: string
   url?: string
   name?: string
@@ -161,12 +167,26 @@ export interface WebAnalyticsOptions {
 
 type ReadonlyChild<T> = Computed<T>
 
+// Provide only the host primitives. The optional DOM extensions own installation.
+const collectors = [
+  featureControl,
+  analyticsLifecycle,
+  fieldEvents,
+  interactionId,
+] as const
+
 export interface WebAnalytics extends BooleanAtom {
+  [webCollector]: typeof collectors
   visitor: ReadonlyChild<string | undefined>
   session: ReadonlyChild<AnalyticsSession>
   page: ReadonlyChild<AnalyticsPage>
   attribution: ReadonlyChild<Attribution>
   focus: ReadonlyChild<boolean>
+  /** Records a custom event only while analytics consent is granted. */
+  track: Action<
+    [name: string, attributes?: Record<string, OtlpAttrValue>],
+    void
+  >
   pageView: Action<[attributes?: Record<string, OtlpAttrValue>], void>
   setView: Action<[name?: string], void>
   rotateSession: Action<[expectedId?: string], void>
@@ -191,7 +211,6 @@ export const withWebAnalytics =
     options: WebAnalyticsOptions = {},
   ): Ext<BrowserTelemetry, { analytics: WebAnalytics }> =>
   (otel) => {
-    assertFeature(otel, 'analytics')
     const prefix = internalName(otel.instanceName, 'analytics')
     const state: AnalyticsState = {
       visitorStateAtom: atom<StoredVisitor | undefined>(
@@ -210,17 +229,34 @@ export const withWebAnalytics =
     let installGeneration = 0
     const control = featureControl(otel, 'analytics', () => {
       const generation = ++installGeneration
-      const installed = installWebAnalytics(otel, options, state)
-      if (generation === installGeneration) active = installed
+      let installed: typeof active
+      let stop: (() => void) | undefined
+      const start = () => {
+        installed = installWebAnalytics(otel, options, state)
+        if (generation === installGeneration) active = installed
+      }
+      if (
+        typeof document !== 'undefined' &&
+        (document as Document & { prerendering?: boolean }).prerendering
+      ) {
+        const activate = bind(start)
+        document.addEventListener('prerenderingchange', activate, {
+          once: true,
+        })
+        stop = () =>
+          document.removeEventListener('prerenderingchange', activate)
+      } else start()
       return {
         dispose() {
-          installed.dispose()
+          stop?.()
+          installed?.dispose()
           if (active === installed) active = undefined
         },
       }
     })
     return {
       analytics: Object.assign(control, {
+        [webCollector]: collectors,
         visitor: computed(
           () => state.visitorStateAtom()?.id,
           `${prefix}.visitor`,
@@ -243,6 +279,11 @@ export const withWebAnalytics =
           (expectedId?: string) => active?.rotateSession(expectedId),
           `${prefix}.rotateSession`,
         ),
+        track: action(
+          (name: string, attributes?: Record<string, OtlpAttrValue>) =>
+            active?.track(name, attributes),
+          `${prefix}.track`,
+        ),
         pageView: action(
           (attributes?: Record<string, OtlpAttrValue>) =>
             active?.pageView(attributes),
@@ -253,7 +294,6 @@ export const withWebAnalytics =
   }
 
 const readNavigationTarget = (): EventTarget | undefined => {
-  if (!hasWindow()) return undefined
   const navigation = (
     window as Window & { navigation?: { addEventListener?: unknown } }
   ).navigation
@@ -286,31 +326,22 @@ const scrubAnalyticsText = (value: string) =>
     .replace(EMAIL_SCRUB, '[email]')
     .replace(PHONE_SCRUB, '[phone]')
 
-const firstStackFrame = (stack: string | undefined): string => {
-  if (!stack) return ''
-  for (const line of stack.split('\n')) {
-    const trimmed = line.trim()
-    if (!trimmed.startsWith('at ') && !trimmed.includes('@')) continue
-    const named = /^at\s+(\S+)\s+\((.+):(\d+):\d+\)$/.exec(trimmed)
-    if (named) return `${named[2]}:${named[3]}:${named[1]}`
-    const bare = /^at\s+(.+):(\d+):\d+$/.exec(trimmed)
-    if (bare) return `${bare[1]}:${bare[2]}:`
-    const gecko = /^(.*)@(.+):(\d+):\d+$/.exec(trimmed)
-    if (gecko) return `${gecko[2]}:${gecko[3]}:${gecko[1]}`
-  }
-  return ''
-}
+// V8 and Gecko stack lines. Varying column offsets should not split
+// occurrences of the same error at the same function and line.
+const firstStackFrame = (stack?: string) =>
+  stack?.match(/^[ \t]*((?:at |[^@\s]*@).+:\d+):\d+\)?[ \t]*$/m)?.[1] ?? ''
 
 const errorFromWindowEvent = (event: Event): unknown => {
   if (event.type === 'unhandledrejection') {
     return (event as PromiseRejectionEvent).reason
   }
   const errorEvent = event as ErrorEvent
-  if ('error' in errorEvent && errorEvent.error != null) return errorEvent.error
-  if (typeof errorEvent.message === 'string') {
-    return new Error(errorEvent.message)
-  }
-  return undefined
+  return (
+    errorEvent.error ??
+    (typeof errorEvent.message === 'string'
+      ? new Error(errorEvent.message)
+      : undefined)
+  )
 }
 
 type TracePair = { traceId: string; spanId: string }
@@ -333,7 +364,6 @@ const installWebAnalytics = (
     focusAtom,
   }: AnalyticsState,
 ) => {
-  const instanceName = otel.instanceName
   const prefix = internalName(otel.instanceName, 'analytics')
   const stops: Array<() => void> = []
   let analyticsDisposed = false
@@ -342,12 +372,10 @@ const installWebAnalytics = (
   let consentedPageViews = 0
   let consentListenersReady = false
   let analyticsPageContext: TracePair | undefined
-  const engagement = {
-    runningSinceMs: undefined as number | undefined,
-    lastInputAtMs: Date.now(),
-    accumulatedVisibleMs: 0,
-    accumulatedActiveMs: 0,
-  }
+  let runningSince: number | undefined
+  let lastInput = Date.now()
+  let visibleTime = 0
+  let activeTime = 0
   const errorWindows = new Map<string, SignatureWindow>()
   const eventWindows = new Map<string, number[]>()
   const errorsPerMin = options.rateLimit?.errorsPerMin ?? DEFAULT_ERRORS_PER_MIN
@@ -356,18 +384,23 @@ const installWebAnalytics = (
   const errorSampleRatio = options.errorSampling ?? 1
   const internals = internalsOf(otel)
   const recordedExceptions = internals?.recordedExceptions
-  const storageKeyName = options.storageKey ?? instanceName
+  const storageKeyName = options.storageKey ?? otel.instanceName
   const persistVisitor = options.persistVisitor !== false
   const persistSession = options.persistSession !== false
   const sessionTimeout = options.sessionTimeout ?? DEFAULT_SESSION_TIMEOUT_MS
   const sessionMaxLifetime = options.sessionMaxLifetime ?? 4 * 60 * 60 * 1000
   const perTab = options.perTab === true
   const rotateAtMidnight = options.rotateAtMidnight === true
-  const attributionParams = options.attributionParams ?? [
-    ...DEFAULT_ATTRIBUTION_PARAMS,
-  ]
+  const attributionParams =
+    options.attributionParams ?? DEFAULT_ATTRIBUTION_PARAMS
   const visitorKey = visitorStorageKey(storageKeyName)
   const sessionKey = sessionStorageKey(storageKeyName)
+  const lifecycle = analyticsLifecycle(otel)
+  const publishView = (id?: string) => {
+    lifecycle.id = id
+    for (const hooks of lifecycle) hooks.view?.(id)
+  }
+  let skipped = false
   let documentInbound = true
   let early: EarlyWebAnalyticsRecord | undefined
   const currentUrl = () => early?.url ?? new URL(window.location.href)
@@ -375,6 +408,7 @@ const installWebAnalytics = (
   const cleanup = () => {
     if (analyticsDisposed) return
     analyticsDisposed = true
+    publishView()
     try {
       analyticsAbort?.abort()
     } catch {
@@ -400,31 +434,33 @@ const installWebAnalytics = (
         computed(() => {
           otel()
           return effectiveConsentOf(otel)?.analytics === true
-        }, `${prefix}.consent.allowed`),
-      `${prefix}.consent.allowed`,
+        }, `${prefix}.readConsent`),
+      `${prefix}.readConsent`,
     )
-    const consentSource =
+    const readConsent =
       options.consent === undefined
-        ? {
-            ...resolvedConsent,
-            allowed: () => effectiveConsentOf(otel)?.analytics === true,
-          }
-        : resolvedConsent
-    const startedWithoutAnalyticsConsent = !consentSource.allowed()
+        ? () => effectiveConsentOf(otel)?.analytics === true
+        : resolvedConsent.allowed
+    const allowed = () => {
+      const granted = readConsent()
+      internals?.analyticsChanged(granted)
+      return !skipped && granted
+    }
+    const startedWithoutAnalyticsConsent = !allowed()
     stops.push(
       setBrowserMetadata(otel, () => {
-        if (!consentSource.allowed()) return {}
+        if (!allowed()) return {}
         const attrs: Record<string, OtlpAttrValue> = {}
         const id = sessionStateAtom()?.id ?? memorySessionAtom().id
         if (id) attrs['session.id'] = id
         // The router may already have changed location when we flush the
         // previous page's engagement and suppressed exceptions.
-        const { name, url, path } = pageAtom()
+        const { name, url, path, id: viewId } = pageAtom()
+        if (viewId) attrs['view.id'] = viewId
         if (name !== undefined) attrs['view.name'] = name
-        if (typeof location !== 'undefined') {
-          attrs['url.full'] = attrs['page.url'] =
-            url ?? location.origin + location.pathname
-          attrs['url.path'] = attrs['page.path'] = path ?? location.pathname
+        if (url && path) {
+          attrs['url.full'] = attrs['page.url'] = url
+          attrs['url.path'] = attrs['page.path'] = path
         }
         return attrs
       }),
@@ -432,7 +468,7 @@ const installWebAnalytics = (
 
     stops.push(
       setBrowserSessionSampling(otel, () => {
-        if (!consentSource.allowed()) return
+        if (!allowed()) return
         const session = sessionStateAtom()
         if (session && typeof session.sampled === 'boolean')
           return { id: session.id, sampled: session.sampled }
@@ -440,38 +476,39 @@ const installWebAnalytics = (
       }),
     )
 
-    const pageKey = () => pageAtom().path ?? ''
-
-    const identityAttributes = (): Record<string, OtlpAttrValue> => {
-      const attributes: Record<string, OtlpAttrValue> = {}
-      const sessionId = sessionStateAtom()?.id ?? memorySessionAtom().id
+    const identityAttributes = (attrs: Record<string, OtlpAttrValue>) => {
+      const attributes: Record<string, OtlpAttrValue> = {
+        ...attrs,
+        'app.analytics.consent': resolvedConsent.stamp,
+      }
+      const sessionId = sessionStateAtom()?.id
       const visitorId = visitorStateAtom()?.id
-      if (typeof sessionId === 'string') attributes['session.id'] = sessionId
-      if (typeof visitorId === 'string')
-        attributes['app.visitor.id'] = visitorId
+      const viewId = pageAtom().id
+      if (viewId) attributes['view.id'] = viewId
+      if (sessionId) attributes['session.id'] = sessionId
+      if (visitorId) attributes['app.visitor.id'] = visitorId
       return attributes
     }
 
     const attachIdentityStorage = () => {
-      if (identityStorageListening || !hasWindow()) return
+      if (identityStorageListening) return
       identityStorageListening = true
       stops.push(
         onEvent(window, 'storage', (event: Event) => {
-          if (!consentSource.allowed()) return
-          const storageEvent = event as StorageEvent
+          if (!allowed()) return
+          const { key, newValue } = event as StorageEvent
+          if (!newValue) return
           let parsed: unknown
           try {
-            parsed = storageEvent.newValue
-              ? JSON.parse(storageEvent.newValue)
-              : undefined
+            parsed = JSON.parse(newValue)
           } catch {
             return
           }
-          if (storageEvent.key === sessionKey && persistSession && !perTab) {
+          if (key === sessionKey && persistSession && !perTab) {
             if (!isStoredSession(parsed)) return
             sessionStateAtom.set(parsed)
           }
-          if (storageEvent.key === visitorKey && persistVisitor) {
+          if (key === visitorKey && persistVisitor) {
             if (!isStoredVisitor(parsed)) return
             visitorStateAtom.set(parsed)
           }
@@ -479,64 +516,56 @@ const installWebAnalytics = (
       )
     }
 
-    const consentedAnalyticsAttributes = (
-      attributes: Record<string, OtlpAttrValue>,
-    ): Record<string, OtlpAttrValue> | undefined => {
-      if (!consentSource.allowed()) return
-      return {
-        ...identityAttributes(),
-        ...attributes,
-        'app.analytics.consent': consentSource.stamp,
-      }
-    }
-
-    const writeLog = (name: string, attrs: Record<string, OtlpAttrValue>) => {
-      if (early && internals) internals.logAt(name, attrs, early.timeMs)
-      else otel.log(name, attrs)
-    }
-
     const logOnPageTrace = (
       eventName: string,
       attributes: Record<string, OtlpAttrValue>,
     ) => {
-      const consented = consentedAnalyticsAttributes(attributes)
-      if (!consented) return
-      const emit = () => writeLog(eventName, consented)
-      if (!internals?.currentTrace() && analyticsPageContext) {
-        internals
-          ? internals.runInTrace(analyticsPageContext as SpanContext, emit)
-          : emit()
-        return
-      }
-      emit()
+      if (!allowed()) return
+      const consented = identityAttributes(attributes)
+      const emit = () =>
+        internals?.analyticsLogs(eventName, consented, early?.timeMs)
+      if (internals && !internals.currentTrace() && analyticsPageContext)
+        internals.runInTrace(analyticsPageContext as SpanContext, emit)
+      else emit()
     }
 
     const logAnalytics = (
       eventName: string,
       attributes: Record<string, OtlpAttrValue>,
     ) => {
-      const consented = consentedAnalyticsAttributes(attributes)
-      if (!consented) return
-      const limit =
-        eventName in eventsByName ? eventsByName[eventName]! : eventsPerMin
+      if (!allowed()) return
+      const limit = Object.hasOwn(eventsByName, eventName)
+        ? eventsByName[eventName]!
+        : eventsPerMin
       if (limit !== 0) {
         const now = Date.now()
-        const key = `${pageKey()}\0${eventName}`
-        const sentAt = eventWindows.get(key) ?? []
+        const sentAt = eventWindows.get(eventName) ?? []
         pruneRateWindow(sentAt, now)
         if (sentAt.length >= limit) {
           if (internals) {
             internals.rateLimitDrops.count++
             internals.invalidateStats()
           }
-          eventWindows.set(key, sentAt)
+          eventWindows.set(eventName, sentAt)
           return
         }
         sentAt.push(now)
-        eventWindows.set(key, sentAt)
+        eventWindows.set(eventName, sentAt)
       }
-      writeLog(eventName, consented)
+      logOnPageTrace(eventName, attributes)
     }
+
+    const sample = (id: string) => {
+      const ratio = otel().sampling?.ratio
+      return sampleSessionRatio(
+        id,
+        typeof ratio === 'number' && Number.isFinite(ratio) ? ratio : 1,
+      )
+    }
+    const expired = (session: StoredSession, now: number) =>
+      shouldRotateIdle(session.lastActivity, now, sessionTimeout) ||
+      now - session.startedAt >= sessionMaxLifetime ||
+      shouldRotateMidnight(session.startedAt, now, rotateAtMidnight)
 
     const mintSession = (
       now: number,
@@ -546,7 +575,7 @@ const installWebAnalytics = (
       const id = mintIdentityId()
       return {
         id,
-        sampled: sampleSessionRatio(id, resolveSampling(otel().sampling).ratio),
+        sampled: sample(id),
         startedAt: now,
         lastActivity: now,
         previousId,
@@ -557,20 +586,19 @@ const installWebAnalytics = (
       }
     }
 
+    let lastSync = -Infinity
+    const syncInterval = Math.min(5000, sessionTimeout / 2, sessionMaxLifetime)
     const syncIdentity = action(
       (input: { inbound: boolean; pageView?: boolean }) => {
-        if (!consentSource.allowed()) return
+        if (!allowed()) return
         const now = early?.timeMs ?? Date.now()
-        const url =
-          hasWindow() && window.location?.href ? currentUrl() : undefined
-        const nextFingerprint = url
-          ? campaignFingerprint(url, attributionParams)
-          : ''
-        const nextCampaign = url ? readCampaign(url, attributionParams) : {}
-        const referrer =
-          typeof document !== 'undefined' ? document.referrer || '' : ''
-        const origin = hasWindow() ? window.location.origin : ''
-        const inbound = input.inbound && !isSameOriginReferrer(referrer, origin)
+        lastSync = now
+        if (!hasWindow()) return
+        const url = currentUrl()
+        const nextFingerprint = campaignFingerprint(url, attributionParams)
+        const nextCampaign = readCampaign(url, attributionParams)
+        const inbound =
+          input.inbound && !isSameOriginReferrer(document.referrer, url.origin)
 
         let visitorState = visitorStateAtom()
         if (persistVisitor && !visitorState) {
@@ -621,51 +649,25 @@ const installWebAnalytics = (
           if (isStoredSession(storedSession)) sessionState = storedSession
         }
 
-        let sessionIsNew = false
-        if (!sessionState) {
-          sessionState = mintSession(now, nextFingerprint)
-          sessionIsNew = true
-        } else if (
-          shouldRotateIdle(sessionState.lastActivity, now, sessionTimeout) ||
-          now - sessionState.startedAt >= sessionMaxLifetime ||
-          shouldRotateMidnight(sessionState.startedAt, now, rotateAtMidnight) ||
+        const sessionIsNew =
+          !sessionState ||
+          expired(sessionState, now) ||
           shouldRotateCampaign(inbound, sessionState.campaign, nextFingerprint)
-        ) {
-          sessionState = mintSession(now, nextFingerprint, sessionState.id)
-          sessionIsNew = true
+        if (!sessionState || sessionIsNew) {
+          sessionState = mintSession(now, nextFingerprint, sessionState?.id)
         } else {
-          sessionState = {
-            ...sessionState,
-            lastActivity: now,
-            pageViews: input.pageView
-              ? sessionState.pageViews + 1
-              : sessionState.pageViews,
-          }
+          sessionState = { ...sessionState, lastActivity: now }
+          if (typeof sessionState.sampled !== 'boolean')
+            sessionState.sampled = sample(sessionState.id)
         }
-
-        if (input.pageView && sessionIsNew) {
-          sessionState = {
-            ...sessionState,
-            pageViews: sessionState.pageViews + 1,
-          }
-        }
-
-        if (typeof sessionState.sampled !== 'boolean') {
-          sessionState = {
-            ...sessionState,
-            sampled: sampleSessionRatio(
-              sessionState.id,
-              resolveSampling(otel().sampling).ratio,
-            ),
-          }
-        }
+        if (input.pageView) sessionState.pageViews++
         visitorStateAtom.set(visitorState)
         sessionStateAtom.set(sessionState)
-        if (consentSource.allowed()) {
-          if (persistVisitor && visitorState) {
+        if (allowed()) {
+          if (persistVisitor) {
             writeStorageJson(webStorage('local'), visitorKey, visitorState)
           }
-          if (sessionState && persistSession) {
+          if (persistSession) {
             writeStorageJson(
               webStorage(perTab ? 'session' : 'local'),
               sessionKey,
@@ -673,13 +675,11 @@ const installWebAnalytics = (
             )
           }
         }
-        if (sessionIsNew && visitorState) {
-          const attributes: Record<string, OtlpAttrValue> = {
-            ...attributionPairAttributes(
-              visitorState.firstTouch,
-              visitorState.lastTouch,
-            ),
-          }
+        if (sessionIsNew) {
+          const attributes = attributionPairAttributes(
+            visitorState.firstTouch,
+            visitorState.lastTouch,
+          )
           if (sessionState.previousId) {
             attributes['session.previous_id'] = sessionState.previousId
           }
@@ -689,13 +689,25 @@ const installWebAnalytics = (
       `${prefix}.syncIdentity`,
     )
 
+    const touch = () => {
+      if (Date.now() - lastSync >= syncInterval)
+        syncIdentity({ inbound: documentInbound })
+    }
+
+    const track = (
+      name: string,
+      attributes: Record<string, OtlpAttrValue> = {},
+    ) => {
+      if (!hasWindow() || analyticsDisposed || !allowed() || !name.trim())
+        return
+      touch()
+      logAnalytics(name, attributes)
+    }
+
     const flushExceptionSummaries = () => {
-      if (!consentSource.allowed()) return
-      if (errorWindows.size === 0) return
-      syncIdentity({ inbound: false })
-      const prefix = `${pageKey()}\0`
-      for (const [key, bucket] of errorWindows) {
-        if (!key.startsWith(prefix) || bucket.dropped === 0) continue
+      if (!allowed()) return
+      for (const bucket of errorWindows.values()) {
+        if (bucket.dropped === 0) continue
         logOnPageTrace(EXCEPTION_SUPPRESSED_EVENT, {
           'exception.type': bucket.type,
           'app.exception.count': bucket.dropped + bucket.sent,
@@ -706,11 +718,7 @@ const installWebAnalytics = (
     }
 
     const captureWindowException = (event?: Event) => {
-      if (
-        (!early && hasStandaloneBrowserErrors(otel)) ||
-        !consentSource.allowed()
-      )
-        return
+      if ((!early && hasStandaloneBrowserErrors(otel)) || !allowed()) return
       const error = event && errorFromWindowEvent(event)
       if (
         typeof error === 'object' &&
@@ -719,7 +727,7 @@ const installWebAnalytics = (
       ) {
         return
       }
-      syncIdentity({ inbound: documentInbound })
+      touch()
       if (errorSampleRatio < 1 && Math.random() >= errorSampleRatio) return
 
       const type = exceptionType(error)
@@ -738,8 +746,7 @@ const installWebAnalytics = (
         ? early.name
         : `${type}\0${scrubbedMessage}\0${frame}`
       const now = Date.now()
-      const key = `${pageKey()}\0${signature}`
-      const bucket = errorWindows.get(key) ?? {
+      const bucket = errorWindows.get(signature) ?? {
         type,
         sentAt: [],
         sent: 0,
@@ -752,13 +759,13 @@ const installWebAnalytics = (
           internals.rateLimitDrops.count++
           internals.invalidateStats()
         }
-        errorWindows.set(key, bucket)
+        errorWindows.set(signature, bucket)
         return
       }
       if (!markBrowserErrorReported(otel, error, now)) return
       bucket.sentAt.push(now)
       bucket.sent++
-      errorWindows.set(key, bucket)
+      errorWindows.set(signature, bucket)
 
       if (early) {
         logOnPageTrace(early.name, early.attributes)
@@ -769,17 +776,26 @@ const installWebAnalytics = (
         'exception.source':
           event?.type === 'error' ? 'window.error' : 'unhandledrejection',
       }
-      if (scrubbedMessage) attributes['exception.message'] = scrubbedMessage
-      if (stack) attributes['exception.stacktrace'] = stack
+      if (scrubbedMessage)
+        attributes['exception.message'] = sanitizeErrorText(
+          otel,
+          scrubbedMessage,
+        ) as string
+      if (stack)
+        attributes['exception.stacktrace'] = sanitizeErrorText(
+          otel,
+          stack,
+        ) as string
       logOnPageTrace(EXCEPTION_EVENT, attributes)
     }
 
+    let fullUrl: string | undefined
     const emitConsentedPageView = (
       attributes?: Record<string, OtlpAttrValue>,
     ) => {
-      if (!consentSource.allowed()) return
+      if (!allowed()) return
       const page = pageAtom()
-      rememberRecordedPageView(instanceName, page.path ?? '')
+      if (!page.id) pageAtom.set({ ...page, id: mintIdentityId() })
       syncIdentity({ inbound: documentInbound, pageView: true })
       documentInbound = false
       if (!internals?.currentTrace() && !otel.pageTrace()) {
@@ -792,11 +808,12 @@ const installWebAnalytics = (
       logAnalytics('app.page_view', {
         ...lastTouchPageAttributes(visitorStateAtom()?.lastTouch),
         'url.path': page.path!,
-        'url.full': options.captureQuery && !early ? url.href : page.url!,
+        'url.full': fullUrl ?? page.url!,
         ...lastTouchPageAttributes(readCampaign(url, attributionParams)),
         ...attributes,
       })
       consentedPageViews++
+      publishView(pageAtom().id)
       if (isFirstConsentedView && startedWithoutAnalyticsConsent) {
         flushPageEngagement('consent')
       }
@@ -804,32 +821,38 @@ const installWebAnalytics = (
 
     const pageView = action((attributes?: Record<string, OtlpAttrValue>) => {
       if (analyticsDisposed || !hasWindow()) return
-      const { pathname: currentPath, origin } = currentUrl()
-      const page = {
+      const rawUrl = currentUrl()
+      const next = sanitizeUrl(otel, rawUrl, 'page')
+      const currentPath = next?.pathname
+      const page: AnalyticsPage = {
         path: currentPath,
-        url: origin + currentPath,
+        url: next === rawUrl ? next.origin + next.pathname : next?.href,
         name: pageAtom().name,
       }
-      if (
-        (early && (early.name === 'skip' || options.autoPageViews === false)) ||
-        (openedPageViews === 0 &&
-          hasRecordedPageView(instanceName, currentPath))
-      ) {
+      if (openedPageViews > 0) {
+        if (!early) finish('navigation')
+        else flushExceptionSummaries()
+        if (pageAtom().path !== currentPath) {
+          errorWindows.clear()
+          eventWindows.clear()
+        }
+      }
+      fullUrl = options.captureQuery && !early ? next?.href : undefined
+      skipped = !next || early?.name === 'skip'
+      // Re-enabling this collector on its current page resumes the same
+      // view. Independent instances never share a view ID or suppress visits.
+      const resume =
+        openedPageViews === 0 &&
+        currentPath === pageAtom().path &&
+        pageAtom().id
+      if (skipped || (early && options.autoPageViews === false) || resume) {
+        if (!skipped && resume) page.id = resume
         pageAtom.set(page)
+        publishView(allowed() ? page.id : undefined)
         openedPageViews++
         consentedPageViews++
         analyticsPageContext = internals?.currentTrace() ?? otel.pageTrace()
         return
-      }
-      if (openedPageViews > 0) {
-        const previousPage = pageKey()
-        if (!early) flushPageEngagement('navigation')
-        flushExceptionSummaries()
-        if (previousPage !== currentPath) {
-          const prefix = `${previousPage}\0`
-          deletePrefixedKeys(errorWindows, prefix)
-          deletePrefixedKeys(eventWindows, prefix)
-        }
       }
       openedPageViews++
       pageAtom.set(page)
@@ -839,7 +862,7 @@ const installWebAnalytics = (
     const dispose = action(cleanup, `${prefix}.dispose`)
 
     const rotateSession = action((expectedId?: string) => {
-      if (analyticsDisposed || !consentSource.allowed()) return
+      if (analyticsDisposed || !allowed()) return
       const previous = sessionStateAtom()
       if (expectedId !== undefined && previous?.id !== expectedId) return
       const next = mintSession(
@@ -867,7 +890,7 @@ const installWebAnalytics = (
       const previous = pageAtom().name
       if (previous === next) return
       pageAtom.set((page) => ({ ...page, name: next }))
-      if (!consentSource.allowed()) return
+      if (!allowed()) return
       syncIdentity({ inbound: false })
       logAnalytics('app.view_change', {
         fromView: previous ?? '',
@@ -875,7 +898,7 @@ const installWebAnalytics = (
       })
     }, `${prefix}.setView`)
 
-    const model = { pageView, rotateSession, setView, dispose }
+    const model = { track, pageView, rotateSession, setView, dispose }
 
     if (!hasWindow()) {
       if (isDevelopment()) {
@@ -884,20 +907,17 @@ const installWebAnalytics = (
       return model
     }
 
-    if (
-      !consentSource.allowed() &&
-      !sessionStateAtom()?.id &&
-      !memorySessionAtom().id
-    ) {
+    if (!allowed() && !sessionStateAtom()?.id && !memorySessionAtom().id) {
       memorySessionAtom.set({
         id: mintIdentityId(),
         start: Date.now(),
       })
     }
 
+    const hasRoutes = Object.keys(urlAtom.routes).length > 0
     const navigation =
       options.navigation ??
-      (Object.keys(urlAtom.routes).length > 0
+      (hasRoutes
         ? 'urlAtom'
         : readNavigationTarget()
           ? 'navigation-api'
@@ -905,61 +925,76 @@ const installWebAnalytics = (
     if (
       navigation === 'urlAtom' &&
       urlAtom.catchLinks() &&
-      Object.keys(urlAtom.routes).length === 0 &&
+      !hasRoutes &&
       isDevelopment()
     ) {
       console.warn(OTEL + 'urlAtom navigation without routes')
     }
 
     const addElapsedEngagement = (now = Date.now()) => {
-      if (engagement.runningSinceMs === undefined) return
-      const elapsedMs = Math.max(0, now - engagement.runningSinceMs)
-      engagement.accumulatedVisibleMs += elapsedMs
-      const activeWindowEndMs = engagement.lastInputAtMs + ACTIVE_IDLE_MS
-      const overlapStartMs = Math.max(
-        engagement.runningSinceMs,
-        engagement.lastInputAtMs,
+      if (runningSince === undefined) return
+      visibleTime += Math.max(0, now - runningSince)
+      activeTime += Math.max(
+        0,
+        Math.min(now, lastInput + ACTIVE_IDLE_MS) -
+          Math.max(runningSince, lastInput),
       )
-      const overlapEndMs = Math.min(now, activeWindowEndMs)
-      const overlapMs = overlapEndMs - overlapStartMs
-      if (overlapMs > 0) engagement.accumulatedActiveMs += overlapMs
-      engagement.runningSinceMs = undefined
+      runningSince = undefined
     }
 
     const startEngagementClock = (now = Date.now()) => {
-      if (engagement.runningSinceMs !== undefined) return
-      if (document.visibilityState !== 'visible' || !readDocumentHasFocus()) {
+      if (runningSince !== undefined) return
+      if (
+        hidden ||
+        document.visibilityState !== 'visible' ||
+        !readDocumentHasFocus()
+      ) {
         return
       }
-      engagement.runningSinceMs = now
+      runningSince = now
     }
 
-    const resetRamEngagement = (restartClock: boolean) => {
+    const resetRamEngagement = () => {
       addElapsedEngagement()
-      engagement.accumulatedVisibleMs = 0
-      engagement.accumulatedActiveMs = 0
-      if (restartClock) startEngagementClock()
+      visibleTime = 0
+      activeTime = 0
+      startEngagementClock()
     }
 
     const flushPageEngagement = (reason: 'hide' | 'navigation' | 'consent') => {
       addElapsedEngagement()
-      if (!consentSource.allowed()) {
-        if (reason === 'navigation') resetRamEngagement(true)
+      if (!allowed()) {
+        if (reason === 'navigation') resetRamEngagement()
         return
       }
-      const visibleMs = engagement.accumulatedVisibleMs
-      const activeMs = engagement.accumulatedActiveMs
-      engagement.accumulatedVisibleMs = 0
-      engagement.accumulatedActiveMs = 0
-      if (reason === 'navigation' || reason === 'consent') {
-        startEngagementClock()
-      }
+      const visibleMs = visibleTime
+      const activeMs = activeTime
+      visibleTime = 0
+      activeTime = 0
+      if (reason !== 'hide') startEngagementClock()
       if (visibleMs === 0 && activeMs === 0) return
-      syncIdentity({ inbound: false })
-      logAnalytics(ENGAGEMENT_EVENT, {
+      const attributes: Record<string, OtlpAttrValue> = {
         [VISIBLE_MS_ATTR]: visibleMs,
         [ACTIVE_MS_ATTR]: activeMs,
-      })
+      }
+      for (const hooks of lifecycle) hooks.engagement?.(attributes)
+      logAnalytics(ENGAGEMENT_EVENT, attributes)
+    }
+
+    let hidden = false
+    const finish = (reason: 'hide' | 'navigation') => {
+      if (reason === 'hide' && hidden) return
+      hidden = reason === 'hide'
+      if (allowed()) {
+        for (const hooks of lifecycle) hooks.flush?.(reason)
+      }
+      flushPageEngagement(reason)
+      flushExceptionSummaries()
+      // A background transition is not an interaction. Do not start a
+      // new session just to close a page after a long idle period.
+      const session = sessionStateAtom()
+      if (hidden && session && !expired(session, Date.now()))
+        syncIdentity({ inbound: false })
     }
 
     analyticsAbort = abortVar.createAndRun(() => {
@@ -968,38 +1003,54 @@ const installWebAnalytics = (
       focusAtom.set(readDocumentHasFocus())
       startEngagementClock()
 
-      if (consentSource.allowed()) attachIdentityStorage()
-      const consentAtom = consentSource.atom
+      if (allowed()) attachIdentityStorage()
+      const consentAtom = resolvedConsent.atom
       if (consentAtom) {
-        stops.push(
-          consentAtom.subscribe((allowed: boolean) => {
-            if (!allowed) {
-              if (consentListenersReady) resetRamEngagement(true)
-              return
-            }
-            attachIdentityStorage()
-            if (!consentListenersReady) return
-            if (openedPageViews > 0 && consentedPageViews === 0) {
-              emitConsentedPageView()
-              return
-            }
-            resetRamEngagement(true)
-            if (consentedPageViews === 0) {
-              syncIdentity({ inbound: documentInbound })
-            }
-          }),
-        )
+        let granted = !startedWithoutAnalyticsConsent
+        const update = (allowed: boolean) => {
+          if (allowed === granted || analyticsDisposed) return
+          granted = allowed
+          internals?.analyticsChanged(allowed)
+          if (!allowed) {
+            publishView()
+            errorWindows.clear()
+            eventWindows.clear()
+            resetRamEngagement()
+            return
+          }
+          attachIdentityStorage()
+          if (openedPageViews > 0 && consentedPageViews === 0) {
+            emitConsentedPageView()
+            return
+          }
+          publishView(pageAtom().id)
+          resetRamEngagement()
+          if (consentedPageViews === 0)
+            syncIdentity({ inbound: documentInbound })
+        }
+        // A subscriber alone misses a withdrawal followed by a grant in
+        // the same transaction. Observe direct writes in the owning store.
+        if (isAtom(consentAtom)) {
+          const owner = top().root
+          const listeners = listenersFor(consentAtom)
+          const onWrite = (value: unknown) => {
+            if (top().root === owner) update(value === true)
+          }
+          listeners.add(onWrite)
+          stops.push(() => listeners.delete(onWrite))
+        }
+        stops.push(consentAtom.subscribe(update))
       }
 
       stops.push(visibilityAtom.subscribe())
       stops.push(
         onEvent(document, 'visibilitychange', () => {
           if (document.visibilityState === 'hidden') {
-            flushPageEngagement('hide')
-            flushExceptionSummaries()
+            finish('hide')
             return
           }
-          if (consentSource.allowed()) syncIdentity({ inbound: false })
+          hidden = false
+          syncIdentity({ inbound: false })
           addElapsedEngagement()
           startEngagementClock()
         }),
@@ -1008,8 +1059,8 @@ const installWebAnalytics = (
       stops.push(
         onEvent(window, 'focus', () => {
           addElapsedEngagement()
-          if (consentSource.allowed()) syncIdentity({ inbound: false })
-          engagement.lastInputAtMs = Date.now()
+          syncIdentity({ inbound: false })
+          lastInput = Date.now()
           focusAtom.set(true)
           startEngagementClock()
         }),
@@ -1022,9 +1073,9 @@ const installWebAnalytics = (
       )
 
       const markEngagementInput = () => {
-        if (consentSource.allowed()) syncIdentity({ inbound: false })
+        touch()
         addElapsedEngagement()
-        engagement.lastInputAtMs = Date.now()
+        lastInput = Date.now()
         startEngagementClock()
       }
       for (const type of INPUT_EVENT_TYPES) {
@@ -1036,8 +1087,8 @@ const installWebAnalytics = (
         )
       }
 
-      options.early?.(consentSource.allowed, (record) => {
-        if (!consentSource.allowed()) return
+      options.early?.(readConsent, (record) => {
+        if (!readConsent()) return
         early = record
         try {
           if (record.name === 'view' || record.name === 'skip')
@@ -1053,31 +1104,13 @@ const installWebAnalytics = (
             if (consentListenersReady || !openedPageViews) pageView()
           }),
         )
-      } else if (navigation === 'navigation-api') {
-        const navigationTarget = readNavigationTarget()
-        if (navigationTarget) {
-          const onCurrentEntryChange = wrap(() => {
-            pageView()
-          })
-          navigationTarget.addEventListener(
-            'currententrychange',
-            onCurrentEntryChange,
-          )
-          stops.push(() => {
-            navigationTarget.removeEventListener(
-              'currententrychange',
-              onCurrentEntryChange,
-            )
-          })
-        }
-      } else if (navigation === 'popstate') {
-        const onPopState = wrap(() => {
-          pageView()
-        })
-        window.addEventListener('popstate', onPopState)
-        stops.push(() => {
-          window.removeEventListener('popstate', onPopState)
-        })
+      } else if (navigation !== 'manual') {
+        const pop = navigation === 'popstate'
+        const target = pop ? window : readNavigationTarget()
+        const event = pop ? 'popstate' : 'currententrychange'
+        const change = wrap(() => pageView())
+        target?.addEventListener(event, change)
+        stops.push(() => target?.removeEventListener(event, change))
       }
 
       if (options.errors !== false) {
@@ -1087,9 +1120,18 @@ const installWebAnalytics = (
         )
       }
 
+      const hide = wrap(() => finish('hide'))
+      if (internals)
+        stops.push(
+          internals.beforeUnload((manual?: boolean) => {
+            if (!manual) hide()
+          }),
+        )
+      stops.push(onEvent(window, 'pagehide', hide, { capture: true }))
       stops.push(
-        onEvent(window, 'pagehide', () => flushExceptionSummaries(), {
-          capture: true,
+        onEvent(window, 'pageshow', () => {
+          hidden = false
+          startEngagementClock()
         }),
       )
 

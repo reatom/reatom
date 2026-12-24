@@ -2,7 +2,10 @@ import type { BooleanAtom, Ext } from '@reatom/core'
 import { assertFeature, featureControl } from '../feature.ts'
 import { onCLS, onFCP, onINP, onLCP, onTTFB } from 'web-vitals'
 import type { Metric } from 'web-vitals'
-import { navigationEntryId } from '../browserNavigationId.ts'
+import {
+  navigationEntryId,
+  navigationSnapshot,
+} from '../browserNavigationId.ts'
 
 import { browserCaptureOf, type CaptureSnapshot } from '../browserCapture.ts'
 import type { BrowserTelemetry } from '../captureEngine.ts'
@@ -21,6 +24,13 @@ const key = Symbol.for('@reatom/opentelemetry/web-vitals')
 // Kept outside connect so upstream callbacks cannot capture a telemetry instance.
 const observeDocument = (): DocumentObserver => {
   const state: DocumentObserver = { reporters: new Set(), latest: new Map() }
+  window.addEventListener(
+    'pageshow',
+    (event) => {
+      if (event.persisted) state.latest.clear()
+    },
+    true,
+  )
   const report = (metric: Metric) => {
     if (!Number.isFinite(metric.value) || !Number.isFinite(metric.delta)) return
     // Never retain attribution entries, DOM nodes, or PerformanceEntry arrays.
@@ -56,7 +66,7 @@ const observeDocument = (): DocumentObserver => {
  */
 const installWebVitals = (
   otel: BrowserTelemetry,
-  snapshot: CaptureSnapshot,
+  snapshot: () => CaptureSnapshot,
 ): { dispose(): void } => {
   const capture = browserCaptureOf(otel)
   if (
@@ -71,7 +81,7 @@ const installWebVitals = (
     capture.log({
       eventName: 'measurement',
       timeMs: Date.now(),
-      snapshot,
+      snapshot: snapshot(),
       attributes: {
         'measurement.type': 'web-vitals',
         'measurement.values': {
@@ -118,7 +128,7 @@ const installWebVitals = (
 export const withWebVitals =
   (): Ext<BrowserTelemetry, { webVitals: BooleanAtom }> => (otel) => {
     assertFeature(otel, 'webVitals')
-    const snapshot = browserCaptureOf(otel)!.snapshot()
+    const snapshot = navigationSnapshot(otel)
     return {
       webVitals: featureControl(otel, 'webVitals', () =>
         installWebVitals(otel, snapshot),

@@ -171,6 +171,7 @@ export function createReporter(options: ReporterOptions = {}): Reporter {
 
   const reporterExt = <T extends AtomLike>(target: T): T => {
     if (isSkip(target)) return target
+    const initKey = {}
 
     return target.extend(
       withMiddleware(
@@ -190,17 +191,18 @@ export function createReporter(options: ReporterOptions = {}): Reporter {
               throw e
             }
 
+            if (target.__reatom.reactive) {
+              const inits = frame.root.inits
+              if (!inits.has(initKey)) {
+                inits.set(initKey, null)
+                if (params.length === 0) return state
+              }
+              if (Object.is(prevState, state)) return state
+            }
+
             _enqueue(
               bind(() => {
-                if (target.__reatom.reactive) {
-                  if (Object.is(prevState, state)) return
-                  const inits = frame.root.inits
-                  const initKey = {}
-                  if (!inits.has(initKey)) {
-                    inits.set(initKey, null)
-                    if (params.length === 0) return
-                  }
-                } else {
+                if (!target.__reatom.reactive) {
                   const lastCall = getActionCallSnapshot(state)
                   if (
                     isAction(target) &&

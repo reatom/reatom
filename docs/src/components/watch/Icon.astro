@@ -1,0 +1,68 @@
+---
+const icons = {
+  tree: 'M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4',
+  state: 'M12 2 2 7l10 5 10-5z M2 12l10 5 10-5M2 17l10 5 10-5',
+  actions: 'M14 2 4 14h7l-1 8 10-12h-7z',
+  async: 'M3 11a9 9 0 0 1 15-6l2 2m0-5v5h-5M21 13a9 9 0 0 1-15 6l-2-2m0 5v-5h5',
+  forms: 'M6 3h12q2 0 2 2v14q0 2-2 2H6q-2 0-2-2V5q0-2 2-2ZM8 8h8M8 12h8M8 16h4',
+  router:
+    'M5 14V8a4 4 0 1 1 4 4h6a4 4 0 1 0 4 4v-6 M5 15a3 3 0 1 1 0 6 3 3 0 1 1 0-6M19 3a3 3 0 1 1 0 6 3 3 0 1 1 0-6',
+  ui: 'M4 4h16q2 0 2 2v12q0 2-2 2H4q-2 0-2-2V6q0-2 2-2ZM2 9h20M9 10v10',
+  persist:
+    'M4 6a8 3 0 1 0 16 0 8 3 0 1 0-16 0v12a8 3 0 1 0 16 0V6M4 12a8 3 0 1 0 16 0',
+  admin: 'M4 4h16v16H4zM8 4v16M11 8h6M11 12h3M11 16h4',
+  lite: 'M2 13h5l4-10 3 17 3-9h5',
+  kernel: 'M3 12a9 9 0 1 0 9-9m0 5a4 4 0 1 1-4 4m4 0 9-9M17 3h4v4',
+  browser: 'M2 5h20v15H2zM2 10h20M6 7.5h.1M9 7.5h.1',
+  auto: 'M4 5h10M4 10h6M10 15h9M15 20h6M6 6v4M12 10v5M17 15v5',
+  engine: 'M12 2 3 7v10l9 5 9-5V7zM3 7l9 5 9-5M12 12v10M8 4.5l9 5',
+  analytics: 'M4 3v17h17M9 15v-4M14 15V5M19 15V8',
+  events: 'M9 9l4 13 3-6 6-3zM4 4l2 2M11 2v3M2 11h3M4 18l2-2M16 6l2-2',
+  consent: 'M12 2 4 5v6q0 7 8 11 8-4 8-11V5zM8 12l3 3 5-6',
+  network: 'M12 2a10 10 0 1 0 .01 0M12 2q-9 10 0 20 9-10 0-20M2 12h20',
+  diagnostics:
+    'M3 11a9 9 0 0 1 18 0v3a9 9 0 0 1-2 5H5a9 9 0 0 1-2-5zM12 14l4-6M7 11h.2M12 6v.2',
+  delivery: 'M3 10 22 2l-8 19-4-7zM10 14 22 2',
+  gateway: 'M3 4h18v6H3zM3 14h18v6H3zM7 7h.2M7 17h.2',
+  sinks: 'M5 3v10l7 7 7-7V3M12 20V3M3 21h18',
+  context: 'M8 11l-3 3a4 4 0 0 0 6 6l3-3M10 7l3-3a4 4 0 0 1 6 6l-3 3M9 15l6-6',
+  overview: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+  stories: 'M4 3h12v15H4zM8 21h12V7M9 8l3 2-3 2z',
+  search: 'M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0ZM16 16l6 6',
+  help: 'M12 2a10 10 0 1 0 .01 0M9 9a3 3 0 1 1 4 3q-1 .5-1 2M12 17v.2',
+  open: 'M5 19 19 5M6 5h13v13',
+  arrow: 'M5 12h14M13 6l6 6-6 6',
+  back: 'M19 12H5M11 18l-6-6 6-6',
+  play: 'M6 4v16l13-8z',
+  pause: 'M7 4h2v16H7zM15 4h2v16h-2z',
+  next: 'M7 6l7 6-7 6M18 5v14',
+  prev: 'M17 6l-7 6 7 6M6 5v14',
+  close: 'M5 5l14 14M19 5 5 19',
+  minus: 'M4 12h16',
+  plus: 'M4 12h16M12 4v16',
+  fit: 'M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6',
+  motion: 'M2 12q2 0 3-5t3 0l3 10q2 6 4 0l2-9q1-3 2 0t3 4',
+  lock: 'M5 10h14v11H5zM8 10V7a4 4 0 1 1 8 0v3',
+  list: 'M4 6h16M4 12h16M4 18h16',
+  down: 'M6 9l6 6 6-6',
+}
+interface Props {
+  name: keyof typeof icons
+  size?: number
+}
+const { name, size = 18 } = Astro.props
+---
+
+<svg
+  aria-hidden="true"
+  width={size}
+  height={size}
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="1.75"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d={icons[name]} />
+</svg>

@@ -52,6 +52,19 @@ try {
   // Resolve declarations through both export conditions, without source aliases.
   const types = `
     import { atom } from '@reatom/core'
+    import {
+      reatomAnalyticsLite, liteMonitoring, analyticsLiteToOtlp,
+      withWebEvents, withWebAnalyticsPreset, withOTLP, withUrlSanitization,
+      withBrowserNetworkMonkeypatch, aggregateRequests
+    } from '@reatom/opentelemetry'
+    const lite = reatomAnalyticsLite({endpoint: '/analytics', monitoring: liteMonitoring()})
+    const state: { consent: boolean; currentView: string | null } = lite()
+    lite.extend(model => ({ canSend: model.consent }))
+    lite.setConsent(true)
+    lite.extend(withWebEvents({ scroll: { thresholds: [25, 75] } })).webScroll?.setFalse()
+    lite.track('signup')
+    lite.dispose()
+    analyticsLiteToOtlp('[]', 'consumer')
     import { reatomOpentelemetry, runWithSpanContext, withConsent, withWebAnalytics, readEarlyWebAnalytics, installEarlyWebAnalytics } from '@reatom/opentelemetry'
     const policy = atom({ diagnostics: true }, 'policy')
     const tracer = reatomOpentelemetry({
@@ -59,6 +72,13 @@ try {
     }).extend(withConsent(policy))
     const discard: () => void = installEarlyWebAnalytics({consent: true, navigationEvent: 'swap'})
     tracer.extend(withWebAnalytics({early: readEarlyWebAnalytics({filter: (kind, path) => kind !== 'resource' && path !== '/private'})}))
+    const full = reatomOpentelemetry({name: 'full', serviceName: 'test'}).extend(
+      withOTLP({endpoint: '/otel', priority: true}),
+      withUrlSanitization({uuid: true, query: []}),
+      withWebAnalyticsPreset({consent: true, scroll: {thresholds:[25, 50, 90]}}),
+      withBrowserNetworkMonkeypatch({aggregate: aggregateRequests({transferSize: true})}),
+    )
+    full.analytics.track('signup')
     discard()
     const result: number = runWithSpanContext(tracer, undefined, () => 1)
     tracer.consentSource.set({ diagnostics: false })
@@ -88,10 +108,13 @@ try {
     assert.ok((await readFile(join(installed, entry.types))).length)
     const load =
       condition === 'import'
-        ? "import { reatomTelemetry, reatomRecordSink, earlyWebAnalyticsScript } from '@reatom/opentelemetry'"
-        : "const { reatomTelemetry, reatomRecordSink, earlyWebAnalyticsScript } = require('@reatom/opentelemetry')"
+        ? "import { reatomTelemetry, reatomRecordSink, earlyWebAnalyticsScript, reatomAnalyticsLite } from '@reatom/opentelemetry'"
+        : "const { reatomTelemetry, reatomRecordSink, earlyWebAnalyticsScript, reatomAnalyticsLite } = require('@reatom/opentelemetry')"
     const smoke = `
       ${load}
+      const analytics = reatomAnalyticsLite({endpoint: '/analytics'})
+      if (analytics().consent || analytics.currentView() !== null || !analytics.track.__reatom) throw new Error('Invalid Reatom analytics model')
+      analytics.dispose()
       const head = earlyWebAnalyticsScript({ consent: true })
       const win = new EventTarget()
       Function('window', 'location', head)(win, {pathname: '/start'})

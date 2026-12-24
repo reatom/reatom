@@ -27,10 +27,6 @@ afterEach(() => {
     context.start(() => stop())
   }
   vi.unstubAllGlobals()
-  Reflect.deleteProperty(
-    globalThis,
-    Symbol.for('reatom.opentelemetry.analytics.pageViews'),
-  )
 })
 
 const remember = <T extends { dispose?: { (): void } | (() => void) }>(
@@ -266,8 +262,8 @@ test('T-050 / WA-5: captureErrorDetails after consent includes scrubbed message 
     captureErrorDetails: true,
   })
   const failure = new TypeError('leak user@shop.test')
-  failure.stack +=
-    '\n    at send (https://shop.test/cart.js?key=private#token:3:7)'
+  failure.stack =
+    'TypeError: leak user@shop.test\n    at send (https://shop.test/cart.js?key=private#token:3:7)'
 
   shop.fire('error', failure)
   await flushLogs(analytics)

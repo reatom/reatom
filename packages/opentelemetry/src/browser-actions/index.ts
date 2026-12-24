@@ -1,3 +1,10 @@
+import {
+  ignored,
+  causeOf,
+  targetOf,
+  capture as onEvents,
+} from '../web-events/dom.ts'
+import { interactionId } from '../interaction.ts'
 import { mintIdentityId } from '../ids.ts'
 import { installFrustration } from './frustration.ts'
 import type { BooleanAtom, Ext } from '@reatom/core'
@@ -98,9 +105,25 @@ export const withBrowserActions =
         clearTimeout(pending.timer)
         pending.timer = setTimeout(() => finish(), 100)
       }
-      const removeMetadata = setBrowserMetadata(otel, () =>
-        browserActionAttributes(capture),
-      )
+      let current: Event | undefined
+      // Only synchronous work in the native dispatch inherits this event.
+      // Reatom carries its own frame across await wrap().
+      const off = onEvents(['click', 'submit'], (event: Event) => {
+        const node = targetOf(event)
+        current =
+          node instanceof Element && !ignored(node, event.type)
+            ? event
+            : undefined
+        setTimeout(() => {
+          if (current === event) current = undefined
+        })
+      })
+      const removeMetadata = setBrowserMetadata(otel, () => {
+        const attributes = browserActionAttributes(capture)
+        if (current?.eventPhase)
+          attributes['interaction.id'] = interactionId(otel, causeOf(current))
+        return attributes
+      })
       const stopActivity = observeBrowserActivity(capture, (event) => {
         if (!pending) return
         if (event.type === 'start') {
@@ -149,8 +172,13 @@ export const withBrowserActions =
           event.key !== ' '
         )
           return
-        if (!(event.target instanceof Element)) return
-        let element: Element | null = event.target
+        const node = targetOf(event)
+        if (
+          !(node instanceof Element) ||
+          ignored(node, 'click', 'action', event.type)
+        )
+          return
+        let element: Element | null = node
         const attribute = options.attribute ?? 'data-faro-user-action-name'
         while (element && !element.hasAttribute(attribute))
           element = element.parentElement
@@ -210,6 +238,8 @@ export const withBrowserActions =
         stopFrustration()
         stopActivity()
         removeMetadata()
+        off()
+        current = undefined
         pending?.clearIdentity()
         if (pending) clearTimeout(pending.timer)
         pending = undefined

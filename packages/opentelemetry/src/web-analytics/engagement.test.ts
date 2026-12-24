@@ -9,6 +9,7 @@ import {
 import { afterEach, expect, test, vi } from 'vitest'
 
 import { parseLogRecords, reatomTestTelemetry } from '../test-helpers.ts'
+import { onAnalytics } from './hooks.ts'
 import { type NavigationSource } from './connectWebAnalytics.ts'
 import type { AnalyticsFixtureOptions as WebAnalyticsCreateOptions } from './test-helpers.ts'
 import { createAnalytics, readAnalyticsRecords } from './test-helpers.ts'
@@ -47,10 +48,6 @@ afterEach(() => {
   }
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
-  Reflect.deleteProperty(
-    globalThis,
-    Symbol.for('reatom.opentelemetry.analytics.pageViews'),
-  )
 })
 
 const remember = <T extends { dispose?: { (): void } | (() => void) }>(
@@ -367,6 +364,8 @@ test('WA-6 / F-08: dispose then reconnect flushes engagement per page instead of
 
   const first = connect()
   expect(pageViewsOf(first)).toHaveLength(1)
+  const id = attributesOf(pageViewsOf(first)[0]!)['view.id']
+  expect(id).toBeTypeOf('string')
 
   context.start(() => first.dispose())
 
@@ -386,6 +385,8 @@ test('WA-6 / F-08: dispose then reconnect flushes engagement per page instead of
 
   const engagement = engagementOf(second)
   expect(engagement).toHaveLength(2)
+  expect(attributesOf(engagement[0]!)['view.id']).toBe(id)
+  expect(attributesOf(engagement[1]!)['view.id']).not.toBe(id)
   expectEngagementMs(engagement[0]!, { visibleMs: 400, activeMs: 400 })
   expectEngagementMs(engagement[1]!, { visibleMs: 300, activeMs: 300 })
 })
@@ -570,4 +571,49 @@ test('WA-6 / F-09: engagement hide does not hijack urlAtom.catchLinks', async ()
     expect(urlAtom.catchLinks()).toBe(true)
     return connected
   })
+})
+
+test('manual flush preserves the active view and hidden plus pagehide finalize it once', async () => {
+  const clock = installClock()
+  const page = installPage()
+  const bodies: string[] = []
+  const fixture = connectShop({
+    keepRecords: true,
+    endpoint: 'https://collector.test',
+    useBeacon: false,
+    fetch: async (_, init) => {
+      bodies.push(String(init?.body))
+      return new Response(null)
+    },
+    batchInterval: 100_000,
+  })
+  const view = vi.fn()
+  const flush = vi.fn()
+  cleanups.push(
+    onAnalytics(fixture.otel, {
+      view,
+      flush,
+      engagement(attrs) {
+        attrs['app.engagement.scroll_max_pct'] = 74
+      },
+    }),
+  )
+  const id = attributesOf(pageViewsOf(fixture)[0]!)['view.id']
+  expect(view).toHaveBeenCalledWith(id)
+  clock.advance(140)
+  await fixture.otel.flush()
+  expect(flush).not.toHaveBeenCalled()
+  clock.advance(240)
+  page.hide()
+  window.dispatchEvent(new Event('pagehide'))
+  expect(flush).toHaveBeenCalledExactlyOnceWith('hide')
+  const engagement = engagementOf(fixture)
+  expect(engagement).toHaveLength(1)
+  expectEngagementMs(engagement[0]!, { visibleMs: 380, activeMs: 380 })
+  expect(attributesOf(engagement[0]!)).toMatchObject({
+    'view.id': id,
+    'app.engagement.scroll_max_pct': 74,
+  })
+  await fixture.otel.flush()
+  expect(bodies.join('')).toContain(ENGAGEMENT_EVENT)
 })
