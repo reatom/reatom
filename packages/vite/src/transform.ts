@@ -142,31 +142,51 @@ const buildMountPreamble = (): string =>
 const ${MOUNT_TRACK} = (result) => (${MOUNT_LIST}.push(result), result);
 `
 
-const buildHotFooter = (routes: boolean, jsx: boolean): string => {
-  const disposeBody: string[] = []
+// Vite calls `dispose` only for a module that accepts updates, so the next
+// evaluation of a module removes what the previous one has left. The keys are
+// symbols to keep `hot.data` of the application as it was written.
+const buildHotHeader = (routes: boolean, jsx: boolean): string => {
+  const routesKey = `data[globalThis.Symbol.for("${ROUTE_LIST}")]`
+  const mountsKey = `data[globalThis.Symbol.for("${MOUNT_LIST}")]`
+  let clean = ''
+  let keep = ''
 
   if (routes) {
-    disposeBody.push(`
-    for (const route of ${ROUTE_LIST}) {
-      const parent = route.parent;
-      if (parent?.routes) delete parent.routes[route.name];
-      if (parent !== ${URL_ATOM}) delete ${URL_ATOM}.routes[route.name];
-      if (parent && "outlet" in parent) ${RETRY}(parent.outlet);
+    // Old children stay on an old parent of the same module. Importers render
+    // that tree until they are updated, so emptying it would blank the page.
+    clean += `
+    const stale = ${routesKey}?.splice(0) ?? [];
+    for (const { name, parent } of stale) {
+      delete ${URL_ATOM}.routes[name];
+      if (!stale.includes(parent)) delete parent?.routes[name];
+      if (parent && parent !== ${URL_ATOM} && ${URL_ATOM}.routes[parent.name] === parent) ${RETRY}(parent.outlet);
     }
-    ${ROUTE_LIST}.length = 0;`)
+    // React takes a route with a capital name for a component and accepts the
+    // update of its module, so importers would keep the old route.
+    if (stale.some(({ name }) => /^[A-Z]/.test(name))) import.meta.hot.invalidate();`
+    keep += `
+  ${routesKey} = ${ROUTE_LIST};`
   }
 
   if (jsx) {
-    disposeBody.push(`
-    for (const mounted of ${MOUNT_LIST}) mounted.unmount();
-    ${MOUNT_LIST}.length = 0;`)
+    clean += `
+    for (const mounted of ${mountsKey}?.splice(0) ?? []) mounted.unmount();`
+    keep += `
+  ${mountsKey} = ${MOUNT_LIST};`
   }
 
-  return `
-if (import.meta.hot) {
-  import.meta.hot.dispose(() => {${disposeBody.join('')}
-  });
-  import.meta.hot.accept();
+  // Importers can hold the old routes, so a module with routes accepts nothing.
+  if (!routes) {
+    keep += `
+  import.meta.hot.accept();`
+  }
+
+  return `if (import.meta.hot) {
+  const { data } = import.meta.hot;
+  const clean = () => {${clean}
+  };
+  clean();
+  import.meta.hot.prune(clean);${keep}
 }
 `
 }
@@ -224,8 +244,9 @@ export const transformReatomModule = (
   if (injectRoutes) preamble += buildRoutePreamble()
   if (injectJsx) preamble += buildMountPreamble()
 
+  preamble += buildHotHeader(injectRoutes, injectJsx)
+
   magicString.prepend(preamble)
-  magicString.append(buildHotFooter(injectRoutes, injectJsx))
 
   return {
     code: magicString.toString(),
