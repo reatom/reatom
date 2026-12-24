@@ -14,7 +14,7 @@ export default {
   },
 } satisfies Meta
 
-const card = (file: string) => button(`Open ${file}`)
+const grid = role('main')
 const preview = (file: string) => role('dialog', `Image preview: ${file}`)
 const add = (file: string) =>
   button(`Add ${file} to favorites`).options({ pressed: false })
@@ -23,9 +23,9 @@ const remove = (file: string) =>
 
 function favorites(context: StoryContext) {
   return createGridActor(context).extend((I) => ({
-    addFavorite: (file: string) => I.click(add(file).within(card(file))),
-    seeFavoriteInGrid: (file: string) => I.see(remove(file).within(card(file))),
-    seeNotFavoriteInGrid: (file: string) => I.see(add(file).within(card(file))),
+    addFavorite: (file: string) => I.click(add(file).within(grid)),
+    seeFavoriteInGrid: (file: string) => I.see(remove(file).within(grid)),
+    seeNotFavoriteInGrid: (file: string) => I.see(add(file).within(grid)),
     seeFavoriteInPreview: (file: string) =>
       I.see(remove(file).within(preview(file))),
     removeFavoriteFromPreview: (file: string) =>

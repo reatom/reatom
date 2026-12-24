@@ -19,6 +19,16 @@ export async function pickDirectory(): Promise<FileSystemDirectoryHandle> {
   return await wrap(showDirectoryPicker({ mode: 'read' }))
 }
 
+const folderNames = new Intl.Collator(undefined, {
+  numeric: true,
+  sensitivity: 'base',
+})
+/** The file system lists directories in no particular order. */
+export const compareFolders = (
+  left: { name: string },
+  right: { name: string },
+) => folderNames.compare(left.name, right.name)
+
 function getFileExtension(filename: string): string {
   const dotIndex = filename.lastIndexOf('.')
   if (dotIndex === -1) return ''
@@ -169,6 +179,8 @@ export async function scanDirectoryRecursive(
       folderNode.children.map((child) => [child.path, child]),
     )
     folderNode.children = []
+    // The grid shows folders in scan order, so later batches only append.
+    subdirectoryHandles.sort(compareFolders)
     for (const subDirHandle of subdirectoryHandles) {
       const childPath = currentPath
         ? `${currentPath}/${subDirHandle.name}`
