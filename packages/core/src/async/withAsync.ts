@@ -349,6 +349,10 @@ export let withAsync: {
       if (cacheState?.payload) {
         pending.set((state) => state + 1)
         onFulfill(cacheState.payload.value, params)
+      } else if (isCacheHit && !target.__reatom.reactive) {
+        // This call joined a running request. Let `pending` see it now, while its
+        // cache mark is visible, or the next request in this batch counts it too.
+        pending()
       }
 
       if (isPromiseFresh) {
