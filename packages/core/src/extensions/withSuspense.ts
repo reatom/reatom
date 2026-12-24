@@ -1,6 +1,7 @@
-import type { Atom, AtomLike, AtomState, Computed, Ext } from '../core'
+import type { Atom, AtomLike, AtomState, Computed, Ext, Frame } from '../core'
 import {
   _createGlobal,
+  _read,
   _set,
   AtomInitState,
   bind,
@@ -127,44 +128,65 @@ export let withSuspense =
     Target,
     SuspenseExt<AtomState<Target>>
   > =>
-  (target) => ({
-    suspended:
-      target.suspended ??
-      createAtom<any>(
-        {
-          initState: undefined,
-          computed: (state) => {
-            let promise = target()
+  (target) => {
+    // An answer can be `undefined`, so the state does not tell if it has come.
+    let answered = new WeakSet<Frame['root']>()
+    let answer = <T>(value: T): T => {
+      answered.add(top().root)
+      return value
+    }
 
-            if (promise instanceof Promise === false) return promise
+    return {
+      suspended:
+        target.suspended ??
+        createAtom<any>(
+          {
+            initState: undefined,
+            computed: (state) => {
+              let promise = target()
 
-            let result = settled(promise, promise)
-            if (result === promise) {
-              promise.then(
-                wrap((value) => _set(target.suspended!, () => value)),
-                wrap((error) => {
+              if (promise instanceof Promise === false) return answer(promise)
+
+              let result = settled(promise, promise)
+              if (result === promise) {
+                // Do not call the target here, it could start a new request.
+                let isLast = () => {
+                  let frame = _read(target)
+                  return frame?.state === promise && frame.error == null
+                }
+                // An answer that comes late must not replace a newer request.
+                let settle = (getState: () => any) => {
                   try {
-                    _set(target.suspended!, () => {
-                      throw error
-                    })
+                    if (isLast())
+                      _set(target.suspended!, (state: any) =>
+                        isLast() ? getState() : state,
+                      )
                   } catch {
-                    // nothing
+                    // the error is already in the atom
                   }
-                }),
-              )
+                }
+                promise.then(
+                  wrap((value) => settle(() => answer(value))),
+                  wrap((error) =>
+                    settle(() => {
+                      throw error
+                    }),
+                  ),
+                )
 
-              if (preserve && top().pubs[0] !== null) {
-                return state
-              } else {
-                throw promise
+                if (preserve && answered.has(top().root)) {
+                  return state
+                } else {
+                  throw promise
+                }
               }
-            }
-            return result
+              return answer(result)
+            },
           },
-        },
-        `${target.name}.suspended`,
-      ),
-  })
+          `${target.name}.suspended`,
+        ),
+    }
+  }
 
 /**
  * Helper function to access the suspended value of an atom. Automatically
