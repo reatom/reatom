@@ -9,13 +9,13 @@ import {
   top,
   wrap,
 } from '@reatom/core'
+import { effect as preactEffect } from '@preact/signals-core'
 import { render } from 'preact'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 
 import { toPreact, withPreact } from './signal'
 
-// TODO
-// clearStack()
+clearStack()
 
 const tick = async () => {
   await wrap(take(rAF))
@@ -199,6 +199,42 @@ describe('toPreact in JSX without reatomComponent', () => {
       await wrap(tick())
       expect(inputAtom()).toBe('typed value')
     }))
+
+  test('input works in its own context with plain DOM events', async () => {
+    const frame = context.start()
+    const inputAtom = atom('initial', 'input')
+    const input = document.createElement('div')
+    document.body.append(input)
+
+    frame.run(() =>
+      render(
+        <input
+          value={toPreact(inputAtom)}
+          onInput={wrap((e: InputEvent) => {
+            toPreact(inputAtom).value = (
+              e.currentTarget as HTMLInputElement
+            ).value
+          }, frame)}
+        />,
+        input,
+      ),
+    )
+    const element = input.querySelector('input')!
+    const paint = () => new Promise((resolve) => setTimeout(resolve, 50))
+
+    frame.run(() => inputAtom.set('from atom'))
+    await paint()
+    expect(element.value).toBe('from atom')
+
+    element.value = 'typed'
+    element.dispatchEvent(new Event('input', { bubbles: true }))
+    await paint()
+    expect(frame.run(inputAtom)).toBe('typed')
+    expect(element.value).toBe('typed')
+
+    render(null, input)
+    input.remove()
+  })
 
   test('nested components with toPreact', () =>
     context.start(async () => {
@@ -409,4 +445,48 @@ describe('toPreact in JSX without reatomComponent', () => {
         document.querySelector('[data-testid="renders"]')?.textContent,
       ).toBe('1')
     }))
+})
+
+test('a subscribed signal respects the context of the caller', () => {
+  const count = atom(0, 'count')
+  const signal = toPreact(count)
+  const a = context.start()
+  const b = context.start()
+  a.run(() => count.set(1))
+  b.run(() => count.set(2))
+
+  const disposeA = a.run(() => preactEffect(() => void signal.value))
+  expect(b.run(() => signal.value)).toBe(2)
+
+  b.run(() => (signal.value = 3))
+  expect(b.run(count)).toBe(3)
+  expect(a.run(count)).toBe(1)
+
+  a.run(() => context.reset())
+  try {
+    disposeA()
+  } catch {
+    // A reset context cannot unsubscribe, see #1450.
+  }
+  expect(b.run(() => signal.value)).toBe(3)
+})
+
+test('a signal in two contexts throws for a read without a context', () => {
+  const count = atom(0, 'count')
+  const signal = toPreact(count)
+  const a = context.start()
+  const b = context.start()
+  a.run(() => count.set(10))
+
+  const disposeA = a.run(() => preactEffect(() => void signal.value))
+  expect(signal.value).toBe(10)
+
+  const disposeB = b.run(() => preactEffect(() => void signal.value))
+  expect(() => signal.value).toThrow('missing async stack')
+  b.run(disposeB)
+  a.run(disposeA)
+
+  const disposeAgain = b.run(() => preactEffect(() => void signal.value))
+  expect(signal.value).toBe(0)
+  b.run(disposeAgain)
 })
