@@ -324,12 +324,16 @@ test('parent disposal and same-name replacement tear down analytics listeners an
   old.pageView()
   window.dispatchEvent(new PopStateEvent('popstate'))
   window.dispatchEvent(new Event('pointerdown'))
+  // Vitest reports an error event that has no other listener
+  const onError = () => {}
+  window.addEventListener('error', onError)
   window.dispatchEvent(
     new ErrorEvent('error', {
       error: new Error('disposed analytics'),
       message: 'disposed analytics',
     }),
   )
+  window.removeEventListener('error', onError)
   expect(original.records()).toEqual([])
   expect(JSON.stringify(Object.entries(localStorage))).toBe(before)
   old.setFalse()
