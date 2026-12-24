@@ -59,6 +59,30 @@ test('subscription', async () => {
   expect(observable.listeners.length).toBe(0)
 })
 
+test('a connected observable sends a write to its store only once', async () => {
+  const store = new Observable()
+  let calls = 0
+  const source = reatomObservable({
+    initState: 0,
+    getState: () => store.state,
+    subscribe: (fn) => store.subscribe(fn),
+    next: (value) => {
+      // Bound the loop if the atom sends the store's own value back.
+      if (++calls <= 20) store.next(value)
+    },
+  })
+  const off = source.subscribe()
+  await wrap(sleep())
+
+  source.set(1)
+  await wrap(sleep())
+  off()
+
+  expect(calls).toBe(1)
+  expect(store.state).toBe(1)
+  expect(source()).toBe(1)
+})
+
 test('trigger rereads getState', async () => {
   const observable = new Observable()
 
