@@ -16,7 +16,7 @@ import type { AdminRecord } from './ingest'
 
 const settleHooks = () => new Promise((resolve) => setTimeout(resolve, 0))
 
-const captureSearchApp = async () => {
+const captureSearchApp = async ({ traceConnectHook = true } = {}) => {
   const otel = context.start(() => {
     const instance = reatomOpentelemetry({
       name: 'mountLogs',
@@ -33,6 +33,9 @@ const captureSearchApp = async () => {
         target.set(3)
       }),
     )
+    // Automatic tracing skips connect hooks.
+    if (traceConnectHook)
+      history.__reatom.onConnect!.extend(instance.withOTel())
     results.subscribe(() => {})
     history.subscribe(() => {})
     setQuery('reatom')
@@ -117,4 +120,22 @@ test('a cause-free update named with .set is never a mount log', () => {
   expect(
     mountLogIds([log('read', 'form.value'), log('write', 'form.value.set')]),
   ).toEqual(new Set(['read']))
+})
+
+// Lost since automatic tracing skips connect hooks: without the span of the hook
+// nothing tells its writes from other writes. The count should be 2.
+test('writes of a connect hook are visible with automatic tracing', async () => {
+  const records = await captureSearchApp({ traceConnectHook: false })
+  const admin = reatomOtlpAdmin({ sourceId: 'local', resource: {} })
+
+  ADMIN_FRAME.run(() => {
+    admin.ingestCaptured(records)
+    notify()
+    expect(admin.mountLogCount()).toBe(1)
+    expect(rowsOf(admin)).toContainEqual({
+      name: 'search.history',
+      kind: 'log',
+      causes: 0,
+    })
+  })
 })

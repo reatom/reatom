@@ -68,3 +68,42 @@ jobs:
           wait "$browser_pid" || failed=1
 
           exit "$failed"
+
+  adapters:
+    timeout-minutes: 3
+    runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.66.1-noble
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@1e1c8eafbd745f64b1ef30a7d7ed7965034c486c
+        with:
+          cache: true
+          cache_dependency_path: pnpm-lock.yaml
+
+      # The admin stories run the chat example.
+      - name: Install dependencies
+        run: pnpm --filter @reatom/admin... --filter chat... --filter @reatom/lit... --filter @reatom/preact... --filter @reatom/vite... --filter @reatom/vue... install --ignore-scripts
+
+      - name: Build core package
+        run: pnpm --filter @reatom/core run build
+
+      # Not here yet: solid-js (needs #1240) and eslint-plugin (needs #1437).
+      # `-C` fails when a package or its script is missing, `--filter` does not.
+      - name: Run adapter tests
+        run: |
+          failed=0
+          for package in lit preact vite vue; do
+            pnpm -C packages/$package run test || failed=1
+          done
+          exit $failed
+
+      - name: Run admin tests
+        if: ${{ !cancelled() }}
+        run: pnpm -C packages/admin run test:unit
+
+      - name: Run admin smoke stories
+        if: ${{ !cancelled() }}
+        run: pnpm -C packages/admin run test:stories:smoke

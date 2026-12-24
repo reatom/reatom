@@ -5,10 +5,11 @@ import {
   isAtom,
   ReatomError,
   STACK,
+  top,
   wrap,
 } from '@reatom/core'
 import type { App, Ref } from 'vue'
-import { customRef, inject, onScopeDispose } from 'vue'
+import { customRef, hasInjectionContext, inject, onScopeDispose } from 'vue'
 
 const ReatomContextKey = 'ReatomContextKey'
 
@@ -50,6 +51,17 @@ export function reatomRef<T>(
   // TODO fix type inference
   if (!isAtom(target)) throw 42
 
+  const provided = hasInjectionContext()
+    ? inject<Frame | null>(ReatomContextKey, null)
+    : null
+  const frame = provided ?? top().root.frame
+
+  // Vue renders and calls handlers later, without a context.
+  const run = <I extends any[], O>(fn: (...params: I) => O, ...params: I): O =>
+    STACK[STACK.length - 1]?.root === frame.root
+      ? fn(...params)
+      : frame.run(fn, ...params)
+
   let trigger: () => void
 
   const ref = customRef<T>((track, _trigger) => {
@@ -58,17 +70,17 @@ export function reatomRef<T>(
     return {
       get() {
         track()
-        return target()
+        return run(target)
       },
       set(next) {
         // @ts-expect-error
-        target.set(next)
+        run(target.set, next)
         _trigger()
       },
     }
   })
 
-  const unsubscribe = target.subscribe(() => trigger())
+  const unsubscribe = run(() => target.subscribe(() => trigger()))
 
   onScopeDispose(unsubscribe)
 
