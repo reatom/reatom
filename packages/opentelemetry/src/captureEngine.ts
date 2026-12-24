@@ -4,6 +4,7 @@ import {
   abortVar,
   action,
   atom,
+  bind,
   ReatomAbortController,
   reatomObservable,
   STACK,
@@ -1829,6 +1830,8 @@ export const createCaptureEngine = (
                 }
               }),
           }
+          // Requests and group timers can finish without a frame after clearStack().
+          operation.finish = bind(operation.finish, top().root.frame)
           pendingBrowserSpans.add(pending)
           return operation
         } catch {
