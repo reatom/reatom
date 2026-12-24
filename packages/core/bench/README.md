@@ -14,6 +14,7 @@ All kernel / cross-library benches live in this folder. Run from
 | `pnpm run bench_computed`       | `bench_computed.ts`   | Cross-library deep-computed comparison       |
 | `pnpm run bench_computed:mem`   | same + `--expose-gc`  | + GC-aware run                               |
 | `pnpm run bench_dynamic`        | `bench_dynamic.ts`    | Cross-library dynamic dependency comparison  |
+| `bun compile` (see below)       | `bench_aot.ts`        | Reatom-only kernel bench compiled to native  |
 
 Env filters shared by the A/B harnesses:
 
@@ -136,6 +137,52 @@ bench/bench_profile.ts`.
 ```bash
 pnpm run bench_profile
 node --cpu-prof --import=tsx bench/bench_profile.ts
+```
+
+---
+
+## `bench_aot.ts`
+
+Reatom-only kernel scenarios without dependencies, so the same file runs
+under a JIT and as an ahead-of-time compiled executable (Bun 1.5+).
+
+```bash
+bun compile bench/bench_aot.ts --explain --outfile /tmp/bench-aot
+bun compile bench/bench_aot.ts --no-aot --outfile /tmp/bench-jit
+/tmp/bench-aot && /tmp/bench-jit
+BUN_OPTIONS=--cpu-prof /tmp/bench-aot # a profile with function names
+```
+
+Compare builds interleaved, several rounds each: single runs drift by 10%+.
+
+What the compiler can't optimize in the kernel, so hot paths avoid it:
+
+- property lookups on functions: use `getMeta(frame)` or a closure instead of
+  `atom.__reatom`
+- values read from `globalThis`: start with a local literal and take the shared
+  one only if it exists (`STACK`, `setParamsSlot`)
+- rest / spread between kernel functions: pass `args` as an array or `null`
+
+### Last results
+
+Apple M4 Pro, Bun 1.5.0, median ms of 7 interleaved rounds (2026-12-22).
+
+| Scenario                  | AoT before | AoT now | JIT before | JIT now |
+| ------------------------- | ---------: | ------: | ---------: | ------: |
+| diamond update x1000      |      1.181 |   0.710 |      0.901 |   0.619 |
+| fan-out 1-100 x100        |      1.803 |   1.169 |      1.318 |   1.082 |
+| dynamic deps x1000        |      0.308 |   0.201 |      0.252 |   0.199 |
+| unsubscribed reads x10000 |      1.634 |   1.132 |      1.435 |   1.163 |
+| atom reads x10000         |      0.233 |   0.069 |      0.127 |   0.046 |
+| object reads x10000       |      0.267 |   0.094 |      0.132 |   0.096 |
+| action calls x1000        |      0.175 |   0.122 |      0.168 |   0.128 |
+| create+sub+unsub x500     |      0.176 |   0.142 |      0.196 |   0.169 |
+
+To check that a kernel change keeps the behaviour, compare it with another
+checkout on random programs:
+
+```bash
+bun bench/check_kernel.mjs ../reference/core . 2500
 ```
 
 ---

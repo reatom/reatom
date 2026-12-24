@@ -7,6 +7,7 @@ import {
   action,
   type Atom,
   atom,
+  AtomInitState,
   computed,
   context,
   createAtom,
@@ -575,4 +576,46 @@ test('mock atom intercepts set', () => {
   unmock()
   counter.set(2)
   expect(counter()).toBe(2)
+})
+
+test('frames of an earlier library copy without `meta`', () => {
+  const legacy = <T>(frame: T): T => {
+    delete (frame as { meta?: unknown }).meta
+    return frame
+  }
+
+  context.start(() => {
+    legacy(top())
+    const source = atom(1, 'source')
+    const double = computed(() => source() * 2, 'double')
+    const track = vi.fn()
+
+    source()
+    legacy(_read(source))
+    const unsubscribe = double.subscribe(track)
+    legacy(_read(source))
+    legacy(_read(double))
+
+    source.set(5)
+    notify()
+    expect(track.mock.calls).toEqual([[2], [10]])
+
+    unsubscribe()
+    expect(isConnected(source)).toBe(false)
+  })
+})
+
+test('cached reads resolve a pending initializer', () => {
+  const value = atom(() => new AtomInitState(() => 42), 'lazy')
+  expect(value()).toBeInstanceOf(AtomInitState)
+  expect(value()).toBe(42)
+})
+
+test('notify detaches empty queues', () => {
+  const { hook } = context().state
+  notify()
+  const stale = vi.fn()
+  hook.push(stale)
+  notify()
+  expect(stale.mock.calls).toEqual([])
 })
