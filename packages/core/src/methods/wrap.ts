@@ -1,5 +1,6 @@
 import type { Frame } from '../core'
 import { STACK, top } from '../core'
+import { pendingSleeps } from '../core/sleepStore'
 import { type Fn, throwAbort } from '../utils'
 import { isAbort, noop } from '../utils'
 import { type AbortSubscription, abortVar } from './abortVar'
@@ -81,6 +82,7 @@ export let wrap: {
 
   if (!(target instanceof Promise)) target = Promise.resolve(target) as T
 
+  let sleeping = pendingSleeps.get(target as Promise<unknown>)?.join()
   let abortSubscription: undefined | AbortSubscription
   let promise: undefined | Promise<Awaited<T>>
 
@@ -100,18 +102,20 @@ export let wrap: {
   promise = new Promise(async (resolve, reject) => {
     try {
       abortSubscription = abortVar.subscribe((error) => {
+        sleeping?.leave()
         if (promise) {
           seal(() => reject(error))
           seal = noop
         }
       })
 
-      let value = await target
+      let value = await ((sleeping?.promise ?? target) as T)
 
       if (root !== root.frame.root) throwAbort('context reset')
 
       seal(() => resolve(value))
     } catch (error) {
+      sleeping?.leave()
       if (isAbort(error)) {
         aborted = true
 
