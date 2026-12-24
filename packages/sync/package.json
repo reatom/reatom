@@ -1,0 +1,53 @@
+{
+  "name": "@reatom/sync",
+  "type": "module",
+  "version": "0.0.0",
+  "sideEffects": false,
+  "description": "Prototype: one Reatom action runs in the browser at once and on the server as the authority",
+  "exports": {
+    "types": "./dist/index.d.ts",
+    "require": "./dist/index.cjs",
+    "default": "./dist/index.js"
+  },
+  "main": "dist/index.cjs",
+  "module": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "browserslist": [
+    "last 1 year"
+  ],
+  "scripts": {
+    "prepublishOnly": "eslint src --fix && prettier src -w && pnpm run test && pnpm run build",
+    "build": "tsdown",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "tsdown": {
+    "entry": [
+      "src/index.ts"
+    ],
+    "format": [
+      "esm",
+      "cjs"
+    ],
+    "fixedExtension": false
+  },
+  "peerDependencies": {
+    "@reatom/core": "^1001.3.0"
+  },
+  "devDependencies": {
+    "@reatom/core": "workspace:^",
+    "devalue": "^5.9.0",
+    "tsdown": "catalog:",
+    "vitest": "catalog:"
+  },
+  "author": "artalar",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/reatom/reatom.git",
+    "directory": "packages/sync"
+  },
+  "files": [
+    "/dist"
+  ]
+}

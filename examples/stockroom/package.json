@@ -1,0 +1,25 @@
+{
+  "name": "stockroom",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview"
+  },
+  "stackblitz": {
+    "installDependencies": false,
+    "startCommand": "npm pkg delete devDependencies.typescript && npm install && npm run dev"
+  },
+  "dependencies": {
+    "@reatom/core": "1001.3.0",
+    "@reatom/jsx": "1001.3.0",
+    "@reatom/sync": "https://pkg.pr.new/reatom/reatom/@reatom/sync@d404644"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5"
+  }
+}
