@@ -359,11 +359,17 @@ export let withAsync: {
         touched.add(promiseToTrack)
         promiseToTrack.then(
           bind((payload) => {
-            if (cacheState) pending.set((state) => state + 1)
+            if (cacheState) {
+              cacheState.isSWR = false
+              pending.set((state) => state + 1)
+            }
             abortVar.spawn(onFulfill, payload, params)
           }, frame),
           bind((error) => {
-            if (cacheState) pending.set((state) => state + 1)
+            if (cacheState) {
+              cacheState.isSWR = false
+              pending.set((state) => state + 1)
+            }
             if (isAbort(error)) {
               abortVar.spawn(onSettle, { error, params })
             } else {
