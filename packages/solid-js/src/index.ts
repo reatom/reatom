@@ -131,11 +131,11 @@ let useAccessor = <State>(
 
     let accessorCache: AccessorCache = {
       accessor: () => {
-        let state = read()
-
         if (getListener()) {
           if (accessorCache.count++ === 0) {
-            accessorCache.unsubscribe = target.subscribe(bind(setState, frame))
+            accessorCache.unsubscribe = frame.run(() =>
+              target.subscribe(bind(setState, frame)),
+            )
           }
 
           onCleanup(() => {
@@ -144,9 +144,13 @@ let useAccessor = <State>(
               accessorCache.unsubscribe = null
             }
           })
+        } else if (!isAction(target)) {
+          // Event handlers can read an atom that has no active subscription.
+          return frame.run(target)
         }
 
-        return state
+        // Subscribe before tracking the signal. The first callback runs immediately.
+        return read()
       },
       count: 0,
       unsubscribe: null,
