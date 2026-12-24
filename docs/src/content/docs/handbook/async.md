@@ -283,7 +283,7 @@ const filteredResults = computed(async () => {
 
 ### Optimistic Updates
 
-For optimistic updates you can use `withTransaction` and `withRollback` extensions! Marked atoms will automatically rollback the changes inside a transaction action if it fails.
+For optimistic updates you can use `withTransaction` and `withRollback` extensions! Marked atoms will automatically rollback the changes inside a transaction action if it fails. A write after the transaction is kept, even when it happens to equal the in-flight snapshot.
 
 ```ts
 import {
