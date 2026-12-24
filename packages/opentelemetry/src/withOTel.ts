@@ -270,6 +270,17 @@ const inReactiveFrame = (): boolean => {
   }
 }
 
+export const installExtension = (extend: Ext) => {
+  // Lazy modules can create atoms without a frame after clearStack().
+  const root = STACK.at(-1)?.root.frame
+  const extension: Ext = (target) => {
+    if (STACK.length) return extend(target)
+    return root ? root.run(() => extend(target)) : target
+  }
+  EXTENSIONS.push(extension)
+  return () => removeItem(EXTENSIONS, extension)
+}
+
 /** Actions use the existing middleware; context lives on `traceVar` frames. */
 export const createWithOTel = ({
   reserveSpan,
@@ -1250,11 +1261,11 @@ export const createWithOTel = ({
           return install(target, {}, true)
         }
       : undefined
-  if (reactiveExt) EXTENSIONS.push(reactiveExt)
+  const uninstall = reactiveExt && installExtension(reactiveExt)
 
   return {
     dispose: () => {
-      if (reactiveExt) removeItem(EXTENSIONS, reactiveExt)
+      uninstall?.()
       cancelPending('disposed')
     },
     withOTel,

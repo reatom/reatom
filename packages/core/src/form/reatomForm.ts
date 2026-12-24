@@ -5,13 +5,17 @@ import type {
   AsyncDataExt,
   AsyncExt,
   Atom,
+  AtomState,
   FieldArrayAtom,
   FieldError,
+  Frame,
 } from '../'
 import {
+  abortVar,
   type Action,
   action,
   atom,
+  changesSince,
   type Computed,
   getListNext,
   isCausedBy,
@@ -19,11 +23,13 @@ import {
   isFieldAtom,
   isRec,
   named,
+  top,
   withAbort,
   withAsync,
   withAsyncData,
   withCallHook,
   withInit,
+  withTap,
   wrap,
 } from '../'
 import { type FieldAtom } from './reatomField'
@@ -35,6 +41,7 @@ import type {
   ValidationlessFieldSetAtom,
 } from './reatomFieldSet'
 import { reatomFieldSet } from './reatomFieldSet'
+import { _repeatArrayCheck } from './utils'
 
 /**
  * Type for the form's submit action with async data extensions.
@@ -94,7 +101,7 @@ export interface FormAtom<
 > extends ValidationlessFieldSetAtom<InitState> {
   /**
    * Atom with validation state of the form, computed from all the fields in
-   * `fieldsList`
+   * `allFieldsList`
    */
   validation: Computed<FieldSetValidation> & {
     /** Action to trigger form validation. */
@@ -119,7 +126,7 @@ export interface FormAtom<
 
   /**
    * Submit async handler. It checks the validation of all the fields in
-   * `fieldsList`, calls the form's `validate` options handler, and then the
+   * `allFieldsList`, calls the form's `validate` options handler, and then the
    * `onSubmit` options handler.
    *
    * @see {@link https://reatom.dev/handbook/async/#basic-async-actions|Async actions documentation}
@@ -530,7 +537,17 @@ export function reatomForm<
     if (schema) {
       field.validation.trigger.extend(
         withCallHook(() => {
-          if (!isCausedBy(submit)) triggerSchemaValidation()
+          // The form validation runs the schema itself. A repeated check of an
+          // unchanged array must not abort and repeat that run.
+          const isOwnRun = isFieldArrayAtom(field)
+            ? isCausedBy(triggerValidation) ||
+              (isCausedBy(_repeatArrayCheck) && triggerValidation.pending() > 0)
+            : isCausedBy(submit)
+          if (isOwnRun) return
+          // To run now would abort the schema run that a submit waits for.
+          if (submitSchemaRun() && isCausedBy(field.focus.out))
+            delayedBlurs.set((fields) => [...fields, field])
+          else triggerSchemaValidation()
         }),
       )
     }
@@ -538,36 +555,40 @@ export function reatomForm<
 
   const fieldSet = reatomFieldSet<InitState>(initState, name)
 
-  const setupFields = (element: unknown, insideHook = false) => {
+  const configured = new WeakSet<object>()
+  const setupFields = (element: unknown) => {
     if (isFieldArrayAtom(element)) {
+      if (configured.has(element)) return
+      configured.add(element)
       setupField(element)
-      if (insideHook) {
-        const list = element()
-        for (let node = list.head; node; node = getListNext(list, node))
-          setupFields(node, true)
-      } else {
-        element.extend(
-          withInit((state) => {
-            let head = state.head
-            while (head) {
-              setupFields(head)
-              head = getListNext(state, head)
-            }
-            return state
-          }),
-        )
-      }
+
+      // Give the options to an item as soon as it is in the list.
+      const versions = new WeakMap<Frame['root'], number>()
+      element.extend(
+        withTap(() => {
+          const { root, state: list } = top() as Frame<
+            AtomState<FieldArrayAtom>
+          >
+          const changes = changesSince(versions.get(root), list)
+          versions.set(root, list.version)
+          if (changes) {
+            for (const change of changes)
+              if (change.kind === 'insert') change.nodes.forEach(setupFields)
+          } else {
+            for (let node = list.head; node; node = getListNext(list, node))
+              setupFields(node)
+          }
+        }),
+      )
     } else if (isRec(element)) {
-      Object.values(element).forEach((element) => setupFields(element))
-    } else if (isFieldAtom(element)) {
+      Object.values(element).forEach(setupFields)
+    } else if (isFieldAtom(element) && !configured.has(element)) {
+      configured.add(element)
       setupField(element as FieldAtom)
     }
   }
 
   setupFields(fieldSet.fields)
-  fieldSet.experimental_onFieldCreated?.extend(
-    withCallHook((field) => setupFields(field, true)),
-  )
 
   const submitted = atom(false, `${name}.submitted`)
 
@@ -576,13 +597,26 @@ export function reatomForm<
       submitted.set(false)
       submit.error.set(undefined)
       submit.data.set(undefined)
+      delayedBlurs.set([])
+      validateDelayedBlurs.abort(`${name}.reset`)
 
       if (!isCausedBy(submit)) submit.abort(`${name}.reset`)
     }),
   )
 
+  const submitSchemaRun = atom<unknown>(null, `${name}._submitSchemaRun`)
+  const delayedBlurs = atom<Array<FieldAtom | FieldArrayAtom>>(
+    [],
+    `${name}._delayedBlurs`,
+  )
+  const validateDelayedBlurs = action(async () => {
+    await wrap(triggerSchemaValidation())
+  }, `${name}._validateDelayedBlurs`).extend(withAbort())
+
   const triggerSchemaValidation = action(() => {
     if (!schema) throw new Error('Triggering schema validation without schema')
+
+    delayedBlurs.set([])
 
     const state = fieldSet()
     const validation = schema['~standard'].validate(state)
@@ -606,10 +640,7 @@ export function reatomForm<
         }
       }
 
-      for (const field of [
-        ...fieldSet.fieldsList(),
-        ...fieldSet.fieldArraysList(),
-      ]) {
+      for (const field of fieldSet.allFieldsList()) {
         const placedErrors = touched.get(field)
         if (!placedErrors) {
           if (field.validation.errors().find((e) => e.source == 'schema'))
@@ -629,19 +660,47 @@ export function reatomForm<
 
   const origTriggerValidation = fieldSet.validation.trigger
   const triggerValidation = action(async () => {
-    const status = origTriggerValidation()
-    const validationResult = status.validating
-      ? await wrap(status.validating)
-      : status
-    const { errors } = validationResult
-    if (errors.length) throw new Error(errors[0]!.message)
+    let status = origTriggerValidation()
+    let isRepeated: boolean
+    do {
+      if (status.validating) await wrap(status.validating)
+      isRepeated = false
+      // An edit, a reset, another submit or a later check can make a result
+      // outdated. A new call of the whole trigger would stop the finished checks.
+      for (const field of fieldSet.allFieldsList()) {
+        if (
+          !field.disabled() &&
+          (!field.validation().triggered || field.validation.isOutdated())
+        ) {
+          field.validation.trigger()
+          isRepeated = true
+        }
+      }
+      status = fieldSet.validation()
+    } while (isRepeated || status.validating)
+    // The schema runs again below, its old errors must not stop it.
+    const error = status.errors.find(
+      ({ source }) => !schema || source !== 'schema',
+    )
+    if (error) throw new Error(error.message)
 
     let state: any
 
     if (schema) {
       const promise = triggerSchemaValidation()
-      const schemaValidationResult =
-        promise instanceof Promise ? await wrap(promise) : promise
+      let schemaValidationResult
+      try {
+        if (promise instanceof Promise) submitSchemaRun.set(promise)
+        schemaValidationResult =
+          promise instanceof Promise ? await wrap(promise) : promise
+      } finally {
+        if (submitSchemaRun() === promise) {
+          submitSchemaRun.set(null)
+          // A reset of the field clears `touched`.
+          if (delayedBlurs().some((field) => field.focus().touched))
+            abortVar.spawn(validateDelayedBlurs)
+        }
+      }
       if (schemaValidationResult.issues)
         throw new Error(
           schemaValidationResult.issues[0]?.message ?? 'Unknown schema error',

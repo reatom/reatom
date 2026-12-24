@@ -14,6 +14,7 @@ import {
   placeChain,
   reconcileLL,
   recordLL,
+  scheduleClear,
 } from './linkedList'
 import type { LinkedList, LinkedListSource, LLNode } from './reatomLinkedList'
 
@@ -35,6 +36,8 @@ export const reatomListFilter = <Node extends LLNode>(
   }
   const target = computed((previous?: Value): Value => {
     revision()
+    // The disconnect hook unlinked this state, so no consumer can continue from it.
+    if (previous?.sourceVersion === -1) previous = undefined
     const input = source()
     const test = isAtom(predicate) ? predicate() : predicate
     if (
@@ -173,7 +176,9 @@ export const reatomListFilter = <Node extends LLNode>(
   list.extend(
     withDisconnectHook((filter) => {
       const state = peek(filter) as undefined | Value
-      if (!state?.head) return
+      if (!state) return
+      scheduleClear(state)
+      if (!state.head) return
       clearLL(state)
       state.sourceVersion = -1
       // The next read must rebuild even when the source has stayed quiet.

@@ -70,6 +70,16 @@ export interface PersistStorage<Snapshot = unknown, Options extends Rec = {}> {
     options: Options & { key: string },
     rec: PersistRecord<Snapshot>,
   ): void | Promise<void>
+  /**
+   * Whether a cached record is still the stored one. Without it the cache is
+   * trusted until an event of `subscribe`. Only for a storage with a sync
+   * `get`.
+   */
+  isFresh?(
+    options: Options & { key: string },
+    rec: PersistRecord<Snapshot>,
+  ): boolean
+
   clear?(options: Options & { key: string }): void | Promise<void>
   subscribe?(
     options: Options & { key: string },
@@ -186,6 +196,7 @@ export const reatomPersist = <Snapshot = unknown, Options extends Rec = {}>(
     return {
       name: storage.name,
       cache,
+      isFresh: storage.isFresh,
       // @ts-ignore TODO
       get(options) {
         try {
@@ -193,7 +204,13 @@ export const reatomPersist = <Snapshot = unknown, Options extends Rec = {}>(
 
           if (cacheRec !== undefined) {
             if (cacheRec === null) return null
-            if (cacheRec.to > Date.now()) {
+            if (
+              cacheRec.to > Date.now() &&
+              storage.isFresh?.(
+                { ...options, cache },
+                cacheRec as PersistRecord<Snapshot>,
+              ) !== false
+            ) {
               return cacheRec
             }
             cache.delete(options.key)
@@ -371,6 +388,8 @@ export const reatomPersist = <Snapshot = unknown, Options extends Rec = {}>(
             const ref = memoKey(`persist#${storage.name}`, () => ({
               persistRecord: null as ReturnType<typeof storage.get>,
               initState: frame.state as AtomState<Target>,
+              isReady: false,
+              isUnreadable: false,
             }))
 
             let persistRecord = storage.get(getOptions)
@@ -378,11 +397,21 @@ export const reatomPersist = <Snapshot = unknown, Options extends Rec = {}>(
             if (ref.persistRecord !== persistRecord) {
               let previous = ref.persistRecord
               ref.persistRecord = persistRecord
+              ref.isUnreadable = false
 
               if (persistRecord instanceof Promise) {
                 persistRecord.then(bind(revalidate, frame.root.frame))
               } else if (persistRecord) {
-                frame.state = fromPersistRecord(persistRecord, frame.state)
+                try {
+                  frame.state = fromPersistRecord(persistRecord, frame.state)
+                } catch (error) {
+                  if (!ref.isReady) throw error
+                  // For example a newer version of the app in another tab.
+                  // Keep the good state here and the newer record in the storage.
+                  ref.isUnreadable = true
+                  console.warn(`Unreadable record "${key}" in ${storage.name}`)
+                  console.log(error)
+                }
               } else if (previous != null && !(previous instanceof Promise)) {
                 frame.state = ref.initState
               }
@@ -391,9 +420,18 @@ export const reatomPersist = <Snapshot = unknown, Options extends Rec = {}>(
             let { state } = frame
 
             let newState = next(...params)
+            ref.isReady = true
 
             if (!Object.is(state, newState)) {
-              storage.set(getOptions, toPersistRecord(newState))
+              if (ref.isUnreadable && storage.isFresh) {
+                // Look past the cache, the record can be removed by now.
+                // An async storage tells it only with an event.
+                storage.cache.delete(key)
+                ref.isUnreadable = storage.get(getOptions) !== null
+              }
+              if (!ref.isUnreadable) {
+                storage.set(getOptions, toPersistRecord(newState))
+              }
             }
 
             return newState
@@ -401,6 +439,23 @@ export const reatomPersist = <Snapshot = unknown, Options extends Rec = {}>(
 
           target.extend(withMiddleware(() => withProactivePersist))
         } else {
+          // The state to compare a change with, set only during an update. A
+          // hydration moves it to the hydrated state, which the storage already
+          // has, so a read is not written back, but a change on top of it is.
+          let persistedState: AtomState<Target> | undefined
+
+          let notHydrated = {} as AtomState<Target>
+
+          let hydrate = (
+            persistRecord: PersistRecord<Snapshot> | null,
+            state: AtomState<Target>,
+          ): AtomState<Target> => {
+            let newState = fromPersistRecord(persistRecord, notHydrated)
+            // the record is absent, expired or has an incompatible version
+            if (newState === notHydrated) return state
+            return (persistedState = newState)
+          }
+
           target.extend(
             withInit(function withInitPersist(state) {
               let persistRecord = storageAtom().get(getOptions)
@@ -414,7 +469,7 @@ export const reatomPersist = <Snapshot = unknown, Options extends Rec = {}>(
                       Object.is(peek(target), state)
                     ) {
                       _set(target, (current: AtomState<Target>) =>
-                        fromPersistRecord(resolved, current),
+                        hydrate(resolved, current),
                       )
                     }
                   }),
@@ -422,17 +477,22 @@ export const reatomPersist = <Snapshot = unknown, Options extends Rec = {}>(
                 )
                 return state
               }
-              return fromPersistRecord(persistRecord, state)
+              return hydrate(persistRecord, state)
             }),
             withMiddleware(
               () =>
                 function withPersistSync(next, ...params) {
-                  let { state } = top()
-                  let newState = next(...params)
-                  if (!Object.is(state, newState)) {
-                    storageAtom().set(getOptions, toPersistRecord(newState))
+                  let previous = persistedState
+                  persistedState = top().state
+                  try {
+                    let newState = next(...params)
+                    if (!Object.is(persistedState, newState)) {
+                      storageAtom().set(getOptions, toPersistRecord(newState))
+                    }
+                    return newState
+                  } finally {
+                    persistedState = previous
                   }
-                  return newState
                 },
             ),
           )

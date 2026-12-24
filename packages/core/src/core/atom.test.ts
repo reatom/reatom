@@ -1,6 +1,10 @@
+import { setFlagsFromString } from 'node:v8'
+import { runInNewContext } from 'node:vm'
+
 import { catalog, expect, subscribe, test, vi } from 'test'
 
-import { withComputed } from '../extensions'
+import { withComputed, withConnectHook } from '../extensions'
+import { effect, getCalls, reset, wrap } from '../methods'
 import { identity } from '../utils'
 import {
   _read,
@@ -50,6 +54,204 @@ test('linking', () => {
   expect(offsetFrame.subs.length).toBe(0)
   expect(testEffectFrame.subs.length).toBe(0)
 })
+
+test('name is a regular function name', () => {
+  for (const name of ['nameA.b', '', '5', '__proto__', 'constructor']) {
+    for (const target of [
+      atom(0, name),
+      computed(() => 0, name),
+      action(() => 0, name),
+    ]) {
+      expect(Object.getOwnPropertyDescriptor(target, 'name')).toEqual({
+        value: name,
+        writable: false,
+        enumerable: false,
+        configurable: true,
+      })
+    }
+  }
+})
+
+test('the last unsubscribe disconnects a switched dependency', () => {
+  const folder = atom('inbox', 'folder')
+  const inbox = atom(1, 'inbox')
+  const archive = atom(2, 'archive')
+  const letters = computed(
+    () => (folder() === 'inbox' ? inbox() : archive()),
+    'letters',
+  )
+  const label = computed(() => `${letters()} letters`, 'label')
+  const off = label.subscribe()
+
+  folder.set('archive')
+  expect(letters()).toBe(2)
+  off()
+  notify()
+
+  expect(isConnected(inbox)).toBe(false)
+  expect(isConnected(archive)).toBe(false)
+})
+
+test('the last unsubscribe disconnects a dependency that computes', () => {
+  const source = atom(0, 'source')
+  const other = atom(0, 'other')
+  const dependency = computed(() => {
+    if (source() === 1) off()
+    return source() + other()
+  }, 'dependency')
+  const result = computed((): number => dependency(), 'result')
+  const off = result.subscribe()
+
+  source.set(1)
+  dependency()
+  notify()
+
+  expect(isConnected(source)).toBe(false)
+  expect(isConnected(other)).toBe(false)
+})
+
+test('the last unsubscribe disconnects a dependency after its reset', () => {
+  const source = atom(0, 'source')
+  const query = computed(() => source(), 'query')
+  const view = computed(() => query(), 'view')
+  const off = view.subscribe()
+
+  reset(query)
+  off()
+  notify()
+
+  expect(isConnected(source)).toBe(false)
+})
+
+test('an effect from before a context reset keeps new connections', () =>
+  context.start(() => {
+    const disconnect = vi.fn()
+    const isOn = atom(false, 'isOn')
+    const source = atom(0, 'source').extend(withConnectHook(() => disconnect))
+    const query = computed(() => isOn() && source(), 'query')
+    const old = effect(() => void query(), 'old')
+
+    isOn.set(true)
+    query()
+    context.reset()
+    source.subscribe()
+    notify()
+    old.unsubscribe()
+    notify()
+
+    expect(isConnected(source)).toBe(true)
+    expect(disconnect).not.toBeCalled()
+  }))
+
+test('an unsubscribe looks for each link only once', () => {
+  const isFree = atom(false, 'isFree')
+  const fee = atom(1, 'fee')
+  const price = atom(1, 'price')
+  const rows = Array.from({ length: 100 }, (_, i) =>
+    computed(() => (isFree() ? 0 : fee()) + price() + price() / 10, `row${i}`),
+  )
+  const off = computed(() => rows.map((row) => row()), 'table').subscribe()
+  // `price` moves to another place in the dependencies of each row
+  isFree.set(true)
+  for (const row of rows) row()
+
+  const search = vi.spyOn(_read(price)!.subs, 'lastIndexOf')
+  off()
+  expect(search).toBeCalledTimes(rows.length * 2)
+  expect(isConnected(price)).toBe(false)
+})
+
+test('the last unsubscribe disconnects a dependency that is read again', () => {
+  const isTwice = atom(false, 'isTwice')
+  const source = atom(1, 'source')
+  const query = computed(
+    () => (isTwice() ? source() + source() : source()),
+    'query',
+  )
+  const off = computed(() => query(), 'view').subscribe()
+
+  isTwice.set(true)
+  query()
+  off()
+  notify()
+
+  expect(isConnected(source)).toBe(false)
+})
+
+test('the last unsubscribe disconnects an action that was a cause before', () => {
+  const isOn = atom(false, 'isOn')
+  const total = atom(0, 'total').extend(
+    withComputed(() => (isOn() ? getCalls(add).length : 0)),
+  )
+  const add = action(() => total.set(2), 'add')
+  const first = total.subscribe()
+  add()
+  const off = computed(() => total(), 'view').subscribe()
+  first()
+
+  isOn.set(true)
+  total()
+  off()
+  notify()
+
+  expect(isConnected(add)).toBe(false)
+})
+
+test('a root subscription from before a context reset keeps new ones', () =>
+  context.start(() => {
+    const disconnect = vi.fn()
+    const isOn = atom(false, 'isOn')
+    const source = atom(1, 'source').extend(withConnectHook(() => disconnect))
+    const query = computed(() => isOn() && source(), 'query')
+    const view = computed(() => query(), 'view')
+    const old = view.subscribe()
+    isOn.set(true)
+    query()
+    context.reset()
+
+    const listener = vi.fn()
+    view.subscribe(listener)
+    isOn.set(true)
+    query()
+    old()
+    notify()
+    source.set(2)
+    notify()
+
+    expect(disconnect).not.toBeCalled()
+    expect(listener).toHaveBeenLastCalledWith(2)
+  }))
+
+test('an action from before a context reset keeps new connections', () =>
+  context.start(async () => {
+    const disconnect = vi.fn()
+    const isOn = atom(false, 'isOn')
+    const isShown = atom(true, 'isShown')
+    const source = atom(1, 'source').extend(withConnectHook(() => disconnect))
+    const query = computed(() => isOn() && source(), 'query')
+    const view = computed(() => isShown() && query(), 'view')
+    const load = action(async () => {
+      try {
+        await wrap(Promise.resolve())
+      } finally {
+        isShown.set(false)
+        view()
+      }
+    }, 'load')
+
+    view.subscribe()
+    isOn.set(true)
+    query()
+    const promise = load().catch(identity)
+    context.reset()
+    source.subscribe()
+    notify()
+    await wrap(promise)
+    notify()
+
+    expect(isConnected(source)).toBe(true)
+    expect(disconnect).not.toBeCalled()
+  }))
 
 test('reading', () => {
   const bFn = vi.fn(() => catalog.page())
@@ -161,6 +363,105 @@ test('update propagation for atom with listener', () => {
 
   computed(() => catalog.rangeEnd()).subscribe()
   expect(_read(catalog.offset)!.subs.length).toBe(2)
+})
+
+test('unsubscribe cancels a queued update with a live sibling', () => {
+  const count = atom(0, 'count')
+  const removed = subscribe(count)
+  const live = subscribe(count)
+
+  count.set(1)
+  removed.unsubscribe()
+  notify()
+
+  expect(live.mock.calls).toEqual([[0], [1]])
+  expect(removed.mock.calls).toEqual([[0]])
+})
+
+test('unsubscribe during delivery cancels a pending callback', () => {
+  const count = atom(0, 'count')
+  count.subscribe((value) => {
+    if (value === 1) removed.unsubscribe()
+  })
+  const removed = subscribe(count)
+
+  count.set(1)
+  notify()
+  expect(removed.mock.calls).toEqual([[0]])
+})
+
+test('unsubscribe during delivery cancels a pending error callback', () => {
+  const count = atom(0, 'count')
+  const checked = computed(() => {
+    if (count() === 1) throw new Error('fail')
+    return count()
+  }, 'checked')
+  const removedError = vi.fn()
+  let unsubscribe = () => {}
+  const liveError = vi.fn(() => unsubscribe())
+  checked.subscribe(() => {}, liveError)
+  unsubscribe = checked.subscribe(() => {}, removedError)
+
+  count.set(1)
+  notify()
+  expect(liveError).toHaveBeenCalledTimes(1)
+  expect(removedError).not.toHaveBeenCalled()
+})
+
+test('a subscriber added during a computation in another context stays live', () => {
+  const count = atom(0, 'count')
+  let job: undefined | (() => void)
+  const view = computed(() => {
+    job?.()
+    return count()
+  }, 'view')
+  const seen: number[] = []
+  const unsubscribe = view.subscribe()
+  notify()
+  const replaceSubscriber = wrap(() => {
+    job = undefined
+    view.subscribe((value) => seen.push(value))
+    unsubscribe()
+  })
+
+  count.set(1)
+  context.start(() => {
+    job = replaceSubscriber
+    view()
+  })
+  notify()
+  count.set(2)
+  notify()
+  count.set(3)
+  notify()
+
+  expect(seen).toEqual([0, 2, 3])
+})
+
+test('a subscriber does not keep the first state', async () => {
+  setFlagsFromString('--expose-gc')
+  const gc: () => void = runInNewContext('gc')
+  const state = atom<null | object>(null, 'state')
+  const init = () => {
+    const value = {}
+    state.set(value)
+    return new WeakRef(value)
+  }
+
+  const ref = init()
+  const unsubscribe = state.subscribe(() => {})
+  state.set(null)
+  notify()
+
+  for (let i = 0; i < 5; i++) {
+    await new Promise((resolve) => setTimeout(resolve))
+    gc()
+  }
+  const retained = ref.deref()
+
+  // the subscription must be alive during the check
+  unsubscribe()
+  expect(retained).toBe(undefined)
 })
 
 test('conditional deps duplication', () => {

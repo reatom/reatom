@@ -1,8 +1,8 @@
 import type { AbortExt } from '../extensions'
 import type { ReatomAbortController } from '../methods'
 import { type Fn, isAbort, type Rec, type Unsubscribe } from '../utils'
-import type { Action, ActionState, Ext } from './'
-import { _enqueue, type Extend, extend, isAction, notify } from './'
+import type { Action, Ext } from './'
+import { _enqueue, type Extend, extend, notify } from './'
 import { _createGlobal, ensureReatomGlobal, VERSION } from './globalStore'
 
 /*
@@ -535,7 +535,10 @@ export function _mark(frame: Frame) {
       if (sub.__reatom.processing > 0) {
         if (subFrame.subs.length > 0) {
           _enqueue(() => {
-            _copy(_getFrame(sub, frame.root)!)
+            // `sub` could be recomputed since then, and its subscribers could
+            // read it. A dirty frame stops the marking, so they must be dirty too.
+            let freshFrame = _getFrame(sub, frame.root)!
+            if (freshFrame.pubs[0] !== null) _mark(_copy(freshFrame))
           }, 'compute')
           sub.__reatom.processing++
         }
@@ -612,8 +615,8 @@ function link(frame: Frame) {
 // For example, as we run `link` before `unlink` during deps invalidation,
 // for deps duplication we want to find just added dep.
 function unlink(sub: AtomLike, oldPubs: Frame['pubs']) {
-  // Start from the end to try to revet the link sequence with just "pop" complexity.
-  // Do not unlink the zero pub, as it is just an actualization flag.
+  // Reverse the link order so we can usually pop the last subscriber.
+  // The first entry is the cause of the update, not a dependency.
   for (let i = oldPubs.length - 1; i > 0; i--) {
     let pub = oldPubs[i]!
 
@@ -629,16 +632,27 @@ function unlink(sub: AtomLike, oldPubs: Frame['pubs']) {
           _enqueue(pub.atom.__reatom.onConnect.abort, 'effect')
         }
         unlink(pub.atom, pub.pubs)
+        // `pub` can be a frame from before a dependency switch. Then the last
+        // frame has other dependencies, so unlink those too. After a context
+        // reset the last frame belongs to other subscribers.
+        let last = _getFrame(pub.atom, pub.root)!
+        if (last !== pub && pub.root === pub.root.frame.root) {
+          let counts = new Map<AtomLike, number>()
+          for (let dep of pub.pubs.slice(1))
+            counts.set(dep!.atom, (counts.get(dep!.atom) ?? 0) + 1)
+          unlink(
+            pub.atom,
+            last.pubs.filter((dep, i) => {
+              let count = i && counts.get(dep!.atom)
+              if (count) counts.set(dep!.atom, count - 1)
+              return !count
+            }) as Frame['pubs'],
+          )
+        }
       }
     } else {
-      // Search the suitable element (not effect) from the end to reduce the shift (`splice`) complexity.
-      let shiftIdx = pub.subs.findLastIndex((el) => el !== sub)
-
-      if (shiftIdx === -1) {
-        shiftIdx = idx
-      }
-      pub.subs[idx] = pub.subs[shiftIdx]!
-      pub.subs.splice(shiftIdx, 1)
+      // idx is the last match, so the last element must be different.
+      pub.subs[idx] = pub.subs.pop()!
     }
   }
 }
@@ -697,7 +711,7 @@ export let _trackAction = (target: Action, parentFrame: Frame): Frame => {
 }
 
 function subscribe(this: AtomLike, userCb?: Fn, errorCb?: Fn) {
-  let isActionSubscription = isAction(this)
+  let isActionSubscription = !this.__reatom.reactive
 
   let parentFrame = top()
 
@@ -724,7 +738,14 @@ function subscribe(this: AtomLike, userCb?: Fn, errorCb?: Fn) {
   // after an error delivery an equal recovered state must not be skipped
   let errored = initError !== undefined
 
+  let active = true
+  // all calls before the cleanup of the history are one batch
+  let batch: { frame?: Frame; next: number } = {
+    next: isActionSubscription && frame.state.length,
+  }
+
   let listener = () => {
+    // an unsubscribed listener still updates the atom for the other subscribers
     if (frame.subs.length === 0) return
 
     try {
@@ -732,27 +753,39 @@ function subscribe(this: AtomLike, userCb?: Fn, errorCb?: Fn) {
       let changed = isActionSubscription || !Object.is(frame.state, this())
       if ((changed || errored) && userCb) {
         errored = false
+        // cleanup empties the previous frame at the end of each batch
+        if (isActionSubscription && !frame.state.length) {
+          batch = { next: 0 }
+        }
         let frameSnapshot = (frame = _getFrame(this, parentFrame.root)!)
         let state = frame.state
 
-        _enqueue(() => {
-          if (frameSnapshot === frame) {
-            if (isActionSubscription) {
-              ;(state as ActionState).forEach(({ payload, params }) =>
-                frame.run(userCb, payload, params),
-              )
-            } else {
-              frame.run(userCb, state)
+        if (isActionSubscription) {
+          let current = batch
+          current.frame = frame
+          _enqueue(() => {
+            // Only the newest frame of the batch delivers it. Each call queues
+            // an effect, so the next one continues if a callback throws.
+            while (
+              current.frame === frameSnapshot &&
+              current.next < state.length
+            ) {
+              let { payload, params } = state[current.next++]
+              if (active) frame.run(userCb, payload, params)
             }
-          }
-        }, 'effect')
+          }, 'effect')
+        } else {
+          _enqueue(() => {
+            if (active && frameSnapshot === frame) frame.run(userCb, state)
+          }, 'effect')
+        }
       }
     } catch (error) {
       if (!errorCb) throw error
       errored = true
       let frameSnapshot = (frame = _getFrame(this, parentFrame.root)!)
       _enqueue(() => {
-        if (frameSnapshot === frame) {
+        if (active && frameSnapshot === frame) {
           frame.run(errorCb, error)
         }
       }, 'effect')
@@ -763,7 +796,7 @@ function subscribe(this: AtomLike, userCb?: Fn, errorCb?: Fn) {
     if (frame!.atom.__reatom.onConnect !== undefined) {
       _enqueue(frame!.atom.__reatom.onConnect, 'effect')
     }
-    relink(frame!, [null])
+    link(frame)
   }
 
   if (initError !== undefined) {
@@ -775,6 +808,9 @@ function subscribe(this: AtomLike, userCb?: Fn, errorCb?: Fn) {
   // One closure that runs in the root frame itself, instead of a closure
   // wrapped by `bind`.
   return () => {
+    // cancels the updates that are already queued
+    active = false
+
     let idx = frame.subs.lastIndexOf(listener)
 
     if (idx === -1) return
@@ -782,7 +818,8 @@ function subscribe(this: AtomLike, userCb?: Fn, errorCb?: Fn) {
     if (idx === frame.subs.length - 1) frame.subs.pop()
     else frame.subs.splice(idx, 1)
 
-    if (frame.subs.length === 0) {
+    // A reset reuses the root frame. Its new store owns different connections.
+    if (frame.subs.length === 0 && frame.root === frame.root.frame.root) {
       STACK.push(parentFrame.root.frame)
       try {
         if (frame.atom.__reatom.onConnect !== undefined) {
@@ -843,7 +880,6 @@ export function _isPubsChanged(
   pubLoop: for (let i = from; i < pubs.length; i++) {
     let { error: pubError, state: pubState, atom: pubAtom } = pubs[i]!
     let pubFreshState = pubState
-    let pubFreshError = pubError
 
     // try to reduce extra atom calls
     let pubFreshFrame = (
@@ -865,24 +901,22 @@ export function _isPubsChanged(
       (pubFreshFrame.pubs[0] !== null && pubFreshFrame.subs.length !== 0)
     ) {
       pubFreshState = pubFreshFrame.state
-      pubFreshError = pubFreshFrame.error
     } else {
       try {
         pubFreshState = pubAtom()
-      } catch (error) {
-        pubFreshError = error as Frame['error']
+      } catch {
+        // Compare the error stored on the fresh frame below.
       }
       pubFreshFrame = (
         context.count === 1
           ? pubAtom.__reatom._frame
           : _getFrame(pubAtom, frame.root)
       )!
-      pubFreshError = pubFreshFrame.error
     }
 
     if (
       !Object.is(pubState, pubFreshState) ||
-      !Object.is(pubError, pubFreshError)
+      !Object.is(pubError, pubFreshFrame.error)
     ) {
       if (hasCycleDep) {
         // Defer recomputation: a cycle dep holds a stale value that would
@@ -894,12 +928,7 @@ export function _isPubsChanged(
       for (let j = i + 1; j < pubs.length; j++) {
         let pubFrameJ = pubs[j]!
 
-        // try to reduce extra atom calls
-        let pubFreshFrameJ = (
-          context.count === 1
-            ? pubFrameJ.atom.__reatom._frame
-            : _getFrame(pubFrameJ.atom, frame.root)
-        )!
+        let pubFreshFrameJ = _getFrame(pubFrameJ.atom, frame.root)!
 
         if (
           pubFreshFrameJ.atom.__reatom.processing > 0 &&
@@ -1071,12 +1100,9 @@ export function _cacheImpl(next: Fn, args: null | any[], direct: boolean): any {
       let changed =
         !Object.is(state, frame.state) || !Object.is(error, frame.error)
 
-      if ((push || !dirty) && subscribed && changed) {
-        _mark(frame)
-      }
-
-      if (push && changed) {
-        markComputingReaders(target)
+      if (changed) {
+        if (subscribed && (push || !dirty)) _mark(frame)
+        if (push) markComputingReaders(target)
       }
 
       if (reactive) {
@@ -1218,8 +1244,12 @@ export let createAtom: {
     name = 'anonymous'
   }
 
-  let target = castAtom<Atom<State>>(
-    function (): State {
+  // The function takes its name from the key. To set `name` later would switch
+  // the function to the slow dictionary mode of V8, which needs 60% more memory.
+  // An object without a prototype makes a new key cheap.
+  let holder = {
+    __proto__: null,
+    [name]: function (): State {
       let meta = target.__reatom
       let { reactive } = meta
       if (reactive && !setParamsSlot.current && arguments.length) {
@@ -1292,6 +1322,10 @@ export let createAtom: {
         STACK.pop()
       }
     },
+  }
+
+  let target = castAtom<Atom<State>>(
+    holder[name]!,
     {
       reactive: setup.reactive ?? true,
       middlewares: [
@@ -1302,13 +1336,6 @@ export let createAtom: {
     },
     setup.writable ?? true,
   )
-
-  if (name) {
-    Object.defineProperty(target, 'name', {
-      value: name,
-      configurable: true,
-    })
-  }
 
   if (setup.middlewares) {
     // @ts-expect-error

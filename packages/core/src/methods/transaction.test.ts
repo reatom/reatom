@@ -1,10 +1,19 @@
-import { expect, test } from 'test'
+import { describe, expect, test } from 'test'
 
-import { _read, action, atom, notify } from '../core'
+import { withAsync } from '../async'
+import {
+  _read,
+  action,
+  atom,
+  context,
+  notify,
+  withMiddleware,
+  withTap,
+} from '../core'
 import { withChangeHook } from '../extensions'
-import { sleep } from '../utils'
+import { noop, sleep } from '../utils'
 import { isCausedBy, wrap } from '.'
-import { withRollback, withTransaction } from './transaction'
+import { reatomTransaction, withRollback, withTransaction } from './transaction'
 
 test('optimistic update with automatic rollback', async () => {
   const like = atom(false, 'like')
@@ -290,4 +299,383 @@ test('a repeated rollback() must be a no-op, not an un-rollback', () => {
   // and a repeated rollback() would re-apply the optimistic state.
   increment.rollback()
   expect(counter()).toBe(0)
+})
+
+test('stop() inside a call commits that call, not a later one in flight', async () => {
+  const draftA = atom('visible', 'draftA').extend(withRollback())
+  const draftB = atom('visible', 'draftB').extend(withRollback())
+
+  const hideDraft = action(
+    async (draft: typeof draftA, ms: number, shouldFail: boolean) => {
+      draft.set('hidden') // optimistic
+      await wrap(sleep(ms))
+      if (shouldFail) throw new Error('delete failed')
+      hideDraft.stop() // success, as in the `withTransaction` docs
+    },
+    'hideDraft',
+  ).extend(withAsync(), withTransaction())
+
+  const first = hideDraft(draftA, 10, false)
+  const second = hideDraft(draftB, 30, true) // now the latest call
+  await wrap(first) // its stop() must not commit `second`
+  await wrap(second.catch(() => {}))
+
+  expect(draftA()).toBe('hidden')
+  expect(draftB()).toBe('visible')
+})
+
+test('a write in another context does not block rollback', () => {
+  const value = atom(0, 'value').extend(withRollback())
+  const save = action(() => value.set(1), 'save').extend(withTransaction())
+  const other = context.start()
+
+  save()
+  other.run(() => value.set(2))
+  save.rollback()
+
+  expect([value(), other.run(value)]).toEqual([0, 2])
+})
+
+test('rollback after await belongs to the calling transaction', async () => {
+  const first = atom(0, 'first').extend(withRollback())
+  const second = atom(0, 'second').extend(withRollback())
+  const pending = Promise.withResolvers<void>()
+  const undo = action(() => save.rollback(), 'undo')
+  const save = action(async (target: typeof first, request: Promise<void>) => {
+    target.set(1)
+    await wrap(request)
+    if (target === first) undo()
+  }, 'save').extend(withTransaction())
+
+  const one = save(first, Promise.resolve())
+  const two = save(second, pending.promise)
+  await wrap(one)
+  expect([first(), second()]).toEqual([0, 1])
+
+  save.rollback()
+  expect([first(), second()]).toEqual([0, 0])
+  pending.resolve()
+  await wrap(two)
+})
+
+test('an external stop commits only the latest call in its own context', () => {
+  const first = atom(0, 'first').extend(withRollback())
+  const second = atom(0, 'second').extend(withRollback())
+  const other = context.start()
+  const save = action((target: typeof first): (() => void) => {
+    target.set(1)
+    return wrap(() => save.rollback())
+  }, 'save').extend(withTransaction())
+
+  const undoFirst = save(first)
+  save(second)
+  other.run(() => save(second))
+  save.stop()
+  undoFirst()
+  save.rollback()
+  expect([first(), second(), other.run(second)]).toEqual([0, 1, 1])
+  other.run(() => save.rollback())
+  expect([first(), second(), other.run(second)]).toEqual([0, 1, 0])
+})
+
+test('a subscriber-created external handler rolls back the latest call', () => {
+  const first = atom(0, 'first').extend(withRollback())
+  const second = atom(0, 'second').extend(withRollback())
+  const save = action((target: typeof first) => target.set(1), 'save').extend(
+    withTransaction(),
+  )
+  let undo: () => void
+  const off = first.subscribe(() => {
+    undo = wrap(() => save.rollback())
+  })
+  save(first)
+  notify()
+  save(second)
+  undo!()
+  expect([first(), second()]).toEqual([1, 0])
+  off()
+})
+
+test('rollback works in an action that calls itself from its middleware', () => {
+  const value = atom(0, 'value').extend(withRollback())
+  const save = action(() => value.set(1), 'save').extend(withTransaction())
+  let isLoggedIn = false
+  const undo = action(() => save.rollback(), 'undo').extend(
+    withMiddleware(() => (next) => {
+      if (isLoggedIn) return next()
+      isLoggedIn = true
+      undo()
+      return next()
+    }),
+  )
+
+  save()
+  undo()
+  expect(value()).toBe(0)
+})
+
+describe('overlapping optimistic writes that fail', () => {
+  const setup = () => {
+    const title = atom('saved', 'title').extend(withRollback())
+    const requests: Record<string, (isSaved: boolean) => Promise<void>> = {}
+    const save = action(async (value: string) => {
+      title.set(value)
+      const isSaved = await wrap(
+        new Promise<boolean>((resolve) => {
+          requests[value] = async (isSaved) => {
+            resolve(isSaved)
+            await wrap(sleep())
+          }
+        }),
+      )
+      if (!isSaved) throw new Error('offline')
+    }, 'save').extend(withAsync(), withTransaction())
+    const start = (value: string) => void save(value).catch(noop)
+    return { title, requests, start }
+  }
+
+  test.each([
+    ['a', 'b', 'c'],
+    ['a', 'c', 'b'],
+    ['b', 'a', 'c'],
+    ['b', 'c', 'a'],
+    ['c', 'a', 'b'],
+    ['c', 'b', 'a'],
+  ])('restore the saved value in the order %s %s %s', async (...order) => {
+    const { title, requests, start } = setup()
+    for (const value of ['a', 'b', 'c']) start(value)
+    expect(title()).toBe('c')
+    for (const value of order) await wrap(requests[value]!(false))
+    expect(title()).toBe('saved')
+  })
+
+  test('keep the write of the request that succeeds', async () => {
+    const { title, requests, start } = setup()
+    for (const value of ['a', 'b', 'c']) start(value)
+    await wrap(requests.a!(false))
+    await wrap(requests.b!(true))
+    await wrap(requests.c!(false))
+    expect(title()).toBe('b')
+  })
+
+  test('a write after a failed one does not restore the first one', async () => {
+    const { title, requests, start } = setup()
+    start('a')
+    start('b')
+    await wrap(requests.b!(false))
+    expect(title()).toBe('a')
+    start('c')
+    await wrap(requests.a!(false))
+    expect(title()).toBe('c')
+    await wrap(requests.c!(false))
+    expect(title()).toBe('saved')
+  })
+
+  test('restore a value that came from outside in between', async () => {
+    const { title, requests, start } = setup()
+    start('a')
+    title.set('from the server')
+    start('b')
+    await wrap(requests.a!(false))
+    await wrap(requests.b!(false))
+    expect(title()).toBe('from the server')
+  })
+
+  test('keep the last save when an older one had the same value', async () => {
+    const enabled = atom(false, 'enabled').extend(withRollback())
+    const answers: Array<(isSaved: boolean) => void> = []
+    const toggle = action(async () => {
+      enabled.set((state) => !state)
+      const isSaved = await wrap(
+        new Promise<boolean>((resolve) => answers.push(resolve)),
+      )
+      if (!isSaved) throw new Error('offline')
+    }, 'toggle').extend(withAsync(), withTransaction())
+    for (let i = 0; i < 3; i++) toggle().catch(noop)
+    expect(enabled()).toBe(true)
+    for (const [i, isSaved] of [
+      [2, true],
+      [0, false],
+      [1, false],
+    ] as const) {
+      answers[i]!(isSaved)
+      await wrap(sleep())
+    }
+    expect(enabled()).toBe(true)
+  })
+
+  test('a value from the server that equals a failed one', async () => {
+    const { title, requests, start } = setup()
+    start('a')
+    title.set('x')
+    title.set('a')
+    start('b')
+    await wrap(requests.a!(false))
+    await wrap(requests.b!(false))
+    expect(title()).toBe('a')
+  })
+
+  test('a custom strategy gets the states of its own write', async () => {
+    const calls: Array<[number, number, number]> = []
+    const count = atom(0, 'count').extend(
+      withRollback({
+        onRollback: ({ beforeState, transactionState, currentState }) => {
+          calls.push([beforeState, transactionState, currentState])
+          return currentState - (transactionState - beforeState)
+        },
+      }),
+    )
+    const answers: Array<() => void> = []
+    const add = action(async (value: number) => {
+      count.set((state) => state + value)
+      await wrap(new Promise<void>((resolve) => answers.push(resolve)))
+      throw new Error('offline')
+    }, 'add').extend(withAsync(), withTransaction())
+    add(1).catch(noop)
+    add(2).catch(noop)
+    for (const answer of answers) {
+      answer()
+      await wrap(sleep())
+    }
+    expect(calls).toEqual([
+      [0, 1, 3],
+      [1, 3, 2],
+    ])
+    expect(count()).toBe(0)
+  })
+
+  test('two transaction scopes on one atom', () => {
+    const [first, second] = [
+      reatomTransaction({ name: 'first' }),
+      reatomTransaction({ name: 'second' }),
+    ]
+    const count = atom(0, 'count').extend(
+      first.withRollback(),
+      second.withRollback(),
+    )
+    const one = action(() => count.set(1), 'one').extend(
+      first.withTransaction(),
+    )
+    const two = action(() => count.set(2), 'two').extend(
+      second.withTransaction(),
+    )
+    one()
+    two()
+    two.rollback()
+    expect(count()).toBe(1)
+    one.rollback()
+    expect(count()).toBe(0)
+
+    one()
+    two()
+    one.rollback()
+    expect(count()).toBe(2)
+    two.rollback()
+    expect(count()).toBe(0)
+  })
+
+  test('a custom strategy of one scope does not stop the default one', () => {
+    const [first, second] = [
+      reatomTransaction({ name: 'first' }),
+      reatomTransaction({ name: 'second' }),
+    ]
+    const count = atom(0, 'count').extend(
+      first.withRollback({ onRollback: ({ currentState }) => currentState }),
+      second.withRollback(),
+    )
+    const one = action(() => count.set(1), 'one').extend(
+      first.withTransaction(),
+    )
+    const two = action(() => count.set(2), 'two').extend(
+      second.withTransaction(),
+    )
+    one()
+    two()
+    one.rollback()
+    expect(count()).toBe(2)
+    two.rollback()
+    expect(count()).toBe(1)
+  })
+
+  test('a custom strategy of one scope restores the write of another', () => {
+    const [first, second] = [
+      reatomTransaction({ name: 'first' }),
+      reatomTransaction({ name: 'second' }),
+    ]
+    const count = atom(0, 'count').extend(
+      first.withRollback(),
+      second.withRollback({ onRollback: ({ beforeState }) => beforeState }),
+    )
+    const one = action(() => count.set(1), 'one').extend(
+      first.withTransaction(),
+    )
+    const two = action(() => count.set(2), 'two').extend(
+      second.withTransaction(),
+    )
+    one()
+    two()
+    two.rollback()
+    expect(count()).toBe(1)
+    one.rollback()
+    expect(count()).toBe(0)
+  })
+
+  test('a rollback that throws does not stop the next one', () => {
+    let isBroken = false
+    const count = atom(0, 'count').extend(
+      withRollback(),
+      withTap(() => {
+        if (!isBroken) return
+        isBroken = false
+        throw new Error('tap')
+      }),
+    )
+    const one = action(() => count.set(1), 'one').extend(withTransaction())
+    const two = action(() => count.set(2), 'two').extend(withTransaction())
+    one()
+    two()
+    isBroken = true
+    expect(() => two.rollback()).toThrow('tap')
+    one.rollback()
+    expect(count()).toBe(0)
+  })
+
+  test('do not mix two contexts', async () => {
+    const { title, requests, start } = setup()
+    const [first, second] = [context.start(), context.start()]
+    first.run(() => start('a'))
+    second.run(() => start('b'))
+    await wrap(requests.a!(false))
+    expect(second.run(title)).toBe('b')
+    await wrap(requests.b!(false))
+    expect(first.run(title)).toBe('saved')
+    expect(second.run(title)).toBe('saved')
+  })
+})
+
+test('a failed later call restores the saved value after an own rollback', async () => {
+  const value = atom('saved', 'value').extend(withRollback())
+  const save = action(
+    async (next: string, request: Promise<void>, shouldRollback: boolean) => {
+      value.set(next)
+      await wrap(request)
+      if (shouldRollback) save.rollback()
+      throw new Error('fail')
+    },
+    'save',
+  ).extend(withTransaction())
+  const first = Promise.withResolvers<void>()
+  const second = Promise.withResolvers<void>()
+
+  const one = save('one', first.promise, true).catch(noop)
+  const two = save('two', second.promise, false).catch(noop)
+  expect(value()).toBe('two')
+
+  first.resolve()
+  await wrap(one)
+  expect(value()).toBe('two')
+
+  second.resolve()
+  await wrap(two)
+  expect(value()).toBe('saved')
 })

@@ -1,10 +1,11 @@
 import { expect, test } from 'test'
 
-import { action } from '../core'
+import { action, atom, computed } from '../core'
 import { withAbort } from '../extensions'
 import { wrap } from '../methods'
 import { noop, sleep } from '../utils'
 import { withAsync } from './withAsync'
+import { withAsyncData } from './withAsyncData'
 import {
   type AsyncStatusAbortedFulfill,
   type AsyncStatusAbortedPending,
@@ -421,3 +422,71 @@ test.each(extensionOrders)(
     })
   },
 )
+
+test('a new call after reset during pending is the first one again', async () => {
+  const fetchData = action((ms: number) => sleep(ms), 'fetchData').extend(
+    withAsync({ status: true }),
+  )
+  fetchData(0)
+  fetchData.status.reset()
+  expect(fetchData.status()).toEqual(neverPending)
+
+  const promise = fetchData(10)
+  expect(fetchData.status()).toEqual(firstPending)
+  await wrap(promise)
+  expect(fetchData.status()).toEqual(fulfilled)
+})
+
+test('abort() after a rejected call restores the rejected status with its error', async () => {
+  const fetchData = action(async (fail: boolean) => {
+    if (fail) throw testError
+    await wrap(sleep(10))
+  }, 'fetchData').extend(withAsync({ status: true }), withAbort())
+
+  await wrap(fetchData(true).catch(noop))
+  fetchData(false).catch(noop)
+  fetchData.abort()
+  await wrap(sleep())
+
+  // the aborted call cleared the error before the abort
+  expect(fetchData.error()).toBeUndefined()
+  expect(fetchData.status()).toEqual(rejected)
+})
+
+test('reset directly after an answer', async () => {
+  const fetchData = action(async () => {}, 'fetchData').extend(
+    withAsync({ status: true }),
+  )
+  fetchData.status.subscribe()
+  await wrap(fetchData())
+  expect(fetchData.status()).toEqual(fulfilled)
+
+  fetchData.status.reset()
+  expect(fetchData.status()).toEqual(neverPending)
+  await wrap(sleep())
+  expect(fetchData.status()).toEqual(neverPending)
+})
+
+test('a computed that reads its own status runs once for each key', async () => {
+  let calls = 0
+  const id = atom(0, 'ownStatus.id')
+  const resource = computed(async () => {
+    // a circle could run without end
+    if (++calls > 20) throw new Error('too many calls')
+    const key = id()
+    if (key === 1) resource.status()
+    await wrap(sleep())
+    return key
+  }, 'ownStatus.resource').extend(withAsyncData({ status: true }))
+  resource.status.subscribe()
+
+  for (const key of [0, 1, 2]) {
+    id.set(key)
+    await wrap(resource())
+    await wrap(sleep())
+    expect(calls).toBe(key + 1)
+    expect(resource.pending()).toBe(0)
+    expect(resource.data()).toBe(key)
+    expect(resource.status().isFulfilled).toBe(true)
+  }
+})

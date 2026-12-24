@@ -1,4 +1,4 @@
-import { beforeEach, expect, test, vi } from 'test'
+import { beforeEach, describe, expect, test, vi } from 'test'
 
 import { action } from '../core'
 import { atom } from '../core/atom'
@@ -298,3 +298,141 @@ test('inactive subpath should not affect mutated atoms', async () => {
   expect(urlAtom().pathname).toBe('/other')
   expect(urlAtom().search).toBe('?test=3')
 })
+
+test.each([undefined, '/list'])(
+  'a write after a navigation is not lost when nobody reads the atom (path: %s)',
+  async (path) => {
+    const filter = atom('').extend(withSearchParams('filter', { path }))
+    expect(filter()).toBe('')
+
+    urlAtom.go('/list')
+    await wrap(sleep())
+    filter.set('new')
+    await wrap(sleep())
+    expect(filter()).toBe('new')
+    expect(urlAtom().search).toBe('?filter=new')
+  },
+)
+
+test('each write gets to the URL when nobody reads the atom', async () => {
+  const filter = atom('').extend(withSearchParams('filter'))
+  for (const value of ['a', 'b', 'c']) {
+    filter.set(value)
+    await wrap(sleep())
+    expect(urlAtom().search).toBe(`?filter=${value}`)
+  }
+})
+
+test('an unread write does not come back after the URL drops it', async () => {
+  const filter = atom('').extend(withSearchParams('filter', { path: '/list' }))
+  urlAtom.go('/list')
+  await wrap(sleep())
+  filter.set('new')
+  await wrap(sleep())
+
+  urlAtom.go('/list')
+  await wrap(sleep())
+  expect(filter()).toBe('')
+  expect(urlAtom().searchParams.get('filter')).not.toBe('new')
+})
+
+describe.each(['subscribed', 'read', 'unread'])(
+  'a navigation after a write in one tick wins (%s atom)',
+  (kind) => {
+    test.each([
+      ['/in?page=7', undefined],
+      ['/in?page=007', undefined],
+      ['/in?page=2', undefined],
+      ['/in', undefined],
+      ['/in?page=7', '/in'],
+      ['/in?page=2', '/in'],
+    ])('to %s, path: %s', async (href, path) => {
+      const pushes: Array<string> = []
+      urlAtom.go('/start?page=2')
+      await wrap(sleep())
+      urlAtom.sync.set(() => (url) => pushes.push(url.pathname + url.search))
+      const page = atom(1).extend(
+        withSearchParams('page', { parse: (value = '1') => +value, path }),
+      )
+      if (kind === 'subscribed') page.subscribe()
+      if (kind === 'read') page()
+
+      page.set(3)
+      urlAtom.go(href)
+      await wrap(sleep())
+      expect(pushes).toEqual([href])
+    })
+  },
+)
+
+test('several unread writes and reads in one tick get to the URL once', async () => {
+  const pushes: Array<string> = []
+  urlAtom.sync.set(() => (url) => pushes.push(url.search))
+  const filter = atom('').extend(withSearchParams('filter'))
+  filter.set('a')
+  filter.set('b')
+  expect(filter()).toBe('b')
+  await wrap(sleep())
+  expect(urlAtom().search).toBe('?filter=b')
+  expect(pushes).toEqual(['?filter=b'])
+})
+
+describe.each(['subscribed', 'read', 'unread'])(
+  'a write and a change of another param in one tick (%s atoms)',
+  (kind) => {
+    const setup = () => {
+      urlAtom.go('/list?filter=a&sort=up')
+      const filter = atom('', 'filter').extend(withSearchParams('filter'))
+      const page = atom('', 'page').extend(withSearchParams('page'))
+      for (const each of [filter, page]) {
+        if (kind === 'subscribed') each.subscribe(() => {})
+        if (kind === 'read') each()
+      }
+      return { filter, page }
+    }
+    const params = () => Object.fromEntries(urlAtom().searchParams)
+
+    test('a set and a delete of another param, both orders', async () => {
+      for (const isFirst of [true, false]) {
+        const { filter } = setup()
+        await wrap(sleep())
+        if (isFirst) filter.set('b')
+        searchParamsAtom.set('sort', 'down')
+        if (!isFirst) filter.set('b')
+        await wrap(sleep())
+        expect(filter()).toBe('b')
+        expect(params()).toMatchObject({ filter: 'b', sort: 'down' })
+
+        if (isFirst) filter.set('c')
+        searchParamsAtom.del('sort')
+        if (!isFirst) filter.set('c')
+        await wrap(sleep())
+        expect(filter()).toBe('c')
+        expect(params()).toMatchObject({ filter: 'c' })
+        expect(params()).not.toHaveProperty('sort')
+      }
+    })
+
+    test('two atoms, both orders', async () => {
+      for (const isFirst of [true, false]) {
+        const { filter, page } = setup()
+        await wrap(sleep())
+        if (isFirst) filter.set('b')
+        page.set('1')
+        if (!isFirst) filter.set('b')
+        await wrap(sleep())
+        expect(params()).toMatchObject({ filter: 'b', page: '1', sort: 'up' })
+      }
+    })
+
+    test('a later write of the same param wins', async () => {
+      const { filter } = setup()
+      await wrap(sleep())
+      filter.set('b')
+      searchParamsAtom.set('filter', 'c')
+      await wrap(sleep())
+      expect(filter()).toBe('c')
+      expect(params()).toMatchObject({ filter: 'c' })
+    })
+  },
+)

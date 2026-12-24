@@ -264,3 +264,16 @@ test('withCookie clear preserves path and domain attributes', () => {
     `${key}=; max-age=-1; path=/; domain=${window.location.hostname}`,
   )
 })
+
+test('restore an empty cookie separately from a missing cookie', () => {
+  const key = uniqueKey('empty')
+  document.cookie = `${key}=; path=/`
+  try {
+    expect(atom('default').extend(withCookie(key))()).toBe('')
+    expect(atom('default').extend(withCookie(key + '-missing'))()).toBe(
+      'default',
+    )
+  } finally {
+    document.cookie = `${key}=; path=/; max-age=0`
+  }
+})

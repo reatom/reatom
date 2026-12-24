@@ -18,18 +18,32 @@ import { variable } from './variable'
 export type Rollbacks = Array<Fn>
 
 /**
+ * An optimistic write. An undone one points to the `prev` before it, or has the
+ * state before it if there is no such write.
+ */
+type OptimisticWrite = {
+  state: unknown
+  prev?: OptimisticWrite
+  isUndone?: boolean
+}
+
+/** The optimistic write that gave each atom its current state. */
+let lastWrites = new WeakMap<
+  Frame['root'],
+  WeakMap<Atom, OptimisticWrite | undefined>
+>()
+
+/**
  * Extension result for actions that use `withTransaction`.
  *
- * Adds a `rollback` method to manually trigger rollback for the last action
- * call.
+ * Inside a call, `stop` and `rollback` apply to that call, including after
+ * `await wrap(...)`. Outside the call they use the latest call in this
+ * context.
  */
 export interface TransactionExt {
   /**
-   * Rollback action that executes all collected rollback functions from the
-   * last call of this action.
-   *
-   * Each action call has its own rollback scope. Calling `rollback()` only
-   * reverts changes from the most recent call, not all previous calls.
+   * Execute the rollback functions of the calling transaction, or the latest
+   * call in this context when invoked from outside.
    *
    * @example
    *   const counter = atom(0, 'counter').extend(withRollback())
@@ -46,8 +60,8 @@ export interface TransactionExt {
   rollback: Action<[error?: any], void>
 
   /**
-   * Stop action that clears all collected rollback functions from the last call
-   * of this action without executing them.
+   * Clear the rollback functions of the calling transaction, or the latest call
+   * in this context when invoked from outside.
    *
    * Use this when you want to "commit" the transaction and prevent any future
    * rollback from reverting the changes.
@@ -154,8 +168,9 @@ interface TransactionVariable extends Variable<Rollbacks, [Rollbacks?]> {
    * Extension to handle errors in actions and automatically call `rollback()`.
    * Also adds a `rollback` method to the action for manual rollback.
    *
-   * Each action call has its own rollback scope. The `action.rollback()` method
-   * only reverts changes from the most recent call.
+   * Each action call has its own rollback scope. Inside a call,
+   * `action.rollback()` uses that scope. Outside, it reverts the latest call in
+   * this context.
    *
    * **How it works:**
    *
@@ -275,6 +290,10 @@ export type Rollback<State = any> = ({
  * the transaction started (i.e., `currentState === transactionState`). If the
  * state was modified after the transaction, it preserves the current state to
  * avoid overwriting unrelated changes.
+ *
+ * When `withRollback` uses this strategy, a later write that brings the same
+ * value again is a change too, and `beforeState` skips the writes that are
+ * already rolled back.
  *
  * @param params.beforeState - State before the change in transaction
  * @param params.transactionState - State after the change in transaction
@@ -409,21 +428,60 @@ export let reatomTransaction = ({
           withMiddleware(
             () =>
               function withRollback(next: Fn, ...params: any[]) {
-                let prevState = top().state
+                let { root, state: prevState } = top()
+                let writes = lastWrites.get(root)!
+                if (!writes) lastWrites.set(root, (writes = new WeakMap()))
+                let last = writes.get(target)
+                let prev = Object.is(last?.state, prevState) ? last : undefined
+
                 let nextState = next(...params)
 
                 if (!Object.is(prevState, nextState)) {
                   let rollbacks = findRollbacks()
                   if (rollbacks && !flushing.has(rollbacks)) {
-                    rollbacks.push(() =>
-                      target.set((state) =>
-                        onRollback({
-                          beforeState: prevState,
-                          currentState: state,
-                          transactionState: nextState,
-                        }),
-                      ),
-                    )
+                    // Another transaction scope can register the same write.
+                    let write = writes.get(target)
+                    if (!write || write === last) {
+                      write = { state: nextState }
+                      writes.set(target, write)
+                    }
+
+                    rollbacks.push(() => {
+                      let isDefault = onRollback === defaultRollback
+                      let isCurrent = writes.get(target) === write
+                      let beforeState: any = prevState
+                      // Skip the writes that are undone.
+                      while (prev?.isUndone)
+                        ({ state: beforeState, prev } = prev)
+                      if (prev) beforeState = prev.state
+                      if (isDefault) {
+                        write.isUndone = true
+                        write.prev = prev
+                        write.state = prev ? undefined : beforeState
+                      }
+                      try {
+                        target.set((state) =>
+                          isDefault && !isCurrent
+                            ? state
+                            : onRollback({
+                                beforeState: isDefault
+                                  ? beforeState
+                                  : prevState,
+                                currentState: state,
+                                transactionState: nextState,
+                              }),
+                        )
+                      } finally {
+                        if (
+                          isCurrent &&
+                          prev &&
+                          Object.is(_read(target)?.state, prev.state)
+                        )
+                          writes.set(target, prev)
+                      }
+                    })
+                  } else if (writes.get(target) === last) {
+                    writes.delete(target)
                   }
                 }
                 return nextState
@@ -478,15 +536,34 @@ export let reatomTransaction = ({
               },
           )(target)
 
+          // The call of `target` that called us, or the latest one. Follow
+          // action calls only: the frame of an atom can point to an earlier
+          // writer. An action that calls itself from its own middleware can
+          // be its own caller, so remember the visited frames.
+          let ownCall = (): undefined | Frame => {
+            let visited = new Set<Frame>()
+            let frame = top().pubs[0]
+            while (
+              frame &&
+              !frame.atom.__reatom.reactive &&
+              !visited.has(frame)
+            ) {
+              if (frame.atom === target) return frame
+              visited.add(frame)
+              frame = frame.pubs[0]
+            }
+            return _read(target)
+          }
+
           let actionRollback = action<[error?: any], void>(
             (/* just for debug: */ error) => {
-              _read(target)?.run(transactionVar.rollback, error)
+              ownCall()?.run(transactionVar.rollback, error)
             },
             `${target.name}.rollback`,
           )
 
           let actionStop = action<[], void>(() => {
-            _read(target)?.run(() => findRollbacks()?.splice(0))
+            ownCall()?.run(() => findRollbacks()?.splice(0))
           }, `${target.name}.stop`)
 
           return { rollback: actionRollback, stop: actionStop }

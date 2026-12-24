@@ -1,6 +1,7 @@
-import type { Atom, AtomLike, AtomState, Computed, Ext } from '../core'
+import type { Atom, AtomLike, AtomState, Computed, Ext, Frame } from '../core'
 import {
   _createGlobal,
+  _read,
   _set,
   AtomInitState,
   bind,
@@ -9,6 +10,7 @@ import {
   withMiddleware,
 } from '../core'
 import { wrap } from '../methods'
+import { noop } from '../utils'
 import { withInit } from './withInit'
 
 /**
@@ -127,44 +129,67 @@ export let withSuspense =
     Target,
     SuspenseExt<AtomState<Target>>
   > =>
-  (target) => ({
-    suspended:
-      target.suspended ??
-      createAtom<any>(
-        {
-          initState: undefined,
-          computed: (state) => {
-            let promise = target()
+  (target) => {
+    // An answer can be `undefined`, so the state does not tell if it has come.
+    let answered = new WeakSet<Frame['root']>()
+    let answer = <T>(value: T): T => {
+      answered.add(top().root)
+      return value
+    }
 
-            if (promise instanceof Promise === false) return promise
+    return {
+      suspended:
+        target.suspended ??
+        createAtom<any>(
+          {
+            initState: undefined,
+            computed: (state) => {
+              let promise = target()
 
-            let result = settled(promise, promise)
-            if (result === promise) {
-              promise.then(
-                wrap((value) => _set(target.suspended!, () => value)),
-                wrap((error) => {
+              if (promise instanceof Promise === false) return answer(promise)
+
+              let result = settled(promise, promise)
+              if (result === promise) {
+                // Do not call the target here, it could start a new request.
+                let isLast = () => {
+                  let frame = _read(target)
+                  return frame?.state === promise && frame.error == null
+                }
+                // An answer that comes late must not replace a newer request.
+                let settle = (getState: () => any) => {
                   try {
-                    _set(target.suspended!, () => {
-                      throw error
-                    })
+                    if (isLast())
+                      _set(target.suspended!, (state: any) =>
+                        isLast() ? getState() : state,
+                      )
                   } catch {
-                    // nothing
+                    // the error is already in the atom
                   }
-                }),
-              )
+                }
+                let ended = promise.then(
+                  wrap((value) => settle(() => answer(value))),
+                  wrap((error) =>
+                    settle(() => {
+                      throw error
+                    }),
+                  ),
+                )
+                // An abort or a context reset, nobody else can handle it.
+                ended.catch(noop)
 
-              if (preserve && top().pubs[0] !== null) {
-                return state
-              } else {
-                throw promise
+                if (preserve && answered.has(top().root)) {
+                  return state
+                } else {
+                  throw promise
+                }
               }
-            }
-            return result
+              return answer(result)
+            },
           },
-        },
-        `${target.name}.suspended`,
-      ),
-  })
+          `${target.name}.suspended`,
+        ),
+    }
+  }
 
 /**
  * Helper function to access the suspended value of an atom. Automatically
@@ -285,8 +310,13 @@ export let withSuspenseInit: {
       ...params: any[]
     ) => AtomState<Target> | Promise<AtomState<Target>>,
   ): Ext<Target> =>
-  (target) =>
-    target.extend(
+  (target) => {
+    let written = new WeakSet<Frame['root']>()
+    // An updater function needs the initial state, a plain write does not.
+    let isWrite = (params: any[]) =>
+      params.length > 0 && typeof params[0] !== 'function'
+
+    return target.extend(
       withMiddleware(
         () =>
           // Special case for suspense in native init callback
@@ -295,7 +325,9 @@ export let withSuspenseInit: {
             let initState = frame.state
 
             try {
-              return next(...params)
+              let state = next(...params)
+              if (isWrite(params)) written.add(frame.root)
+              return state
             } catch (error) {
               if (
                 error instanceof Promise &&
@@ -324,11 +356,19 @@ export let withSuspenseInit: {
         }
 
         if (result instanceof Promise) {
+          if (isWrite(params)) {
+            result.catch(noop)
+            return cb ? initState : params[0]
+          }
+
+          // The answer must not replace a newer write.
+          let { root } = top()
           throw result.then(
             bind((value) => {
-              _set(target, () => value)
+              if (!written.has(root)) _set(target, () => value)
             }),
             bind((err) => {
+              if (written.has(root)) return
               _set(target, () => {
                 throw err
               })
@@ -338,3 +378,4 @@ export let withSuspenseInit: {
         return result
       }),
     )
+  }

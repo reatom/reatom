@@ -1,7 +1,16 @@
-import { afterEach, expect, expectTypeOf, test, vi, viTest } from 'test'
+import {
+  afterEach,
+  describe,
+  expect,
+  expectTypeOf,
+  test,
+  vi,
+  viTest,
+} from 'test'
 
 import { atom, context, notify } from '../../core'
-import { MAX_SAFE_TIMEOUT } from '../../utils'
+import { wrap } from '../../methods'
+import { MAX_SAFE_TIMEOUT, sleep } from '../../utils'
 import type { PersistRecord } from '../index'
 import {
   reatomPersistWebStorage,
@@ -253,4 +262,270 @@ test('localStorage ignores malformed storage events', () => {
 
   unsubscribe()
   expect(target()).toBe('initial')
+})
+
+describe('a record that another tab changed', () => {
+  const write = (key: string, data: unknown) => {
+    const newValue = JSON.stringify({
+      ...createRecord(data),
+      id: Math.random(),
+    })
+    localStorage.setItem(key, newValue)
+    return () =>
+      dispatchEvent(
+        new StorageEvent('storage', {
+          key,
+          newValue,
+          storageArea: localStorage,
+        }),
+      )
+  }
+  const save = (key: string, data: unknown) => write(key, data)()
+
+  test('a write without subscribers keeps the change of the other tab', () => {
+    const key = uniqueKey('cart')
+    const cart = atom<Array<string>>([], 'cart').extend(withLocalStorage(key))
+    const add = (item: string) => cart.set((items) => [...items, item])
+
+    add('milk')
+    save(key, ['milk', 'bread'])
+    add('eggs')
+    expect(cart()).toEqual(['milk', 'bread', 'eggs'])
+    expect(JSON.parse(localStorage.getItem(key)!).data).toEqual(cart())
+  })
+
+  test('a new subscriber gets the change of the other tab', async () => {
+    const key = uniqueKey('theme')
+    const theme = atom('light', 'theme').extend(withLocalStorage(key))
+    theme.set('dark')
+    save(key, 'blue')
+
+    const unsubscribe = theme.subscribe(() => {})
+    await wrap(sleep())
+    expect(theme()).toBe('blue')
+    unsubscribe()
+  })
+
+  test('an own write stays when an older event comes late', async () => {
+    const key = uniqueKey('late')
+    const theme = atom('light', 'theme').extend(withLocalStorage(key))
+    const unsubscribe = theme.subscribe(() => {})
+    await wrap(sleep())
+    const older = JSON.stringify({ ...createRecord('blue'), timestamp: 1 })
+    const state = { dark: true }
+    const settings = atom<object>({}, 'settings').extend(
+      withLocalStorage(`${key}-object`),
+    )
+    theme.set('dark')
+    settings.set(state)
+    for (const each of [key, `${key}-object`])
+      dispatchEvent(
+        new StorageEvent('storage', {
+          key: each,
+          newValue: older,
+          storageArea: localStorage,
+        }),
+      )
+    await wrap(sleep())
+    expect(theme()).toBe('dark')
+    expect(settings()).toBe(state)
+    unsubscribe()
+  })
+
+  test('a new subscriber gets a record that was missing before', async () => {
+    const key = uniqueKey('missing')
+    const theme = atom('light', 'theme').extend(withLocalStorage(key))
+    expect(theme()).toBe('light')
+    save(key, 'blue')
+    const unsubscribe = theme.subscribe(() => {})
+    await wrap(sleep())
+    expect(theme()).toBe('blue')
+    unsubscribe()
+  })
+
+  test.each([false, true])(
+    'an expired record of another tab is ignored (a write before: %s)',
+    (isWritten) => {
+      const key = uniqueKey('expired')
+      const count = atom(0, 'count').extend(withLocalStorage(key))
+      count.set(1)
+      if (isWritten) count.set((state) => state)
+      const expired = { ...createRecord(5), to: Date.now() - 1 }
+      localStorage.setItem(key, JSON.stringify(expired))
+      count.set((state) => state + 10)
+      expect(count()).toBe(11)
+    },
+  )
+
+  test('a record that could not be saved is not replaced by the old one', () => {
+    const key = uniqueKey('quota')
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    const cart = atom<Array<string>>([], 'cart').extend(withLocalStorage(key))
+    cart.set(['milk'])
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('QuotaExceededError')
+    })
+    cart.set((items) => [...items, 'bread'])
+    cart.set((items) => [...items, 'eggs'])
+    expect(cart()).toEqual(['milk', 'bread', 'eggs'])
+  })
+
+  test('a write before the event keeps the change of the other tab', () => {
+    const key = uniqueKey('early')
+    const cart = atom<Array<string>>([], 'cart').extend(withLocalStorage(key))
+    cart.set(['milk'])
+    const deliver = write(key, ['milk', 'bread'])
+    cart.set((items) => [...items, 'eggs'])
+    deliver()
+    expect(cart()).toEqual(['milk', 'bread', 'eggs'])
+  })
+
+  test('a late event does not show an older value', async () => {
+    const key = uniqueKey('order')
+    const theme = atom('light', 'theme').extend(withLocalStorage(key))
+    const seen: Array<string> = []
+    const unsubscribe = theme.subscribe((state) => seen.push(state))
+    await wrap(sleep(2))
+    const deliverOld = write(key, 'old')
+    await wrap(sleep(2))
+    theme.set('own')
+    await wrap(sleep(2))
+    const deliverFresh = write(key, 'fresh')
+    deliverOld()
+    deliverFresh()
+    await wrap(sleep(2))
+    expect(seen).not.toContain('old')
+    expect(seen.at(-1)).toBe('fresh')
+    unsubscribe()
+  })
+
+  test('a broken record does not stop the listener', async () => {
+    const key = uniqueKey('broken')
+    localStorage.setItem(key, '{broken')
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    const theme = atom('light', 'theme').extend(withLocalStorage(key))
+    const unsubscribe = theme.subscribe(() => {})
+    await wrap(sleep())
+    save(key, 'blue')
+    await wrap(sleep())
+    expect(theme()).toBe('blue')
+    unsubscribe()
+  })
+
+  test('no listener stays after the last subscriber', async () => {
+    const add = vi.spyOn(globalThis, 'addEventListener')
+    const remove = vi.spyOn(globalThis, 'removeEventListener')
+    const theme = atom('light', 'theme').extend(
+      withLocalStorage(uniqueKey('listener')),
+    )
+    theme.set('dark')
+    const unsubscribe = theme.subscribe(() => {})
+    await wrap(sleep())
+    unsubscribe()
+    await wrap(sleep())
+    const count = (mock: typeof add | typeof remove) =>
+      mock.mock.calls.filter(([type]) => type === 'storage').length
+    expect(count(add)).toBe(1)
+    expect(count(remove)).toBe(1)
+  })
+
+  describe('that this version of the app cannot read', () => {
+    const isNumber = (value: unknown): value is number =>
+      typeof value === 'number'
+    const options = {
+      codec: {
+        fromSnapshot: (value: unknown) => {
+          if (!isNumber(value)) throw new Error('unreadable')
+          return value
+        },
+      },
+      schema: {
+        schema: {
+          '~standard': {
+            version: 1,
+            vendor: 'test',
+            validate: (value: unknown) =>
+              isNumber(value) ? { value } : { issues: [{ message: 'bad' }] },
+          },
+        } as const,
+      },
+    }
+    const stored = (key: string) => JSON.parse(localStorage.getItem(key)!).data
+
+    test.each([
+      ['codec', false],
+      ['codec', true],
+      ['schema', false],
+      ['schema', true],
+    ] as const)(
+      'keeps the good value here and the newer record there (%s, subscribed: %s)',
+      async (kind, isSubscribed) => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {})
+        vi.spyOn(console, 'log').mockImplementation(() => {})
+        const key = uniqueKey(`newer-${kind}-${isSubscribed}`)
+        const count = atom(0, 'count').extend(
+          withLocalStorage({ key, ...options[kind] }),
+        )
+        if (isSubscribed) count.subscribe(() => {})
+        await wrap(sleep())
+        count.set(2)
+        await wrap(sleep(2))
+
+        save(key, 'two')
+        await wrap(sleep(2))
+        count.set((state) => state + 1)
+        expect(count()).toBe(3)
+        await wrap(sleep(2))
+        expect(count()).toBe(3)
+        expect(stored(key)).toBe('two')
+
+        // The other tab writes a value that this version knows.
+        save(key, 7)
+        await wrap(sleep(2))
+        count.set((state) => state + 1)
+        expect(count()).toBe(8)
+        expect(stored(key)).toBe(8)
+      },
+    )
+
+    test.each([true, false])(
+      'saves again after the record is removed (subscribed: %s)',
+      async (isSubscribed) => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {})
+        vi.spyOn(console, 'log').mockImplementation(() => {})
+        const key = uniqueKey(`newer-removed-${isSubscribed}`)
+        const count = atom(0, 'count').extend(
+          withLocalStorage({ key, ...options.codec }),
+        )
+        const unsubscribe = count.subscribe(() => {})
+        await wrap(sleep())
+        count.set(2)
+        await wrap(sleep(2))
+        save(key, 'two')
+        await wrap(sleep(2))
+        if (!isSubscribed) unsubscribe()
+        await wrap(sleep())
+        count.set(3)
+        expect(stored(key)).toBe('two')
+
+        localStorage.removeItem(key)
+        count.set(4)
+        expect(count()).toBe(4)
+        expect(stored(key)).toBe(4)
+        count.set(5)
+        expect(stored(key)).toBe(5)
+      },
+    )
+
+    test('the first record still throws', () => {
+      const key = uniqueKey('newer-first')
+      write(key, 'two')
+      const count = atom(0, 'count').extend(
+        withLocalStorage({ key, ...options.codec }),
+      )
+      expect(() => count()).toThrow('unreadable')
+    })
+  })
 })

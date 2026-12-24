@@ -13,7 +13,14 @@ import {
   withMiddleware,
 } from '../core'
 import { cacheVar } from '../extensions/withCache'
-import { abortVar, getCalls, ifChanged, reset, retryComputed } from '../methods'
+import {
+  abortVar,
+  getCalls,
+  ifChanged,
+  reset,
+  retryComputed,
+  wrap,
+} from '../methods'
 import type { Fn } from '../utils'
 import { isAbort } from '../utils'
 import { type AsyncStatusAtom, withAsyncStatus } from './withAsyncStatus'
@@ -150,7 +157,8 @@ export type AsyncOptions<Err = Error, EmptyErr = undefined> = {
   /**
    * When to reset the error state
    *
-   * - 'onCall': Reset error when the async operation starts (default)
+   * - 'onCall': Reset error when the async operation starts or when `withCache`
+   *   answers the call with cached data (default)
    * - 'onFulfill': Reset error only when the operation succeeds
    * - Null: Never automatically reset errors
    *
@@ -336,6 +344,14 @@ export let withAsync: {
 
       const cacheState = cacheVar.first()
       const isCacheHit = cacheState !== undefined
+      // A newer call aborts the promise of this call, but its request can go on.
+      // So follow the promise, or an old refresh could replace newer data. The
+      // promise of a computed is the cached answer, so its refresh needs a `wrap`.
+      if (cacheState?.isSWR) {
+        cacheState.promise = target.__reatom.reactive
+          ? wrap(cacheState.promise!)
+          : promise
+      }
       const promiseToTrack = cacheState?.isSWR
         ? cacheState.promise
         : isCacheHit
@@ -346,20 +362,39 @@ export let withAsync: {
 
       if (isCacheHit) touched.add(promise)
 
+      // Before the cached payload delivery, which may set a new error. A joined
+      // request has no payload yet, so it is not an answer.
+      if (
+        resetError === 'onCall' &&
+        (isCacheHit ? cacheState.payload : isPromiseFresh)
+      ) {
+        error.set(emptyError)
+      }
+
       if (cacheState?.payload) {
         pending.set((state) => state + 1)
         onFulfill(cacheState.payload.value, params)
+      } else if (isCacheHit && !target.__reatom.reactive) {
+        // This call joined a running request. Let `pending` see it now, while its
+        // cache mark is visible, or the next request in this batch counts it too.
+        pending()
       }
 
       if (isPromiseFresh) {
         touched.add(promiseToTrack)
         promiseToTrack.then(
           bind((payload) => {
-            if (cacheState) pending.set((state) => state + 1)
+            if (cacheState) {
+              cacheState.isSWR = false
+              pending.set((state) => state + 1)
+            }
             abortVar.spawn(onFulfill, payload, params)
           }, frame),
           bind((error) => {
-            if (cacheState) pending.set((state) => state + 1)
+            if (cacheState) {
+              cacheState.isSWR = false
+              pending.set((state) => state + 1)
+            }
             if (isAbort(error)) {
               abortVar.spawn(onSettle, { error, params })
             } else {
@@ -375,10 +410,6 @@ export let withAsync: {
 
       if (!target.__reatom.reactive) {
         state.at(-1)!.payload = promise
-      }
-
-      if (!isCacheHit && isPromiseFresh && resetError === 'onCall') {
-        error.set(emptyError)
       }
 
       return state

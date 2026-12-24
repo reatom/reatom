@@ -1,4 +1,5 @@
 import type { Ext } from '@reatom/core'
+import { browserCaptureOf } from './browserCapture.ts'
 import type { BrowserTelemetry } from './captureEngine.ts'
 import { assertFeature } from './feature.ts'
 
@@ -38,6 +39,7 @@ export const withUrlSanitization =
   ): Ext<BrowserTelemetry, { readonly urlSanitization: true }> =>
   (otel) => {
     assertFeature(otel, 'urlSanitization')
+    const capture = browserCaptureOf(otel)!
     const policy = { ...options, query: [...(options.query ?? [])] }
     let busy = false
     policies.set(otel, {
@@ -45,7 +47,7 @@ export const withUrlSanitization =
         if (busy) return
         busy = true
         try {
-          return applyPolicy(policy, url, source)
+          return capture.run(() => applyPolicy(policy, url, source))
         } finally {
           busy = false
         }

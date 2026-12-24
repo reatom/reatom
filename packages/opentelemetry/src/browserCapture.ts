@@ -12,6 +12,7 @@ export type CaptureSnapshot = {
 }
 /** Private bridge shared by opt-in browser connectors. Never exported by root. */
 export type BrowserCapture = {
+  run<T>(fn: () => T): T
   preflightConsent(): void
   diagnosticsChanged(granted: boolean): void
   revokeAnalytics?(): void
