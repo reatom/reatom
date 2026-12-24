@@ -8,8 +8,8 @@ const areas = {
   '@reatom/jsx': [1484],
   'Solid, Lit and Preact': [1499, 1500],
   'Requests and timers': [1496, 1497],
-  'Observable · three known limits': [1501],
   Others: [1460, 1463],
+  Observable: [1501],
 }
 // The scenarios run in this order. The timed ones of #1456 come first: a second context,
 // which the logout of #1450 starts, switches off a fast path of the kernel for the rest
@@ -36,8 +36,7 @@ function build(label, branch, commit, hashes) {
 
 export default {
   title: '38 pull requests in one build',
-  summary:
-    'Open a group to see the checks. Each PR number links to its own preview. The Observable group shows three known limits of #1501. An immediate read can return the old value. Two increments in one tick can count as one. In a rare regression, a queued write replaces an outside change.',
+  summary: 'The last group lists the known limits of #1501.',
   artifact: 'https://github.com/reatom/reatom/pull/1462/artifacts/1',
   reloadToRepeat: true,
   libs: ['@reatom/react'],
@@ -67,6 +66,10 @@ export default {
     'The combined build excludes #1426, #1432, #1444, #1449, #1453, #1469, #1470, #1472 and #1492. The PR description explains the selection.',
   ],
   scenarios: pullRequests.flatMap(({ number, title, scenarios, libs }) =>
-    scenarios.map((scenario) => ({ ...scenario, libs, group: { number, title, area: areaOf(number) } })),
+    scenarios.map((scenario) => ({
+      ...scenario,
+      libs,
+      group: { number, title, area: areaOf(number), ...scenario.group },
+    })),
   ),
 }

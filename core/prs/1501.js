@@ -2,6 +2,8 @@ import { compare } from '../embedded.js'
 import { element, pause } from '../demo.js'
 
 const limit = 20
+const repair = { area: 'Observable', expanded: true }
+const limits = { area: 'Known limits of #1501', expanded: true }
 
 // One connection per run. Only the last case uses a store that stays silent
 // when the observable itself writes. External changes always notify listeners.
@@ -52,14 +54,13 @@ async function run({ context, reatomObservable }, task) {
 }
 
 const callCount = (calls) => calls > limit
-  ? `stopped after ${limit} calls (${calls} attempted)`
+  ? `stopped after ${limit} calls`
   : `${calls} ${calls === 1 ? 'call' : 'calls'}`
 const values = ({ value, shown }) => `Store ${value} · subscriber ${shown}`
 
 export default {
   title: 'One write can keep a connected store busy forever',
-  summary:
-    'Press Write 1. The store calls every listener on each write. On v1001, the observable sends the value back repeatedly. The demo stops answering after 20 calls to keep the page responsive.',
+  summary: 'The last group lists the known limits of #1501.',
   artifact: 'https://github.com/reatom/reatom/pull/1501/artifacts/1',
   builds: compare(
     'fix/observable-loop',
@@ -90,13 +91,15 @@ export default {
   },
   scenarios: [
     {
-      name: 'Write 1 to a connected store',
+      group: repair,
+      name: 'One write ends',
       async check(core) {
         const { calls, value, shown } = await run(core, 'write')
         return { value: callCount(calls), ok: calls === 1 && value === 1 && shown === 1 }
       },
     },
     {
+      group: repair,
       name: 'Change the store to 2 from outside',
       async check(core) {
         const state = await run(core, 'outside')
@@ -104,21 +107,24 @@ export default {
       },
     },
     {
-      name: 'Read immediately after set(1)',
+      group: limits,
+      name: 'Both builds read 0 instead of 1 immediately after set(1).',
       async check(core) {
         const { immediate } = await run(core, 'read')
         return { value: `read ${immediate}`, ok: immediate === 1, text: 'expected 1' }
       },
     },
     {
-      name: 'Increment twice in one tick',
+      group: limits,
+      name: 'Neither build reaches 2 after two increments in one tick.',
       async check(core) {
         const { value, calls } = await run(core, 'twice')
         return { value: `store ${value} · ${callCount(calls)}`, ok: value === 2, text: 'expected 2' }
       },
     },
     {
-      name: 'Rare case · set(1), then an outside change to 2 in the same step. The store reports only outside changes.',
+      group: limits,
+      name: 'After set(1), v1001 keeps an outside change to 2 in the same tick, but #1501 overwrites it with 1.',
       async check(core) {
         const state = await run(core, 'race')
         const ok = state.value === 2 && state.shown === 2
@@ -128,6 +134,6 @@ export default {
   ],
   notes: [
     'The last row shows a regression. This store reports outside changes only. The outside change happens before the queued write runs. With this PR the store goes back to 1 while the subscriber still shows 2. A later network or tab event comes after the write.',
-    'The store answers the first 20 calls to next. It counts and ignores any further calls. The table shows the store value after that cutoff.',
+    'Press Write 1 to try the first check. On v1001, the observable sends each value back to the store. The demo stops the loop by ignoring calls to next after the first 20. The table shows the store value at that point.',
   ],
 }

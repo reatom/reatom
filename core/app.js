@@ -230,12 +230,12 @@ async function start() {
     )
   }
 
-  // A long page has closed areas. Each area has its own part of the table, so the
+  // Each area has its own part of the table, so the
   // scenarios can run in another order than the one on the page.
   const areas = new Map()
-  function addArea(name) {
-    const body = h('tbody', { hidden: true })
-    const button = h('button', { className: 'link', ariaExpanded: 'false' }, name)
+  function addArea({ area: name, expanded = false }) {
+    const body = h('tbody', { hidden: !expanded })
+    const button = h('button', { className: 'link', ariaExpanded: String(expanded) }, name)
     button.onclick = () => {
       body.hidden = !body.hidden
       button.ariaExpanded = String(!body.hidden)
@@ -259,10 +259,10 @@ async function start() {
 
   let lastGroup
   const rows = config.scenarios.map(({ name, group, time }) => {
-    if (group?.area && !areas.has(group.area)) areas.set(group.area, addArea(group.area))
+    if (group?.area && !areas.has(group.area)) areas.set(group.area, addArea(group))
     const area = areas.get(group?.area)
     const target = area?.body ?? results
-    if (group && group.number !== lastGroup) {
+    if (group?.number && group.number !== lastGroup) {
       lastGroup = group.number
       const heading = h(
         'th',
