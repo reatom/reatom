@@ -67,6 +67,16 @@ limit. `libs.coreUrl` is the address of the verified build of the side. See
 If a scenario leaves something behind in its side, set `reloadToRepeat: true`. Then
 “Run again” loads the page again.
 
+### Include both core builds in the page
+
+For a comparison that runs without package downloads, see `core/prs/1496.js`.
+At each pinned commit, install dependencies with the frozen lockfile. Run
+`npx tsdown` in `packages/core`. Record the SHA-256 of `dist/index.js` before
+compression. Use `gzip -n -9 -c dist/index.js` to write the file to
+`packages/core/<full commit>/index.js.gz` on this branch. Keep the base path
+and hash in `core/embedded.js` and the PR path and hash in its scenario.
+The page decompresses each file and checks its hash before import.
+
 ### Packages that CI does not publish
 
 CI publishes only `core`, `react`, `jsx` and `vite`. For another package:

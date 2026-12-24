@@ -71,6 +71,7 @@ async function start() {
   const again = h('button', { disabled: true }, 'Run again')
   const timed = config.scenarios.some(({ time }) => time)
   const builtNames = Object.keys(config.builds[0].built ?? {})
+  const localCore = builtNames.includes('@reatom/core')
   const proof = h('tbody')
   const results = h('tbody')
   const framesBox = h('div', { id: 'frames', className: config.demo ? 'visible' : '' })
@@ -128,9 +129,11 @@ async function start() {
     h(
       'p',
       {},
-      'Each side is an iframe with its own global state. It downloads the package that CI published for the commit, compares its SHA-256 with the pinned one, and imports exactly these bytes. Then it checks that the scenarios use the module made from these bytes. If a check fails, the page shows an error and no results.',
+      localCore
+        ? 'This page contains both builds. We ran npx tsdown in packages/core at each commit with its locked dependencies. Each iframe has separate global state. It checks the SHA-256 of its file and verifies that the scenarios use that exact module.'
+        : 'Each side is an iframe with its own global state. It downloads the package that CI published for the commit, compares its SHA-256 with the pinned one, and imports exactly these bytes. Then it checks that the scenarios use the module made from these bytes. If a check fails, the page shows an error and no results.',
     ),
-    builtNames.length
+    builtNames.length && !localCore
       ? h(
           'p',
           {},

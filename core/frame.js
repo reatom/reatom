@@ -56,6 +56,10 @@
       const response = await fetch(url)
       if (!response.ok) throw new Error(`${url} answered ${response.status}`)
       bytes = await unpack(response, 'package/dist/index.js')
+    } else if (code.gzip) {
+      const data = Uint8Array.from(atob(code.gzip), (c) => c.charCodeAt(0))
+      const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'))
+      bytes = new Uint8Array(await new Response(stream).arrayBuffer())
     } else {
       bytes = new TextEncoder().encode(code)
     }
