@@ -1,5 +1,5 @@
 // Run after npx tsdown in packages/core and in the adapter with the frozen lockfile.
-// Usage: node scripts/bundle-adapter.mjs <checkout> <full commit> solid-js|lit|preact|react
+// Usage: node scripts/bundle-adapter.mjs <checkout> <full commit> solid-js|lit|preact|react|opentelemetry
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
@@ -10,6 +10,7 @@ const [checkout, commit, adapter] = process.argv.slice(2)
 const root = join(import.meta.dirname, '..')
 const cwd = resolve(checkout, 'packages', adapter)
 const entries = {
+  opentelemetry: `export { reatomOpentelemetry, withOTLP, withBrowserErrors, withBrowserNetworkMonkeypatch, withBrowserActions } from './dist/index.js'`,
   react: `export { default as React } from 'react'
     export { createRoot } from 'react-dom/client'
     export * as reatomReact from './dist/index.js'`,
@@ -37,17 +38,18 @@ const bundle = execFileSync('pnpm', [
   'dlx', 'esbuild@0.28.2', '--bundle', '--format=esm', '--platform=browser',
   '--external:@reatom/core', '--minify', '--legal-comments=inline',
 ], { cwd, input: entries[adapter], encoding: 'utf8' })
-const modules = dirname(realpathSync(join(cwd, 'node_modules', adapter === 'react' ? 'react-dom' : adapter)))
 const deps = {
+  opentelemetry: [], // The selected exports import only @reatom/core.
   lit: ['lit', 'lit-html', 'lit-element', '@lit/reactive-element'],
   react: ['react', 'react-dom', 'scheduler'],
 }[adapter] ?? [adapter]
 const notices = deps.map((dep) => {
+  const modules = dirname(realpathSync(join(cwd, 'node_modules', adapter === 'react' ? 'react-dom' : adapter)))
   const dir = join(modules, dep)
   const { version } = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
   return `/*! ${dep} ${version}\n${readFileSync(join(dir, 'LICENSE'), 'utf8')} */`
 })
-const code = notices.join('\n') + '\n' + bundle
+const code = [...notices, bundle].join('\n')
 const file = join('packages', adapter, commit, 'browser.js.gz')
 mkdirSync(dirname(join(root, file)), { recursive: true })
 writeFileSync(join(root, file), gzipSync(code, { level: 9 }))

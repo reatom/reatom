@@ -14,7 +14,9 @@ function startServer() {
     readyState = 0
     constructor() {
       super()
-      setTimeout(() => {
+      // Let connect() install its listeners first. A second timer can leave
+      // the mock in CONNECTING when a background tab batches the timers.
+      queueMicrotask(() => {
         if (this.readyState !== 0) return
         if (!server.isUp) return this.end('error')
         this.readyState = 1
