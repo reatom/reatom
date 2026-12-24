@@ -1,6 +1,8 @@
-import { beforeEach, describe, expect, expectTypeOf, test } from 'test'
+import { beforeEach, describe, expect, expectTypeOf, test, vi } from 'test'
 import { z } from 'zod'
 
+import { wrap } from '../methods'
+import { sleep } from '../utils'
 import { urlAtom } from '../web/url'
 import { reatomRoute } from './route'
 
@@ -205,6 +207,56 @@ describe('codecs', () => {
       .parameter(0)
       .toMatchObjectType<{ id: number; page: number }>()
     expectTypeOf(route()).toEqualTypeOf<{ id: number; page: number } | null>()
+  })
+
+  test('child route gets the decoded params of its parents', async () => {
+    const userRoute = reatomRoute({
+      path: 'users/:userId',
+      params: z.object({ userId: z.string().transform(Number) }),
+    })
+    const loader = vi.fn(async (params: { userId: number }) => params)
+    const postsRoute = userRoute.reatomRoute({ path: 'posts', loader })
+    const postRoute = postsRoute.reatomRoute(':postId')
+
+    urlAtom.go('/users/42/posts/7')
+    await wrap(sleep())
+
+    expect(userRoute()).toEqual({ userId: 42 })
+    expect(postsRoute()).toEqual({ userId: 42 })
+    expect(postRoute()).toEqual({ userId: 42, postId: '7' })
+    expect(loader).toHaveBeenCalledExactlyOnceWith({ userId: 42 })
+  })
+
+  test.each([
+    ['schema', z.object({ id: z.string().transform(Number) })],
+    [
+      'callback',
+      ({ id }: { id: string }) =>
+        typeof id === 'string' ? { id: Number(id) } : null,
+    ],
+  ])('go.relative works below a %s without encode', (_, params) => {
+    const userRoute = reatomRoute({ path: 'users/:id', params: params as any })
+    const postsRoute = userRoute.reatomRoute('posts')
+    const postRoute = postsRoute.reatomRoute(':postId')
+
+    urlAtom.go('/users/42/posts')
+    postRoute.go.relative({ postId: '7' } as any)
+    expect(urlAtom().pathname).toBe('/users/42/posts/7')
+
+    urlAtom.go('/users/42')
+    postsRoute.go.relative({} as any)
+    expect(urlAtom().pathname).toBe('/users/42/posts')
+  })
+
+  test('own param wins over a param of the parent with the same name', () => {
+    const parentRoute = reatomRoute({
+      path: 'projects/:id',
+      params: z.object({ id: z.string().transform(Number) }),
+    })
+    const childRoute = parentRoute.reatomRoute('tasks/:id')
+
+    urlAtom.go('/projects/1/tasks/2')
+    expect(childRoute()).toEqual({ id: '2' })
   })
 
   test('child route uses parent params codec when encoding path', () => {
