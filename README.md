@@ -77,6 +77,13 @@ compression. Use `gzip -n -9 -c dist/index.js` to write the file to
 and hash in `core/embedded.js` and the PR path and hash in its scenario.
 The page decompresses each file and checks its hash before import.
 
+For an adapter with unchanged core, build both packages at each commit with
+`npx tsdown` in each package directory. From this branch, run
+`node scripts/bundle-adapter.mjs <checkout> <full commit> <adapter>` for each
+build. The script checks the core bytes and bundles the adapter with the UI
+library from the lockfile. Pass the printed paths and hashes to
+`compareAdapters` as in `core/prs/1499.js` or `core/prs/1500.js`.
+
 ### Packages that CI does not publish
 
 CI publishes only `core`, `react`, `jsx` and `vite`. For another package:

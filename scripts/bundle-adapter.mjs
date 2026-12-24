@@ -1,0 +1,47 @@
+// Run after npx tsdown in packages/core and in the adapter with the frozen lockfile.
+// Usage: node scripts/bundle-adapter.mjs <checkout> <full commit> solid-js|lit|preact
+import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { gunzipSync, gzipSync } from 'node:zlib'
+
+const [checkout, commit, adapter] = process.argv.slice(2)
+const root = join(import.meta.dirname, '..')
+const cwd = resolve(checkout, 'packages', adapter)
+const entries = {
+  'solid-js': `export { useAtom, reatomContext } from './dist/index.js'
+    export { createComponent } from 'solid-js'
+    export { render, insert } from 'solid-js/web'`,
+  lit: `export { watch } from './dist/index.js'
+    export { html, render as renderLit } from 'lit/html.js'`,
+  preact: `export { useWrap, reatomContext } from './dist/index.js'
+    export { h, render as renderPreact } from 'preact'`,
+}
+if (!/^[0-9a-f]{40}$/.test(commit) || !Object.hasOwn(entries, adapter)) throw Error('Invalid arguments')
+
+// Adapter-only changes share the byte-identical core build with the base.
+const base = '9c358a144a2532f6cb6e10d5f80045bde9dfa246'
+const core = gunzipSync(readFileSync(join(root, 'packages/core', base, 'index.js.gz')))
+if (!core.equals(readFileSync(join(checkout, 'packages/core/dist/index.js')))) {
+  throw Error('The adapter has a different core build')
+}
+
+// The adapter and its demo must use the same instance of the UI library.
+// The iframe supplies its separately verified @reatom/core through the import map.
+const bundle = execFileSync('pnpm', [
+  'dlx', 'esbuild@0.28.2', '--bundle', '--format=esm', '--platform=browser',
+  '--external:@reatom/core', '--minify', '--legal-comments=inline',
+], { cwd, input: entries[adapter], encoding: 'utf8' })
+const modules = dirname(realpathSync(join(cwd, 'node_modules', adapter)))
+const deps = adapter === 'lit' ? ['lit', 'lit-html', 'lit-element', '@lit/reactive-element'] : [adapter]
+const notices = deps.map((dep) => {
+  const dir = join(modules, dep)
+  const { version } = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
+  return `/*! ${dep} ${version}\n${readFileSync(join(dir, 'LICENSE'), 'utf8')} */`
+})
+const code = notices.join('\n') + '\n' + bundle
+const file = join('packages', adapter, commit, 'browser.js.gz')
+mkdirSync(dirname(join(root, file)), { recursive: true })
+writeFileSync(join(root, file), gzipSync(code, { level: 9 }))
+console.log(file, createHash('sha256').update(code).digest('hex'))
