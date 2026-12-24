@@ -42,6 +42,11 @@ The copy button copies the original image, shows a spinner while working, and co
 
 **Filtering:** Toolbar type chips match these extensions (`src/models/filters.ts`), plus size range, subfolder scope, and filename search.
 
+## Desktop app
+
+See [desktop/README.md](desktop/README.md) for the Electrobun build with a main
+process compiled ahead of time.
+
 ## 🚀 Getting Started
 
 ### Prerequisites

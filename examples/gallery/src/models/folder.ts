@@ -15,12 +15,25 @@ export const preloadedFolderTree = atom<FolderNode | null>(
 )
 export const currentFolder = atom<FolderNode | null>(null, 'currentFolder')
 
+declare global {
+  /** Desktop only: a stored handle there is plain data without methods. */
+  var reviveDirectoryHandle:
+    | undefined
+    | ((handle: FileSystemDirectoryHandle) => FileSystemDirectoryHandle)
+}
+
 const selectedFolderHandlePersistKey = 'gallery.selectedFolderHandle'
 
 export const selectedFolderHandle = atom<FileSystemDirectoryHandle | null>(
   null,
   'selectedFolderHandle',
-).extend(withIndexedDb(selectedFolderHandlePersistKey))
+).extend(
+  withIndexedDb({
+    key: selectedFolderHandlePersistKey,
+    fromSnapshot: (handle: FileSystemDirectoryHandle | null) =>
+      handle && (globalThis.reviveDirectoryHandle?.(handle) ?? handle),
+  }),
+)
 
 export async function hasPersistedSelectedFolderHandle(): Promise<boolean> {
   try {
