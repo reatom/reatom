@@ -265,3 +265,110 @@ test('percentiles and limited examples use completed request durations', async (
     globalThis.fetch = native
   }
 })
+
+test('195 requests retain a bounded chronological sample and export one OTLP span', async () => {
+  const native = fetch
+  let i = 0
+  globalThis.fetch = async () =>
+    new Response(null, { status: ++i === 195 ? 503 : 200 })
+  const payloads: string[] = []
+  const otel = reatomTestTelemetry({
+    name: 'network-event-budget',
+    endpoint: null,
+    transports: [
+      async (batch) => {
+        payloads.push(JSON.stringify(batch.payload))
+        return { accepted: batch.itemCount, rejected: 0 }
+      },
+    ],
+  }).extend(
+    withBrowserNetworkMonkeypatch({
+      aggregate: aggregateRequests({ events: 'all', maxEvents: 195 }),
+    }),
+  )
+  try {
+    await Promise.all(
+      Array.from({ length: 195 }, (_, n) => fetch('/api/files?private=' + n)),
+    )
+    await otel.flush()
+    const clients = otel
+      .records()
+      .filter((r) => r.type === 'span')
+      .filter((s) => s.kind === 'client')
+    expect(clients).toHaveLength(1)
+    const span = clients[0]!
+    expect(span.attributes).toMatchObject({
+      'http.request.count': 195,
+      'http.request.success': 194,
+      'http.request.error': 1,
+    })
+    expect(span.events).toHaveLength(32)
+    expect(
+      span.events.some(
+        (e) => e.attributes?.['http.response.status_code'] === 503,
+      ),
+    ).toBe(true)
+    const wire = payloads.find((s) => s.includes('resourceSpans'))!
+    expect(/private|slowest|http\.request\.errors/.test(wire)).toBe(false)
+    const spans = JSON.parse(wire).resourceSpans[0].scopeSpans[0].spans
+    expect(spans).toHaveLength(1)
+    expect(spans[0].events).toHaveLength(32)
+    expect(spans[0].events[0].timeUnixNano).toBe(
+      (BigInt(span.events[0]!.timeMs) * 1_000_000n).toString(),
+    )
+    expect(spans[0].droppedEventsCount).toBe(163)
+  } finally {
+    otel.dispose()
+    globalThis.fetch = native
+  }
+})
+
+test('a route filter opts out into distinct parent IDs, without losing ordinary spans', async () => {
+  const native = fetch
+  const headers: (string | null)[] = []
+  globalThis.fetch = async (input) => {
+    headers.push((input as Request).headers.get('traceparent'))
+    return new Response(null)
+  }
+  const seen: string[] = []
+  const otel = reatomTestTelemetry({
+    name: 'network-event-filter',
+    endpoint: null,
+  }).extend(
+    withUrlSanitization({ uuid: true }),
+    withBrowserNetworkMonkeypatch({
+      aggregate: aggregateRequests({
+        events: 'all',
+        filter: (url, method) => {
+          seen.push(method + ' ' + url.pathname + url.search)
+          return url.pathname.startsWith('/batch/')
+        },
+      }),
+      propagateTraceparent: [location.origin],
+    }),
+  )
+  try {
+    await Promise.all(
+      ['single', 'single', 'batch', 'batch'].map((path) =>
+        fetch('/' + path + '/' + crypto.randomUUID() + '?private=1'),
+      ),
+    )
+    expect(seen).toEqual([
+      'GET /single/:uuid',
+      'GET /single/:uuid',
+      'GET /batch/:uuid',
+      'GET /batch/:uuid',
+    ])
+    expect(headers.every(Boolean)).toBe(true)
+    expect(new Set(headers).size).toBe(3)
+    const spans = otel
+      .records()
+      .filter((r) => r.type === 'span')
+      .filter((r) => r.kind === 'client')
+    expect(spans).toHaveLength(3)
+    expect(spans.map((s) => s.events.length)).toEqual([0, 0, 2])
+  } finally {
+    otel.dispose()
+    globalThis.fetch = native
+  }
+})

@@ -1,3 +1,4 @@
+import { actionEvents } from './reactiveEvents.ts'
 import type {
   AtomLike,
   Ext,
@@ -675,6 +676,7 @@ export const createWithOTel = ({
       parentReason = placed.reason
       const ctx = placed.context ?? createChildContext(parent)
       if (placed.freshRoot) noteSpan(ctx.traceId, startTimeMs)
+      const events = actionEvents.get(traceVar)?.start(ctx)
       traceVar.set(ctx)
       if (actionFrame) causes.markChanged(actionFrame, ctx)
       const nowMs = () => startTimeMs + (performance.now() - startPerfMs)
@@ -700,6 +702,7 @@ export const createWithOTel = ({
       ) =>
         reservation.commit({
           ...ctx,
+          ...events?.buffer,
           parentSpanId: parent
             ? (parent.spanId as SpanInput['parentSpanId'])
             : undefined,
@@ -846,7 +849,7 @@ export const createWithOTel = ({
           undefined,
           liveLocal({ params }),
         )
-      return { success, emitErr, pending }
+      return { success, emitErr, pending, events }
     })
     if (!span) {
       observe(() => reservation.cancel('observation'))
@@ -859,6 +862,7 @@ export const createWithOTel = ({
       completed = true
       if (observer) observer.complete = undefined
       pendingClosers.delete(closer)
+      span.events?.close()
       observe(() => {
         if (reason || !isActive()) {
           reservation.cancel(reason ?? 'disposed')
@@ -1131,6 +1135,20 @@ export const createWithOTel = ({
               reatomPrimitiveKind(target) === 'computed'
                 ? pickCrossTraceCauses(causes.tracedCauses(frame))
                 : undefined
+            if (
+              parent &&
+              !cross &&
+              !settings.span &&
+              settings.enabled !== false &&
+              !isUntracedRoot()
+            )
+              actionEvents
+                .get(traceVar)
+                ?.update(
+                  parent,
+                  reatomPrimitiveKind(target),
+                  settings.name ?? target.name,
+                )
             const capture = captureSnapshot?.() ?? {
               attributes: instanceAttributes?.() ?? {},
               metadata: instanceMetadata?.() ?? {},

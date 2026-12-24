@@ -725,7 +725,7 @@ export const createCaptureEngine = (
       else if (typeof value !== 'object') bytes += 16
       if (bytes > maxBytes) throw new AttributeBudgetError()
       if (value === null || typeof value !== 'object') return value
-      if (ancestors.has(value)) throw new TypeError('Cyclic attributes')
+      if (ancestors.has(value)) throw new TypeError('Invalid attribute value')
       if (value instanceof Uint8Array) {
         const length = byteLengthOf.call(value) as number
         bytes += length
@@ -739,7 +739,7 @@ export const createCaptureEngine = (
         if (Array.isArray(value)) {
           const length = Object.getOwnPropertyDescriptor(value, 'length')?.value
           if (!Number.isSafeInteger(length) || length < 0)
-            throw new TypeError('Invalid array')
+            throw new TypeError('Invalid attribute value')
           if (length > 2048 - entries) throw new AttributeBudgetError()
           const output: OtlpAttrValue[] = new Array(length)
           for (let index = 0; index < length; index++) {
@@ -754,7 +754,7 @@ export const createCaptureEngine = (
               continue
             }
             if (!('value' in descriptor))
-              throw new TypeError('Attribute accessor')
+              throw new TypeError('Invalid attribute value')
             output[index] = visit(descriptor.value, depth + 1)
           }
           return Object.freeze(output) as OtlpAttrValue[]
@@ -777,7 +777,7 @@ export const createCaptureEngine = (
       chargeString(key)
       const descriptor = Object.getOwnPropertyDescriptor(source, key)
       if (!descriptor || !('value' in descriptor))
-        throw new TypeError('Attribute accessor')
+        throw new TypeError('Invalid attribute value')
       if (descriptor.value !== undefined)
         target[key] = alreadyOwned
           ? freezeOwned(descriptor.value)
@@ -983,6 +983,7 @@ export const createCaptureEngine = (
                 values: freezeOwned(values),
               }),
               ...(linked.status && { status: { ...linked.status } }),
+              droppedEventsCount: linked.droppedEventsCount,
               events: (linked.events ?? []).map((event) => ({
                 ...event,
                 attributes: safeAttributes(event.attributes ?? {}),
@@ -1812,6 +1813,8 @@ export const createCaptureEngine = (
                     kind: input.kind,
                     startTimeMs: input.startTimeMs,
                     endTimeMs: end.endTimeMs,
+                    events: end.events,
+                    droppedEventsCount: end.droppedEventsCount,
                     attributes: {
                       ...allowedMetadata(snapshot.attributes),
                       ...input.attributes,

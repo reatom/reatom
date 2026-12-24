@@ -45,6 +45,7 @@ export interface SpanInput {
   attributes?: Record<string, OtlpAttrValue>
   extraAttributes?: Record<string, OtlpAttrValue>
   events?: SpanEventInput[]
+  droppedEventsCount?: number
   status?: { code: StatusCode; message?: string }
   links?: import('./records.ts').CapturedLink[]
 }
@@ -60,6 +61,7 @@ export interface OtlpSpan {
   startTimeUnixNano: string
   endTimeUnixNano: string
   attributes: ReturnType<typeof toOtlpAttributes>
+  droppedEventsCount?: number
   events: {
     timeUnixNano: string
     name: string
@@ -122,6 +124,8 @@ export const buildSpan = (input: SpanInput): OtlpSpan => {
       attributes: toOtlpAttributes(event.attributes),
     })),
   }
+  if (input.droppedEventsCount)
+    span.droppedEventsCount = input.droppedEventsCount
   if (input.parentSpanId) span.parentSpanId = input.parentSpanId
   if (input.links?.length)
     span.links = input.links.map((link) => ({

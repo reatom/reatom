@@ -50,7 +50,10 @@ test('one client span reports actual resource timings without query identifiers'
   }
 })
 
-function fixture(transferSize = true) {
+function fixture(
+  transferSize = true,
+  options: Parameters<typeof aggregateRequests>[0] = {},
+) {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   let now = 0
   vi.spyOn(performance, 'now').mockImplementation(() => now)
@@ -75,7 +78,7 @@ function fixture(transferSize = true) {
       return span
     },
   } as unknown as BrowserCapture
-  const aggregate = aggregateRequests({ transferSize })(
+  const aggregate = aggregateRequests({ transferSize, ...options })(
     {} as BrowserTelemetry,
     capture,
   )
@@ -99,9 +102,14 @@ function fixture(transferSize = true) {
       url,
       initiator,
     )!
-    return (end: number) => {
+    return (end: number, status = 200, aborted = false) => {
       now = end
-      handle.finish({ endTimeMs: end })
+      handle.finish({
+        endTimeMs: end,
+        error: status >= 400 || !status,
+        aborted,
+        attributes: { 'http.response.status_code': status },
+      })
     }
   }
   function entry(
@@ -225,4 +233,75 @@ test('indistinguishable parallel starts cannot claim the only timing', () => {
   for (const span of spans) {
     expect(span.finish.mock.calls[0]![0].attributes[count]).toBe(0)
   }
+})
+
+test('anomaly events start with the request and prioritize late errors over slow successes', () => {
+  const { start, spans } = fixture(false, {
+    events: 'anomalies',
+    slowMs: 100,
+    maxEvents: 3,
+  })
+  const slow = start(1),
+    slower = start(2),
+    failed = start(3),
+    cancelled = start(4),
+    fast = start(5)
+  fast(60)
+  slow(101)
+  slower(103)
+  cancelled(104, 0, true)
+  failed(105, 503)
+  const result = spans[0]!.finish.mock.calls[0]![0]
+  expect(result.droppedEventsCount).toBe(1)
+  expect(result.attributes).toMatchObject({
+    'http.request.count': 5,
+    'http.request.aborted': 1,
+    'http.request.error': 1,
+    'http.request.success': 3,
+  })
+  expect(result.events).toEqual(
+    [
+      [2, 101, 200, false],
+      [3, 102, 503, false],
+      [4, 100, 0, true],
+    ].map(([timeMs, duration, status, aborted]) => ({
+      name: 'http.request',
+      timeMs,
+      attributes: {
+        'http.request.duration': duration,
+        'http.response.status_code': status,
+        'http.request.aborted': aborted,
+      },
+    })),
+  )
+  expect(
+    /hidden|private|token|slowest|http\.request\.errors/.test(
+      JSON.stringify(result),
+    ),
+  ).toBe(false)
+})
+
+test('incomplete requests stay pending and ineligible completions do not count as dropped events', () => {
+  const { start, spans } = fixture(false, {
+    events: 'anomalies',
+    maxEvents: 0,
+    timeoutMs: 40,
+  })
+  const fast = start(1),
+    late = start(2),
+    failure = start(3)
+  fast(4)
+  failure(5, 0)
+  vi.advanceTimersByTime(40)
+  late(60, 500)
+  expect(spans[0]!.finish).toHaveBeenCalledTimes(1)
+  expect(spans[0]!.finish.mock.calls[0]![0]).toMatchObject({
+    events: [],
+    droppedEventsCount: 1,
+    attributes: {
+      'http.request.pending': 1,
+      'http.request.error': 1,
+      'http.request.success': 1,
+    },
+  })
 })
