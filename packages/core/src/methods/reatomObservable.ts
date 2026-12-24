@@ -60,7 +60,7 @@ export const withObservable =
             if (producer.getState) {
               state = producer.getState()
               if (!Object.is(lastState, state)) {
-                state = next(() => state)
+                lastState = state = next(() => state)
                 top().pubs[0] = _read(producerAtom)!
 
                 if (
