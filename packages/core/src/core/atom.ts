@@ -782,7 +782,8 @@ function subscribe(this: AtomLike, userCb?: Fn, errorCb?: Fn) {
     if (idx === frame.subs.length - 1) frame.subs.pop()
     else frame.subs.splice(idx, 1)
 
-    if (frame.subs.length === 0) {
+    // A reset reuses the root frame. Its new store owns different connections.
+    if (frame.subs.length === 0 && frame.root === frame.root.frame.root) {
       STACK.push(parentFrame.root.frame)
       try {
         if (frame.atom.__reatom.onConnect !== undefined) {
