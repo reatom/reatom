@@ -1,3 +1,4 @@
+export { requestTimings } from './requestTimings.ts'
 import type { BooleanAtom, Ext } from '@reatom/core'
 import { assertFeature, featureControl } from '../feature.ts'
 import type { BrowserTelemetry } from '../captureEngine.ts'
@@ -6,17 +7,35 @@ import {
   startBrowserActivity,
   browserActionAttributes,
 } from '../browserActivity.ts'
-import { isObserving } from '../observation.ts'
+import { isObserving, observe } from '../observation.ts'
+import { sanitizeUrl } from '../urlPolicy.ts'
+import type { OtlpAttrValue } from '../toOtlpValue.ts'
+import type { aggregateRequests } from './aggregateRequests.ts'
+export { aggregateRequests } from './aggregateRequests.ts'
+
+type Aggregator = ReturnType<ReturnType<typeof aggregateRequests>>
+type Span = Pick<
+  NonNullable<ReturnType<BrowserCapture['span']>>,
+  'traceparent' | 'finish' | 'cancel'
+>
 export type BrowserNetworkOptions = {
+  aggregate?: ReturnType<typeof aggregateRequests>
+  /** Add attributes from a sanitized URL without opening another span. */
+  requestAttributes?: (
+    url: URL,
+    method: string,
+  ) => Record<string, OtlpAttrValue> | undefined
   ignoreUrl?: (url: URL) => boolean
   propagateTraceparent?: readonly string[] | ((url: URL) => boolean)
 }
 type Sub = {
+  otel: BrowserTelemetry
+  aggregate?: Aggregator
   capture: BrowserCapture
   options: BrowserNetworkOptions
   active: boolean
   activities: Set<() => void>
-  pending: Set<NonNullable<ReturnType<BrowserCapture['span']>>>
+  pending: Set<Span>
 }
 type Patch = { subscribers: Set<Sub>; restore(): void }
 const key = Symbol.for('@reatom/opentelemetry/browser-network')
@@ -43,7 +62,11 @@ const installBrowserNetwork = (
   let patch = host[key]
   if (!patch) {
     const subscribers = new Set<Sub>()
-    const start = (raw: string, method: string) => {
+    const start = (
+      raw: string,
+      method: string,
+      initiator: 'fetch' | 'xmlhttprequest',
+    ) => {
       if (isObserving()) return []
       let url: URL
       try {
@@ -52,11 +75,6 @@ const installBrowserNetwork = (
       } catch {
         return []
       }
-      const publicUrl = new URL(url.href, document.baseURI)
-      publicUrl.search = ''
-      publicUrl.hash = ''
-      publicUrl.username = ''
-      publicUrl.password = ''
       return [...subscribers].flatMap((sub) => {
         const capture = sub.capture
         let skip = false
@@ -73,6 +91,10 @@ const installBrowserNetwork = (
           !sub.active
         )
           return []
+        const sanitized = observe(() => sanitizeUrl(sub.otel, url, 'network'))
+        const safe =
+          sanitized === url ? new URL(url.origin + url.pathname) : sanitized
+        if (!safe || !sub.active) return []
         const startTimeMs = Date.now()
         const snapshot = capture.snapshot()
         const actionAttributes = browserActionAttributes(capture)
@@ -87,21 +109,42 @@ const installBrowserNetwork = (
           endActivity()
           return []
         }
-        let span: ReturnType<BrowserCapture['span']>
+        let span: Span | undefined
+        let aggregate = sub.aggregate
         try {
-          span = capture.enabled('traces')
-            ? capture.span({
-                name: method,
-                kind: 'client',
-                startTimeMs,
-                attributes: {
-                  ...actionAttributes,
-                  'http.request.method': method,
-                  'url.full': publicUrl.href,
-                },
-                snapshot,
-              })
-            : undefined
+          if (capture.enabled('traces')) {
+            const { requestAttributes } = sub.options
+            const extra =
+              requestAttributes &&
+              observe(() => ({
+                ...requestAttributes(new URL(safe.href), method),
+              }))
+            const input = {
+              name: method,
+              kind: 'client' as const,
+              startTimeMs,
+              attributes: {
+                ...extra,
+                ...actionAttributes,
+                'http.request.method': method,
+                'url.full': safe.href,
+              },
+              snapshot,
+            }
+            const filter = aggregate?.filter
+            if (filter && !observe(() => filter(new URL(safe.href), method)))
+              aggregate = undefined
+            if (sub.active)
+              span = aggregate
+                ? aggregate.start(
+                    input,
+                    url.origin,
+                    safe.pathname,
+                    url,
+                    initiator,
+                  )
+                : capture.span(input)
+          }
         } catch {
           endActivity()
           return []
@@ -111,14 +154,15 @@ const installBrowserNetwork = (
           endActivity()
           return []
         }
-        if (span) sub.pending.add(span)
-        return [{ sub, span, url, startTimeMs, method, endActivity }]
+        if (span && !aggregate) sub.pending.add(span)
+        return [{ sub, span, url, startTimeMs, method, endActivity, aggregate }]
       })
     }
     const finish = (
       started: ReturnType<typeof start>,
       status: number,
       error = false,
+      aborted = false,
     ) => {
       const now = Date.now()
       for (const item of started) {
@@ -127,6 +171,7 @@ const installBrowserNetwork = (
         if (item.sub.active)
           item.span?.finish({
             endTimeMs: now,
+            ...(aborted && { aborted }),
             name: item.method,
             error: error || status >= 400,
             attributes: {
@@ -155,7 +200,7 @@ const installBrowserNetwork = (
       }
       let started: ReturnType<typeof start> = []
       try {
-        started = start(request.url, request.method)
+        started = start(request.url, request.method, 'fetch')
         const propagate = started.find(
           ({ sub, span, url }) => span && propagates(sub, url),
         )
@@ -166,7 +211,7 @@ const installBrowserNetwork = (
       try {
         result = Reflect.apply(nativeFetch, this, [request])
       } catch (error) {
-        finish(started, 0, true)
+        finish(started, 0, true, request.signal.aborted)
         throw error
       }
       return result.then(
@@ -175,7 +220,7 @@ const installBrowserNetwork = (
           return response
         },
         (error) => {
-          finish(started, 0, true)
+          finish(started, 0, true, request.signal.aborted)
           throw error
         },
       )
@@ -275,18 +320,22 @@ const installBrowserNetwork = (
       body,
     ) {
       const entry = state.get(this)
-      const started = entry ? start(entry.url, entry.method) : []
+      const started = entry
+        ? start(entry.url, entry.method, 'xmlhttprequest')
+        : []
       let settled = false
       const cleanup = () => {
         this.removeEventListener('readystatechange', changed, true)
         this.removeEventListener('loadend', ended, true)
+        this.removeEventListener('abort', onAbort, true)
       }
-      const complete = () => {
+      const complete = (aborted = false) => {
         if (settled || state.get(this) !== entry) return
         settled = true
         const status = this.status
+        if (entry?.cancel === cancel) entry.cancel = undefined
         cleanup()
-        finish(started, status, status === 0)
+        finish(started, status, status === 0, aborted)
       }
       const previousCancel = entry?.cancel
       const cancel = () => {
@@ -302,11 +351,17 @@ const installBrowserNetwork = (
       if (entry) entry.cancel = cancel
       // Capture DONE before application completion handlers can reuse this XHR.
       const changed = () => {
-        if (this.readyState === 4) complete()
+        if (
+          this.readyState === 4 &&
+          (this.status || !started.some(({ aggregate }) => aggregate))
+        )
+          complete()
       }
       const ended = () => {
         if (this.readyState === 4) complete()
       }
+      const onAbort = () => complete(true)
+      this.addEventListener('abort', onAbort, true)
       this.addEventListener('readystatechange', changed, true)
       this.addEventListener('loadend', ended, true)
       try {
@@ -347,6 +402,8 @@ const installBrowserNetwork = (
   }
   const sub: Sub = {
     capture: sink,
+    otel,
+    aggregate: options.aggregate?.(otel, sink),
     options,
     active: true,
     pending: new Set(),
@@ -356,6 +413,7 @@ const installBrowserNetwork = (
   const dispose = () => {
     if (!sub.active) return
     sub.active = false
+    sub.aggregate?.dispose()
     for (const stop of sub.activities) stop()
     sub.activities.clear()
     for (const pending of sub.pending) pending.cancel()

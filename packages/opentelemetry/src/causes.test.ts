@@ -517,7 +517,7 @@ test('async action onReject keeps the action as parent and cause', async () => {
   )
 })
 
-test('async computed onFulfill on first connect is parented, not a new root', async () => {
+test('orphan async computed onFulfill has no synthetic session parent', async () => {
   const { otel, traces } = setup()
 
   await context.start(async () => {
@@ -536,7 +536,31 @@ test('async computed onFulfill on first connect is parented, not a new root', as
 
   const spans = exportedSpans(traces)
   const fulfillSpan = namedSpan(spans, 'data.onFulfill')
-  expect(fulfillSpan.parentSpanId).toMatch(HEX_SPAN_ID)
+  expect(fulfillSpan.parentSpanId).toBeUndefined()
+})
+
+test('async computed keeps its reader before and after the first await', async () => {
+  const { otel, traces, logs } = setup()
+  await context.start(async () => {
+    const post = action(() => Promise.resolve(1), 'POST')
+    const after = action(() => 2, 'after')
+    const query = computed(async () => {
+      await wrap(post())
+      return after()
+    }, 'query').extend(withAsyncData())
+    await action(() => query(), 'reader')()
+    await settle()
+  })
+  await otel.flush()
+  const spans = exportedSpans(traces)
+  const reader = namedSpan(spans, 'reader')
+  for (const name of ['POST', 'after', 'query.onFulfill']) {
+    expect(namedSpan(spans, name)).toMatchObject({
+      traceId: reader.traceId,
+      parentSpanId: reader.spanId,
+    })
+  }
+  expect(computedUpdatesNamed(exportedLogs(logs), 'query')).toEqual([])
 })
 
 test('async computed onFulfill after a dependency write keeps non-empty causes', async () => {
@@ -766,4 +790,64 @@ test('cause store clears changed dependencies and traces after batch cleanup, re
     notify()
     expect(store.tracedCauses(target)).toEqual([])
   })
+})
+
+test('two SDKs reuse shared frame IDs without colliding on separate frames', () => {
+  context.start(() => {
+    const first = createCauseStore()
+    const second = createCauseStore()
+    const shared = first.assign(top())
+    expect(second.assign(top())).toBe(shared)
+    const next = action(() => second.assign(top()), 'next')()
+    expect(next).not.toBe(shared)
+  })
+})
+
+test('each root skips only initialization, including undefined', async () => {
+  const { otel, logs } = setup()
+  const counter = atom(0, 'count')
+  const maybe = computed(() => counter() || undefined, 'maybe')
+  const doubled = computed(() => counter() * 2, 'doubled')
+  for (let i = 0; i < 2; i++) {
+    context.start(() => {
+      maybe()
+      doubled()
+      counter.set(1)
+      maybe()
+      doubled()
+      notify()
+    })
+  }
+  await otel.flush()
+  const records = exportedLogs(logs)
+  expect(computedUpdatesNamed(records, 'maybe').map((r) => r.body)).toEqual([
+    '1',
+    '1',
+  ])
+  expect(computedUpdatesNamed(records, 'doubled').map((r) => r.body)).toEqual([
+    '2',
+    '2',
+  ])
+})
+
+test('a failed computation does not count as initialization', async () => {
+  const { otel, logs } = setup()
+  context.start(() => {
+    const source = atom(0, 'source')
+    const recovered = computed(() => {
+      const value = source()
+      if (!value) throw new Error('not ready')
+      return value
+    }, 'recovered')
+    expect(() => recovered()).toThrow('not ready')
+    source.set(1)
+    expect(recovered()).toBe(1)
+    source.set(2)
+    expect(recovered()).toBe(2)
+    notify()
+  })
+  await otel.flush()
+  expect(
+    computedUpdatesNamed(exportedLogs(logs), 'recovered').map((r) => r.body),
+  ).toEqual(['2'])
 })

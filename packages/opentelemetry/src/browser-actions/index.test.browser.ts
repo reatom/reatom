@@ -335,3 +335,55 @@ test('previous action log callback disabling collector prevents replacement iden
     combined.dispose()
   }
 })
+
+test('native click, submit and their HTTP spans share one interaction without leaking to the next dispatch', async () => {
+  const { withWebAnalyticsPreset } = await import('../web-events/index.ts')
+  const otel = reatomTestTelemetry({
+    name: 'native-cause',
+    endpoint: null,
+  }).extend(
+    withWebAnalyticsPreset({
+      consent: true,
+      navigation: 'manual',
+      scroll: false,
+      impressions: false,
+    }),
+    withBrowserActions({ frustration: false }),
+    withBrowserNetworkMonkeypatch(),
+  )
+  const form = document.createElement('form')
+  form.innerHTML = '<button>Continue</button>'
+  const button = form.querySelector('button')!
+  const tasks: Promise<Response>[] = []
+  form.onsubmit = (e) => {
+    e.preventDefault()
+    tasks.push(
+      fetch(
+        inject('otelCollectorUrl') + '/collector/allow/native-cause/v1/traces',
+        { method: 'POST', body: '{}' },
+      ),
+    )
+  }
+  document.body.append(form)
+  try {
+    button.click()
+    button.click()
+    await Promise.all(tasks)
+    const ids = (name: string) =>
+      otel
+        .records()
+        .filter((r) =>
+          r.type === 'log' ? r.eventName === name : r.name === name,
+        )
+        .map((r) => r.attributes['interaction.id'])
+    const clicks = ids('app.click')
+    expect(clicks).toEqual([expect.any(String), expect.any(String)])
+    expect(new Set(clicks).size).toBe(2)
+    expect(ids('app.form_submit')).toEqual(clicks)
+    expect(ids('POST').sort()).toEqual(clicks.sort())
+    expect(otel.snapshot().attributes['interaction.id']).toBeUndefined()
+  } finally {
+    form.remove()
+    otel.dispose()
+  }
+})

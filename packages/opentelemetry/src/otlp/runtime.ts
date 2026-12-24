@@ -41,6 +41,7 @@ import { internalName } from '../internalName.ts'
 import { isObserving, observe, suppressTracing } from '../observation.ts'
 import { readExportResponse } from '../parseExportResponse.ts'
 import { resolveQueueOptions } from '../queueOptions.ts'
+import type { CapturedRecord } from '../records.ts'
 import { reatomReadonlyView } from '../readonlyView.ts'
 import {
   retryWithBackoff,
@@ -69,6 +70,13 @@ export interface OTLPInput extends OTLPOptions {
   maxBatchSize?: number
   maxQueueSize?: number
   exportTimeoutMs?: number
+  /**
+   * Opt into priority admission per signal. Higher scores win at capacity and
+   * unload. Return undefined to use the built-in score (0 resource, 1
+   * atom/computed, 2 ordinary, 3 request group, 4 page view, 5 conversion, 6
+   * error). Active candidates are bounded separately by maxQueueSize.
+   */
+  priority?: boolean | ((record: CapturedRecord) => number | undefined)
   useBeacon?: boolean
   retry?: Pick<
     RetryWithBackoffInput,
@@ -81,6 +89,28 @@ export type OTLP = Atom<OTLPOptions> & {
   stats: Computed<TelemetryStats>
   transport: Action<[TransportBatch], Promise<TransportResult>>
 }
+const defaultPriority = (record: CapturedRecord) => {
+  const { attributes } = record
+  const name = record.type === 'span' ? record.name : record.eventName
+  if (
+    record.type === 'span'
+      ? record.status?.code === 'error'
+      : record.severityNumber >= 17 || name === 'exception'
+  )
+    return 6
+  if (/(^|[.])conversion$/.test(name)) return 5
+  if (/(^|[.])page_view( |$)/.test(name)) return 4
+  if (typeof attributes['http.request.count'] === 'number') return 3
+  const kind = attributes['reatom.kind']
+  if (kind === 'computed' || kind === 'atom') return 1
+  if (
+    name === 'browser.performance.resource' ||
+    attributes['measurement.type'] === 'browser-resource'
+  )
+    return 0
+  return 2
+}
+
 const capturedText = (value: OtlpAttrValue): string =>
   typeof value === 'string'
     ? value
@@ -155,13 +185,34 @@ export const createOTLP = (
   const name = instance.instanceName
   const settings = readSettings(input)
   assertDestination(settings, name)
-  const queueOptions = resolveQueueOptions(input)
+  const policy = input.priority
+  if (
+    policy !== undefined &&
+    typeof policy !== 'boolean' &&
+    typeof policy !== 'function'
+  )
+    throw new RangeError('Invalid queue option priority')
+  const queueOptions = {
+    ...resolveQueueOptions(input),
+    priority: policy
+      ? ({ record }: DeliveryItem) => {
+          const score =
+            typeof policy === 'function'
+              ? observe(() => policy(record))
+              : undefined
+          return score !== undefined && Number.isFinite(score)
+            ? score
+            : defaultPriority(record)
+        }
+      : undefined,
+  }
   const pageDocument = typeof document === 'undefined' ? undefined : document
   // Timers and page events have no context after `clearStack()`, so the
   // delivery always runs in the root where the exporter was created.
   const owner = STACK.length ? top().root.frame : context.start()
   let disposed = false
   let host: CaptureHost
+  let attemptedBytes = 0
   let statsSnapshot: TelemetryStats | undefined
   const statsListeners = new Set<(stats: TelemetryStats) => void>()
   const state = reatomObservable<TelemetryStats>(
@@ -250,23 +301,27 @@ export const createOTLP = (
       if (current.endpoint !== null) {
         const endpoint = current.endpoint
         destinations.push(async (next) => {
+          const body = next.body ?? JSON.stringify(next.payload)
+          const bytes = encoder.encode(body).length
           const response = await retryWithBackoff({
             ...input.retry,
             ...(next.keepalive && { maxRetries: 0 }),
             signal: next.abort,
             deadline: next.deadline,
             canDeliver: next.canDeliver,
-            send: () =>
-              sendSignal({
+            send: () => {
+              attemptedBytes += bytes
+              return sendSignal({
                 endpoint,
                 otlpSignal: next.signal,
                 payload: next.payload,
-                body: next.body,
+                body,
                 headers: current.headers,
                 fetch: input.fetch,
                 signal: next.abort,
                 keepalive: next.keepalive,
-              }),
+              })
+            },
           })
           if (!response.ok) {
             await response.body?.cancel()
@@ -558,10 +613,13 @@ export const createOTLP = (
   }
   const onlineTarget = typeof window === 'undefined' ? undefined : window
   onlineTarget?.addEventListener('online', resumeExport)
-  const flushNow = bind(() => {
+  const flushNow = bind((checkpoint = true) => {
     if (disposed || !pageDocument) return
     if (!hasExportDestination()) return
-    host.closePendingSpans()
+    // A hidden or frozen page can resume. Drain completed records but leave
+    // pending actions, browser spans and request groups attached.
+    host.beforeUnload(checkpoint)
+    if (!checkpoint) host.closePendingSpans()
     if (isOffline()) return
     const tracesLease = queue.takeForUnload()
     const logsLease = logsQueue.takeForUnload()
@@ -604,10 +662,8 @@ export const createOTLP = (
         })
         return
       }
-      credit = reserveUnloadBytes(
-        pageDocument,
-        encoder.encode(selected.body).length,
-      )
+      const bytes = encoder.encode(selected.body).length
+      credit = reserveUnloadBytes(pageDocument, bytes)
       const endpoint = runtimeOptions().endpoint
       if (endpoint === null) {
         lease.release({
@@ -630,6 +686,7 @@ export const createOTLP = (
         })
         return
       }
+      attemptedBytes += bytes
       const accepted = flushWithBeacon({
         endpoint,
         body: selected.body,
@@ -673,13 +730,17 @@ export const createOTLP = (
   }
   // iOS Safari fires `pagehide` without flipping visibilityState during
   // bf-cache transitions, so this handler must NOT gate on visibility.
-  const onPageHide = flushNow
+  const onPageHide = (event: PageTransitionEvent) =>
+    flushNow(!!event?.persisted)
+  const onFreeze = () => flushNow()
 
   if (typeof document !== 'undefined') {
     document.addEventListener('visibilitychange', onVisibilityChange)
+    document.addEventListener('freeze', onFreeze)
   }
   if (typeof window !== 'undefined') {
     window.addEventListener('pagehide', onPageHide)
+    window.addEventListener('pageshow', resumeExport)
   }
 
   const binding: ExporterBinding = {
@@ -697,13 +758,37 @@ export const createOTLP = (
           const key = signal === 'traces' ? 'span' : 'log'
           let bytes = encodedSizes.get(item.record)
           if (bytes === undefined) {
-            bytes = encoder.encode(
-              JSON.stringify({
-                [key]: wire,
-                resource: buildResource(item.record.resourceAttributes),
-                scope: item.record.scope,
-              }),
-            ).length
+            const measure = () =>
+              encoder.encode(
+                JSON.stringify({
+                  [key]: wire,
+                  resource: buildResource(item.record.resourceAttributes),
+                  scope: item.record.scope,
+                }),
+              ).length
+            bytes = measure()
+            // Keep the summary when event details alone exceed the record budget.
+            if (
+              bytes > MAX_RECORD_BYTES &&
+              'events' in wire &&
+              wire.events.length
+            ) {
+              const all = wire.events
+              const dropped = wire.droppedEventsCount ?? 0
+              const trim = (keep: number) => {
+                wire.events = all.slice(0, keep)
+                wire.droppedEventsCount = dropped + all.length - keep
+                return measure()
+              }
+              let low = 0,
+                high = all.length
+              while (high - low > 1) {
+                const mid = (low + high) >>> 1
+                if (trim(mid) <= MAX_RECORD_BYTES) low = mid
+                else high = mid
+              }
+              bytes = trim(low)
+            }
             encodedSizes.set(item.record, bytes)
           }
           if (bytes > MAX_RECORD_BYTES) {
@@ -734,8 +819,7 @@ export const createOTLP = (
         commit(item) {
           if (!prepare(item)) return false
           finished = true
-          reservation.commit(item)
-          return true
+          return reservation.commit(item)
         },
       }
     },
@@ -752,10 +836,14 @@ export const createOTLP = (
       logsQueue.dispose()
       logsWorker.dispose()
       onlineTarget?.removeEventListener('online', resumeExport)
-      if (typeof document !== 'undefined')
+      if (typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', onVisibilityChange)
-      if (typeof window !== 'undefined')
+        document.removeEventListener('freeze', onFreeze)
+      }
+      if (typeof window !== 'undefined') {
         window.removeEventListener('pagehide', onPageHide)
+        window.removeEventListener('pageshow', resumeExport)
+      }
       invalidateStats()
     },
   }
@@ -778,6 +866,7 @@ export const createOTLP = (
         (traces.droppedByReason[reason] ?? 0) +
         (logs.droppedByReason[reason] ?? 0)
     return Object.freeze({
+      attemptedBytes,
       active: traces.active + logs.active,
       queued: traces.queued + logs.queued,
       inFlight: traces.inFlight + logs.inFlight,

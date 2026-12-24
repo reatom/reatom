@@ -54,7 +54,7 @@ catalog:
   globals: ^17.15.1
   husky: ^9.1.7
   jsondiffpatch: ^0.7.7
-  kahraman: 0.5.3
+  kahraman: 0.6.0
   lit: ^3.3.3
   playwright: ^1.66.1
   playwright-video: ^2.4.0
