@@ -1,5 +1,13 @@
 import type { Action, AtomLike } from '../core'
-import { _createGlobal, action, bind, computed, isAtom, top } from '../core'
+import {
+  _createGlobal,
+  action,
+  bind,
+  computed,
+  isAtom,
+  isConnected,
+  top,
+} from '../core'
 import { withDynamicSubscription } from '../extensions/withDynamicSubscription'
 import type { Fn, Unsubscribe } from '../utils'
 import { isAbort, noop } from '../utils'
@@ -109,9 +117,16 @@ export function take(
 
         if (isFirstCall && !map) return
 
-        if (value instanceof Promise) value = await value
-
-        if (map) value = map(value)
+        if (value instanceof Promise) {
+          let frame = top()
+          value = await value
+          if (map) {
+            // aborted or already resolved
+            if (!frame.run(isConnected, frame.atom)) return
+            // the root frame has the new state after `context.reset()`
+            value = frame.root.frame.run(map, value)
+          }
+        } else if (map) value = map(value)
 
         if (isFirstCall) {
           syncResult = { kind: 'fulfilled', value }

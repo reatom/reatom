@@ -1,4 +1,4 @@
-import { atom } from '@reatom/core'
+import { atom, bind } from '@reatom/core'
 
 import type { Admin } from '../../index'
 import type { FilterMode } from '../../types'
@@ -31,10 +31,13 @@ let confirmTimer: ReturnType<typeof setTimeout> | null = null
 
 const scheduleConfirmRevert = () => {
   if (confirmTimer !== null) clearTimeout(confirmTimer)
-  confirmTimer = setTimeout(() => {
-    confirmClear.set(false)
-    confirmTimer = null
-  }, 3000)
+  confirmTimer = setTimeout(
+    bind(() => {
+      confirmClear.set(false)
+      confirmTimer = null
+    }),
+    3000,
+  )
 }
 
 export const FilterEditor = ({ admin }: FilterEditorProps) => {

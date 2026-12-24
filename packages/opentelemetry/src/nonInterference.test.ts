@@ -1,8 +1,28 @@
-import { action, clearStack, computed, context, STACK } from '@reatom/core'
-import { expect, test, vi } from 'vitest'
+import {
+  action,
+  atom,
+  clearStack,
+  computed,
+  context,
+  STACK,
+  wrap,
+} from '@reatom/core'
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  onTestFinished,
+  test,
+  vi,
+} from 'vitest'
 
 import type { SpanInput } from './buildSpan.ts'
-import { createTestWithOTel, reatomTestTelemetry } from './test-helpers.ts'
+import {
+  createTestWithOTel,
+  installDomStubs,
+  reatomTestTelemetry,
+} from './test-helpers.ts'
 
 test.each([false, true])(
   'export diagnostics run after clearStack (throwing logger: %s)',
@@ -33,6 +53,7 @@ test.each([false, true])(
       await context.start(() => otel.flush())
       await new Promise<void>((resolve) => setTimeout(resolve, 0))
       expect(warn).toHaveBeenCalledTimes(1)
+      expect(warn).toHaveBeenCalledWith(expect.any(String), 'HTTP 503')
       expect(unhandled).toEqual([])
     } finally {
       context.start(() => otel.dispose())
@@ -42,6 +63,112 @@ test.each([false, true])(
     }
   },
 )
+
+describe('after clearStack', () => {
+  const frames = STACK.slice()
+  beforeEach(clearStack)
+  afterEach(() => {
+    STACK.splice(0, STACK.length, ...frames)
+  })
+
+  const setup = (
+    input: Partial<Parameters<typeof reatomTestTelemetry>[0]> = {},
+  ) => {
+    const fetch = vi.fn<typeof globalThis.fetch>(
+      async () => new Response('{}', { status: 200 }),
+    )
+    const app = context.start()
+    const otel = app.run(() =>
+      reatomTestTelemetry({
+        name: 'clearedStack',
+        endpoint: 'http://collector.invalid',
+        serviceName: 'test',
+        batchInterval: 5,
+        fetch,
+        ...input,
+      }),
+    )
+    onTestFinished(() => app.run(() => otel.dispose()))
+    const tokens = () =>
+      fetch.mock.calls.map(([, init]) =>
+        new Headers(init!.headers).get('authorization'),
+      )
+    return { app, otel, fetch, tokens }
+  }
+  const setToken = (otel: ReturnType<typeof setup>['otel'], token: string) =>
+    otel.otlp.set((options) => ({
+      ...options,
+      headers: { authorization: token },
+    }))
+
+  test.each(['flush', 'timer', 'pagehide'] as const)(
+    'spans are exported by %s',
+    async (trigger) => {
+      const dom = trigger === 'pagehide' ? installDomStubs() : undefined
+      if (dom) onTestFinished(dom.restore)
+      const { app, otel, fetch, tokens } = setup(
+        trigger === 'timer' ? {} : { batchInterval: 100_000 },
+      )
+      app.run(() => {
+        setToken(otel, 'token')
+        action(() => 42, 'work')()
+      })
+      if (trigger === 'flush') await app.run(() => otel.flush())
+      if (trigger === 'pagehide') dom!.windowListeners.get('pagehide')!()
+      await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1))
+      expect(tokens()).toEqual(['token'])
+    },
+  )
+
+  test('the options of one request are not used for another one', async () => {
+    const { app, otel, tokens } = setup({ batchInterval: 100_000 })
+    app.run(() => setToken(otel, 'owner'))
+    for (const token of ['request A', 'request B']) {
+      context.start(() => {
+        setToken(otel, token)
+        action(() => 42, 'work')()
+      })
+    }
+    await context.start(() => otel.flush())
+    expect(tokens()).toEqual(['owner'])
+  })
+
+  test('the span of an async action is exported', async () => {
+    const { app, fetch } = setup()
+    app.run(() =>
+      action(async () => {
+        await wrap(Promise.resolve())
+      }, 'asyncWork')(),
+    )
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1))
+    expect(fetch.mock.calls[0]![1]!.body).toContain('asyncWork')
+  })
+
+  test('subscribers of the stats see the export', async () => {
+    const { app, otel } = setup()
+    const track = vi.fn()
+    app.run(() => {
+      otel.otlp.stats.subscribe(({ exported }) => track(exported))
+      action(() => 42, 'work')()
+    })
+    await vi.waitFor(() => expect(track).toHaveBeenLastCalledWith(1))
+  })
+
+  test('an additional transport can read an atom', async () => {
+    const track = vi.fn()
+    const { app } = setup({
+      transports: [
+        async (batch) => {
+          track(region())
+          return { accepted: batch.itemCount, rejected: 0 }
+        },
+      ],
+    })
+    const region = app.run(() => atom('eu', 'region'))
+    app.run(() => action(() => 42, 'work')())
+    await vi.waitFor(() => expect(track).toHaveBeenCalledWith('eu'))
+  })
+})
 
 test(`action: inspecting a hostile error cannot replace the thrown value`, () => {
   const original = new Error('application failure')
