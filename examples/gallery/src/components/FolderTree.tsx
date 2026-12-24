@@ -17,7 +17,6 @@ import {
   selectFolder,
 } from '../model'
 import { reatomList } from '../shared/reatomList'
-import { pack } from '../themeVars'
 import { BauhausSidebarPrint } from './BauhausArtwork'
 import {
   ChevronRightIcon,
@@ -67,15 +66,6 @@ const folderSidebarCss = `
     margin-left: 0;
     opacity: 1;
   }
-  ${pack.container('polaroid')} {
-      [role='group'] {
-        padding-left: 0;
-        display: flow-root;
-      }
-      [role='group'] [role='group'] {
-        margin-left: 3px;
-      }
-    }
 `
 
 const folderToggleCss = `

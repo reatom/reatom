@@ -1,5 +1,7 @@
 # Gallery PWA
 
+[![Open in StackBlitz](https://developer.stackblitz.com/img/open_in_stackblitz.svg)](https://stackblitz.com/github/reatom/reatom/tree/v1001/examples/gallery)
+
 A modern, feature-rich Progressive Web App (PWA) image gallery built with **Reatom** and **JSX** (not React). Uses the **File System Access API** to browse local images, with URL-based folder navigation and scanning scoped to the selected folder.
 
 ## Features

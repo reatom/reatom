@@ -62,16 +62,14 @@ const SectionTitle = ({ text }: { text: string }) => (
 const ThemePackButton = ({
   value,
   label,
-  description,
   swatches,
 }: {
   value: ThemePack
   label: string
-  description: string
   swatches: readonly [string, string, string]
 }) => (
   <ChoiceButton
-    label={`${label}. ${description}`}
+    label={label}
     selected={() => themePack() === value}
     onClick={() => themePack.set(value)}
     css={`
@@ -82,7 +80,6 @@ const ThemePackButton = ({
       align-items: center;
       text-align: left;
       padding: 10px;
-      min-height: 52px;
     `}
   >
     <span css="display: flex; gap: 3px;">
@@ -98,12 +95,7 @@ const ThemePackButton = ({
         />
       ))}
     </span>
-    <span css="display: grid; gap: 2px;">
-      <span css="font-size: 13px; font-weight: 700;">{label}</span>
-      <span css="font-size: 11px; color: inherit; opacity: 0.72;">
-        {description}
-      </span>
-    </span>
+    <span css="font-size: 13px; font-weight: 700;">{label}</span>
   </ChoiceButton>
 )
 
@@ -285,7 +277,6 @@ export const SettingsPanel = () => (
         <ThemePackButton
           value={pack.value}
           label={pack.label}
-          description={pack.description}
           swatches={pack.swatches}
         />
       ))}

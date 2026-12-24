@@ -13,6 +13,9 @@ const THEME_PACK_VALUES = [
   'minimal',
   'retroOs',
   'cartoon',
+  'workbench',
+  'plum',
+  'grove',
 ] as const satisfies readonly ThemePack[]
 
 export const pack = cssVar('theme-pack', THEME_PACK_VALUES)

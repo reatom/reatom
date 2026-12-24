@@ -24,6 +24,10 @@
     "prebuild-storybook": "pnpm --filter @reatom/jsx run build",
     "build-storybook": "storybook build"
   },
+  "stackblitz": {
+    "installDependencies": false,
+    "startCommand": "node scripts/stackblitz.mjs && npm install && npm run dev"
+  },
   "devDependencies": {
     "@storybook/addon-a11y": "^11.1.0",
     "@storybook/addon-vitest": "^11.1.0",

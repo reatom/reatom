@@ -44,19 +44,6 @@ export const paperDetailsCss = `
       border-right: 1px solid var(--border);
       box-shadow: none;
     }
-    #gallery-folder-sidebar::before {
-      content: 'Your folders';
-      display: block;
-      width: fit-content;
-      margin: 0 8px 8px;
-      padding: 0;
-      border: 0;
-      color: var(--text-muted);
-      font-size: 11px;
-      font-weight: 600;
-      letter-spacing: .06em;
-      text-transform: uppercase;
-    }
     #gallery-folder-sidebar [role='treeitem'] {
       min-height: 32px;
       padding: 6px 8px;
@@ -123,6 +110,35 @@ export const paperDetailsCss = `
     }
     aside[role='dialog'][data-open='true'] { box-shadow: -12px 0 40px var(--shadow); }
     aside[role='dialog'] h2 { font-weight: 800; letter-spacing: -.04em; }
+    /* An editorial opening page: the heading leads, the rest hangs below it. */
+    #gallery-empty [role='region'] {
+      width: min(760px, 100%);
+      justify-items: start;
+      gap: 0;
+      padding: 0 0 4vh;
+      background: none;
+      border: 0;
+      box-shadow: none;
+    }
+    #empty-gallery-mark {
+      width: 44px; height: 44px;
+      margin-bottom: 28px;
+      border-radius: 50%;
+      font-size: 22px;
+    }
+    #empty-gallery-title {
+      font-size: clamp(38px, 7vw, 72px);
+      line-height: 1;
+      letter-spacing: -.05em;
+      text-align: left;
+    }
+    #empty-gallery-description {
+      margin: 28px 0 30px;
+      padding-top: 18px;
+      border-top: 3px solid var(--paper-blush);
+      text-align: left;
+    }
+    #empty-gallery-browser-support { margin-bottom: 24px; text-align: left; }
     #gallery-lightbox {
       background: #161a1d;
       #lightbox-toolbar { background: transparent; }

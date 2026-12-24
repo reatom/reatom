@@ -50,6 +50,9 @@ export type ThemePack =
   | 'minimal'
   | 'retroOs'
   | 'cartoon'
+  | 'workbench'
+  | 'plum'
+  | 'grove'
 
 export const IMAGE_EXTENSIONS = [
   '.jpg',
