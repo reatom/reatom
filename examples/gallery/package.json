@@ -31,7 +31,7 @@
     "@storybook/html-vite": "^11.1.0",
     "@testing-library/dom": "^10.4.2",
     "@vitest/browser-playwright": "^5.1.2",
-    "kahraman": "0.5.3",
+    "kahraman": "0.6.0",
     "playwright": "^1.66.1",
     "storybook": "^11.1.0",
     "typescript": "^7.1.2",
