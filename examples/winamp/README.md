@@ -4,7 +4,7 @@ A local music player built with `@reatom/core`, `@reatom/jsx`, and the Web Audio
 
 ## Run
 
-From this directory, run `pnpm install` and `pnpm dev`, then open the localhost URL printed by Vite. Run `pnpm build` for the type check and production build.
+From this directory, run `pnpm install`, `pnpm --filter "{.}^..." build` and `pnpm dev`, then open the localhost URL printed by Vite. Run `pnpm build` for the type check and production build.
 
 ## Install and play offline
 

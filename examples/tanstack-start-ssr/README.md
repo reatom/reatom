@@ -12,6 +12,7 @@ It mirrors the cache hydration flow from `packages/core/src/extensions/withCache
 
 ```bash
 pnpm install
+pnpm --filter "{.}^..." build # local Reatom packages
 pnpm dev
 ```
 

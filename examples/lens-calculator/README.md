@@ -70,5 +70,6 @@ Language resolution:
 
 ```sh
 pnpm install
+pnpm --filter "{.}^..." build # local Reatom packages
 pnpm dev
 ```

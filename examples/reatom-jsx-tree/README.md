@@ -4,5 +4,6 @@ Checkbox tree with tri-state (checked / unchecked / indeterminate) nodes — por
 
 ```bash
 pnpm install
+pnpm --filter "{.}^..." build # local Reatom packages
 pnpm dev
 ```

@@ -1,4 +1,4 @@
-import { MantineProvider, ColorSchemeScript } from '@mantine/core'
+import { MantineProvider } from '@mantine/core'
 import { MainAppShell } from './components/layout/AppShell'
 import { ConsentBanner } from './components/layout/ConsentBanner'
 import { SearchPage } from './components/search'
@@ -10,7 +10,6 @@ export const App = reatomComponent(() => {
   const currentPage = currentPageAtom()
   return (
     <>
-      <ColorSchemeScript />
       <MantineProvider>
         <MainAppShell>
           {currentPage === 'search' && <SearchPage />}
