@@ -4,15 +4,16 @@ import { h } from '@reatom/jsx'
 
 import { levels } from '../levels/index.ts'
 import { done, isOpenAt, open, screen } from '../model.ts'
+import { gardenColour } from '../view/look.ts'
 import { RoundButton } from './RoundButton.tsx'
 
-const COLOURS = ['#f5406f', '#ff7a3d', '#ffb52e', '#9a7bea', '#3fa9e8']
 const WIDTH = 320
 const HEIGHT = 560
 /** The gardens stand on one stem, from the bottom to the top. */
 const placeOf = (index: number) => {
   const k = levels.length > 1 ? index / (levels.length - 1) : 0.5
-  return [WIDTH * (index % 2 ? 0.74 : 0.26), HEIGHT * (0.92 - k * 0.84)]
+  const x = levels[index].id === 'mega' ? 0.5 : index % 2 ? 0.74 : 0.26
+  return [WIDTH * x, HEIGHT * (0.89 - k * 0.78)]
 }
 const stem = () =>
   levels
@@ -29,16 +30,19 @@ const stem = () =>
 const Flower = ({ index }: { index: number }) => {
   const count = index + 1
   const isGreen = () => done().includes(levels[index].id)
+  const mega = levels[index].id === 'mega'
   const wide = Math.min(13, 40 / Math.sqrt(count) / 1.6)
   return (
     <svg:svg viewBox="-36 -36 72 72" width="66" height="66">
       <svg:g
-        fill={() => (isGreen() ? COLOURS[index % COLOURS.length] : '#e9dcc0')}
         stroke={() => (isGreen() ? '#ffffff' : '#c9b38c')}
         stroke-width="1.500"
       >
         {Array.from({ length: count }, (_, i) => (
           <svg:ellipse
+            fill={() =>
+              isGreen() ? gardenColour(mega ? i : index) : '#e9dcc0'
+            }
             cx="0"
             cy="-19"
             rx={wide}
@@ -103,6 +107,11 @@ export const Menu = () => (
         cursor: pointer;
         touch-action: manipulation;
       }
+      section button[data-garden='mega'] {
+        box-shadow:
+          0 0 0 4px #ffc852,
+          0 6px 0 #b07632;
+      }
       section button:active {
         transform: translateY(3px);
       }
@@ -129,6 +138,7 @@ export const Menu = () => (
         return (
           <button
             type="button"
+            data-garden={level.id}
             aria-label={() =>
               `Garden ${i + 1}${done().includes(level.id) ? ', done' : ''}`
             }

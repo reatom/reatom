@@ -4,6 +4,7 @@ import { bloom } from './bloom.ts'
 import { cup } from './cup.ts'
 import { eye } from './eye.ts'
 import groundsFile from './grounds.json' with { type: 'json' }
+import { mega } from './mega.ts'
 import { pipe } from './pipe.ts'
 import { pond } from './pond.ts'
 import { stem } from './stem.ts'
@@ -23,6 +24,7 @@ export const bare: readonly Level[] = [
   wings,
   pond,
   bloom,
+  mega,
 ]
 /** `tools/grounds.ts` finds places for grass and plants where nothing changes. */
 const grounds = groundsFile as unknown as Record<

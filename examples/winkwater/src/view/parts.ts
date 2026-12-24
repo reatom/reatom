@@ -200,10 +200,11 @@ export class PathFlower {
     )
     pen.ball(0.2, '#5fae4c', { p: [0, 0.3, 0], s: [1, 0.7, 1] })
     this.root.add(pen.build(materials))
+    // Even the open tips must stay within the tile, clear of stone and grass.
     for (let ring = 0; ring < 2; ring++) {
       for (let i = 0; i < 8; i++) {
         const petal = new Pen()
-        petal.petal(0.62, 0.27, 0.1, (k) => mix('#ff6f9f', '#ffe0ec', k), {
+        petal.petal(0.45, 0.22, 0.1, (k) => mix('#ff6f9f', '#ffe0ec', k), {
           p: [0, 0, 0.04],
         })
         const turn = new THREE.Group()
@@ -217,15 +218,15 @@ export class PathFlower {
     }
     const pad = new Pen()
     pad.rod(
-      0.42,
-      0.46,
+      0.31,
+      0.34,
       0.07,
       (k) => mix('#ffb3cf', '#fff0c9', k),
       { p: [0, 0.465, 0] },
       'matte',
       28,
     )
-    pad.ring(0.3, 0.02, '#ffd34d', { p: [0, 0.5, 0] })
+    pad.ring(0.24, 0.02, '#ffd34d', { p: [0, 0.5, 0] })
     this.pad = pad.build(materials)
     this.root.add(this.pad)
     this.root.position.set(...at)

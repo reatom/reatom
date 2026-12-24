@@ -8,12 +8,12 @@ import {
   directionOf,
   DIRS,
   dot,
+  isTied,
   linksOf,
-  lookOf,
   type Look,
+  lookOf,
   type Move,
   place,
-  isTied,
   same,
   scale,
   SIDES,
@@ -23,6 +23,10 @@ import {
   type Vec,
   waterOf,
 } from '../rules.ts'
+import { Bloom } from './bloom.ts'
+import { passes, spring } from './clock.ts'
+import { Critters } from './critters.ts'
+import { Land, shadeCorners } from './land.ts'
 import {
   bamboo,
   Butterfly,
@@ -33,12 +37,8 @@ import {
   WaterStem,
   wing,
 } from './parts.ts'
-import { Bloom } from './bloom.ts'
-import { passes, spring } from './clock.ts'
-import { Critters } from './critters.ts'
-import { Land, shadeCorners } from './land.ts'
-import { aim, mix, Pen, v3 } from './shapes.ts'
 import { Quality } from './quality.ts'
+import { aim, mix, Pen, v3 } from './shapes.ts'
 import { Sky } from './sky.ts'
 import { makeMaterials, soul, SPOTS } from './soul.ts'
 import { SPOUT, Wink } from './wink.ts'
@@ -854,7 +854,9 @@ export class Stage {
   private buildGoal() {
     const { level } = this.game!
     const [lx, , lz] = add(level.pot, level.goal, -1)
-    this.flower = new Bloom(this.materials, [lx * 0.3, lz * 0.3])
+    const mega = level.id === 'mega'
+    const lean = mega ? 0.58 : 0.3
+    this.flower = new Bloom(this.materials, [lx * lean, lz * lean], mega)
     // A little away from Wink, so no petal touches the can.
     const away = scale(add(level.pot, level.goal, -1), 0.14)
     this.flower.root.position.set(...add(add(level.pot, away), [0, 0.5, 0]))
@@ -1632,7 +1634,8 @@ export class Stage {
     const { fly } = game.state()
     const { close, warmth } = game.seen()
     const near =
-      close !== null && game.views()[close]?.joints[0].kind === 'wings'
+      close !== null &&
+      game.views()[close]?.joints.some((joint) => joint.kind === 'wings')
     this.halves.forEach(({ object, base }, i) => {
       object.visible = !fly
       // A half trembles when the look comes near.
@@ -1660,7 +1663,8 @@ export class Stage {
     root.position.y += Math.sin(ease * Math.PI) * 1.4 + Math.sin(t * 3) * 0.06
     root.scale.setScalar(1 - 0.5 * ease)
     root.rotation.set(-0.5 * ease, ((this.look.yaw * Math.PI) / 180) * ease, 0)
-    this.butterfly.pose(t < 0.5 ? 0 : 0.55 + Math.sin(t * 15) * 0.6)
+    const flap = Math.min(1, Math.max(0, (t - 0.5) / 0.2))
+    this.butterfly.pose(flap * (0.55 + Math.sin(t * 15) * 0.6))
     const open = Math.min(1, Math.max(0, (t - 2.4) / 0.8))
     this.pathFlower.pose(open * open * (3 - 2 * open), t)
     return open < 1

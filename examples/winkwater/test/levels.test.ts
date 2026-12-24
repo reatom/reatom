@@ -7,6 +7,7 @@ import {
   approachOf,
   directionOf,
   jointsOf,
+  linksOf,
   lookOf,
   type Move,
   PITCH,
@@ -115,3 +116,23 @@ for (const level of levels) {
       assert.ok(angleBetween(direction, d) > 25, 'a view is too close')
   })
 }
+
+test('mega: the wings and the high path meet in one view', () => {
+  const level = levels.find((l) => l.id === 'mega')!
+  const start = startOf(level)
+  const shared = views(level, start).find((v) =>
+    v.joints.some((j) => j.kind === 'wings'),
+  )!
+  const bridge = shared.joints.find((j) => j.kind === 'stone')!
+  const joined = see(level, start, shared.direction)
+  assert.ok(joined.fly)
+  const crosses = (state: typeof start) =>
+    linksOf(level, state).some((link) => link.gates?.includes(bridge.a))
+  assert.ok(crosses(joined))
+
+  // The butterfly stays alive, but the high path needs the view again.
+  const away = see(level, joined, null)
+  assert.ok(away.fly)
+  assert.ok(!crosses(away))
+  assert.ok(crosses(see(level, away, shared.direction)))
+})

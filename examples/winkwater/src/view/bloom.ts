@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 
+import { gardenColour } from './look.ts'
 import { mix, Pen } from './shapes.ts'
 
 const { PI, sin } = Math
@@ -26,6 +27,7 @@ export class Bloom {
   constructor(
     materials: Record<string, THREE.Material>,
     [x, z]: readonly [number, number],
+    mega = false,
   ) {
     const pen = new Pen()
     pen.alive = 0.25
@@ -71,16 +73,22 @@ export class Bloom {
     this.root.add(pen.build(materials))
 
     RINGS.forEach(({ count, long, wide, lean, colour }, ring) => {
-      const petal = new Pen()
-      petal.alive = 0.55
-      petal.petal(long, wide, 0.4, (k) =>
-        mix(mix(colour, '#b81848', 0.4), mix(colour, '#ffffff', 0.12), k),
-      )
-      const shape = petal.build(materials)
-      for (let i = 0; i < count; i++) {
+      // The outside ring of the last flower wears the colours of all gardens.
+      const crown = mega && ring === RINGS.length - 1
+      const petals = crown ? 11 : count
+      const shape = (tint: string) => {
+        const petal = new Pen()
+        petal.alive = 0.55
+        petal.petal(crown ? 1.05 : long, wide, 0.4, (k) =>
+          mix(mix(tint, '#b81848', 0.4), mix(tint, '#ffffff', 0.12), k),
+        )
+        return petal.build(materials)
+      }
+      const shared = crown ? null : shape(colour)
+      for (let i = 0; i < petals; i++) {
         const turn = new THREE.Group()
-        turn.rotation.y = ((i + ring * 0.4) / count) * PI * 2
-        const object = i ? shape.clone() : shape
+        turn.rotation.y = ((i + ring * 0.4) / petals) * PI * 2
+        const object = shared?.clone() ?? shape(gardenColour(i))
         object.position.z = 0.05 + ring * 0.015
         turn.add(object)
         this.head.add(turn)

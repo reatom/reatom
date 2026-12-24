@@ -5,3 +5,6 @@
  */
 export const isCalm =
   typeof location !== 'undefined' && location.hash === '#calm'
+
+const COLOURS = ['#f5406f', '#ff7a3d', '#ffb52e', '#9a7bea', '#3fa9e8']
+export const gardenColour = (index: number) => COLOURS[index % COLOURS.length]
