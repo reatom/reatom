@@ -1,8 +1,8 @@
 import type { AbortExt } from '../extensions'
 import type { ReatomAbortController } from '../methods'
 import { type Fn, isAbort, type Rec, type Unsubscribe } from '../utils'
-import type { Action, ActionState, Ext } from './'
-import { _enqueue, type Extend, extend, isAction, notify } from './'
+import type { Action, Ext } from './'
+import { _enqueue, type Extend, extend, notify } from './'
 import { _createGlobal, ensureReatomGlobal, VERSION } from './globalStore'
 
 /*
@@ -697,7 +697,7 @@ export let _trackAction = (target: Action, parentFrame: Frame): Frame => {
 }
 
 function subscribe(this: AtomLike, userCb?: Fn, errorCb?: Fn) {
-  let isActionSubscription = isAction(this)
+  let isActionSubscription = !this.__reatom.reactive
 
   let parentFrame = top()
 
@@ -724,7 +724,14 @@ function subscribe(this: AtomLike, userCb?: Fn, errorCb?: Fn) {
   // after an error delivery an equal recovered state must not be skipped
   let errored = initError !== undefined
 
+  let active = true
+  // all calls before the cleanup of the history are one batch
+  let batch: { frame?: Frame; next: number } = {
+    next: isActionSubscription && frame.state.length,
+  }
+
   let listener = () => {
+    // an unsubscribed listener still updates the atom for the other subscribers
     if (frame.subs.length === 0) return
 
     try {
@@ -732,27 +739,39 @@ function subscribe(this: AtomLike, userCb?: Fn, errorCb?: Fn) {
       let changed = isActionSubscription || !Object.is(frame.state, this())
       if ((changed || errored) && userCb) {
         errored = false
+        // cleanup empties the previous frame at the end of each batch
+        if (isActionSubscription && !frame.state.length) {
+          batch = { next: 0 }
+        }
         let frameSnapshot = (frame = _getFrame(this, parentFrame.root)!)
         let state = frame.state
 
-        _enqueue(() => {
-          if (frameSnapshot === frame) {
-            if (isActionSubscription) {
-              ;(state as ActionState).forEach(({ payload, params }) =>
-                frame.run(userCb, payload, params),
-              )
-            } else {
-              frame.run(userCb, state)
+        if (isActionSubscription) {
+          let current = batch
+          current.frame = frame
+          _enqueue(() => {
+            // Only the newest frame of the batch delivers it. Each call queues
+            // an effect, so the next one continues if a callback throws.
+            while (
+              current.frame === frameSnapshot &&
+              current.next < state.length
+            ) {
+              let { payload, params } = state[current.next++]
+              if (active) frame.run(userCb, payload, params)
             }
-          }
-        }, 'effect')
+          }, 'effect')
+        } else {
+          _enqueue(() => {
+            if (active && frameSnapshot === frame) frame.run(userCb, state)
+          }, 'effect')
+        }
       }
     } catch (error) {
       if (!errorCb) throw error
       errored = true
       let frameSnapshot = (frame = _getFrame(this, parentFrame.root)!)
       _enqueue(() => {
-        if (frameSnapshot === frame) {
+        if (active && frameSnapshot === frame) {
           frame.run(errorCb, error)
         }
       }, 'effect')
@@ -763,7 +782,7 @@ function subscribe(this: AtomLike, userCb?: Fn, errorCb?: Fn) {
     if (frame!.atom.__reatom.onConnect !== undefined) {
       _enqueue(frame!.atom.__reatom.onConnect, 'effect')
     }
-    relink(frame!, [null])
+    link(frame)
   }
 
   if (initError !== undefined) {
@@ -775,6 +794,9 @@ function subscribe(this: AtomLike, userCb?: Fn, errorCb?: Fn) {
   // One closure that runs in the root frame itself, instead of a closure
   // wrapped by `bind`.
   return () => {
+    // cancels the updates that are already queued
+    active = false
+
     let idx = frame.subs.lastIndexOf(listener)
 
     if (idx === -1) return

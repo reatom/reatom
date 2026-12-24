@@ -327,18 +327,19 @@ So far, this looks like a typical action pattern. In Reatom, **actions are also 
 
 ```javascript
 // Subscribe to action calls
-increment.subscribe((calls) => {
-  console.log('Counter calls:', ...calls)
+increment.subscribe((payload, params) => {
+  console.log('Increment call:', payload, params)
 })
 
 // Call the action like a normal function
 increment()
 increment(5)
 // To the next tick:
-// Counter calls: { params: [], payload: 11 }, { params: [5], payload: 16 }
+// Increment call: 11 []
+// Increment call: 16 [5]
 ```
 
-Action subscriptions are batched to the next microtick — all calls within a synchronous block are delivered together as an array. Each entry carries `params` (the arguments passed to the action) and `payload` (the return value). This dual nature of actions as both callable functions and observable events creates a foundation for powerful patterns that are difficult to implement in other libraries.
+Action subscriptions are batched to the next microtick. The callback runs once for each successful call and receives the `payload` (the return value) and the `params` (the arguments passed to the action). Equal calls are separate events, and a new subscriber does not receive earlier calls. This dual nature of actions as both callable functions and observable events creates a foundation for powerful patterns that are difficult to implement in other libraries.
 
 ## The `take` Operator: Awaiting Events Procedurally
 
