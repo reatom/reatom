@@ -79,37 +79,41 @@ const checkPolling = (hasWrap) => async (core) => {
 /** A slow refresh runs, the user saves, and `invalidate()` loads the saved data. */
 async function checkSave({ action, withAsyncData, withCache }) {
   let server = 'old'
-  let ms = 5
-  const loadList = action(() => {
-    const value = server
-    return new Promise((resolve) => setTimeout(resolve, ms, value))
-  }, 'loadList').extend(withAsyncData(), withCache())
+  const slow = Promise.withResolvers()
+  let refreshing = false
+  const loadList = action(
+    () => refreshing ? slow.promise : Promise.resolve(server),
+    'loadList',
+  ).extend(withAsyncData(), withCache())
   await loadList()
-  ms = 50
+  refreshing = true
   loadList().catch(() => {})
-  await pause(2)
+  await pause(0)
   server = 'new'
-  ms = 5
+  refreshing = false
   await loadList.cacheAtom.invalidate()
-  await pause(90) // the slow refresh ends
+  // Release the old response last even when the browser throttles timers.
+  slow.resolve('old')
+  await pause(0)
   const ok = loadList.data() === 'new'
   return { value: `the ${loadList.data()} data`, ok, text: ok ? 'right' : 'the old answer replaced the saved data' }
 }
 
 /** `swr: true`, and a body that returns the request directly, so an abort does not stop it. */
 async function checkLateRefresh({ action, withAsyncData, withCache }) {
-  let slow = false
+  const slow = Promise.withResolvers()
+  let refreshing = false
   const loadPage = action(
-    (page) =>
-      new Promise((resolve) => setTimeout(resolve, slow && page === 'A' ? 40 : 2, `page ${page}`)),
+    (page) => refreshing && page === 'A' ? slow.promise : Promise.resolve(`page ${page}`),
     'loadPage',
   ).extend(withAsyncData(), withCache({ swr: true }))
   await loadPage('A')
-  slow = true
+  refreshing = true
   loadPage('A').catch(() => {}) // page A refreshes slowly
-  await pause(5)
-  loadPage('B').catch(() => {}) // the user opens page B
-  await pause(80)
+  await pause(0)
+  await loadPage('B').catch(() => {}) // the user opens page B
+  slow.resolve('page A')
+  await pause(0)
   const ok = loadPage.data() === 'page B'
   return { value: `“${loadPage.data()}”`, ok, text: ok ? 'right' : 'page B is open, but page A replaced it' }
 }

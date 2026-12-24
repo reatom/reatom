@@ -8,13 +8,14 @@ const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
  */
 function reader(
   { atom, computed, withAsyncData, withCache, wrap },
-  { fast, slow, fails, hasWrap, onRefresh },
+  { fast, slow, fails, hasWrap, onRefresh, refreshGate },
 ) {
   let isSlow = false
   const api = async (id) => {
     const isLate = isSlow && id === 'A'
     if (isLate) onRefresh?.('runs')
-    await pause(isLate ? slow : fast)
+    if (isLate && refreshGate) await refreshGate
+    else await pause(isLate ? slow : fast)
     if (isLate) onRefresh?.('ended')
     if (isLate && fails) throw new Error('page A is offline')
     return `text of page ${id}`
@@ -37,7 +38,8 @@ function reader(
 const check =
   ({ fails, hasWrap } = {}) =>
   async (core) => {
-    const { page, article, slowDown } = reader(core, { fast: 5, slow: 90, fails, hasWrap })
+    const late = Promise.withResolvers()
+    const { page, article, slowDown } = reader(core, { fast: 5, refreshGate: late.promise, fails, hasWrap })
     const stops = [article.data.subscribe(() => {}), article.error.subscribe(() => {})]
     await pause(30)
     slowDown()
@@ -45,7 +47,8 @@ const check =
       page.set(next)
       await pause(30)
     }
-    await pause(100) // the refresh of page A ends
+    late.resolve() // page A must finish after B, even with throttled timers
+    await pause(0)
     const text = article.data()
     const error = article.error()?.message
     for (const stop of stops) stop()
