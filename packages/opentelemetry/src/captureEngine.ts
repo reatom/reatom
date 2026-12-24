@@ -1663,8 +1663,9 @@ export const createCaptureEngine = (
     return root === rootNow() ? syncFlags(root, options()) : flagsFor(root)
   }
   // Native events can arrive without a frame after clearStack().
-  const browserRoot = top().root.frame
-  const run = <T>(fn: () => T) => (STACK.length ? fn() : browserRoot.run(fn))
+  const browserRoot = STACK.at(-1)?.root.frame
+  const run = <T>(fn: () => T) =>
+    STACK.length || !browserRoot ? fn() : browserRoot.run(fn)
   const readBrowser = <T>(fn: () => T) => observe(() => run(fn))
   installBrowserCapture(instance, {
     run,

@@ -17,6 +17,7 @@ import {
   aggregateRequests,
   withBrowserNetworkMonkeypatch,
 } from './browser-network/index.ts'
+import { reatomOpentelemetry as reatomBrowserTelemetry } from './browser/index.ts'
 import {
   withFormAnalytics,
   withJsxInteractions,
@@ -56,6 +57,19 @@ function setup(options: Partial<OTLPInput> = {}) {
   onTestFinished(() => app.run(() => otel.dispose()))
   return { app, otel, bodies }
 }
+
+test.each([
+  ['full', reatomOpentelemetry],
+  ['browser', reatomBrowserTelemetry],
+] as const)('a %s tracer can be created before the app starts', (_, create) => {
+  const otel = create({ name: 'shop', serviceName: 'shop' })
+  const app = context.start()
+  onTestFinished(() => app.run(() => otel.dispose()))
+  app.run(() =>
+    otel.extend(withOTLP({ endpoint: 'https://collector.invalid' })),
+  )
+  expect(STACK).toHaveLength(0)
+})
 
 test.each(['default', 'cleared'])(
   'browser error callbacks use the right root with the %s stack',
