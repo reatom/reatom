@@ -473,3 +473,133 @@ test('multiple same-tick mutations update DOM incrementally without batch()', ()
 
     unmount()
   }))
+
+test('a list in a condition or a fragment stays live', () =>
+  context.start(async () => {
+    const list = reatomLinkedList((label: string) => ({ label }))
+    const isOpen = atom(true, 'isOpen')
+    const rows = reatomListMap(list, ({ label }) => <li>{label}</li>)
+    const inCondition = (
+      <ul>
+        <li>head</li>
+        {() => (isOpen() && list().size ? rows : 'nothing')}
+        <li>foot</li>
+      </ul>
+    )
+    const [a, b] = [list.create('a'), list.create('b')]
+    const { unmount } = mount(parent(), inCondition)
+    await wrap(sleep())
+    expect(inCondition.textContent).toBe('headabfoot')
+    const first = inCondition.children[1]
+
+    const c = list.create('c')
+    list.move(c, null)
+    await wrap(sleep())
+    expect(inCondition.textContent).toBe('headcabfoot')
+    expect(inCondition.children[2]).toBe(first)
+
+    isOpen.set(false)
+    list.remove(b)
+    await wrap(sleep())
+    expect(inCondition.textContent).toBe('headnothingfoot')
+    expect(isConnected(rows)).toBe(false)
+
+    isOpen.set(true)
+    await wrap(sleep())
+    expect(inCondition.textContent).toBe('headcafoot')
+    expect(inCondition.children[2]).toBe(first)
+
+    list.clear()
+    await wrap(sleep())
+    expect(inCondition.textContent).toBe('headnothingfoot')
+    list.create('d')
+    await wrap(sleep())
+    expect(inCondition.textContent).toBe('headdfoot')
+    unmount()
+    await wrap(sleep())
+    expect(isConnected(rows)).toBe(false)
+
+    const inFragment = (
+      <ul>
+        <>
+          <li>head</li>
+          {rows}
+        </>
+      </ul>
+    )
+    mount(parent(), inFragment)
+    await wrap(sleep())
+    list.createMany([['e'], ['f']])
+    await wrap(sleep())
+    expect(inFragment.textContent).toBe('headdef')
+  }))
+
+test('a fragment row that comes back has its nodes', () =>
+  context.start(async () => {
+    const list = reatomLinkedList((label: string) => ({ label: atom(label) }))
+    const [a, b] = list.createMany([['a'], ['b']])
+    const isFiltered = atom(false, 'isFiltered')
+    const visible = reatomListFilter(
+      list,
+      computed(() => {
+        const filtered = isFiltered()
+        return (row) => !filtered || row === a
+      }, 'predicate'),
+    )
+    const rows = reatomListMap(visible, ({ label }) => (
+      <>
+        <dt>{label}</dt>
+        <dd>!</dd>
+      </>
+    ))
+    const view = <dl>{rows}</dl>
+    mount(parent(), view)
+    await wrap(sleep())
+    const [, , term] = view.children
+
+    isFiltered.set(true)
+    await wrap(sleep())
+    expect(view.textContent).toBe('a!')
+    expect(isConnected(b!.label)).toBe(false)
+
+    isFiltered.set(false)
+    await wrap(sleep())
+    b!.label.set('B')
+    await wrap(sleep())
+    expect(view.textContent).toBe('a!B!')
+    expect(view.children[2]).toBe(term)
+  }))
+
+test('a row with a control named "remove" is removed', () =>
+  context.start(async () => {
+    const list = reatomLinkedList((label: string) => ({ label }))
+    const row = list.create('a')
+    const rows = reatomListMap(list, ({ label }) => (
+      <form>
+        <input name="remove" />
+        {label}
+      </form>
+    ))
+    const view = <div>{rows}</div>
+    mount(parent(), view)
+    await wrap(sleep())
+    list.remove(row)
+    await wrap(sleep())
+    expect(view.textContent).toBe('')
+  }))
+
+test('unmount removes a fragment root', () =>
+  context.start(async () => {
+    const list = reatomLinkedList((label: string) => ({ label }))
+    list.create('a')
+    const rows = reatomListMap(list, ({ label }) => <p>{label}</p>)
+    const target = parent()
+    const { unmount } = mount(target, <>{rows}</>)
+    await wrap(sleep())
+    expect(target.textContent).toBe('a')
+    unmount()
+    list.create('b')
+    await wrap(sleep())
+    expect(target.textContent).toBe('')
+    expect(isConnected(rows)).toBe(false)
+  }))
