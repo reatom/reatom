@@ -59,3 +59,68 @@ test(`fields type inference from create factory`, () => {
     >
   >()
 })
+
+test(`create accepts the items of nested field arrays`, () => {
+  const contacts = reatomFieldArray([
+    {
+      name: '',
+      phones: reatomFieldArray(new Array<{ number: string }>(), {
+        create: ({ number }) => ({ number, verified: false }),
+      }),
+    },
+  ])
+
+  contacts.create({ name: 'Ann', phones: [] })
+  contacts.create({ name: 'Ann', phones: [{ number: '1' }] })
+  // @ts-expect-error a phone number is a string
+  contacts.create({ name: 'Ann', phones: [{ number: 1 }] })
+  contacts.reset([{ name: 'Ann', phones: [{ number: '1' }] }])
+})
+
+test(`create accepts the items of deeply nested field arrays`, () => {
+  const tables = reatomFieldArray([
+    { rows: reatomFieldArray([{ cells: reatomFieldArray([1]) }]) },
+  ])
+
+  tables.create({ rows: [{ cells: [1, 2] }] })
+  // @ts-expect-error a cell is a number
+  tables.create({ rows: [{ cells: ['1'] }] })
+})
+
+test(`create accepts the items of an optional nested field array`, () => {
+  const contacts = reatomFieldArray(
+    new Array<{ tags?: FieldArrayAtom<string, string> }>(),
+  )
+
+  contacts.create({})
+  contacts.create({ tags: ['friend'] })
+})
+
+test(`create keeps the types of any and never`, () => {
+  const rows = reatomFieldArray([{ metadata: {} as any, tags: [] }])
+
+  rows.create({ metadata: {}, tags: [] })
+  // @ts-expect-error the items of an empty literal are never
+  rows.create({ metadata: {}, tags: [['a']] })
+})
+
+test(`create accepts ready atoms`, () => {
+  const contacts = reatomFieldArray([
+    { name: reatomField(''), phones: reatomFieldArray(['']) },
+  ])
+
+  contacts.create({ name: reatomField('Ann'), phones: reatomFieldArray(['1']) })
+  // @ts-expect-error a phone is a string
+  contacts.create({ name: reatomField('Ann'), phones: reatomFieldArray([1]) })
+})
+
+test(`create accepts a generic param`, () => {
+  const add = <T>(array: FieldArrayAtom<T, any>, item: T) => {
+    array.create(item)
+    array.reset([item])
+  }
+
+  add(reatomFieldArray(['']), 'Ann')
+  // @ts-expect-error an item is a string
+  add(reatomFieldArray(['']), 1)
+})

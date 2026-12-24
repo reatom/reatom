@@ -109,11 +109,13 @@ export type FieldArrayOptions<
   name?: string
 }
 
-type FieldArrayInitState<T> = {
-  [K in keyof T]: [T[K]] extends FieldArrayAtom<infer Param, infer _Node>
-    ? Param[]
-    : FieldArrayInitState<T[K]>
-}
+// `T` itself is for generic code, where the condition can not be resolved, and for
+// items with ready atoms.
+type FieldArrayInitState<T> =
+  | T
+  | (T extends FieldArrayAtom<infer Param, infer _Node>
+      ? FieldArrayInitState<Param>[]
+      : { [K in keyof T]: FieldArrayInitState<T[K]> })
 
 /**
  * Reactive atom for managing dynamic arrays of form fields. Combines
