@@ -81,7 +81,7 @@ export const useWrap = <Params extends unknown[], Payload>(
         frame,
       ),
     }),
-    [frame],
+    [frame.root],
   )
 
   useImmediateEffect(() => {
