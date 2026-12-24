@@ -44,11 +44,15 @@ const numbers = process.argv.slice(2).length
   : readdirSync(join(root, 'core/prs')).map((file) => file.replace('.js', ''))
 
 for (const number of numbers) {
-  // A shared module can supply the base file. Look for its path after bundling.
+  // Only include files selected by the page. A combined scenario imports the
+  // individual scenarios but does not run their individual package builds.
   const scenario = bundle(`core/prs/${number}.js`)
-  const built = scenario.match(/packages\/[\w-]+\/[0-9a-f]{40}\/[\w.-]+\.js(?:\.gz)?/g) ?? []
+  const { default: config } = await import(`../core/prs/${number}.js`)
+  const built = new Set(config.builds.flatMap(({ built }) =>
+    Object.values(built ?? {}).map(({ file }) => file),
+  ))
   const files = Object.fromEntries(
-    built.map((file) => [
+    [...built].map((file) => [
       file,
       file.endsWith('.gz') ? { gzip: readFileSync(join(root, file), 'base64') } : read(file),
     ]),

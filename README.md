@@ -56,9 +56,16 @@ the pull requests.
 
 `core/demo.js` has `draw()` for live examples that are only text.
 
-`core/prs/1462.js` runs the scenarios of several pull requests against one build. It
-imports their files, so a new pull request needs only its number in one of the `areas`.
-Each area is a closed group on the page. Build it again when one of the files changes.
+`core/prs/1462.js` runs the scenarios of several pull requests against one build.
+Add the number to an entry in `areas`. Each group loads the adapters that its own
+checks use. Rebuild the combined page when one of the included scenarios changes.
+
+For each new combined commit, run `npx tsdown` in core, JSX, React, Solid, Lit
+and Preact with the locked dependencies. Save the core and JSX files as
+`packages/<package>/<full commit>/index.js.gz` with the compression command below.
+Then run `scripts/bundle-adapter.mjs` for the other four packages. Pin the hashes
+of the uncompressed files in `core/prs/1462.js`. Only the two selected sets of
+files go into the combined page.
 
 If a scenario can freeze its thread, run it in a worker and stop the worker after a time
 limit. `libs.coreUrl` is the address of the verified build of the side. See

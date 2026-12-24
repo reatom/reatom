@@ -1,8 +1,8 @@
 // Run after npx tsdown in packages/core and in the adapter with the frozen lockfile.
-// Usage: node scripts/bundle-adapter.mjs <checkout> <full commit> solid-js|lit|preact
+// Usage: node scripts/bundle-adapter.mjs <checkout> <full commit> solid-js|lit|preact|react
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { gunzipSync, gzipSync } from 'node:zlib'
 
@@ -10,6 +10,9 @@ const [checkout, commit, adapter] = process.argv.slice(2)
 const root = join(import.meta.dirname, '..')
 const cwd = resolve(checkout, 'packages', adapter)
 const entries = {
+  react: `export { default as React } from 'react'
+    export { createRoot } from 'react-dom/client'
+    export * as reatomReact from './dist/index.js'`,
   'solid-js': `export { useAtom, reatomContext } from './dist/index.js'
     export { createComponent } from 'solid-js'
     export { render, insert } from 'solid-js/web'`,
@@ -20,9 +23,10 @@ const entries = {
 }
 if (!/^[0-9a-f]{40}$/.test(commit) || !Object.hasOwn(entries, adapter)) throw Error('Invalid arguments')
 
-// Adapter-only changes share the byte-identical core build with the base.
+// Combined builds have their own core. Adapter-only commits share the base.
 const base = '9c358a144a2532f6cb6e10d5f80045bde9dfa246'
-const core = gunzipSync(readFileSync(join(root, 'packages/core', base, 'index.js.gz')))
+const corePath = (sha) => join(root, 'packages/core', sha, 'index.js.gz')
+const core = gunzipSync(readFileSync(existsSync(corePath(commit)) ? corePath(commit) : corePath(base)))
 if (!core.equals(readFileSync(join(checkout, 'packages/core/dist/index.js')))) {
   throw Error('The adapter has a different core build')
 }
@@ -33,8 +37,11 @@ const bundle = execFileSync('pnpm', [
   'dlx', 'esbuild@0.28.2', '--bundle', '--format=esm', '--platform=browser',
   '--external:@reatom/core', '--minify', '--legal-comments=inline',
 ], { cwd, input: entries[adapter], encoding: 'utf8' })
-const modules = dirname(realpathSync(join(cwd, 'node_modules', adapter)))
-const deps = adapter === 'lit' ? ['lit', 'lit-html', 'lit-element', '@lit/reactive-element'] : [adapter]
+const modules = dirname(realpathSync(join(cwd, 'node_modules', adapter === 'react' ? 'react-dom' : adapter)))
+const deps = {
+  lit: ['lit', 'lit-html', 'lit-element', '@lit/reactive-element'],
+  react: ['react', 'react-dom', 'scheduler'],
+}[adapter] ?? [adapter]
 const notices = deps.map((dep) => {
   const dir = join(modules, dep)
   const { version } = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))

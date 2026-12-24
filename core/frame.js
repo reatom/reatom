@@ -91,7 +91,9 @@
     document.head.append(map)
 
     core = await import('@reatom/core')
-    if ('@reatom/react' in imports) {
+    // The embedded React bundle exports its own React and renderer together
+    // with the adapter. Only published packages need the separate imports.
+    if (packages.some(({ name, url }) => name === '@reatom/react' && url)) {
       const [React, dom, reatomReact] = await Promise.all([
         import('react'),
         import('react-dom/client'),
@@ -128,7 +130,14 @@
   window.endScenario = (index) => running.delete(index)
 
   /** Runs a scenario with an exact result instead of a time. */
-  window.runCheck = (index) => config.scenarios[index].check(core, libs)
+  window.runCheck = async (index) => {
+    const scenario = config.scenarios[index]
+    // JSX and Preact both export h. Solid and Preact both export reatomContext.
+    // Keep each group's adapter exports local to its checks.
+    if (!scenario.libs) return scenario.check(core, libs)
+    const modules = await Promise.all(scenario.libs.map((name) => import(name)))
+    return scenario.check(core, Object.assign({}, libs, ...modules))
+  }
 
   /** Starts the live demo again and returns the names of its buttons. */
   window.startDemo = () => {

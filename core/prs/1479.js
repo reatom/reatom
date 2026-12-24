@@ -6,7 +6,7 @@ const nameOf = (id) => users.find((user) => user.id === id)?.name ?? 'User not f
 /** The parent route turns the id into a number. The address is a fake one. */
 function routes({ reatomRoute, urlAtom }) {
   urlAtom.sync.set(() => () => {}) // do not touch the address of this page
-  urlAtom.set(new URL('http://localhost/'))
+  urlAtom.set(new URL('https://example.invalid/'))
   const user = reatomRoute({
     path: 'users/:userId',
     params: {

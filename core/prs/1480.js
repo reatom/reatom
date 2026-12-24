@@ -5,7 +5,7 @@ const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 /** A dialog that keeps its tab in the address. The address is a fake one. */
 function settings({ atom, urlAtom, withSearchParams }, path) {
   urlAtom.sync.set(() => () => {}) // do not touch the address of this page
-  urlAtom.set(new URL('http://localhost/'))
+  urlAtom.set(new URL('https://example.invalid/'))
   const tab = atom('profile', 'tab').extend(
     withSearchParams('tab', { path, parse: (value = 'profile') => value }),
   )
@@ -37,7 +37,7 @@ const check =
 /** A filter and “back to page 1” in one tick. A component shows the filter. */
 async function checkTwoParams({ atom, searchParamsAtom, urlAtom, withSearchParams }) {
   urlAtom.sync.set(() => () => {}) // do not touch the address of this page
-  urlAtom.set(new URL('http://localhost/?q=cats&page=3'))
+  urlAtom.set(new URL('https://example.invalid/?q=cats&page=3'))
   const filter = atom('', 'filter').extend(withSearchParams('q', (value = '') => value))
   const off = filter.subscribe(() => {})
   await pause(10)
