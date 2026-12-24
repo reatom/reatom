@@ -186,6 +186,56 @@ returning a public pathname pattern directly. Missing matches suppress that
 URL. Review campaign tags and custom attributes separately. URL sanitization
 does not inspect arbitrary event data.
 
+## Inspect a timeline in Tempo
+
+Use `withReactiveSpanEvents()` on the automatic client. Open action spans
+receive atom and computed changes by model name only. Initialization stays
+quiet. Existing update logs stay queryable in Loki. Changes without an open
+action do not create a new span. Use stable public model and event names.
+
+```ts
+import {
+  aggregateRequests,
+  withBrowserNetworkMonkeypatch,
+  withReactiveSpanEvents,
+} from '@reatom/opentelemetry'
+
+const observed = otel.extend(
+  withReactiveSpanEvents({ maxEvents: 16 }),
+  withBrowserNetworkMonkeypatch({
+    aggregate: aggregateRequests({
+      events: 'anomalies',
+      slowMs: 2000,
+      maxEvents: 8,
+      transferSize: true,
+      filter: (url) => url.pathname !== '/api/payments',
+    }),
+  }),
+)
+// Inside an instrumented action, including after await wrap(...):
+observed.spanEvent('validation.success')
+```
+
+By default groups keep the existing attributes and examples. Enabling events
+replaces the error and slowest examples with timestamped `http.request` events.
+The summary still covers the entire group. Anomalies include failures,
+cancellations and calls reaching the threshold (default 1000 ms). Use
+`events: 'all'` to include routine completions for diagnostics. Requests
+excluded by the filter keep individual client spans and their own parent IDs
+for propagation. Set propagation separately on trusted origins.
+
+Groups default to 8 events, actions to 16. Both cap at 32 per span.
+`droppedEventsCount` counts omitted eligible events, including any removed
+by the OTLP exporter to keep the span within 16 KiB. A summary exceeding
+that budget on its own still drops. The network event includes duration,
+HTTP status and cancellation only. No query or request body is copied.
+
+`withBrowserMetadata()` adds `traffic.type` (bot, browser or unknown) using
+the user agent and webdriver flag. This is a reporting heuristic. Check
+`service.instance.id` and `view.id` before grouping unrelated page loads
+by trace ID. Browser identity and trace generation prefer crypto.randomUUID
+with a getRandomValues fallback.
+
 ## Instrumentation scope
 
 The full tracer defaults to `instrumentation: 'application'`. For request-local

@@ -229,7 +229,7 @@ export const catalog = {
   auto: {
     title: 'Auto tracing',
     summary:
-      'Turn actions into spans and changed atoms and computeds into logs.',
+      'Trace actions, log updates, and add an optional timeline of changes to each open action.',
     details: [
       'Create reatomOpentelemetry before defining models. The client adds Reatom instrumentation to the same engine as the browser client. Initialization reads stay quiet. A later change emits an update log, and Core log calls such as LOG.label become reatom.log records.',
       'Choose application scope for app models, root scope for a request or manual scope for selected targets. Apply target.extend(otel.withOTel()) to trace one target explicitly or customize its name and boundary.',
@@ -238,6 +238,7 @@ export const catalog = {
     api: [
       'reatomOpentelemetry',
       'otel.withOTel',
+      'withReactiveSpanEvents',
       'LOG',
       'reatom.atom.update',
       'reatom.computed.update',

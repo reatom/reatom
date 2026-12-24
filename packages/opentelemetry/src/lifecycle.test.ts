@@ -49,7 +49,7 @@ const withClockCount = <T>(
 ): { result: T; ticks: number; ids: number } => {
   const dateNow = vi.spyOn(Date, 'now')
   const perfNow = vi.spyOn(performance, 'now')
-  const random = vi.spyOn(crypto, 'getRandomValues')
+  const random = vi.spyOn(crypto, 'randomUUID')
   dateNow.mockClear()
   perfNow.mockClear()
   try {

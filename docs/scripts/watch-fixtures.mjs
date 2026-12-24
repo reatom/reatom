@@ -150,6 +150,15 @@ compare(
   client('sdk.withWebAnalyticsPreset({ consent: true })'),
 )
 compare(
+  'withReactiveSpanEvents',
+  'Reactive span events',
+  ['auto'],
+  'Auto tracing',
+  client('', { automatic: true }),
+  'Auto + timeline',
+  client('sdk.withReactiveSpanEvents()', { automatic: true }),
+)
+compare(
   'aggregateRequests',
   'Request aggregation',
   ['browser', 'network'],

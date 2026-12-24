@@ -581,7 +581,7 @@ test('an ID-generation failure releases admission before the application continu
     fetch: async () => new Response(null),
   })
   const work = action(() => 42, 'work')
-  const random = vi.spyOn(crypto, 'getRandomValues').mockImplementation(() => {
+  const random = vi.spyOn(crypto, 'randomUUID').mockImplementation(() => {
     throw new Error('random unavailable')
   })
   try {

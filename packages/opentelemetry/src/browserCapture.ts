@@ -1,6 +1,6 @@
 import { type AtomLike, bind, top, withMiddleware } from '@reatom/core'
 
-import type { SpanKind } from './buildSpan.ts'
+import type { SpanKind, SpanEventInput } from './buildSpan.ts'
 import type { BrowserTelemetry } from './captureEngine.ts'
 import { OTEL } from './diag.ts'
 import type { OtlpAttrValue } from './toOtlpValue.ts'
@@ -42,6 +42,8 @@ export type BrowserCapture = {
         cancel(): void
         finish(input: {
           endTimeMs: number
+          events?: SpanEventInput[]
+          droppedEventsCount?: number
           name?: string
           attributes?: Record<string, OtlpAttrValue>
           error?: boolean

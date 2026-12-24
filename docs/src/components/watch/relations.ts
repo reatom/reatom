@@ -481,6 +481,13 @@ export const extensions: Record<string, Extension> = {
       'withOTLP',
     ],
   },
+  withReactiveSpanEvents: {
+    group: 'auto',
+    summary:
+      'Add bounded atom and computed updates to the open action span. Call spanEvent with a fixed milestone name. Update logs remain searchable in Loki.',
+    requires: ['reatomOpentelemetry'],
+    integrations: ['withOTLP'],
+  },
   reatomOpentelemetry: {
     group: 'auto',
     summary:
@@ -729,7 +736,7 @@ export const extensions: Record<string, Extension> = {
   aggregateRequests: {
     group: 'network',
     summary:
-      'Group overlapping requests that share a parent, method and sanitized URL within a view and interaction. The span reports counts and latency.',
+      'Group overlapping requests that share a parent, method and sanitized URL within a view and interaction. The span reports counts and latency. Enable anomalies to retain errors, cancellations and slow requests as timestamped events.',
   },
   formatServerTimingTraceparent: {
     group: 'network',

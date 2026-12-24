@@ -739,13 +739,37 @@ export const createOTLP = (
           const key = signal === 'traces' ? 'span' : 'log'
           let bytes = encodedSizes.get(item.record)
           if (bytes === undefined) {
-            bytes = encoder.encode(
-              JSON.stringify({
-                [key]: wire,
-                resource: buildResource(item.record.resourceAttributes),
-                scope: item.record.scope,
-              }),
-            ).length
+            const measure = () =>
+              encoder.encode(
+                JSON.stringify({
+                  [key]: wire,
+                  resource: buildResource(item.record.resourceAttributes),
+                  scope: item.record.scope,
+                }),
+              ).length
+            bytes = measure()
+            // Keep the summary when event details alone exceed the record budget.
+            if (
+              bytes > MAX_RECORD_BYTES &&
+              'events' in wire &&
+              wire.events.length
+            ) {
+              const all = wire.events
+              const dropped = wire.droppedEventsCount ?? 0
+              const trim = (keep: number) => {
+                wire.events = all.slice(0, keep)
+                wire.droppedEventsCount = dropped + all.length - keep
+                return measure()
+              }
+              let low = 0,
+                high = all.length
+              while (high - low > 1) {
+                const mid = (low + high) >>> 1
+                if (trim(mid) <= MAX_RECORD_BYTES) low = mid
+                else high = mid
+              }
+              bytes = trim(low)
+            }
             encodedSizes.set(item.record, bytes)
           }
           if (bytes > MAX_RECORD_BYTES) {

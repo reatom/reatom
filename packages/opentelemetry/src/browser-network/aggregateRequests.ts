@@ -1,4 +1,5 @@
 import type { BrowserCapture, CaptureSnapshot } from '../browserCapture.ts'
+import type { SpanEventInput } from '../buildSpan.ts'
 import type { BrowserTelemetry } from '../captureEngine.ts'
 import { internalsOf } from '../instanceInternals.ts'
 
@@ -13,6 +14,11 @@ type Sample = {
   status: number
   aborted: boolean
 }
+
+// At capacity, prefer a failed request over an abort, then a slow success.
+// Status zero represents a network failure when the application did not abort.
+const priority = (s: Sample) =>
+  s.aborted ? 1 : !s.status || s.status >= 400 ? 2 : 0
 
 type Initiator = 'fetch' | 'xmlhttprequest'
 type Timing = {
@@ -121,13 +127,34 @@ function trackTransfers() {
  * http.response.transfer_size.count matches only, omitted without matches. Slow
  * bodies, buffer eviction, timing restrictions and ambiguous starts can reduce
  * coverage. Uninstrumented requests to the same URL can interfere.
+ *
+ * Enable 'anomalies' to replace the errors/slowest samples with span events for
+ * failures, aborts and requests lasting at least slowMs (default 1000). 'all'
+ * considers every completed request. Both modes retain up to maxEvents per
+ * group (default 8, capped at 32 for the 16 KiB record budget). Errors take
+ * precedence, followed by aborts, then the longest successes. The OTLP
+ * droppedEventsCount includes only eligible samples displaced by this limit.
+ * Event timestamps are request starts. Pending requests remain summary-only.
+ * Return false from filter(sanitizedUrl, method) to use individual spans.
  */
 export const aggregateRequests =
   ({
     timeoutMs = 30_000,
     transferSize = false,
-  }: { timeoutMs?: number; transferSize?: boolean } = {}) =>
+    events = false,
+    maxEvents = 8,
+    slowMs = 1000,
+    filter,
+  }: {
+    timeoutMs?: number
+    transferSize?: boolean
+    events?: 'anomalies' | 'all' | false
+    maxEvents?: number
+    slowMs?: number
+    filter?: (url: URL, method: string) => boolean
+  } = {}) =>
   (otel: BrowserTelemetry, capture: BrowserCapture) => {
+    const limit = Math.max(0, Math.min(32, Math.floor(maxEvents) || 0))
     const groups = new Map<string, ReturnType<typeof create>>()
     const transfers =
       transferSize &&
@@ -143,7 +170,8 @@ export const aggregateRequests =
         aborted = 0
       const durations: number[] = []
       const failures: Sample[] = [],
-        slowest: Sample[] = []
+        samples: Sample[] = []
+      let droppedEventsCount = 0
       const timings = transfers?.()
       let grace: ReturnType<typeof setTimeout> | undefined
       let completed: End | undefined
@@ -167,6 +195,20 @@ export const aggregateRequests =
         span.finish({
           endTimeMs,
           error: errors > 0,
+          ...(events && {
+            events: samples
+              .sort((a, b) => a.offset - b.offset)
+              .map((sample): SpanEventInput => ({
+                name: 'http.request',
+                timeMs: start + sample.offset,
+                attributes: {
+                  'http.request.duration': sample.duration,
+                  'http.response.status_code': sample.status,
+                  'http.request.aborted': sample.aborted,
+                },
+              })),
+            droppedEventsCount,
+          }),
           attributes: {
             ...(transferSize &&
               (sizes ?? { 'http.response.transfer_size.count': 0 })),
@@ -183,8 +225,10 @@ export const aggregateRequests =
               'http.request.duration.p50': percentile(0.5),
               'http.request.duration.p95': percentile(0.95),
             }),
-            'http.request.errors': failures,
-            'http.request.slowest': slowest,
+            ...(!events && {
+              'http.request.errors': failures,
+              'http.request.slowest': samples,
+            }),
           },
         })
       }
@@ -212,11 +256,27 @@ export const aggregateRequests =
           if (end.aborted) aborted++
           else if (end.error) {
             errors++
-            if (failures.length < 3) failures.push(sample)
+            if (!events && failures.length < 3) failures.push(sample)
           }
-          slowest.push(sample)
-          slowest.sort((a, b) => b.duration - a.duration)
-          if (slowest.length > 3) slowest.pop()
+          if (!events) {
+            samples.push(sample)
+            samples.sort((a, b) => b.duration - a.duration)
+            if (samples.length > 3) samples.pop()
+          } else if (
+            events === 'all' ||
+            end.error ||
+            end.aborted ||
+            duration >= slowMs
+          ) {
+            samples.push(sample)
+            if (samples.length > limit) {
+              samples.sort(
+                (a, b) => priority(b) - priority(a) || b.duration - a.duration,
+              )
+              samples.pop()
+              droppedEventsCount++
+            }
+          }
           if (--pending) return
           if (!timings || count === 1) return close(end)
           groups.delete(key)
@@ -253,6 +313,7 @@ export const aggregateRequests =
       for (const group of [...groups.values(), ...waiting]) group.close()
     })
     return {
+      filter,
       start(
         input: Input,
         origin: string,

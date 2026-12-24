@@ -234,8 +234,8 @@ export const stories: Story[] = [
         api: 'aggregateRequests',
         related: ['network', 'context'],
         title: 'Group overlapping requests',
-        text: 'Within one view and interaction, overlapping calls with the same parent, method and sanitized URL share a span. Check its failure counts and latency.',
-        code: 'aggregate: aggregateRequests()',
+        text: 'Within one view and interaction, overlapping calls with the same parent, method and sanitized URL share a span. Inspect errors and slow requests as timestamped events inside that span.',
+        code: "aggregate: aggregateRequests({ events: 'anomalies' })",
       },
       {
         focus: 'delivery',

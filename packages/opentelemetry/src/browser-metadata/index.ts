@@ -16,7 +16,11 @@ export interface BrowserMetadataOptions {
   /** Overrides for browsers not recognized by the bounded native parser. */
   attributes?: Record<string, OtlpAttrValue>
 }
-/** Stateless document metadata. No persistent storage or visitor identity. */
+/**
+ * Stateless document metadata. No persistent storage or visitor identity.
+ * `traffic.type` is a heuristic marker (bot/browser/unknown), not verified
+ * identity. Override with `attributes` when the host has a stronger signal.
+ */
 export const withBrowserMetadata =
   (
     options: BrowserMetadataOptions = {},
@@ -27,18 +31,17 @@ export const withBrowserMetadata =
         return { dispose() {} }
       const remove = setBrowserMetadata(otel, () => {
         const ua = navigator.userAgent.slice(0, 2048)
-        const match = ['Edg', 'OPR', 'Firefox', 'Chrome', 'Version']
-          .map((name) => new RegExp(`(${name})/([\\d.]+)`).exec(ua))
-          .find(Boolean)
-        const names: Record<string, string> = {
-          Edg: 'Edge',
-          OPR: 'Opera',
-          Firefox: 'Firefox',
-          Chrome: 'Chrome',
-          Version: 'Safari',
-        }
         const attrs: Record<string, OtlpAttrValue> = {
           'user_agent.original': ua,
+          'traffic.type':
+            navigator.webdriver ||
+            /bot\b|crawler|spider|slurp|headlesschrome|lighthouse|pagespeed|facebookexternalhit|preview\b|curl\/|wget\//i.test(
+              ua,
+            )
+              ? 'bot'
+              : /Mozilla\/|Chrome\/|Safari\/|Firefox\/|Opera\//i.test(ua)
+                ? 'browser'
+                : 'unknown',
           'browser.language': navigator.language.slice(0, 64),
           'browser.mobile': /Mobile|Android|iPhone|iPad/.test(ua),
           'browser.viewport.width': window.innerWidth,
@@ -58,9 +61,19 @@ export const withBrowserMetadata =
               brand: brand.slice(0, 64),
               version: version.slice(0, 32),
             }))
-        if (match) {
-          attrs['browser.name'] = names[match[1]!]!
-          attrs['browser.version'] = match[2]!
+        for (const [token, name] of Object.entries({
+          Edg: 'Edge',
+          OPR: 'Opera',
+          Firefox: 'Firefox',
+          Chrome: 'Chrome',
+          Version: 'Safari',
+        })) {
+          const version = new RegExp(token + '/([\\d.]+)').exec(ua)?.[1]
+          if (version) {
+            attrs['browser.name'] = name
+            attrs['browser.version'] = version
+            break
+          }
         }
         const os = /Windows NT/.test(ua)
           ? 'Windows'

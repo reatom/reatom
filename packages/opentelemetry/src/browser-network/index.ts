@@ -109,6 +109,7 @@ const installBrowserNetwork = (
           return []
         }
         let span: Span | undefined
+        let aggregate = sub.aggregate
         try {
           if (capture.enabled('traces')) {
             const { requestAttributes } = sub.options
@@ -129,9 +130,12 @@ const installBrowserNetwork = (
               },
               snapshot,
             }
+            const filter = aggregate?.filter
+            if (filter && !observe(() => filter(new URL(safe.href), method)))
+              aggregate = undefined
             if (sub.active)
-              span = sub.aggregate
-                ? sub.aggregate.start(
+              span = aggregate
+                ? aggregate.start(
                     input,
                     url.origin,
                     safe.pathname,
@@ -149,8 +153,8 @@ const installBrowserNetwork = (
           endActivity()
           return []
         }
-        if (span && !sub.aggregate) sub.pending.add(span)
-        return [{ sub, span, url, startTimeMs, method, endActivity }]
+        if (span && !aggregate) sub.pending.add(span)
+        return [{ sub, span, url, startTimeMs, method, endActivity, aggregate }]
       })
     }
     const finish = (
@@ -348,7 +352,7 @@ const installBrowserNetwork = (
       const changed = () => {
         if (
           this.readyState === 4 &&
-          (this.status || !started.some(({ sub }) => sub.aggregate))
+          (this.status || !started.some(({ aggregate }) => aggregate))
         )
           complete()
       }
