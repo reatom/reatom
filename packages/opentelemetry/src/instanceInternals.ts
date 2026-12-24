@@ -2,14 +2,16 @@ import type { BrowserTelemetry, TraceContext } from './captureEngine.ts'
 import type { OtlpAttrValue } from './toOtlpValue.ts'
 export type InstanceInternals = {
   analyticsChanged(granted: boolean): void
-  beforeUnload(callback: (manual?: boolean) => void): () => void
+  beforeUnload(
+    callback: (manual?: boolean, checkpoint?: boolean) => void,
+  ): () => void
   analyticsLogs(
     name: string,
     attributes: Record<string, OtlpAttrValue>,
     timeMs?: number,
   ): void
   registerLocalTrace(traceId: string, sampled: boolean): void
-  recordedExceptions: WeakSet<object>
+  recordedExceptions: Pick<WeakSet<object>, 'has'>
   rateLimitDrops: { count: number }
   invalidateStats(): void
   currentTrace(): TraceContext | undefined

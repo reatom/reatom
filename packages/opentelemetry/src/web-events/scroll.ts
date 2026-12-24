@@ -1,4 +1,4 @@
-import type { Collector, Track } from './dom.ts'
+import { ignored, targetOf, type Collector, type Track } from './dom.ts'
 
 export interface WebScrollOptions {
   thresholds?: readonly number[]
@@ -27,7 +27,7 @@ export const installScroll = (
       !/^( |ArrowDown|ArrowUp|PageUp|PageDown|Home|End)$/.test(event.key)
     )
       return
-    intent = true
+    intent = !ignored(targetOf(event) as Element, 'scroll', event.type)
   }
   const sample = (force: boolean) => {
     const now = performance.now()

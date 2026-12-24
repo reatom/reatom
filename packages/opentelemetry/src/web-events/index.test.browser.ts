@@ -275,3 +275,151 @@ test('field durations use the monotonic clock across wall clock adjustments', ()
     vi.restoreAllMocks()
   }
 })
+
+test('unmarked controls, requestSubmit and protected login emit safe names without private field activity', () => {
+  const track = vi.fn()
+  const clicks = installClicks(track, {})
+  const forms = installForms(track, {})
+  const box = document.createElement('div')
+  document.body.append(box)
+  box.innerHTML = `<form id="login"><input name="accessCode" type="password" value="sensitive" required>
+    <button id="client-4400078000"><span>private button</span></button></form>
+    <a href="/private?q=mail" name="user@example.com">profile</a><div role="button">user@example.com</div>`
+  const form = box.querySelector('form')!
+  form.onsubmit = (e) => e.preventDefault()
+  const pass = form.querySelector('input')!
+  const link = box.querySelector('a')!
+  link.onclick = (e) => e.preventDefault()
+  try {
+    pass.focus()
+    pass.dispatchEvent(new Event('input'))
+    pass.blur()
+    expect(track).toHaveBeenCalledTimes(0)
+    form.querySelector('span')!.click()
+    form.requestSubmit()
+    link.click()
+    box.querySelector('div')!.click()
+    expect(track.mock.calls.map(([name, attrs]) => [name, attrs])).toEqual([
+      ['app.click', { 'target.name': 'button' }],
+      ['app.form_start', { 'form.name': 'login' }],
+      ['app.form_submit', { 'form.name': 'login' }],
+      ['app.form_submit', { 'form.name': 'login' }],
+      ['app.click', { 'target.name': 'a' }],
+      ['app.click', { 'target.name': 'button' }],
+    ])
+  } finally {
+    clicks.dispose()
+    forms.dispose()
+    box.remove()
+  }
+})
+
+test('inherited exclusions can independently suppress clicks, field visits, submit or the whole subtree', () => {
+  const track = vi.fn()
+  const clicks = installClicks(track, {})
+  const forms = installForms(track, {})
+  const box = document.createElement('section')
+  document.body.append(box)
+  box.innerHTML = `<form name="fallback" data-analytics-form="legacy" data-reatom-analytics-form="checkout">
+    <input name="city" value="private">
+    <button data-reatom-analytics-click="pay" data-analytics-click="old">button</button></form>`
+  const form = box.querySelector('form')!
+  const field = form.querySelector('input')!
+  const button = form.querySelector('button')!
+  form.onsubmit = (e) => e.preventDefault()
+  const attr = 'data-reatom-analytics-ignore'
+  try {
+    box.setAttribute(attr, 'app.click, field')
+    field.focus()
+    field.dispatchEvent(new Event('input'))
+    field.blur()
+    button.click()
+    expect(track.mock.calls.map(([name, attrs]) => [name, attrs])).toEqual([
+      ['app.form_start', { 'form.name': 'checkout' }],
+      ['app.form_submit', { 'form.name': 'checkout' }],
+    ])
+    track.mockClear()
+    box.setAttribute(attr, 'submit app.field_visit')
+    button.click()
+    expect(track.mock.calls.map(([name, attrs]) => [name, attrs])).toEqual([
+      ['app.click', { 'target.name': 'pay' }],
+    ])
+    box.setAttribute(attr, '*')
+    form.setAttribute(attr, 'field')
+    button.click()
+    box.setAttribute(attr, '')
+    button.click()
+    expect(track).toHaveBeenCalledTimes(1)
+  } finally {
+    clicks.dispose()
+    forms.dispose()
+    box.remove()
+  }
+})
+
+test('field summaries, invalid, reset and navigation abandonment on plain forms', () => {
+  const track = vi.fn()
+  const forms = installForms(track, {})
+  const form = document.createElement('form')
+  form.innerHTML = '<input name="city" required><input name="zip" required>'
+  const field = form.querySelector('input')!
+  document.body.append(form)
+  const names = () => track.mock.calls.map(([name]) => name)
+  try {
+    form.requestSubmit()
+    expect(names()).toEqual(['app.form_start', 'app.form_invalid'])
+    form.reset()
+    field.focus()
+    field.value = 'private'
+    field.dispatchEvent(new Event('input'))
+    field.dispatchEvent(new Event('input'))
+    field.blur()
+    expect(track.mock.calls.at(-1)?.[1]).toMatchObject({
+      'field.name': 'city',
+      'field.input_count': 2,
+      'form.name': 'form',
+    })
+    forms.flush?.('hide')
+    expect(names()).toEqual([
+      'app.form_start',
+      'app.form_invalid',
+      'app.form_reset',
+      'app.form_start',
+      'app.field_visit',
+    ])
+    forms.flush?.('navigation')
+    forms.flush?.('navigation')
+    expect(names().filter((n) => n === 'app.form_abandon')).toHaveLength(1)
+  } finally {
+    forms.dispose()
+    form.remove()
+  }
+})
+
+test('an open shadow form joins submit and respects exclusions on the host', () => {
+  const track = vi.fn()
+  const clicks = installClicks(track, {})
+  const forms = installForms(track, {})
+  const host = document.createElement('div')
+  const root = host.attachShadow({ mode: 'open' })
+  root.innerHTML =
+    '<form data-reatom-analytics-form="shadow"><button>Submit</button></form>'
+  root.querySelector('form')!.onsubmit = (e) => e.preventDefault()
+  document.body.append(host)
+  try {
+    const button = root.querySelector('button')!
+    button.click()
+    expect(track.mock.calls.map(([name]) => name)).toEqual([
+      'app.click',
+      'app.form_start',
+      'app.form_submit',
+    ])
+    host.setAttribute('data-reatom-analytics-ignore', '')
+    button.click()
+    expect(track).toHaveBeenCalledTimes(3)
+  } finally {
+    clicks.dispose()
+    forms.dispose()
+    host.remove()
+  }
+})

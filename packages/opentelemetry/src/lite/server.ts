@@ -64,6 +64,8 @@ function parseWebEvent(name: unknown, attrs: unknown): WebEvent | undefined {
       break
     case 'app.form_start':
     case 'app.form_submit':
+    case 'app.form_reset':
+    case 'app.form_abandon':
     case 'app.form_invalid':
       if (count !== 1 || !label(fields['form.name'])) return
       break

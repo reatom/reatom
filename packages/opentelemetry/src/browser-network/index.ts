@@ -1,3 +1,4 @@
+export { requestTimings } from './requestTimings.ts'
 import type { BooleanAtom, Ext } from '@reatom/core'
 import { assertFeature, featureControl } from '../feature.ts'
 import type { BrowserTelemetry } from '../captureEngine.ts'

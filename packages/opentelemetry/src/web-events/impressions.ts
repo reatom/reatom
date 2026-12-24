@@ -1,4 +1,10 @@
-import { label, type Collector, type Track } from './dom.ts'
+import {
+  label,
+  ignored,
+  selector as attrSelector,
+  type Collector,
+  type Track,
+} from './dom.ts'
 
 export interface WebImpressionsOptions {
   ratio?: number
@@ -29,7 +35,12 @@ export const installImpressions = (
             setTimeout(() => {
               timers.delete(target)
               const name = label(target, 'impression')
-              if (name && target.isConnected && !document.hidden) {
+              if (
+                name &&
+                target.isConnected &&
+                !document.hidden &&
+                !ignored(target, 'impression')
+              ) {
                 seen.add(target)
                 observer.unobserve(target)
                 track('app.impression', { 'target.name': name })
@@ -41,7 +52,7 @@ export const installImpressions = (
     },
     { threshold: ratio },
   )
-  const selector = '[data-analytics-impression]'
+  const selector = attrSelector('impression')
   const observe = (node: Element) => {
     if (!seen.has(node) && !document.hidden) observer.observe(node)
   }

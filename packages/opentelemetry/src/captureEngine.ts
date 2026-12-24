@@ -1294,8 +1294,6 @@ export const createCaptureEngine = (
     captureBlocked: () => !liveFlags().traces,
     captureValues: liveCapture,
     valueCapture,
-    instanceAttributes: readInstanceAttributes,
-    instanceMetadata: () => ({ ...browserMetadataOf(instance) }),
     pinInstanceAttributes: (attributes) => {
       if (STACK.length) attributesVar.set(attributes)
     },
@@ -1517,7 +1515,9 @@ export const createCaptureEngine = (
     internalName(name, 'lifetime'),
     true,
   )
-  const unloadCallbacks = new Set<(manual?: boolean) => void>()
+  const unloadCallbacks = new Set<
+    (manual?: boolean, checkpoint?: boolean) => void
+  >()
   const connectorKeys = new Map<string, () => void>()
   const attachCleanup = (cleanup: () => void, key?: string) => {
     let active = true
@@ -1840,8 +1840,9 @@ export const createCaptureEngine = (
   installCaptureHost(instance, {
     canDeliver: policy.canDeliver,
     onStatsChange: invalidateStats,
-    beforeUnload() {
-      for (const callback of unloadCallbacks) observe(callback)
+    beforeUnload(checkpoint) {
+      for (const callback of unloadCallbacks)
+        observe(() => callback(false, checkpoint))
     },
     closePendingSpans: () => {
       tracing?.closePendingSpans()

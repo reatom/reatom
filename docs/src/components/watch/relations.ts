@@ -738,6 +738,12 @@ export const extensions: Record<string, Extension> = {
     summary:
       'Group overlapping requests that share a parent, method and sanitized URL within a view and interaction. The span reports counts and latency. Enable anomalies to retain errors, cancellations and slow requests as timestamped events.',
   },
+  requestTimings: {
+    group: 'network',
+    summary:
+      'Add mergeable latency buckets and Resource Timing phases to grouped requests. Check timing coverage before interpreting the sample.',
+    requires: ['aggregateRequests'],
+  },
   formatServerTimingTraceparent: {
     group: 'network',
     summary:
@@ -799,6 +805,12 @@ export const extensions: Record<string, Extension> = {
   },
 
   // Export and transport
+  withWatchHealth: {
+    group: 'delivery',
+    summary:
+      'Report delivery deltas and pending records at busy checkpoints. Capture and queue drops overlap. Do not sum them.',
+    requires: ['withOTLP'],
+  },
   withOTLP: {
     group: 'delivery',
     summary:

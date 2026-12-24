@@ -13,6 +13,8 @@ import {
 } from '@reatom/core'
 
 import {
+  ignored,
+  targetOf,
   type Collector,
   type Track,
   webCollector,
@@ -372,7 +374,14 @@ function createRuntime(
     if (options.outboundLinks || options.fileDownloads)
       shortcut('webClicks', 'click', click)
     if (options.formSubmissions)
-      shortcut('webForms', 'submit', () => queue([Date.now(), route(), 'f']))
+      shortcut('webForms', 'submit', (event) => {
+        const node = targetOf(event)
+        if (
+          node instanceof Element &&
+          !ignored(node, 'form', 'submit', 'form_submit')
+        )
+          queue([Date.now(), route(), 'f'])
+      })
     views.add(sync)
     for (const member of definitions.keys()) sync(member)
     resume()
@@ -381,8 +390,9 @@ function createRuntime(
     if (lastPath !== location.pathname) recordView()
   }
   function click(event: Event) {
-    if (!(event.target instanceof Element)) return
-    const link = event.target.closest('a[href]')
+    const node = targetOf(event)
+    if (!(node instanceof Element) || ignored(node, 'click')) return
+    const link = node.closest('a[href]')
     if (
       !(link instanceof HTMLAnchorElement) ||
       !/^https?:$/.test(link.protocol)
@@ -397,13 +407,15 @@ function createRuntime(
           extension,
         ))
     ) {
-      queue([Date.now(), route(), 'd', extension])
+      if (!ignored(node, 'download'))
+        queue([Date.now(), route(), 'd', extension])
     } else if (
       options.outboundLinks &&
       link.origin !== location.origin &&
       host(link.hostname)
     ) {
-      queue([Date.now(), route(), 'o', link.hostname])
+      if (!ignored(node, 'outbound'))
+        queue([Date.now(), route(), 'o', link.hostname])
     }
   }
   function hide() {

@@ -159,6 +159,28 @@ compare(
   client('sdk.withReactiveSpanEvents()', { automatic: true }),
 )
 compare(
+  'requestTimings',
+  'Group timings',
+  ['browser', 'network'],
+  'Grouped requests',
+  client(
+    'sdk.withBrowserNetworkMonkeypatch({ aggregate: sdk.aggregateRequests() })',
+  ),
+  'Groups with timings',
+  client(
+    'sdk.withBrowserNetworkMonkeypatch({ aggregate: sdk.aggregateRequests({ timings: sdk.requestTimings() }) })',
+  ),
+)
+compare(
+  'withWatchHealth',
+  'Delivery health',
+  ['browser', 'delivery'],
+  'Browser + OTLP',
+  client(otlp),
+  'OTLP with health',
+  client(otlp + ').extend(sdk.withWatchHealth()'),
+)
+compare(
   'aggregateRequests',
   'Request aggregation',
   ['browser', 'network'],

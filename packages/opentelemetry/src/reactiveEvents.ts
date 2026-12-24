@@ -2,11 +2,36 @@ import type { Ext } from '@reatom/core'
 import type { BrowserTelemetry, TraceContext } from './captureEngine.ts'
 import type { SpanEventInput } from './buildSpan.ts'
 
+export type FailureOutcome =
+  'invalid' | 'denied' | 'cancelled' | 'timeout' | 'error'
+export type ReactiveSpanEventsOptions = {
+  maxEvents?: number
+  /**
+   * Classify an expected failure using its object and the stable action name.
+   * The same rejection passed up to a parent inherits the outcome. A fixed
+   * event name marks the action before it is closed. Returning undefined keeps
+   * the inherited or default behavior. Throwing does not affect the action.
+   */
+  classifyError?: (
+    error: unknown,
+    actionName: string,
+    inheritedOutcome?: FailureOutcome,
+  ) => { outcome: FailureOutcome; event?: string } | undefined
+}
+
 type Buffer = { events: SpanEventInput[]; droppedEventsCount: number }
 export const actionEvents = new WeakMap<
   object,
   {
-    start(ctx: TraceContext): { buffer: Buffer; close(): void }
+    start(ctx: TraceContext): {
+      buffer: Buffer
+      close(): void
+      fail(
+        error: unknown,
+        name: string,
+        inherited?: FailureOutcome,
+      ): FailureOutcome | undefined
+    }
     update(ctx: TraceContext, kind: string, name: string): void
   }
 >()
@@ -18,7 +43,7 @@ export const actionEvents = new WeakMap<
  * not depend on sampling.
  */
 export const withReactiveSpanEvents =
-  ({ maxEvents = 16 }: { maxEvents?: number } = {}): Ext<
+  ({ maxEvents = 16, classifyError }: ReactiveSpanEventsOptions = {}): Ext<
     BrowserTelemetry,
     { spanEvent(name: string): boolean }
   > =>
@@ -56,6 +81,39 @@ export const withReactiveSpanEvents =
         active.set(id, buffer)
         return {
           buffer,
+          fail(error, name, inherited) {
+            try {
+              const result = classifyError?.(error, name, inherited)
+              if (!result) return inherited
+              const { outcome, event } = result
+              if (
+                ![
+                  'invalid',
+                  'denied',
+                  'cancelled',
+                  'timeout',
+                  'error',
+                ].includes(outcome)
+              )
+                return inherited
+              if (
+                event &&
+                typeof event === 'string' &&
+                event.length <= 128 &&
+                !buffer.events.some((item) => item.name === event)
+              ) {
+                // Prefer the terminal marker to another automatic update.
+                if (limit && buffer.events.length === limit) {
+                  buffer.events.pop()
+                  buffer.droppedEventsCount++
+                }
+                add(ctx, event)
+              }
+              return outcome
+            } catch {
+              return inherited
+            }
+          },
           close() {
             active.delete(id)
           },

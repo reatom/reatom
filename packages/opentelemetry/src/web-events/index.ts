@@ -7,6 +7,7 @@ import {
   type WebAnalyticsOptions,
 } from '../web-analytics/connectWebAnalytics.ts'
 import {
+  causeOf,
   webCollector,
   type Collector,
   type Track,
@@ -43,7 +44,7 @@ function collect(
     const lifecycle = analyticsLifecycle(target)
     let current: Collector | undefined
     const track: Track = bind((name, attrs, event) => {
-      if (event) attrs['interaction.id'] = interactionId(target, event)
+      if (event) attrs['interaction.id'] = interactionId(target, causeOf(event))
       target.analytics.track(name, attrs)
     })
     const view = (id?: string) => {

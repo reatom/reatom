@@ -49,4 +49,9 @@ export {
   type UrlSource,
 } from './urlPolicy.ts'
 export * from './web-events/index.ts'
-export { withReactiveSpanEvents } from './reactiveEvents.ts'
+export {
+  type ReactiveSpanEventsOptions,
+  type FailureOutcome,
+  withReactiveSpanEvents,
+} from './reactiveEvents.ts'
+export { withWatchHealth } from './watchHealth.ts'

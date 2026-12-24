@@ -1,3 +1,4 @@
+import { analyticsLifecycle } from '../analyticsLifecycle.ts'
 import { withUrlSanitization } from '../urlPolicy.ts'
 import { context } from '@reatom/core'
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest'
@@ -387,3 +388,41 @@ test('only allowlisted original origins contribute valid Server-Timing trace IDs
   expect(JSON.stringify(log.mock.calls.slice(1)).includes(spanId)).toBe(false)
   expect(JSON.stringify(log.mock.calls).includes('secret')).toBe(false)
 })
+
+test.each([true, false])(
+  'delayed navigation uses only the first matching document view (same path %s)',
+  (samePath) => {
+    const { otel, log, deliver } = setup()
+    const location = { pathname: '/initial' }
+    vi.stubGlobal('location', location)
+    let id: string | undefined
+    const capture = browserCaptureOf(otel)!
+    const base = capture.snapshot
+    capture.snapshot = () => {
+      const current = base()
+      if (id)
+        Object.assign(current.attributes, {
+          'view.id': id,
+          'page.path': location.pathname,
+        })
+      return current
+    }
+    applyPerformance(otel)
+    const lifecycle = analyticsLifecycle(otel)
+    const view = (value?: string) => {
+      id = lifecycle.id = value
+      for (const hooks of lifecycle) hooks.view?.(value)
+    }
+    if (!samePath) location.pathname = '/other'
+    view('first')
+    location.pathname = '/another'
+    view('later')
+    deliver({ ...entry, entryType: 'navigation' })
+    expect(log.mock.calls[0]![0].snapshot.attributes['view.id']).toBe(
+      samePath ? 'first' : undefined,
+    )
+    view()
+    deliver({ ...entry, entryType: 'navigation' })
+    expect(log.mock.calls[1]![0].snapshot.attributes['view.id']).toBeUndefined()
+  },
+)

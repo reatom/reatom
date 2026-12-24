@@ -1,4 +1,4 @@
-import { actionEvents } from './reactiveEvents.ts'
+import { actionEvents, type FailureOutcome } from './reactiveEvents.ts'
 import type {
   AtomLike,
   Ext,
@@ -99,15 +99,10 @@ export interface WithOTelOptions {
 
 export { isInternalName as isInstrumentationInternalName } from './internalName.ts'
 
-const assignDefined = (
-  target: WithOTelOptions,
-  source: WithOTelOptions,
-): WithOTelOptions => {
-  for (const key of Object.keys(source) as (keyof WithOTelOptions)[]) {
+const assignDefined = <T extends object>(target: T, source: T): T => {
+  for (const key of Object.keys(source) as (keyof T)[]) {
     const value = source[key]
-    if (value !== undefined) {
-      ;(target as Record<string, unknown>)[key] = value
-    }
+    if (value !== undefined) target[key] = value
   }
   return target
 }
@@ -121,12 +116,7 @@ const readCallAttributes = (
   try {
     const resolved = typeof source === 'function' ? source(call) : source
     if (resolved == null || typeof resolved !== 'object') return {}
-    const copy: Record<string, OtlpAttrValue> = {}
-    for (const key of Object.keys(resolved)) {
-      const value = resolved[key]
-      if (value !== undefined) copy[key] = value
-    }
-    return copy
+    return assignDefined({}, resolved)
   } catch (error) {
     return { 'reatom.attributes_error': exceptionType(error) }
   }
@@ -250,9 +240,7 @@ export interface CreateWithOTelInput {
    */
   autoUpdates?: boolean
   /** Read at the update, before the hook queue, so a variable scope is not lost. */
-  captureSnapshot?: () => ObservationSnapshot
-  instanceAttributes?: () => Record<string, OtlpAttrValue>
-  instanceMetadata?: () => Record<string, OtlpAttrValue>
+  captureSnapshot: () => ObservationSnapshot
   pinInstanceAttributes?: (attributes: Record<string, OtlpAttrValue>) => void
   /**
    * When not `false`, completion attaches raw value references for the local
@@ -298,14 +286,17 @@ export const createWithOTel = ({
   autoUpdates = true,
   inScope = () => true,
   captureBlocked,
-  instanceAttributes,
-  instanceMetadata,
   captureSnapshot,
   pinInstanceAttributes,
   localValues,
 }: CreateWithOTelInput) => {
   const optionsByTarget = new WeakMap<AtomLike, WithOTelOptions>()
-  const recordedExceptions = new WeakSet<object>()
+  // The immediate parent may observe the same rejection. Reusing the error
+  // in another action or trace must still produce an independent log.
+  const recordedExceptions = new WeakMap<
+    object,
+    { parent?: string; outcome?: FailureOutcome }
+  >()
   const causes = createCauseStore()
   type CancelReason = 'disposed' | 'consent'
   const pendingClosers = new Map<
@@ -496,6 +487,11 @@ export const createWithOTel = ({
     return { parent, links, reason, freshRoot: false }
   }
 
+  const latestCause = (traced: readonly TracedCause[]) =>
+    traced.reduce((latest, cause) =>
+      cause.changedOrder > latest.changedOrder ? cause : latest,
+    )
+
   const sameSpan = (left?: TracePair, right?: TracePair) =>
     !!left &&
     !!right &&
@@ -533,11 +529,7 @@ export const createWithOTel = ({
               sameSpan(cause, calling),
             )
             if (fromTracedDependency) {
-              let latest = traced[0]!
-              for (const cause of traced) {
-                if (cause.changedOrder > latest.changedOrder) latest = cause
-              }
-              return { parent: latest, reason: 'dependency' }
+              return { parent: latestCause(traced), reason: 'dependency' }
             }
           }
         } catch {
@@ -583,11 +575,7 @@ export const createWithOTel = ({
     traced: readonly TracedCause[],
   ): { pair: TracePair | undefined; reason: ParentReason } => {
     if (traced.length > 0) {
-      let latest = traced[0]!
-      for (const cause of traced) {
-        if (cause.changedOrder > latest.changedOrder) latest = cause
-      }
-      return { pair: latest, reason: 'dependency' }
+      return { pair: latestCause(traced), reason: 'dependency' }
     }
     if (reader) return { pair: reader, reason: 'read' }
     const variableTrace = readTrace(traceVar)
@@ -619,13 +607,7 @@ export const createWithOTel = ({
     if (!parent && !links && !root && target) {
       noteContextLoss?.(target, options.name ?? name)
     }
-    const snapshotAtStart = observe<ObservationSnapshot>(
-      () =>
-        captureSnapshot?.() ?? {
-          attributes: instanceAttributes?.() ?? {},
-          metadata: instanceMetadata?.() ?? {},
-        },
-    )
+    const snapshotAtStart = observe(captureSnapshot)
     if (!snapshotAtStart) return
     const reservation = observe(() => reserveSpan(snapshotAtStart))
     if (!reservation) return
@@ -790,6 +772,21 @@ export const createWithOTel = ({
             { error },
           )
         } else {
+          const previous = recordedExceptions.get(error as object)
+          const propagated = previous?.parent === ctx.spanId
+          const outcome = events?.fail(
+            error,
+            rawName,
+            propagated ? previous.outcome : undefined,
+          )
+          if (typeof error === 'object' && error !== null)
+            recordedExceptions.set(error, { parent: parent?.spanId, outcome })
+          const extra = { 'reatom.outcome': outcome ?? 'error' }
+          const local = liveLocal({ params, error })
+          if (outcome && outcome !== 'timeout' && outcome !== 'error')
+            return queueWith(before, undefined, extra, undefined, local, {
+              error,
+            })
           const attributes: Record<string, OtlpAttrValue> = {
             'exception.type': exceptionType(error),
           }
@@ -811,19 +808,16 @@ export const createWithOTel = ({
             }
           }
           const message = (exceptionMessage = attributes['exception.message'])
-          if (typeof error === 'object' && error !== null) {
-            recordedExceptions.add(error)
-          }
-          emitExceptionLog(attributes, liveLocal({ error }))
+          if (!propagated) emitExceptionLog(attributes, liveLocal({ error }))
           queueWith(
             before,
             {
               code: 'error',
               ...(typeof message === 'string' && { message }),
             },
-            { 'reatom.outcome': 'error' },
+            extra,
             undefined,
-            liveLocal({ params, error }),
+            local,
             { error },
           )
         }
@@ -862,16 +856,13 @@ export const createWithOTel = ({
       completed = true
       if (observer) observer.complete = undefined
       pendingClosers.delete(closer)
-      span.events?.close()
       observe(() => {
-        if (reason || !isActive()) {
-          reservation.cancel(reason ?? 'disposed')
-          return
-        }
         try {
-          callback()
+          if (!reason && isActive()) callback()
+          else reason ??= 'disposed'
         } finally {
-          reservation.cancel('observation')
+          span.events?.close()
+          reservation.cancel(reason ?? 'observation')
         }
       })
     }
@@ -1149,10 +1140,7 @@ export const createWithOTel = ({
                   reatomPrimitiveKind(target),
                   settings.name ?? target.name,
                 )
-            const capture = captureSnapshot?.() ?? {
-              attributes: instanceAttributes?.() ?? {},
-              metadata: instanceMetadata?.() ?? {},
-            }
+            const capture = captureSnapshot()
             _enqueue(() => {
               emitUpdate({
                 target,

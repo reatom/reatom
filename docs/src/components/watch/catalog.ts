@@ -337,12 +337,13 @@ export const catalog = {
       'Follow a fetch or XHR from the browser through a server span and back.',
     details: [
       'withBrowserNetworkMonkeypatch wraps fetch and XHR to create client spans. Select trusted origins for traceparent propagation, exclude URLs with ignoreUrl and choose public request attributes.',
-      'Pass aggregateRequests() as the aggregate option. Overlapping calls with the same parent, method and sanitized URL can share a span within one view and interaction. It reports counts, p50, p95, maximum latency and bounded failure examples. Transfer sizes require matching Resource Timing entries.',
+      'Pass aggregateRequests() as the aggregate option. Overlapping calls with the same parent, method and sanitized URL can share a span within one view and interaction. It reports counts, p50, p95, maximum latency and bounded failure examples. Pass timings: requestTimings() to add latency buckets and network phases. Transfer sizes and phases require matching Resource Timing entries.',
       'A server can continue a validated traceparent and return context in Server-Timing. Format it with formatServerTimingTraceparent. On document navigation, readServerTimingTraceparent reads the header metric for parsing with otel.parseTraceparent().',
     ],
     api: [
       'withBrowserNetworkMonkeypatch',
       'aggregateRequests',
+      'requestTimings',
       'propagateTraceparent',
       'formatServerTimingTraceparent',
       'readServerTimingTraceparent',
@@ -382,6 +383,7 @@ export const catalog = {
     ],
     api: [
       'withOTLP',
+      'withWatchHealth',
       'otlpTransport',
       'withFaro',
       'faroTransport',

@@ -78,16 +78,16 @@ starts on the current allowed view and restarts on subsequent views,
 including a fresh grant after revocation. Skipping a route, revocation or
 disposal detaches collectors and cancels pending impressions.
 
-- Clicks use `data-analytics-click` labels and classify outbound links and
+- Clicks use `data-reatom-analytics-click` labels and classify outbound links and
   downloads without exporting the host or filename. The collector takes
   precedence over the built-in link and download flags.
-- Forms replace `formSubmissions` with labeled forms (`data-analytics-form`).
-  Use `data-analytics-field` for visits. Manual flush sends completed events.
+- Forms replace `formSubmissions` with DOM form collection. Override names with `data-reatom-analytics-form`.
+  Use `data-reatom-analytics-field` for visits. Manual flush sends completed events.
   Hiding the page or navigating also ends open visits on the old view.
 - Scroll replaces built-in depth with progress through the scrollable range
   after user input. Each engagement summary includes reached thresholds and
   their first crossing times in milliseconds since collector startup.
-- Impressions use `data-analytics-impression` and count each element once per
+- Impressions use `data-reatom-analytics-impression` and count each element once per
   view while the collector stays enabled.
 
 Use public, non-sensitive labels. Turning a control off keeps the corresponding

@@ -1,3 +1,4 @@
+import { requestTimings } from './requestTimings.ts'
 import { afterEach, expect, test, vi } from 'vitest'
 import type { BrowserCapture } from '../browserCapture.ts'
 import type { BrowserTelemetry } from '../captureEngine.ts'
@@ -304,4 +305,56 @@ test('incomplete requests stay pending and ineligible completions do not count a
       'http.request.success': 1,
     },
   })
+})
+
+test('optional timing summary separates pre-request delay, TTFB, transfer and mergeable buckets', () => {
+  const { start, entry, spans } = fixture(false, { timings: requestTimings() })
+  const a = start(1),
+    b = start(4),
+    c = start(7)
+  a(51)
+  b(205)
+  c(6000)
+  const phases = {
+    domainLookupStart: 2,
+    domainLookupEnd: 6,
+    connectStart: 6,
+    connectEnd: 14,
+    secureConnectionStart: 8,
+    requestStart: 20,
+    responseStart: 70,
+    responseEnd: 73,
+    nextHopProtocol: 'h2',
+    decodedBodySize: 40,
+    encodedBodySize: 20,
+  }
+  entry(2, 100, phases)
+  entry(5, 0, {
+    ...phases,
+    requestStart: 30,
+    responseStart: 131,
+    responseEnd: 135,
+  })
+  entry(8, 0, { decodedBodySize: 0 })
+  vi.advanceTimersByTime(251)
+  const attrs = spans[0]!.finish.mock.calls[0]![0].attributes
+  expect(attrs).toMatchObject({
+    [size]: 100,
+    [count]: 2,
+    'network.timing.count': 2,
+    'network.protocol': 'h2',
+    'network.dns.sum': 8,
+    'network.connect.sum': 16,
+    'network.tls.sum': 12,
+    'network.download.sum': 7,
+    'network.before_request.sum': 43,
+    'network.cache_hits': 1,
+    'http.response.encoded_body_size': 40,
+    'http.response.decoded_body_size': 80,
+    'network.ttfb.p50': 50,
+    'network.ttfb.p95': 101,
+    'http.request.duration.buckets': [1, 0, 1, 0, 0, 0, 0, 1],
+    'network.ttfb.buckets': [1, 0, 1, 0, 0, 0, 0, 0],
+  })
+  expect(JSON.stringify(attrs).includes('hidden')).toBe(false)
 })

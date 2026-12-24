@@ -33,7 +33,7 @@ export interface ExporterBinding {
 export interface CaptureHost {
   canDeliver(item: DeliveryItem): boolean
   onStatsChange(): void
-  beforeUnload(): void
+  beforeUnload(checkpoint?: boolean): void
   closePendingSpans(): void
   attachCleanup(cleanup: () => void): () => void
 }

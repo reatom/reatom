@@ -78,7 +78,7 @@ export function webEvent(
   attrs: Record<string, unknown>,
 ): WebEvent | undefined {
   if (
-    !/^app\.(click|impression|download|outbound|form_(start|submit|invalid)|field_visit)$/.test(
+    !/^app\.(click|impression|download|outbound|form_(start|submit|invalid|reset|abandon)|field_visit)$/.test(
       name,
     )
   )
