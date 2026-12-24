@@ -517,7 +517,7 @@ export function reatomLinkedList<
     }),
     // A replaced list leaves its nodes linked to each other, so they would
     // still pass as members: unlink the dropped chain and schedule its cleanup.
-    withTap((_, prev, state) => {
+    withTap((_, state, prev) => {
       if (
         prev &&
         state !== prev &&
