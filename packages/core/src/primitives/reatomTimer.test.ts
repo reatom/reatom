@@ -72,6 +72,26 @@ describe('reatomTimer', () => {
     timer.stop()
   })
 
+  test('resume keeps the remaining time until the next tick', () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1000)
+    const timer = reatomTimer()
+    try {
+      timer.start(3000)
+      now.mockReturnValue(1200)
+      timer.pause()
+      notify()
+      expect(timer.remains()).toBe(2800)
+
+      now.mockReturnValue(1500)
+      timer.resume()
+      notify()
+      expect(timer.remains()).toBe(2800)
+    } finally {
+      timer.stop()
+      now.mockRestore()
+    }
+  })
+
   test('toggle pauses and resumes while counting', async () => {
     const timer = reatomTimer({ interval: 20, name: 'toggle' })
 
