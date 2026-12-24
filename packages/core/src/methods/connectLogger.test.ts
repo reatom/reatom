@@ -430,3 +430,21 @@ test('log.label formats the group title in the browser', () => {
   if (hadDocument) globals.document = prevDocument
   else Reflect.deleteProperty(globals, 'document')
 })
+
+test('logs the first recomputation after an undefined initial value', () => {
+  const group = vi.spyOn(console, 'groupCollapsed').mockImplementation(() => {})
+  vi.spyOn(console, 'log').mockImplementation(() => {})
+  vi.spyOn(console, 'groupEnd').mockImplementation(() => {})
+  connectLogger({ match: (name) => name === 'derived' })
+  const count = atom(0, 'count')
+  const derived = computed(() => count() || undefined, 'derived')
+  try {
+    derived()
+    count.set(1)
+    derived()
+    notify()
+    expect(group).toHaveBeenCalledTimes(1)
+  } finally {
+    vi.restoreAllMocks()
+  }
+})

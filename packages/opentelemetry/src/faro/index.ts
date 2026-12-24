@@ -277,6 +277,14 @@ export const faroTransport = (options: FaroTransportOptions): Transport => {
                 }),
             }
             const context = strings(fields)
+            if (
+              !actionExcluded &&
+              actionId !== undefined &&
+              actionName !== undefined
+            ) {
+              context['faro.action.user.parentId'] = actionId
+              context['faro.action.user.name'] = actionName
+            }
             let kind: string
             let item: Fields
             if (
@@ -375,9 +383,33 @@ export const faroTransport = (options: FaroTransportOptions): Transport => {
             const traces = (body.traces ??= { resourceSpans: [] }) as {
               resourceSpans: unknown[]
             }
+            const captured = attributes(span.attributes)
+            const id = text(captured, 'action.id')
+            const name = text(captured, 'action.name')
+            const projected =
+              id === undefined || name === undefined
+                ? span
+                : {
+                    ...span,
+                    attributes: [
+                      ...(span.attributes ?? []).filter(
+                        ({ key }) =>
+                          key !== 'faro.action.user.parentId' &&
+                          key !== 'faro.action.user.name',
+                      ),
+                      {
+                        key: 'faro.action.user.parentId',
+                        value: { stringValue: id },
+                      },
+                      {
+                        key: 'faro.action.user.name',
+                        value: { stringValue: name },
+                      },
+                    ],
+                  }
             traces.resourceSpans.push({
               ...resource,
-              scopeSpans: [{ ...scope, spans: [span] }],
+              scopeSpans: [{ ...scope, spans: [projected] }],
             })
           }
     }

@@ -94,8 +94,8 @@ catalogs:
       specifier: ^9.1.7
       version: 9.1.7
     kahraman:
-      specifier: 0.5.3
-      version: 0.5.3
+      specifier: 0.6.0
+      version: 0.6.0
     playwright:
       specifier: ^1.66.1
       version: 1.66.1
@@ -210,7 +210,7 @@ importers:
         version: 9.1.7
       kahraman:
         specifier: 'catalog:'
-        version: 0.5.3(storybook@11.1.0(@types/react@19.3.4)(prettier@3.10.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))
+        version: 0.6.0(storybook@11.1.0(@types/react@19.3.4)(prettier@3.10.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))
       prettier:
         specifier: 'catalog:'
         version: 3.10.3
@@ -362,7 +362,7 @@ importers:
         version: 4.14.1
       kahraman:
         specifier: 'catalog:'
-        version: 0.5.3(storybook@11.1.0(@types/react@19.3.4)(prettier@3.10.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))
+        version: 0.6.0(storybook@11.1.0(@types/react@19.3.4)(prettier@3.10.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))
       playwright:
         specifier: ^1.66.1
         version: 1.66.1
@@ -454,7 +454,7 @@ importers:
         version: 5.1.2(msw@3.0.13(@types/node@26.6.12)(graphql@16.13.1)(typescript@7.1.2)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.44.1)(tsx@4.23.16)(yaml@2.9.1)))(playwright@1.66.1)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.44.1)(tsx@4.23.16)(yaml@2.9.1))(vitest@5.1.2)
       kahraman:
         specifier: 'catalog:'
-        version: 0.5.3(storybook@11.1.0(@types/react@19.3.4)(prettier@3.10.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))
+        version: 0.6.0(storybook@11.1.0(@types/react@19.3.4)(prettier@3.10.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))
       playwright:
         specifier: ^1.66.1
         version: 1.66.1
@@ -782,7 +782,7 @@ importers:
         version: 14.0.0(eslint@10.17.0(jiti@2.7.0))
       kahraman:
         specifier: 'catalog:'
-        version: 0.5.3(storybook@11.1.0(@types/react@19.3.4)(prettier@3.10.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))
+        version: 0.6.0(storybook@11.1.0(@types/react@19.3.4)(prettier@3.10.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))
       msw:
         specifier: ^3.0.13
         version: 3.0.13(@types/node@26.6.12)(graphql@16.13.1)(typescript@7.1.2)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.44.1)(tsx@4.23.16)(yaml@2.9.1))
@@ -5436,8 +5436,8 @@ packages:
   jsonc-parser@3.3.1:
     resolution: {integrity: sha512-HUgH65KyejrUFPvHFPbqOY0rsFip3Bo5wb4ngvdi1EpCYWUQDC5V+Y7mZws+DLkr4M//zQJoanu1SP+87Dv1oQ==}
 
-  kahraman@0.5.3:
-    resolution: {integrity: sha512-neAEIcTQWpK7Dvrpp9hdipgi+DMy3YvsHhznUbKhadTO8JK/my+MlxeZrK8FaH+S2ABdvRuG069RqkUyRi7P8w==}
+  kahraman@0.6.0:
+    resolution: {integrity: sha512-pHJI0xzp+r34D/OFuW8V1fAEVt3+KMw4um06DzcI1dFJx26yHUFlQxRpF2OYuwcFMFa9NgZKDswTNgvNpPERJA==}
     engines: {node: '>=22.12.0'}
     peerDependencies:
       storybook: ^9.0.0 || ^10.0.0 || ^11.0.0-0
@@ -11866,7 +11866,7 @@ snapshots:
 
   jsonc-parser@3.3.1: {}
 
-  kahraman@0.5.3(storybook@11.1.0(@types/react@19.3.4)(prettier@3.10.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)):
+  kahraman@0.6.0(storybook@11.1.0(@types/react@19.3.4)(prettier@3.10.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)):
     dependencies:
       storybook: 11.1.0(@types/react@19.3.4)(prettier@3.10.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
 

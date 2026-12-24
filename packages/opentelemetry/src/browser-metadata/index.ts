@@ -1,10 +1,14 @@
+import { capturedUrl } from '../urlPolicy.ts'
 import type { BooleanAtom, Ext } from '@reatom/core'
 import { featureControl } from '../feature.ts'
 import { setBrowserMetadata } from '../browserCapture.ts'
 import type { BrowserTelemetry } from '../captureEngine.ts'
 import type { OtlpAttrValue } from '../toOtlpValue.ts'
 export interface BrowserMetadataOptions {
-  /** Explicit document URL capture, strips credentials, query and fragment. */
+  /**
+   * Explicit document URL capture, omits query and fragment unless allowed by
+   * the URL policy.
+   */
   pageUrl?: boolean
   bundleId?: string
   gitHash?: string
@@ -12,7 +16,11 @@ export interface BrowserMetadataOptions {
   /** Overrides for browsers not recognized by the bounded native parser. */
   attributes?: Record<string, OtlpAttrValue>
 }
-/** Stateless document metadata. No persistent storage or visitor identity. */
+/**
+ * Stateless document metadata. No persistent storage or visitor identity.
+ * `traffic.type` is a heuristic marker (bot/browser/unknown), not verified
+ * identity. Override with `attributes` when the host has a stronger signal.
+ */
 export const withBrowserMetadata =
   (
     options: BrowserMetadataOptions = {},
@@ -23,18 +31,17 @@ export const withBrowserMetadata =
         return { dispose() {} }
       const remove = setBrowserMetadata(otel, () => {
         const ua = navigator.userAgent.slice(0, 2048)
-        const match = ['Edg', 'OPR', 'Firefox', 'Chrome', 'Version']
-          .map((name) => new RegExp(`(${name})/([\\d.]+)`).exec(ua))
-          .find(Boolean)
-        const names: Record<string, string> = {
-          Edg: 'Edge',
-          OPR: 'Opera',
-          Firefox: 'Firefox',
-          Chrome: 'Chrome',
-          Version: 'Safari',
-        }
         const attrs: Record<string, OtlpAttrValue> = {
           'user_agent.original': ua,
+          'traffic.type':
+            navigator.webdriver ||
+            /bot\b|crawler|spider|slurp|headlesschrome|lighthouse|pagespeed|facebookexternalhit|preview\b|curl\/|wget\//i.test(
+              ua,
+            )
+              ? 'bot'
+              : /Mozilla\/|Chrome\/|Safari\/|Firefox\/|Opera\//i.test(ua)
+                ? 'browser'
+                : 'unknown',
           'browser.language': navigator.language.slice(0, 64),
           'browser.mobile': /Mobile|Android|iPhone|iPad/.test(ua),
           'browser.viewport.width': window.innerWidth,
@@ -54,9 +61,19 @@ export const withBrowserMetadata =
               brand: brand.slice(0, 64),
               version: version.slice(0, 32),
             }))
-        if (match) {
-          attrs['browser.name'] = names[match[1]!]!
-          attrs['browser.version'] = match[2]!
+        for (const [token, name] of Object.entries({
+          Edg: 'Edge',
+          OPR: 'Opera',
+          Firefox: 'Firefox',
+          Chrome: 'Chrome',
+          Version: 'Safari',
+        })) {
+          const version = new RegExp(token + '/([\\d.]+)').exec(ua)?.[1]
+          if (version) {
+            attrs['browser.name'] = name
+            attrs['browser.version'] = version
+            break
+          }
         }
         const os = /Windows NT/.test(ua)
           ? 'Windows'
@@ -71,8 +88,12 @@ export const withBrowserMetadata =
                   : undefined
         if (os) attrs['browser.os'] = os
         if (options.pageUrl) {
-          const url = new URL(window.location.href)
-          attrs['page.url'] = `${url.origin}${url.pathname}`.slice(0, 2048)
+          const url = capturedUrl(
+            otel,
+            new URL(window.location.href),
+            'metadata',
+          )
+          if (url) attrs['page.url'] = url
         }
         for (const [key, value] of Object.entries({
           'service.bundle.id': options.bundleId,

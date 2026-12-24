@@ -5,6 +5,7 @@ import type { BrowserCapture } from '../browserCapture.ts'
 import { browserCaptureOf, installBrowserCapture } from '../browserCapture.ts'
 import type { ReatomOpentelemetry } from '../reatomOpentelemetry.ts'
 import { reatomTestTelemetry } from '../test-helpers.ts'
+import { withWebAnalytics } from '../web-analytics/index.ts'
 import { withBrowserPerformance } from './index.ts'
 
 const applyPerformance = (
@@ -180,6 +181,43 @@ test('native event format shares navigation join IDs with resource entries and e
       navigation.attributes['performance.page_load_time'],
     ).toBeGreaterThanOrEqual(0)
     expect(resource.attributes['measurement.type']).toBeUndefined()
+  } finally {
+    otel.dispose()
+  }
+})
+
+test('buffered navigation joins the first manual view even when a second view opens before delivery', async () => {
+  const otel = reatomTestTelemetry({
+    name: 'browser-performance-first-view',
+    endpoint: null,
+    skipGlobalExtension: true,
+  }).extend(
+    withBrowserPerformance(),
+    withWebAnalytics({
+      consent: true,
+      navigation: 'manual',
+      autoPageViews: false,
+      persistSession: false,
+      persistVisitor: false,
+    }),
+  )
+  try {
+    otel.analytics.pageView()
+    const first = otel.analytics.page().id
+    expect(first).toBeTruthy()
+    otel.analytics.pageView()
+    expect(otel.analytics.page().id === first).toBe(false)
+    await expect
+      .poll(
+        () =>
+          otel
+            .records()
+            .find(
+              (item) =>
+                item.attributes['measurement.type'] === 'browser-navigation',
+            )?.attributes['view.id'],
+      )
+      .toBe(first)
   } finally {
     otel.dispose()
   }
