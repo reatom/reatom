@@ -16,7 +16,7 @@
     "last 1 year"
   ],
   "scripts": {
-    "prepublishOnly": "tsc -b tsconfig.build.json && eslint src --fix && prettier src -w && pnpm run test && pnpm run build && pnpm run size",
+    "prepublishOnly": "tsc -b tsconfig.build.json && pnpm -w run lint:fix packages/core/src && prettier src -w && pnpm run test && pnpm run build && pnpm run size",
     "build": "tsdown",
     "test": "pnpm run test:unit && pnpm run test:browser",
     "test:unit": "vitest run",

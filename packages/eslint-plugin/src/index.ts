@@ -1,6 +1,6 @@
 import type { ESLint } from 'eslint'
-import { unitNamingRule } from './rules/unit-naming-rule'
-import { wrapRule } from './rules/wrap-rule'
+import { unitNamingRule } from './rules/unit-naming-rule.ts'
+import { wrapRule } from './rules/wrap-rule.ts'
 
 const rules = {
   'naming-rule': unitNamingRule,

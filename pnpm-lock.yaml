@@ -187,24 +187,12 @@ importers:
       '@commitlint/config-conventional':
         specifier: 'catalog:'
         version: 21.3.0
-      '@eslint/js':
-        specifier: 'catalog:'
-        version: 10.0.1(eslint@10.17.0(jiti@2.7.0))
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.12
       eslint:
         specifier: 'catalog:'
         version: 10.17.0(jiti@2.7.0)
-      eslint-plugin-simple-import-sort:
-        specifier: 'catalog:'
-        version: 14.0.0(eslint@10.17.0(jiti@2.7.0))
-      eslint-plugin-unused-imports:
-        specifier: 'catalog:'
-        version: 4.4.1(@typescript-eslint/eslint-plugin@8.77.0(@typescript-eslint/parser@8.77.0(eslint@10.17.0(jiti@2.7.0))(typescript@7.1.2))(eslint@10.17.0(jiti@2.7.0))(typescript@7.1.2))(eslint@10.17.0(jiti@2.7.0))
-      globals:
-        specifier: 'catalog:'
-        version: 17.15.1
       husky:
         specifier: 'catalog:'
         version: 9.1.7
@@ -235,9 +223,6 @@ importers:
       typescript:
         specifier: 'catalog:'
         version: 7.1.2
-      typescript-eslint:
-        specifier: 'catalog:'
-        version: 8.77.0(eslint@10.17.0(jiti@2.7.0))(typescript@7.1.2)
       zx:
         specifier: 'catalog:'
         version: 8.8.5
@@ -1109,18 +1094,9 @@ importers:
         specifier: 'catalog:'
         version: 1.9.21
     devDependencies:
-      '@typescript-eslint/eslint-plugin':
-        specifier: 'catalog:'
-        version: 8.77.0(@typescript-eslint/parser@8.77.0(eslint@10.17.0(jiti@2.7.0))(typescript@7.1.2))(eslint@10.17.0(jiti@2.7.0))(typescript@7.1.2)
-      '@typescript-eslint/parser':
-        specifier: 'catalog:'
-        version: 8.77.0(eslint@10.17.0(jiti@2.7.0))(typescript@7.1.2)
       '@vitest/browser-playwright':
         specifier: 'catalog:'
         version: 5.1.2(msw@3.0.13(@types/node@26.6.12)(graphql@16.13.1)(typescript@7.1.2)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.44.1)(tsx@4.23.16)(yaml@2.9.1)))(playwright@1.66.1)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.44.1)(tsx@4.23.16)(yaml@2.9.1))(vitest@5.1.2)
-      eslint-plugin-simple-import-sort:
-        specifier: 'catalog:'
-        version: 14.0.0(eslint@10.17.0(jiti@2.7.0))
       tsdown:
         specifier: 'catalog:'
         version: 0.23.11(tsx@4.23.16)(typescript@7.1.2)(unrun@0.2.32(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3))
@@ -1190,6 +1166,30 @@ importers:
       vitest:
         specifier: 'catalog:'
         version: 5.1.2(@types/node@26.6.12)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@31.3.0)(msw@3.0.13(@types/node@26.6.12)(graphql@16.13.1)(typescript@7.1.2)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.44.1)(tsx@4.23.16)(yaml@2.9.1)))(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.44.1)(tsx@4.23.16)(yaml@2.9.1))
+
+  tools/eslint:
+    devDependencies:
+      '@eslint/js':
+        specifier: 'catalog:'
+        version: 10.0.1(eslint@10.17.0(jiti@2.7.0))
+      eslint:
+        specifier: 'catalog:'
+        version: 10.17.0(jiti@2.7.0)
+      eslint-plugin-simple-import-sort:
+        specifier: 'catalog:'
+        version: 14.0.0(eslint@10.17.0(jiti@2.7.0))
+      eslint-plugin-unused-imports:
+        specifier: 'catalog:'
+        version: 4.4.1(@typescript-eslint/eslint-plugin@8.77.0(@typescript-eslint/parser@8.77.0(@typescript/typescript6@6.0.2)(eslint@10.17.0(jiti@2.7.0)))(@typescript/typescript6@6.0.2)(eslint@10.17.0(jiti@2.7.0)))(eslint@10.17.0(jiti@2.7.0))
+      globals:
+        specifier: 'catalog:'
+        version: 17.15.1
+      typescript:
+        specifier: npm:@typescript/typescript6@^6.0.2
+        version: '@typescript/typescript6@6.0.2'
+      typescript-eslint:
+        specifier: 'catalog:'
+        version: 8.77.0(@typescript/typescript6@6.0.2)(eslint@10.17.0(jiti@2.7.0))
 
 packages:
 
@@ -10509,10 +10509,6 @@ snapshots:
     dependencies:
       acorn: 8.16.0
 
-  acorn-jsx@5.3.2(acorn@8.16.0):
-    dependencies:
-      acorn: 8.16.0
-
   acorn-jsx@5.3.2(acorn@8.19.2):
     dependencies:
       acorn: 8.19.2
@@ -11142,11 +11138,11 @@ snapshots:
     dependencies:
       eslint: 10.17.0(jiti@2.7.0)
 
-  eslint-plugin-unused-imports@4.4.1(@typescript-eslint/eslint-plugin@8.77.0(@typescript-eslint/parser@8.77.0(eslint@10.17.0(jiti@2.7.0))(typescript@7.1.2))(eslint@10.17.0(jiti@2.7.0))(typescript@7.1.2))(eslint@10.17.0(jiti@2.7.0)):
+  eslint-plugin-unused-imports@4.4.1(@typescript-eslint/eslint-plugin@8.77.0(@typescript-eslint/parser@8.77.0(@typescript/typescript6@6.0.2)(eslint@10.17.0(jiti@2.7.0)))(@typescript/typescript6@6.0.2)(eslint@10.17.0(jiti@2.7.0)))(eslint@10.17.0(jiti@2.7.0)):
     dependencies:
       eslint: 10.17.0(jiti@2.7.0)
     optionalDependencies:
-      '@typescript-eslint/eslint-plugin': 8.77.0(@typescript-eslint/parser@8.77.0(eslint@10.17.0(jiti@2.7.0))(typescript@7.1.2))(eslint@10.17.0(jiti@2.7.0))(typescript@7.1.2)
+      '@typescript-eslint/eslint-plugin': 8.77.0(@typescript-eslint/parser@8.77.0(@typescript/typescript6@6.0.2)(eslint@10.17.0(jiti@2.7.0)))(@typescript/typescript6@6.0.2)(eslint@10.17.0(jiti@2.7.0))
 
   eslint-scope@5.1.1:
     dependencies:
@@ -11201,8 +11197,8 @@ snapshots:
 
   espree@11.2.0:
     dependencies:
-      acorn: 8.16.0
-      acorn-jsx: 5.3.2(acorn@8.16.0)
+      acorn: 8.19.2
+      acorn-jsx: 5.3.2(acorn@8.19.2)
       eslint-visitor-keys: 5.0.1
 
   esquery@1.7.0:
@@ -13821,7 +13817,7 @@ snapshots:
   terser@5.44.1:
     dependencies:
       '@jridgewell/source-map': 0.3.11
-      acorn: 8.16.0
+      acorn: 8.19.2
       commander: 2.20.3
       source-map-support: 0.5.21
 
@@ -14013,19 +14009,6 @@ snapshots:
       '@typescript-eslint/utils': 8.77.0(@typescript/typescript6@6.0.2)(eslint@10.17.0(jiti@2.7.0))
       eslint: 10.17.0(jiti@2.7.0)
       typescript: '@typescript/typescript6@6.0.2'
-    transitivePeerDependencies:
-      - '@typescript/native'
-      - supports-color
-      - tsrs
-
-  typescript-eslint@8.77.0(eslint@10.17.0(jiti@2.7.0))(typescript@7.1.2):
-    dependencies:
-      '@typescript-eslint/eslint-plugin': 8.77.0(@typescript-eslint/parser@8.77.0(eslint@10.17.0(jiti@2.7.0))(typescript@7.1.2))(eslint@10.17.0(jiti@2.7.0))(typescript@7.1.2)
-      '@typescript-eslint/parser': 8.77.0(eslint@10.17.0(jiti@2.7.0))(typescript@7.1.2)
-      '@typescript-eslint/typescript-estree': 8.77.0(typescript@7.1.2)
-      '@typescript-eslint/utils': 8.77.0(eslint@10.17.0(jiti@2.7.0))(typescript@7.1.2)
-      eslint: 10.17.0(jiti@2.7.0)
-      typescript: 7.1.2
     transitivePeerDependencies:
       - '@typescript/native'
       - supports-color

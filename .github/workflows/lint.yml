@@ -85,3 +85,32 @@ jobs:
         run: exit $PRETTIER_EXIT_CODE
         env:
           PRETTIER_EXIT_CODE: ${{ steps.prettier_check.outputs.PRETTIER_EXIT_CODE }}
+
+  eslint:
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24.21'
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@1e1c8eafbd745f64b1ef30a7d7ed7965034c486c
+        with:
+          cache: true
+          cache_dependency_path: pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # The type-aware rules read the built types of the workspace packages.
+      # The install builds @reatom/core, and @reatom/admin also uses these two.
+      - name: Build packages
+        run: pnpm --filter @reatom/jsx --filter @reatom/opentelemetry run build
+
+      - name: Run ESLint
+        run: pnpm run lint

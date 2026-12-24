@@ -63,10 +63,7 @@
 		"/dist"
 	],
 	"devDependencies": {
-		"@typescript-eslint/eslint-plugin": "catalog:",
-		"@typescript-eslint/parser": "catalog:",
 		"@vitest/browser-playwright": "catalog:",
-		"eslint-plugin-simple-import-sort": "catalog:",
 		"tsdown": "catalog:",
 		"vite-plugin-solid": "catalog:",
 		"vitest": "catalog:"

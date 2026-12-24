@@ -1,0 +1,17 @@
+{
+  "name": "@reatom/internal-eslint",
+  "private": true,
+  "version": "0.0.0",
+  "description": "ESLint dependencies of this repository, resolved with the TypeScript 6 API",
+  "type": "module",
+  "exports": "./index.js",
+  "devDependencies": {
+    "@eslint/js": "catalog:",
+    "eslint": "catalog:",
+    "eslint-plugin-simple-import-sort": "catalog:",
+    "eslint-plugin-unused-imports": "catalog:",
+    "globals": "catalog:",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "typescript-eslint": "catalog:"
+  }
+}

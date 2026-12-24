@@ -1,6 +1,6 @@
 import type * as estree from 'estree'
 import type { Rule } from 'eslint'
-import { patternNames, reatomFactoryPattern } from '../shared'
+import { patternNames, reatomFactoryPattern } from '../shared.ts'
 
 type Domain =
   | { is: 'absent' }
