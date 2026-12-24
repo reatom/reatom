@@ -13,6 +13,7 @@ import { browserCaptureOf } from '../browserCapture.ts'
 import { featureControl } from '../feature.ts'
 import { mintIdentityId } from '../ids.ts'
 import { getInstanceRegistry, rootInstances } from '../instanceRegistry.ts'
+import { causeOf, targetOf } from '../web-events/dom.ts'
 import { privateTarget } from '../web-events/field.ts'
 import { fieldEvents, interactionId, skipFieldLabel } from '../interaction.ts'
 import { observe } from '../observation.ts'
@@ -88,9 +89,15 @@ export const withJsxInteractions =
         jsxEvent,
         otel,
         (name: string, event: Event, node: Node) => {
+          const type = event.type
+          const kinds = /^(submit|reset|invalid)$/.test(type)
+            ? [type, 'form', 'form_' + type]
+            : /^(focus|blur|input|change)$/.test(type)
+              ? [type, 'field', 'field_visit', 'form']
+              : [type]
           const ignored =
-            privateTarget(node) ||
-            (event.target !== node && privateTarget(event.target))
+            privateTarget(node, ...kinds) ||
+            privateTarget(targetOf(event), ...kinds)
           if (
             !/\._/.test(name) &&
             (ignored || fieldEvents.get(otel)?.has(event))
@@ -99,7 +106,7 @@ export const withJsxInteractions =
           if (ignored) return
           otel.attributesVar.set({
             ...otel.attributesVar.get(),
-            'interaction.id': interactionId(otel, event),
+            'interaction.id': interactionId(otel, causeOf(event)),
             'interaction.name': name,
           })
         },

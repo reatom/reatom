@@ -5,7 +5,10 @@ import type { BooleanAtom, Ext } from '@reatom/core'
 import { assertFeature, featureControl } from '../feature.ts'
 import { browserCaptureOf, type CaptureSnapshot } from '../browserCapture.ts'
 import type { BrowserTelemetry } from '../captureEngine.ts'
-import { navigationEntryId } from '../browserNavigationId.ts'
+import {
+  navigationEntryId,
+  navigationSnapshot,
+} from '../browserNavigationId.ts'
 import type { OtlpAttrValue } from '../toOtlpValue.ts'
 
 export interface BrowserPerformanceOptions {
@@ -68,7 +71,7 @@ const safeUrl = (
  */
 const installBrowserPerformance = (
   otel: BrowserTelemetry,
-  documentSnapshot: CaptureSnapshot,
+  documentSnapshot: () => CaptureSnapshot,
   options: BrowserPerformanceOptions = {},
 ): { dispose(): void } => {
   const capture = browserCaptureOf(otel)
@@ -98,7 +101,7 @@ const installBrowserPerformance = (
       const observer = new PerformanceObserver((list) => {
         if (!active || !capture.enabled('logs')) return
         const snapshot =
-          type === 'navigation' ? documentSnapshot : capture.snapshot()
+          type === 'navigation' ? documentSnapshot() : capture.snapshot()
         if (!active) return
         // Cap a delivered batch so late buffered observation cannot flood the queue.
         for (const entry of list.getEntries().slice(0, 100)) {
@@ -283,7 +286,7 @@ export const withBrowserPerformance =
   ): Ext<BrowserTelemetry, { browserPerformance: BooleanAtom }> =>
   (otel) => {
     assertFeature(otel, 'browserPerformance')
-    const snapshot = browserCaptureOf(otel)!.snapshot()
+    const snapshot = navigationSnapshot(otel)
     return {
       browserPerformance: featureControl(otel, 'browserPerformance', () =>
         installBrowserPerformance(otel, snapshot, options),

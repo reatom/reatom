@@ -160,10 +160,15 @@ The preset includes clicks, outbound links, downloads, forms, scroll and
 impressions. For a smaller build, call `.extend(withWebAnalytics(options))`
 then `.extend(withWebForms(), withWebScroll())` or select other collectors
 individually. Scroll thresholds and maximum depth travel with engagement.
-Mark UI elements with stable, public labels such as `data-analytics-form="order"`,
-`data-analytics-field="city"`, `data-analytics-click="buy"` or
-`data-analytics-impression="offer"`. Add `data-analytics-ignore` to skip a
-subtree. One `app.field_visit` summarizes focus, input count and end time.
+Native clicks and forms also work without JSX. Override inferred names with stable, public labels such as `data-reatom-analytics-form="order"`,
+`data-reatom-analytics-field="city"`, `data-reatom-analytics-click="buy"` or
+`data-reatom-analytics-impression="offer"`. Add `data-reatom-analytics-ignore` to skip a
+subtree. An empty value or `*` skips all automatic web events there.
+Use `data-reatom-analytics-ignore="click submit"` for selected events.
+Rules on ancestors still apply. Legacy `data-analytics-*` labels remain readable.
+This does not suppress manual logs, network spans or other SDKs. Native
+`requestSubmit()` fires submit events, while direct `form.submit()` bypasses them.
+One `app.field_visit` summarizes focus, input count and end time.
 It omits field values. Analytics events respect consent, including manual
 `analytics.track()` calls. Revocation can also cancel the retry of other
 records sharing the same batch.
@@ -366,3 +371,28 @@ require `reatomOpentelemetry` or `reatomBrowserTelemetry`.
 - [Lightweight tracing](https://www.reatom.dev/guides/opentelemetry/kernel/): action spans, explicit snapshots and sinks.
 - [Backend recipes](https://www.reatom.dev/guides/opentelemetry/backends/): OTLP and self-hosted Faro setup.
 - [Counter example](https://www.reatom.dev/guides/opentelemetry/counter/): synchronous and asynchronous trace relationships.
+
+### Delivery and diagnostics
+
+A hidden tab or a page entering the back-forward cache checkpoints completed
+records while actions and requests keep running. A terminal page exit may
+leave pending work. Use `withReactiveSpanEvents({ classifyError })` to return
+a stable outcome and optional event before an action closes. For example,
+return `{ outcome: 'invalid', event: 'validation.invalid' }` for a known
+validation failure. The parent inherits the outcome for the same rejection.
+Reactive logs remain available independently of span events. Aggregate them
+at ingestion or in dashboards by model and interaction.
+
+Add `.extend(withWatchHealth())` after OTLP for a best-effort `watch.health`
+log at busy checkpoints, at most once per 30 seconds. Counters are deltas.
+Pending records are a gauge. Capture and delivery drops overlap. Attempted
+bytes count built-in transport bodies including retries, excluding headers.
+
+Pass `timings: requestTimings()` to `aggregateRequests` for duration buckets,
+TTFB and Resource Timing phases. Bucket upper bounds are inclusive with a
+final overflow bucket. Sum counts across groups with matching bounds.
+Check `network.timing.count` for coverage. DNS, connect, TLS and download
+are sums in milliseconds. TLS overlaps connect. Time before request includes
+connection setup and cannot isolate queueing. Set `events: 'anomalies'`
+for bounded samples and use `filter` to keep individual spans on critical
+routes. Late responses after a group timeout remain pending in that group.

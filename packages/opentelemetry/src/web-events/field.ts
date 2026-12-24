@@ -1,3 +1,4 @@
+import { ignored } from './dom.ts'
 export type Field = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
 export const sensitive = (field: Field) =>
   /^(password|hidden|file|email|tel)$/i.test(field.type) ||
@@ -6,14 +7,15 @@ export const sensitive = (field: Field) =>
       field.autocomplete,
       field.name,
       field.id,
+      field.getAttribute('data-reatom-analytics-field'),
       field.getAttribute('data-analytics-field'),
     ].join(' '),
   )
 
-export const privateTarget = (node: EventTarget | null) => {
+export const privateTarget = (node: EventTarget | null, ...types: string[]) => {
   const element = node as Element | null
   return (
-    element?.closest?.('[data-analytics-ignore]') ||
+    ignored(element, ...types) ||
     (element?.matches?.('input,textarea,select') && sensitive(element as Field))
   )
 }

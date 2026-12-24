@@ -16,6 +16,8 @@ export interface BatchOutcome {
 }
 
 export interface TelemetryStats {
+  /** UTF-8 JSON bytes attempted via built-in HTTP and beacon, including retries. */
+  readonly attemptedBytes?: number
   readonly active: number
   readonly queued: number
   readonly inFlight: number

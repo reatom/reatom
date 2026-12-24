@@ -206,6 +206,7 @@ export const createOTLP = (
   const pageDocument = typeof document === 'undefined' ? undefined : document
   let disposed = false
   let host: CaptureHost
+  let attemptedBytes = 0
   let statsSnapshot: TelemetryStats | undefined
   const statsListeners = new Set<(stats: TelemetryStats) => void>()
   const state = reatomObservable<TelemetryStats>(
@@ -294,23 +295,27 @@ export const createOTLP = (
       if (current.endpoint !== null) {
         const endpoint = current.endpoint
         destinations.push(async (next) => {
+          const body = next.body ?? JSON.stringify(next.payload)
+          const bytes = encoder.encode(body).length
           const response = await retryWithBackoff({
             ...input.retry,
             ...(next.keepalive && { maxRetries: 0 }),
             signal: next.abort,
             deadline: next.deadline,
             canDeliver: next.canDeliver,
-            send: () =>
-              sendSignal({
+            send: () => {
+              attemptedBytes += bytes
+              return sendSignal({
                 endpoint,
                 otlpSignal: next.signal,
                 payload: next.payload,
-                body: next.body,
+                body,
                 headers: current.headers,
                 fetch: input.fetch,
                 signal: next.abort,
                 keepalive: next.keepalive,
-              }),
+              })
+            },
           })
           if (!response.ok) {
             await response.body?.cancel()
@@ -599,11 +604,13 @@ export const createOTLP = (
   }
   const onlineTarget = typeof window === 'undefined' ? undefined : window
   onlineTarget?.addEventListener('online', resumeExport)
-  const flushNow = () => {
+  const flushNow = (checkpoint = true) => {
     if (disposed || !pageDocument) return
     if (!hasExportDestination()) return
-    host.beforeUnload()
-    host.closePendingSpans()
+    // A hidden or frozen page can resume. Drain completed records but leave
+    // pending actions, browser spans and request groups attached.
+    host.beforeUnload(checkpoint)
+    if (!checkpoint) host.closePendingSpans()
     if (isOffline()) return
     const tracesLease = queue.takeForUnload()
     const logsLease = logsQueue.takeForUnload()
@@ -646,10 +653,8 @@ export const createOTLP = (
         })
         return
       }
-      credit = reserveUnloadBytes(
-        pageDocument,
-        encoder.encode(selected.body).length,
-      )
+      const bytes = encoder.encode(selected.body).length
+      credit = reserveUnloadBytes(pageDocument, bytes)
       const endpoint = runtimeOptions().endpoint
       if (endpoint === null) {
         lease.release({
@@ -672,6 +677,7 @@ export const createOTLP = (
         })
         return
       }
+      attemptedBytes += bytes
       const accepted = flushWithBeacon({
         endpoint,
         body: selected.body,
@@ -715,13 +721,17 @@ export const createOTLP = (
   }
   // iOS Safari fires `pagehide` without flipping visibilityState during
   // bf-cache transitions, so this handler must NOT gate on visibility.
-  const onPageHide = flushNow
+  const onPageHide = (event: PageTransitionEvent) =>
+    flushNow(!!event?.persisted)
+  const onFreeze = () => flushNow()
 
   if (typeof document !== 'undefined') {
     document.addEventListener('visibilitychange', onVisibilityChange)
+    document.addEventListener('freeze', onFreeze)
   }
   if (typeof window !== 'undefined') {
     window.addEventListener('pagehide', onPageHide)
+    window.addEventListener('pageshow', resumeExport)
   }
 
   const binding: ExporterBinding = {
@@ -817,10 +827,14 @@ export const createOTLP = (
       logsQueue.dispose()
       logsWorker.dispose()
       onlineTarget?.removeEventListener('online', resumeExport)
-      if (typeof document !== 'undefined')
+      if (typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', onVisibilityChange)
-      if (typeof window !== 'undefined')
+        document.removeEventListener('freeze', onFreeze)
+      }
+      if (typeof window !== 'undefined') {
         window.removeEventListener('pagehide', onPageHide)
+        window.removeEventListener('pageshow', resumeExport)
+      }
       invalidateStats()
     },
   }
@@ -843,6 +857,7 @@ export const createOTLP = (
         (traces.droppedByReason[reason] ?? 0) +
         (logs.droppedByReason[reason] ?? 0)
     return Object.freeze({
+      attemptedBytes,
       active: traces.active + logs.active,
       queued: traces.queued + logs.queued,
       inFlight: traces.inFlight + logs.inFlight,

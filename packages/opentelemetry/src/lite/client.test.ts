@@ -265,3 +265,18 @@ test('one client isolates consent, callbacks, pending rows and disposal by root'
     run(client.dispose)
   }
 })
+
+test('Lite shortcuts share inherited and selective ignore rules', async () => {
+  const client = start({ outboundLinks: true, formSubmissions: true })
+  document.body.innerHTML =
+    '<div data-reatom-analytics-ignore="outbound submit"><a href="https://example.org/">x</a><form></form></div><form data-reatom-analytics-ignore></form><form data-reatom-analytics-ignore="click"></form>'
+  for (const el of document.querySelectorAll('a,form'))
+    el.dispatchEvent(
+      new Event(el.tagName === 'FORM' ? 'submit' : 'click', { bubbles: true }),
+    )
+  await client.flush()
+  expect(records().map((r) => r.eventName)).toEqual([
+    'app.page_view',
+    'app.form_submit',
+  ])
+})

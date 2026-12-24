@@ -1,3 +1,4 @@
+import type { requestTimings } from './requestTimings.ts'
 import type { BrowserCapture, CaptureSnapshot } from '../browserCapture.ts'
 import type { SpanEventInput } from '../buildSpan.ts'
 import type { BrowserTelemetry } from '../captureEngine.ts'
@@ -30,7 +31,7 @@ type Timing = {
 
 // Resource Timing has no request ID. Partition starts across all groups of this
 // installation, including groups still waiting for the response body.
-function trackTransfers() {
+function trackTransfers(summary?: ReturnType<typeof requestTimings>) {
   const latest = new Map<string, Timing>()
   return () => {
     const requests = new Map<string, Timing[]>()
@@ -56,12 +57,16 @@ function trackTransfers() {
       requests.set(key, list)
       return timing
     }
-    function collect(read: boolean) {
+    function collect(read: boolean, durations: number[]) {
+      const entries: PerformanceResourceTiming[] = []
       let matched = 0,
         bytes = 0
       try {
         if (read) {
-          const candidates = new Map<Timing, number | undefined>()
+          const candidates = new Map<
+            Timing,
+            PerformanceResourceTiming | undefined
+          >()
           for (const entry of performance.getEntriesByType(
             'resource',
           ) as PerformanceResourceTiming[]) {
@@ -90,14 +95,15 @@ function trackTransfers() {
               !candidates.has(request) &&
                 Number.isFinite(size) &&
                 (size > 0 || (size === 0 && entry.decodedBodySize > 0))
-                ? size
+                ? entry
                 : undefined,
             )
           }
-          for (const size of candidates.values()) {
-            if (size === undefined) continue
+          for (const entry of candidates.values()) {
+            if (!entry) continue
+            if (summary) entries.push(entry)
             matched++
-            bytes += size
+            bytes += entry.transferSize
           }
         }
       } catch {
@@ -108,6 +114,7 @@ function trackTransfers() {
         requests.clear()
       }
       return {
+        ...(read && summary?.(entries, durations)),
         'http.response.transfer_size.count': matched,
         ...(matched && { 'http.response.transfer_size': bytes }),
       }
@@ -140,6 +147,7 @@ function trackTransfers() {
 export const aggregateRequests =
   ({
     timeoutMs = 30_000,
+    timings: summary,
     transferSize = false,
     events = false,
     maxEvents = 8,
@@ -147,6 +155,7 @@ export const aggregateRequests =
     filter,
   }: {
     timeoutMs?: number
+    timings?: ReturnType<typeof requestTimings>
     transferSize?: boolean
     events?: 'anomalies' | 'all' | false
     maxEvents?: number
@@ -157,9 +166,9 @@ export const aggregateRequests =
     const limit = Math.max(0, Math.min(32, Math.floor(maxEvents) || 0))
     const groups = new Map<string, ReturnType<typeof create>>()
     const transfers =
-      transferSize &&
+      (summary || transferSize) &&
       typeof globalThis.performance?.getEntriesByType === 'function'
-        ? trackTransfers()
+        ? trackTransfers(summary)
         : undefined
     const waiting = new Set<ReturnType<typeof create>>()
     function create(key: string, span: Span, start: number) {
@@ -184,7 +193,10 @@ export const aggregateRequests =
         clearTimeout(timer)
         clearTimeout(grace)
         last ??= completed
-        const sizes = timings?.collect(!cancel && !span.finished && count > 1)
+        const sizes = timings?.collect(
+          !cancel && !span.finished && count > 1,
+          durations,
+        )
         if (cancel) return span.cancel()
         if (span.finished) return
         if (count === 1 && last) return span.finish(last)
@@ -210,7 +222,7 @@ export const aggregateRequests =
             droppedEventsCount,
           }),
           attributes: {
-            ...(transferSize &&
+            ...((summary || transferSize) &&
               (sizes ?? { 'http.response.transfer_size.count': 0 })),
             'http.request.count': count,
             'http.request.success': durations.length - errors - aborted,
@@ -309,7 +321,8 @@ export const aggregateRequests =
           finish({ endTimeMs: Date.now(), aborted: true, error: true }),
       }
     }
-    const detach = internalsOf(otel)?.beforeUnload(() => {
+    const detach = internalsOf(otel)?.beforeUnload((_, checkpoint) => {
+      if (checkpoint) return
       for (const group of [...groups.values(), ...waiting]) group.close()
     })
     return {
