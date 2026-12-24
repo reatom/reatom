@@ -18,7 +18,7 @@
     "path": "dist/index.js",
     "import": "{ reatomOpentelemetry, checkSensitiveNames }",
     "ignore": ["@reatom/core"],
-    "limit": "17 KB"
+    "limit": "17.1 KB"
   },
   {
     "name": "gdpr",
@@ -72,7 +72,7 @@
     "path": "dist/index.js",
     "import": "{ reatomBrowserTelemetry }",
     "ignore": ["@reatom/core"],
-    "limit": "11 KB"
+    "limit": "11.1 KB"
   },
   {
     "name": "faro client (delivery and receiver bridge)",

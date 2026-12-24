@@ -1662,7 +1662,13 @@ export const createCaptureEngine = (
   const browserPolicy = (root: object) => {
     return root === rootNow() ? syncFlags(root, options()) : flagsFor(root)
   }
+  // Native events can arrive without a frame after clearStack().
+  const browserRoot = STACK.at(-1)?.root.frame
+  const run = <T>(fn: () => T) =>
+    STACK.length || !browserRoot ? fn() : browserRoot.run(fn)
+  const readBrowser = <T>(fn: () => T) => observe(() => run(fn))
   installBrowserCapture(instance, {
+    run,
     diagnosticsChanged: policy.diagnosticsChanged,
     revokeAnalytics: policy.revokeAnalytics,
     preflightConsent() {
@@ -1684,7 +1690,7 @@ export const createCaptureEngine = (
         throw new Error(OTEL + 'install withGDPR or withConsent first')
     },
     capture: (key, value) =>
-      observe(() => {
+      readBrowser(() => {
         const config = liveCapture()
         return config === false
           ? undefined
@@ -1694,15 +1700,15 @@ export const createCaptureEngine = (
     attach: attachCleanup,
     enabled: (signal) =>
       !disposed &&
-      observe(() => tracerSignalEnabled(runtimeOptions(), signal)) === true,
+      readBrowser(() => tracerSignalEnabled(runtimeOptions(), signal)) === true,
     snapshot: () =>
-      observe(() => ({
+      readBrowser(() => ({
         context: snapshotContext(),
         attributes: browserSnapshotAttributes(),
         resourceAttributes: snapshotResources(),
       })) ?? { context: logOnlyContext(createChildContext()), attributes: {} },
     log: (input) =>
-      observe(() => {
+      readBrowser(() => {
         if (disposed) return
         const snapshot = input.snapshot ?? {
           context: snapshotContext(),
@@ -1734,7 +1740,7 @@ export const createCaptureEngine = (
         )
       }),
     span: (input) =>
-      observe<ReturnType<BrowserCapture['span']>>(() => {
+      readBrowser<ReturnType<BrowserCapture['span']>>(() => {
         if (disposed) return
         const snapshot = input.snapshot ?? {
           context: snapshotContext(),

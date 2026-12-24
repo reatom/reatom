@@ -11,10 +11,13 @@ import {
 } from '@reatom/core'
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 
+import { withBrowserActions } from './browser-actions/index.ts'
+import { withBrowserErrors } from './browser-errors/index.ts'
 import {
   aggregateRequests,
   withBrowserNetworkMonkeypatch,
 } from './browser-network/index.ts'
+import { reatomOpentelemetry as reatomBrowserTelemetry } from './browser/index.ts'
 import {
   withFormAnalytics,
   withJsxInteractions,
@@ -23,6 +26,7 @@ import { reatomAnalyticsLite } from './lite/index.ts'
 import { type OTLPInput, withOTLP } from './otlp/index.ts'
 import { withReactiveSpanEvents } from './reactiveEvents.ts'
 import { reatomOpentelemetry } from './reatomOpentelemetry.ts'
+import { withUrlSanitization } from './urlPolicy.ts'
 import { withWatchHealth } from './watchHealth.ts'
 
 const frames = STACK.slice()
@@ -53,6 +57,97 @@ function setup(options: Partial<OTLPInput> = {}) {
   onTestFinished(() => app.run(() => otel.dispose()))
   return { app, otel, bodies }
 }
+
+test.each([
+  ['full', reatomOpentelemetry],
+  ['browser', reatomBrowserTelemetry],
+] as const)('a %s tracer can be created before the app starts', (_, create) => {
+  const otel = create({ name: 'shop', serviceName: 'shop' })
+  const app = context.start()
+  onTestFinished(() => app.run(() => otel.dispose()))
+  app.run(() =>
+    otel.extend(withOTLP({ endpoint: 'https://collector.invalid' })),
+  )
+  expect(STACK).toHaveLength(0)
+})
+
+test.each(['default', 'cleared'])(
+  'browser error callbacks use the right root with the %s stack',
+  async (stack) => {
+    if (stack === 'default') STACK.push(...frames)
+    const site = atom('default', 'site')
+    const { app, otel, bodies } = setup()
+    app.run(() => {
+      site.set('app')
+      otel.extend(
+        withUrlSanitization({
+          transform(url) {
+            url.pathname = site()
+            return url
+          },
+        }),
+        withBrowserErrors({ fingerprint: () => 'error-' + site() }),
+      )
+    })
+    window.dispatchEvent(
+      new ErrorEvent('error', { message: 'https://shop.invalid/path?secret' }),
+    )
+    await app.run(() => otel.flush())
+    const expected = stack === 'default' ? 'default' : 'app'
+    expect(bodies.join()).toContain('error-' + expected)
+    expect(bodies.join()).toContain('https://shop.invalid/' + expected)
+    expect(bodies.join().includes('secret')).toBe(false)
+  },
+)
+
+test('a native action and its request arrive without a frame', async () => {
+  vi.useFakeTimers()
+  vi.stubGlobal('fetch', async () => new Response())
+  const { app, otel, bodies } = setup()
+  app.run(() =>
+    otel.extend(withBrowserActions(), withBrowserNetworkMonkeypatch()),
+  )
+  const button = document.createElement('button')
+  button.setAttribute('data-faro-user-action-name', 'save')
+  document.body.append(button)
+  onTestFinished(() => button.remove())
+  button.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+  await fetch('https://shop.invalid/items')
+  await vi.advanceTimersByTimeAsync(150)
+  await app.run(() => otel.flush())
+  expect(bodies.join()).toContain('browser.user_action')
+  expect(bodies.join()).toContain('http.request.method')
+  expect(STACK).toHaveLength(0)
+})
+
+test('a request keeps its own root and parent when the tracer belongs to another root', async () => {
+  vi.stubGlobal('fetch', async () => new Response())
+  const site = atom('tracer', 'site')
+  const seen: string[] = []
+  const { app, otel, bodies } = setup({
+    priority: () => seen.push(site()),
+  })
+  app.run(() => {
+    otel.set((options) => ({ ...options, signals: { traces: false } }))
+    otel.extend(withBrowserNetworkMonkeypatch())
+  })
+  await fetch('https://shop.invalid/disabled')
+  expect(seen).toEqual([])
+  const request = context.start()
+  const parent = request.run(() => {
+    site.set('request')
+    return otel.startSpan({ name: 'parent' })!
+  })
+  await request.run(() =>
+    otel.traceVar.run(parent.context, () =>
+      fetch('https://shop.invalid/items'),
+    ),
+  )
+  parent.cancel()
+  await app.run(() => otel.flush())
+  expect(seen).toEqual(['request'])
+  expect(bodies.join()).toContain(`"parentSpanId":"${parent.context.spanId}"`)
+})
 
 test('freeze runs beforeUnload and exports the health report', async () => {
   const { app, otel, bodies } = setup()
