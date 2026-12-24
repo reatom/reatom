@@ -1,5 +1,5 @@
 import { atom, reatomBoolean } from '@reatom/core'
-import { afterEach, expect, test } from 'test'
+import { afterEach, expect, test, viTest } from 'test'
 
 import { canPersistToLocalStorage } from '../filters/persistence'
 import { ADMIN_FRAME, resetAdminFrame } from '../root'
@@ -16,6 +16,9 @@ const SCHEME_KEY = '_Admin.settings.scheme.v1'
 const ACCENT_KEY = '_Admin.settings.accent.v1'
 const EQUAL_STATE_WARNINGS_KEY = '_Admin.settings.equalStateWarnings.v1'
 const CORNER_KEY = '_Admin.settings.corner.v1'
+
+// Node has no `localStorage`.
+const storageTest = canPersistToLocalStorage() ? test : viTest.skip
 
 afterEach(() => {
   resetAdminSettings()
@@ -61,8 +64,7 @@ test('display settings default to on and toggle', () => {
   })
 })
 
-test('display settings survive an admin frame reset', () => {
-  if (!canPersistToLocalStorage()) return
+storageTest('display settings survive an admin frame reset', () => {
   const settings = adminSettings()
   ADMIN_FRAME.run(() => {
     settings.icons.setFalse()
@@ -130,8 +132,7 @@ test('accent color builds a light or dark palette', () => {
   })
 })
 
-test('accent color survives an admin frame reset', () => {
-  if (!canPersistToLocalStorage()) return
+storageTest('accent color survives an admin frame reset', () => {
   const settings = adminSettings()
   ADMIN_FRAME.run(() => {
     settings.scheme.set('light')

@@ -88,11 +88,22 @@ export default defineConfig({
   test: {
     sequence: { groupOrder: 12 },
     testTimeout: 180_000,
+    // Each chat story resets the context while the previous app still waits.
+    onUnhandledError(error) {
+      const path = String(error['VITEST_TEST_PATH'])
+      if (
+        error.name === 'AbortError' &&
+        /^context reset \[#\d+\]$/.test(error.message) &&
+        path.endsWith('/chat.stories.ts')
+      )
+        return false
+    },
     projects: [
       {
         extends: true,
         test: {
           name: '@reatom/admin',
+          expect: { requireAssertions: true },
           include: ['./src/**/*.test.ts'],
           exclude: ['./src/**/*.test.browser.ts', './src/stories/**'],
           isolate: false,

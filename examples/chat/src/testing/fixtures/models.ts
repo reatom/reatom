@@ -36,6 +36,7 @@ export type ModelWire = {
     default_effort?:
       'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | null
   }
+  endpoints: []
   links: { details: string }
 }
 
@@ -72,6 +73,7 @@ const model = (
   default_parameters: {},
   supported_voices: null,
   ...(patch.reasoning ? { reasoning: patch.reasoning } : {}),
+  endpoints: [],
   links: { details: `/api/v1/models/${id}/endpoints` },
 })
 
