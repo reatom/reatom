@@ -1,4 +1,5 @@
-import { expect, test } from 'test'
+import { action } from '@reatom/core'
+import { expect, test, vi } from 'test'
 
 import { formatPreview } from './format'
 
@@ -18,4 +19,12 @@ test('formatPreview truncates long values with an ellipsis', () => {
   const preview = formatPreview(['x'.repeat(100)])
   expect(preview.length).toBe(88)
   expect(preview.endsWith('…')).toBe(true)
+})
+
+test('formatPreview labels functions and actions without running them', () => {
+  const run = vi.fn()
+
+  expect(formatPreview(action(run, 'save'))).toBe('[Atom save]')
+  expect(formatPreview(function plain() {})).toContain('plain')
+  expect(run).toHaveBeenCalledTimes(0)
 })
