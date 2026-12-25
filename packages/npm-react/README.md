@@ -497,6 +497,23 @@ export const App = () => {
 }
 ```
 
+To supply a custom context, pass a factory as the second argument. The
+extension receives the same context that the hook returns. Re-rendering
+the component reuses it without calling the factory or extension again.
+
+```tsx
+import { createTestCtx } from '@reatom/testing'
+
+const Preview = () => {
+  const ctx = useCreateCtx(undefined, createTestCtx)
+  return (
+    <reatomContext.Provider value={ctx}>
+      <Component />
+    </reatomContext.Provider>
+  )
+}
+```
+
 ## Examples
 
 - [Migration from RTK to Reatom](https://github.com/artalar/RTK-entities-basic-example/pull/1/files#diff-43162f68100a9b5eb2e58684c7b9a5dc7b004ba28fd8a4eb6461402ec3a3a6c6) (2 times less code, -8kB gzip)

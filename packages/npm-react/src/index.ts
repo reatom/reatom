@@ -235,10 +235,18 @@ export const useAction = <T extends Fn<[Ctx, ...Array<any>]>>(
   return ref.cb
 }
 
-export const useCreateCtx = (extension?: Fn<[Ctx]>) => {
+export function useCreateCtx<C extends Ctx>(
+  extension: Fn<[C]> | undefined,
+  create: () => C,
+): C
+export function useCreateCtx(extension?: Fn<[Ctx]>): Ctx
+export function useCreateCtx(
+  extension?: Fn<[Ctx]>,
+  create: () => Ctx = createCtx,
+) {
   const ctxRef = React.useRef(null as null | Ctx)
   if (!ctxRef.current) {
-    ctxRef.current = createCtx()
+    ctxRef.current = create()
     extension?.(ctxRef.current)
   }
   return ctxRef.current
