@@ -105,6 +105,7 @@
     "cellx": "^3.0.1",
     "dexnode": "catalog:",
     "effector": "^23.5.2",
+    "esbuild": "^0.28.2",
     "expect-type": "^1.4.0",
     "idb-keyval": "^6.3.0",
     "jotai": "^3.1.1",
