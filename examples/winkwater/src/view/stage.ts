@@ -27,6 +27,7 @@ import { Bloom } from './bloom.ts'
 import { passes, spring, unfold } from './clock.ts'
 import { Critters } from './critters.ts'
 import { Land, shadeCorners } from './land.ts'
+import { isCalm } from './look.ts'
 import {
   bamboo,
   Butterfly,
@@ -41,6 +42,7 @@ import { Quality } from './quality.ts'
 import { aim, mix, Pen, v3 } from './shapes.ts'
 import { Sky } from './sky.ts'
 import { makeMaterials, soul, SPOTS } from './soul.ts'
+import { Tracks } from './tracks.ts'
 import { SPOUT, Wink } from './wink.ts'
 
 const Y = new THREE.Vector3(0, 1, 0)
@@ -124,6 +126,10 @@ export interface StageEvents {
 
 export class Stage {
   readonly wink: Wink
+  private readonly tracks = new Tracks()
+  private readonly reducedMotion = window.matchMedia(
+    '(prefers-reduced-motion: reduce)',
+  )
   private readonly canvas: HTMLCanvasElement
   private readonly events: Partial<StageEvents>
   private readonly renderer: THREE.WebGLRenderer
@@ -272,6 +278,7 @@ export class Stage {
       this.butterfly.root,
       this.critters.root,
       this.wink.root,
+      this.tracks.mesh,
       this.marker,
       this.sun,
       this.sun.target,
@@ -443,6 +450,8 @@ export class Stage {
     this.look = level.look
     this.wonTime = this.bloom = 0
     this.wink.reset()
+    this.tracks.reset()
+    soul.uBrush.value.set(0, 0, 0, 0)
     // Bees leave slowly only when the garden of the title breaks.
     if (!level.gap) this.intro = INTRO
     if (this.intro >= INTRO) this.life = 0
@@ -1825,6 +1834,8 @@ export class Stage {
     const state = game.state()
     const step = game.step()
     const at = this.floorOf(step?.from ?? state.at)
+    const brush = soul.uBrush.value
+    let along = 0
     let speed = 0
     let isStepping = false
     if (step) {
@@ -1851,16 +1862,19 @@ export class Stage {
         ahead.subVectors(points[i + 1], points[i])
         at.lerpVectors(points[i], points[i + 1], Math.min(1, way / parts[i]))
       } else {
+        along = k
         const gap = into.clone().sub(out)
         // Nothing changes on the screen, but Wink is in front of both floors.
         const closer = gap.dot(v3(directionOf(this.look))) > 0
         if (k < 0.5) {
           ahead.subVectors(out, at)
           at.lerp(out, k * 2)
+          brush.set(at.x, at.y, at.z, brush.w)
           if (closer) at.add(gap)
         } else {
           ahead.subVectors(end, into)
           at.lerpVectors(into, end, k * 2 - 1)
+          brush.set(at.x, at.y, at.z, brush.w)
           if (!closer) at.sub(gap)
         }
       }
@@ -1902,7 +1916,21 @@ export class Stage {
     const by = Math.min(left * Math.min(1, dt * 13), 9 * dt)
     quaternion.rotateTowards(turn, dt === 0 ? left : by)
     this.wink.root.position.copy(at)
-    this.wink.update(dt, speed, isStepping)
+    const foot = this.wink.update(dt, speed, isStepping)
+    if (!step || step.link.kind === 'stem') brush.set(at.x, at.y, at.z, brush.w)
+    const moving =
+      !!step && !isCalm && !this.reducedMotion.matches && this.quality.step < 4
+    brush.w +=
+      (Number(moving) - brush.w) * (1 - Math.exp(-dt * (moving ? 16 : 6)))
+    if (brush.w < 0.001) brush.w = 0
+    if (foot && step && moving && step.link.kind !== 'stem') {
+      // The can is drawn at the nearer depth throughout a joint crossing.
+      // Measure the sole from each real floor so the print stays on its island.
+      const offset = foot.addScaledVector(this.facing, along)
+      this.tracks.stamp(level, step.from, offset, quaternion)
+      this.tracks.stamp(level, step.to, offset.sub(this.facing), quaternion)
+    }
+    this.tracks.update(dt, (tile) => this.floorOf(tile))
   }
 
   render() {
@@ -1924,6 +1952,7 @@ export class Stage {
     canvas.removeEventListener('pointerup', this.up)
     canvas.removeEventListener('pointercancel', this.cancel)
     this.clear()
+    this.tracks.dispose()
     this.sky.dispose()
     this.renderer.dispose()
   }

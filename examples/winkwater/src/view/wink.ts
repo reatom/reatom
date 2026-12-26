@@ -227,7 +227,7 @@ export class Wink {
   /** A new garden: nothing of the last one goes on. */
   reset() {
     this.pourTime = this.blinkTime = -1
-    this.hop = this.shake = this.gait = 0
+    this.hop = this.shake = this.gait = this.walk = 0
   }
   pour() {
     this.pourTime = 0
@@ -261,8 +261,8 @@ export class Wink {
     const cadence = speed > 0 ? speed / (2 * STRIDE * this.root.scale.x) : 3.4
     if (goes || this.gait > 0.05) this.walk += dt * cadence
     // A foot comes down at each whole number.
-    if (Math.floor(this.walk) > before && this.gait > 0.2)
-      this.onStep?.(this.gait * (speed > 0 ? 0.8 : 0.4))
+    const landed = Math.floor(this.walk) > before && this.gait > 0.2
+    if (landed) this.onStep?.(this.gait * (speed > 0 ? 0.8 : 0.4))
     const phase = this.walk * PI
     this.legs.forEach(({ foot, shin, side }) => {
       // From 0 to 1 on the ground, from 1 to 2 in the air.
@@ -331,5 +331,15 @@ export class Wink {
     this.lid.scale.set(1, Math.max(0.02, closed), 1)
     this.lid.position.y = 0.46 + 0.2 * (1 - closed)
     this.lid.visible = closed > 0.05
+
+    // A turn in place can make a sound but leaves no trail.
+    if (landed && speed > 0 && !this.hop) {
+      const { foot } = this.legs[Math.floor(this.walk) % 2]
+      return foot.position
+        .clone()
+        .add(new THREE.Vector3(0, 0, 0.05))
+        .multiply(this.root.scale)
+        .applyQuaternion(this.root.quaternion)
+    }
   }
 }

@@ -1,7 +1,7 @@
 /**
  * Materials of living things. Dry, everything is pale and warm. Where water
  * goes, colour spreads, and flowers come out of the ground. The wind is the
- * speed of the finger.
+ * speed of the finger. Wink pushes nearby leaves away from the path.
  */
 import * as THREE from 'three'
 
@@ -10,6 +10,7 @@ import { isCalm } from './look.ts'
 export const SPOTS = 10
 export const soul = {
   uTime: { value: 0 },
+  uBrush: { value: new THREE.Vector4(0, 0, 0, 0) },
   uWind: { value: new THREE.Vector3() },
   /** Life of the whole garden, from 0 to 1. */
   uLife: { value: 0 },
@@ -24,6 +25,7 @@ const VERTEX = /* glsl */ `
   attribute vec3 root;
   uniform float uTime, uLife;
   uniform vec3 uWind;
+  uniform vec4 uBrush;
   uniform vec4 uSpots[${SPOTS}];
   varying float vDry, vFront;
   varying vec2 vPlace;
@@ -57,7 +59,13 @@ const MOVE = /* glsl */ `
   transformed = mix(transformed, root + (transformed - root) * open, soul.z);
   float gust = sin(uTime * 1.7 + place.x * 1.3 + place.z * .9) * .5
     + sin(uTime * 2.9 + place.x * 2.1 - place.z * 1.7) * .25;
-  transformed.xz += (vec2(.05, .03) * gust + uWind.xz) * soul.y;`
+  transformed.xz += (vec2(.05, .03) * gust + uWind.xz) * soul.y;
+  if (soul.y > 0. && uBrush.w > 0.) {
+    // Height keeps leaves on a different island still. Roots stay planted.
+    vec3 away = place - uBrush.xyz;
+    float bend = (1. - smoothstep(.45, 1.48, length(away))) * uBrush.w;
+    transformed.xz += away.xz * (.67 * bend * soul.y);
+  }`
 const COLOUR = /* glsl */ `
   #include <color_fragment>
   {
