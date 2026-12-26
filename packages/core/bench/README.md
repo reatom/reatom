@@ -243,3 +243,44 @@ the **monomorphic pipeline** as the two large wins (~30% each on the
 diamond microbench); the clean-read fast path is a few percent; the
 frame cache is within noise on most scenarios but removes WeakMap
 traffic in the single-context case.
+
+## Compare two core builds
+
+Run these commands from `packages/core` on the reference revision. Use the same
+Node.js version and dependencies for both builds.
+
+```sh
+pnpm run build
+mkdir -p .cache/core-base
+cp dist/index.js .cache/core-base/index.js
+```
+
+Switch to the candidate revision. Rebuild after each edit. The scripts use the
+compiled ESM files so tree shaking sees the package's purity annotations.
+
+```sh
+pnpm run build
+node bench/compare/size.mjs
+node bench/compare/fuzz.mjs 4000 1
+node bench/compare/fuzzAsync.mjs 500 1
+node bench/compare/fuzzAsync.mjs 500 1 on
+node bench/compare/speed.mjs
+```
+
+Size is in bytes. Both base and current use Brotli. A negative delta means the
+candidate is smaller. Run speed on an idle machine. It alternates processes and
+compares the fastest times. Repeat failures to check for noise.
+
+The fuzzers compare traces of generated programs, including errors and
+subscriptions. Identical bugs in both versions can pass. To reproduce a
+difference, use count 1 and the reported seed. A seed that stalls for five
+seconds fails the run.
+
+The async modes compare one copy (single), two copies (two), or two reference
+copies against mixed copies (on or no, in load order, o = old, n = new).
+Prefix two-copy modes with late (late, lateon, lateno) to load the second copy
+during execution. Use self to check the reference against itself.
+
+Actions use all abort strategies. Computeds default to last-in-win because
+older builds can hang with other strategies (#1475, seed 3). Set
+`ALL_STRATEGIES=1` to cover them when both builds have the fix.

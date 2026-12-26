@@ -865,6 +865,9 @@ importers:
       effector:
         specifier: ^23.5.2
         version: 23.5.2
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
       expect-type:
         specifier: ^1.4.0
         version: 1.4.0
