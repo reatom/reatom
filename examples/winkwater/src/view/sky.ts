@@ -1,12 +1,13 @@
 import * as THREE from 'three'
 
+import { daylight } from './daylight.ts'
 import { isCalm } from './look.ts'
 import { mix, Pen, randomOf } from './shapes.ts'
 
 const FRAGMENT = /* glsl */ `
   varying vec2 at;
   uniform vec3 top, middle, low, near, far;
-  uniform float aspect;
+  uniform float aspect, disc;
   float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
   float noise(vec2 p) {
     vec2 i = floor(p), f = fract(p);
@@ -25,15 +26,45 @@ ${
   isCalm
     ? ''
     : `
-    // Light comes over the shoulder of the player.
-    vec2 q = vec2(at.x, at.y * aspect) - vec2(.02, 1.06 * aspect);
-    float d = length(q), a = atan(q.y, q.x);
-    c += vec3(1., .86, .6) * .4 * exp(-d * 2.6);
-    float ray = smoothstep(.45, .8, noise(vec2(a * 7., 1.))) * .6
-      + smoothstep(.5, .8, noise(vec2(a * 17., 3.))) * .4;
-    c += vec3(1., .9, .7) * ray * .12 * exp(-d * .7) * smoothstep(.06, .25, d);
-    float high = fbm(vec2(at.x * 2.2 + 3., at.y * aspect * 6.));
-    c = mix(c, vec3(1.), smoothstep(.52, .86, high) * .38 * smoothstep(.35, .7, at.y));
+    if (disc != 0.) {
+      // Work in units of the shorter side so the sun stays round in landscape.
+      vec2 size = vec2(1., aspect) / min(1., aspect);
+      vec2 p = (at - vec2(.34, mix(.72, .82, smoothstep(.6, 1.5, aspect)))) * size;
+      float radius = .072;
+      float d = length(p);
+      float edge = max(fwidth(d), .0001);
+      float disk = 1. - smoothstep(radius - edge, radius + edge, d);
+      if (disc < 0.) {
+        vec2 grid = at * size * 11.;
+        vec2 cell = floor(grid);
+        vec2 star = abs(fract(grid) - .2 - .6 * vec2(hash(cell), hash(cell + 8.)));
+        float spark = hash(cell + 4.);
+        float core = 1. - smoothstep(.006, .045, length(star));
+        float rays = exp(-48. * sqrt(star.x * star.y) - 13. * length(star));
+        c += vec3(.83, .91, 1.) * (core * .6 + rays * step(.91, spark))
+          * spark * smoothstep(.48, .8, at.y) * smoothstep(.09, .18, d);
+        float shade = length(p - vec2(.031, .022));
+        disk *= smoothstep(.063 - edge, .063 + edge, shade);
+        c += vec3(.12, .23, .42) * exp(-d * 12.);
+        c = mix(c, vec3(1., .94, .72), disk);
+      } else {
+        c += vec3(1., .58, .2) * (.8 * exp(-d * 6.) + .42 * exp(-abs(d - radius) * 55.));
+        c = mix(c, vec3(1., .995, .86), disk);
+      }
+      // High streaks of mist diffuse the light at the rim.
+      float veil = fbm(at * size * vec2(2.4, 17.));
+      c = mix(c, mix(middle, near, .6), .28 * smoothstep(.51, .8, veil) * smoothstep(.4, .75, at.y));
+    } else {
+      // Light comes over the shoulder of the player.
+      vec2 q = vec2(at.x, at.y * aspect) - vec2(.02, 1.06 * aspect);
+      float d = length(q), a = atan(q.y, q.x);
+      c += vec3(1., .86, .6) * .4 * exp(-d * 2.6);
+      float ray = smoothstep(.45, .8, noise(vec2(a * 7., 1.))) * .6
+        + smoothstep(.5, .8, noise(vec2(a * 17., 3.))) * .4;
+      c += vec3(1., .9, .7) * ray * .12 * exp(-d * .7) * smoothstep(.06, .25, d);
+      float high = fbm(vec2(at.x * 2.2 + 3., at.y * aspect * 6.));
+      c = mix(c, vec3(1.), smoothstep(.52, .86, high) * .38 * smoothstep(.35, .7, at.y));
+    }
 `
 }
     // The sea of clouds.
@@ -48,48 +79,14 @@ ${
     gl_FragColor = vec4(c, 1.);
   }`
 
-/** Asleep, and awake. */
-const CALM = {
-  dry: {
-    top: '#7d6b9e',
-    middle: '#d79aa6',
-    low: '#ffd9b8',
-    near: '#ffe6d0',
-    far: '#f3b9a6',
-  },
-  green: {
-    top: '#4f8fae',
-    middle: '#a9d6cf',
-    low: '#fdf0d2',
-    near: '#fff8e6',
-    far: '#cfe3cf',
-  },
-}
-const MOODS = isCalm
-  ? CALM
-  : {
-      dry: {
-        top: '#6f86bd',
-        middle: '#c9b9d2',
-        low: '#ffdcb8',
-        near: '#fff0e2',
-        far: '#e3b3a8',
-      },
-      green: {
-        top: '#2f86d6',
-        middle: '#a4d8f4',
-        low: '#ffeccb',
-        near: '#ffffff',
-        far: '#f2c3b2',
-      },
-    }
-
 /**
  * The sky is painted once for each size of the screen, so it costs only one
  * look into two pictures. Some round clouds swim in front of it.
  */
 export class Sky {
   readonly root = new THREE.Group()
+  readonly fill = new THREE.HemisphereLight(0xffffff, 0xffffff, 1.75)
+  private states = daylight('', isCalm)
   private readonly pictures = [0, 1].map(
     () => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType }),
   )
@@ -159,7 +156,13 @@ export class Sky {
     this.root.add(this.screen)
   }
 
-  paint(renderer: THREE.WebGLRenderer, width: number, height: number) {
+  paint(
+    renderer: THREE.WebGLRenderer,
+    width: number,
+    height: number,
+    id: string,
+  ) {
+    this.states = daylight(id, isCalm)
     const colour = () => ({ value: new THREE.Color() })
     const material = new THREE.ShaderMaterial({
       uniforms: {
@@ -169,6 +172,7 @@ export class Sky {
         near: colour(),
         far: colour(),
         aspect: { value: height / width },
+        disc: { value: 0 },
       },
       vertexShader:
         'varying vec2 at; void main() { at = uv; gl_Position = vec4(position.xy, 1., 1.); }',
@@ -178,8 +182,10 @@ export class Sky {
     const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material)
     quad.frustumCulled = false
     const camera = new THREE.Camera()
-    Object.values(MOODS).forEach((mood, i) => {
-      for (const [name, value] of Object.entries(mood))
+    this.states.forEach(({ colours, disc }, i) => {
+      material.uniforms.disc.value =
+        disc === 'moon' ? -1 : disc === 'sun' ? 1 : 0
+      for (const [name, value] of Object.entries(colours))
         (material.uniforms[name].value as THREE.Color).set(value)
       this.pictures[i].setSize(width, height)
       renderer.setRenderTarget(this.pictures[i])
@@ -196,7 +202,13 @@ export class Sky {
     yaw: number,
     time: number,
     life: number,
+    sun: THREE.DirectionalLight,
   ) {
+    const [{ light: from }, { light: to }] = this.states
+    sun.color.lerpColors(from.sun, to.sun, life)
+    sun.intensity = THREE.MathUtils.lerp(from.power, to.power, life)
+    this.fill.color.lerpColors(from.sky, to.sky, life)
+    this.fill.groundColor.lerpColors(from.ground, to.ground, life)
     this.screen.material.uniforms.life.value = life
     const [w, h] = [camera.right, camera.top]
     const [right, up] = [new THREE.Vector3(), new THREE.Vector3()]

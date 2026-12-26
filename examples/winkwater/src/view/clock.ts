@@ -22,3 +22,12 @@ export const spring = (
   const fade = Math.exp(-pace * dt)
   return [to + (off + push) * fade, (speed - pace * push) * fade]
 }
+
+/**
+ * A timed part of the final bloom. Sampling by time keeps a dropped frame from
+ * delaying the petals or the sunrise that follows them.
+ */
+export const unfold = (seconds: number, start: number, duration: number) => {
+  const t = Math.max(0, Math.min(1, (seconds - start) / duration))
+  return t * t * (3 - 2 * t)
+}

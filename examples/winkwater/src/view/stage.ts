@@ -24,7 +24,7 @@ import {
   waterOf,
 } from '../rules.ts'
 import { Bloom } from './bloom.ts'
-import { passes, spring } from './clock.ts'
+import { passes, spring, unfold } from './clock.ts'
 import { Critters } from './critters.ts'
 import { Land, shadeCorners } from './land.ts'
 import {
@@ -275,7 +275,7 @@ export class Stage {
       this.marker,
       this.sun,
       this.sun.target,
-      new THREE.HemisphereLight('#d6e8ff', '#c39a90', 1.75),
+      this.sky.fill,
     )
     canvas.addEventListener('pointerdown', this.down)
     canvas.addEventListener('pointermove', this.move)
@@ -974,7 +974,12 @@ export class Stage {
     this.width = this.canvas.clientWidth || 1
     this.height = this.canvas.clientHeight || 1
     this.renderer.setSize(this.width, this.height, false)
-    this.sky.paint(this.renderer, this.width, this.height)
+    this.sky.paint(
+      this.renderer,
+      this.width,
+      this.height,
+      this.game?.level.id ?? '',
+    )
     this.aim(this.look)
   }
 
@@ -1338,14 +1343,21 @@ export class Stage {
     this.placeWater(dt)
     this.placeWink(dt)
     // The flower opens when the water arrives.
-    const wet = this.isTitle || (won && this.wonTime > 1.15)
-    if (won && passes(this.wonTime, dt, 1.15)) this.events.bloom?.()
-    this.bloom += (Number(wet) - this.bloom) * Math.min(1, dt * 3.2)
+    if (won && passes(this.wonTime, dt, BLOOM_AT)) this.events.bloom?.()
+    const wave =
+      game.level.id === 'mega' && !this.isTitle
+        ? this.wonTime - BLOOM_AT
+        : undefined
     if (this.isTitle) this.bloom = 1
+    else if (wave !== undefined) this.bloom = unfold(wave, 0.12, 1.08)
+    else {
+      const wet = won && this.wonTime > BLOOM_AT
+      this.bloom += (Number(wet) - this.bloom) * Math.min(1, dt * 3.2)
+    }
     const over = Math.sin(this.bloom * Math.PI) * 0.12
     const yaw = (this.look.yaw * Math.PI) / 180
     this.call += (Number(game.isOpen()) - this.call) * Math.min(1, dt * 4)
-    this.flower?.pose(this.bloom + over, this.time, yaw, this.call)
+    this.flower?.pose(this.bloom + over, this.time, yaw, this.call, wave)
     this.placeLight(dt)
     this.placeLife(dt)
     this.markerLife = Math.max(0, this.markerLife - dt * 1.7)
@@ -1430,7 +1442,7 @@ export class Stage {
           Object.assign(spot, { to: warmth > 0.05 ? r : 0, speed: 3.6 })
         }
       }
-      if (game.won() && this.wonTime > 1.15)
+      if (game.won() && this.wonTime > BLOOM_AT)
         this.grow(9, v3(add(level.pot, [0, 0.5, 0])), 16, 3.6)
     }
     for (const [i, spot] of this.spots.entries()) {
@@ -1440,10 +1452,15 @@ export class Stage {
     }
     const k = Math.min(1, this.intro / INTRO)
     soul.uLife.value = this.isTitle ? 1 : 1 - Math.min(1, k * 1.5)
-    const awake = this.isTitle || (game.won() && this.wonTime > 1)
-    this.life += (Number(awake) - this.life) * Math.min(1, dt * 1.6)
     if (this.isTitle) this.life = 1
-    this.sky.update(this.camera, this.look.yaw, this.time, this.life)
+    else if (level.id === 'mega') {
+      // The sky brightens as the outer petals finish opening.
+      this.life = unfold(this.wonTime - BLOOM_AT, 0.78, 1.45)
+    } else {
+      const awake = game.won() && this.wonTime > 1
+      this.life += (Number(awake) - this.life) * Math.min(1, dt * 1.6)
+    }
+    this.sky.update(this.camera, this.look.yaw, this.time, this.life, this.sun)
     this.critters.update(this.time, this.life)
     // The wind is the speed of the finger.
     const turned = turnBy(this.lastYaw, this.look.yaw) / dt / 260
@@ -1931,6 +1948,8 @@ const SPRING = 11
 const LEAN = 2.8
 /** Seconds of the turn that breaks the garden. */
 const INTRO = 3
+/** Seconds from the last step until water reaches the pot. */
+const BLOOM_AT = 1.15
 const HOT = new THREE.Color('#fff3b8')
 const lookTo = (d: Vec): Look => ({
   yaw: (Math.atan2(d[0], d[2]) * 180) / Math.PI,

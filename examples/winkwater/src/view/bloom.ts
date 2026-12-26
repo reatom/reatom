@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 
+import { unfold } from './clock.ts'
 import { gardenColour } from './look.ts'
 import { mix, Pen } from './shapes.ts'
 
@@ -20,6 +21,7 @@ export class Bloom {
     object: THREE.Object3D
     lean: number
     ring: number
+    delay: number
   }[] = []
   private readonly sepals: THREE.Object3D[] = []
 
@@ -92,7 +94,9 @@ export class Bloom {
         object.position.z = 0.05 + ring * 0.015
         turn.add(object)
         this.head.add(turn)
-        this.petals.push({ object, lean, ring })
+        // A wave runs around the crown. Each inner ring follows the last.
+        const delay = (RINGS.length - 1 - ring) * 0.24 + (i / petals) * 0.52
+        this.petals.push({ object, lean, ring, delay })
       }
     })
     const green = new Pen()
@@ -141,14 +145,16 @@ export class Bloom {
 
   /**
    * `call` moves the closed bud. `open` can go a little over 1. Open, it looks
-   * to the player.
+   * to the player. For the last flower, `wave` counts seconds since the first
+   * drop reached the pot. Negative times keep every petal closed.
    */
-  pose(open: number, time: number, yaw: number, call = 0) {
+  pose(open: number, time: number, yaw: number, call = 0, wave?: number) {
     const breath = sin(time * 1.6) * 0.03 * (1 - Math.min(1, open))
-    for (const { object, lean, ring } of this.petals) {
+    for (const { object, lean, ring, delay } of this.petals) {
+      const spread = wave === undefined ? open : unfold(wave, delay, 0.62)
       object.rotation.x =
-        -0.16 - ring * 0.05 + breath + open * (lean + 0.22 + ring * 0.05)
-      object.scale.setScalar(0.78 + 0.3 * open)
+        -0.16 - ring * 0.05 + breath + spread * (lean + 0.22 + ring * 0.05)
+      object.scale.setScalar(0.78 + 0.3 * spread)
     }
     for (const sepal of this.sepals) sepal.rotation.x = 0.2 + open * 1.3
     const tilt = Math.min(1, Math.max(0, open)) * 0.72

@@ -63,21 +63,23 @@ What changed after them: a grown stem is shown from the side for two seconds. A 
 
 ## Levels
 
-| #   | New idea                                                         | Moment                                                    |
-| --- | ---------------------------------------------------------------- | --------------------------------------------------------- |
-| 1   | What touches in the picture joins                                | Two islands are one, and after the win they are apart     |
-| 2   | Stream                                                           | The water rises under Wink                                |
-| 3   | Stem: one stream over two gaps that never close in the same view | After the turn the stem still carries the water           |
-| 4   | Bamboo                                                           | Wink rides up through the picture                         |
-| 5   | Cup and fern                                                     | The cup carries its water into another view               |
-| 6   | A stem and a joint in one stream                                 | The water runs over three islands                         |
-| 7   | Sunflower                                                        | It looks at the player                                    |
-| 8   | Butterfly of two halves                                          | Two halves become one living animal                       |
-| 9   | Reflection                                                       | A wing leaves the water                                   |
-| 10  | The order: lift, grow, join                                      | The flower opens above the stream                         |
-| 11  | Mega garden. One view joins the butterfly and the high path       | One walk crosses the petals and the last gap              |
+| #   | New idea                                                         | Moment                                                |
+| --- | ---------------------------------------------------------------- | ----------------------------------------------------- |
+| 1   | What touches in the picture joins                                | Two islands are one, and after the win they are apart |
+| 2   | Stream                                                           | The water rises under Wink                            |
+| 3   | Stem: one stream over two gaps that never close in the same view | After the turn the stem still carries the water       |
+| 4   | Bamboo                                                           | Wink rides up through the picture                     |
+| 5   | Cup and fern                                                     | The cup carries its water into another view           |
+| 6   | A stem and a joint in one stream                                 | The water runs over three islands                     |
+| 7   | Sunflower                                                        | It looks at the player                                |
+| 8   | Butterfly of two halves                                          | Two halves become one living animal                   |
+| 9   | Reflection                                                       | A wing leaves the water                               |
+| 10  | The order: lift, grow, join                                      | The flower opens above the stream                     |
+| 11  | Mega garden. One view joins the butterfly and the high path      | One walk crosses the petals and the last gap          |
 
 Garden 11 opens after Garden 10. Wink rides a bamboo lift to cross the first gap. A stem carries water to the second channel. The stream lifts Wink three tiles on a lily. The last view joins the butterfly and the high path together. The butterfly opens a bridge of petals. If the player turns away, the petals stay open and the high path separates. Wink waters a flower with eleven outer petals in the colours of the menu.
+
+The gardens with a long stream show the passage of a day. Garden 3 starts at dawn. The sun is high in Garden 6. Garden 10 goes from dusk to night. Garden 11 starts under the same moon. Water opens the outer petals first. A wave moves around the flower and in towards its centre. As it opens, the sky and the light on the islands return to dawn. The player can still turn the garden.
 
 Garden 1 is one island, cut in two, and one half is moved along the line of one view. From there the whole island closes: path, grass, earth and a flower arch. The title shows it whole and green. After "play" the garden turns, breaks and falls asleep.
 

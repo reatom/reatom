@@ -1,7 +1,18 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { passes, spring } from '../src/view/clock.ts'
+import { passes, spring, unfold } from '../src/view/clock.ts'
+
+test('a late petal waits, eases open and stays open until a restart', () => {
+  const petal = (t: number) => unfold(t, 0.48, 0.62)
+  assert.equal(petal(0.48), 0)
+  assert.ok(petal(0.635) < 0.25)
+  assert.ok(Math.abs(petal(0.79) - 0.5) < 1e-9)
+  assert.ok(petal(0.945) > 0.75)
+  assert.equal(petal(1.1), 1)
+  assert.equal(petal(12), 1)
+  assert.equal(petal(-1), 0)
+})
 
 test('a moment comes exactly once, for every length of a frame', () => {
   for (const at of [0.15, 0.36, 0.5, 1.15, 1.7, 2.4]) {
