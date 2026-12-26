@@ -45,6 +45,17 @@ const scenarios = (R) => {
         computed(() => a())()
       },
     ],
+    effect: [
+      200,
+      () => {
+        let called = false
+        const target = R.effect(() => {
+          called = true
+        })
+        target.unsubscribe()
+        if (!called) throw new Error('Effect skipped its first call')
+      },
+    ],
     subscribe: [2000, () => computed(() => coldHead()).subscribe(() => {})()],
   }
 }

@@ -6,6 +6,8 @@
  */
 import { kernel, seeds, runSeeds } from './build.mjs'
 await runSeeds(async (check) => {
+  // The trace handlers can consume uncaught errors. Only a completed run can pass.
+  process.exitCode = 1
   const { count, first } = seeds(500)
   const mode = process.argv[4] ?? 'single'
   const compile = (code) => new Function(`${code};return R`)
@@ -350,9 +352,17 @@ await runSeeds(async (check) => {
     out = []
     delete globalThis.__REATOM
     const isLate = mode.startsWith('late')
-    const Rs = [...(isLate ? kinds[0] : kinds)].map((k) => mk[k]())
+    const load = (kind) => {
+      try {
+        return mk[kind]()
+      } catch (error) {
+        realLog('Kernel initialization failed', { seed, kind }, error)
+        process.exit(1)
+      }
+    }
+    const Rs = [...(isLate ? kinds[0] : kinds)].map(load)
     try {
-      await program(Rs, seed, isLate && (() => mk[kinds[1]]()))
+      await program(Rs, seed, isLate && (() => load(kinds[1])))
     } catch (e) {
       out.push('CRASH ' + strip(e?.stack))
     }

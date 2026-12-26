@@ -255,7 +255,8 @@ mkdir -p .cache/core-base
 cp dist/index.js .cache/core-base/index.js
 ```
 
-Switch to the candidate revision. Rebuild after each edit. The scripts use the
+Switch to the candidate revision. Only the candidate needs the scripts in
+`bench/compare`. Rebuild after each edit. The scripts use the
 compiled ESM files so tree shaking sees the package's purity annotations.
 
 ```sh
