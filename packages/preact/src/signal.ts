@@ -10,7 +10,10 @@ import {
   type Computed,
   type Ext,
   type Fn,
+  type Frame,
   noop,
+  STACK,
+  top,
 } from '@reatom/core'
 
 export interface PreactExt<State> {
@@ -111,13 +114,19 @@ export function withPreact<Target extends Atom>(): Ext<
     if (cached.preact) return { preact: cached.preact }
 
     let subscription = noop
+    let frame: undefined | Frame
+
     let preact = preactSignal<AtomState<Target>>(undefined as never, {
       watched() {
+        // Without a DOM a missing context must throw. On a server the state of the
+        // subscription can belong to another request.
+        if (typeof document !== 'undefined') frame = top().root.frame
         subscription = target.subscribe((state) => {
           descriptor.set!.call(preact, state)
         })
       },
       unwatched() {
+        frame = undefined
         subscription()
       },
       name: target.name,
@@ -142,7 +151,11 @@ export function withPreact<Target extends Atom>(): Ext<
     Object.defineProperty(preact, 'value', {
       get() {
         let signalState = this[accessor]
-        let state = target()
+        let caller = STACK[STACK.length - 1]
+        // With two contexts a read without a context has no right answer.
+        if (caller && caller.root !== frame?.root) frame = undefined
+        // Preact reads the signal again later, without a context, to update the DOM.
+        let state = frame && !caller ? frame.run(target) : target()
 
         if (!init) {
           init = true
