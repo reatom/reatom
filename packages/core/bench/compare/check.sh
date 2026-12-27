@@ -11,6 +11,9 @@ sed 's/frame.run(userCb, frame.state);/frame.run(userCb, typeof frame.state === 
 for script in fuzz fuzzAsync; do
   status=0
   node "$dir/bench/compare/$script.mjs" 1 1 > "$dir/$script.log" || status=$?
-  test "$status" = 1
-  grep 'FUZZ FAIL: 1/1 differ' "$dir/$script.log"
+  if [ "$status" != 1 ] || ! grep -q 'FUZZ FAIL: 1/1 differ' "$dir/$script.log"; then
+    cat "$dir/$script.log"
+    exit 1
+  fi
+  echo "$script detected the changed subscriber value"
 done
