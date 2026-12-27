@@ -10,6 +10,7 @@ import {
   withMiddleware,
 } from '../core'
 import { wrap } from '../methods'
+import { noop } from '../utils'
 import { withInit } from './withInit'
 
 /**
@@ -165,7 +166,7 @@ export let withSuspense =
                     // the error is already in the atom
                   }
                 }
-                promise.then(
+                let ended = promise.then(
                   wrap((value) => settle(() => answer(value))),
                   wrap((error) =>
                     settle(() => {
@@ -174,6 +175,7 @@ export let withSuspense =
                   ),
                 )
 
+                ended.catch(noop)
                 if (preserve && answered.has(top().root)) {
                   return state
                 } else {

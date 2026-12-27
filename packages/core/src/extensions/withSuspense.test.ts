@@ -414,3 +414,23 @@ describe('withSuspense({ preserve: true })', () => {
     ).toBeInstanceOf(Promise)
   })
 })
+
+test('context.reset during a request gives no unhandled rejection', async () => {
+  const errors: unknown[] = []
+  const onError = (error: unknown) => errors.push(error)
+  process.on('unhandledRejection', onError)
+
+  const request = Promise.withResolvers<string>()
+  const user = computed(() => request.promise, 'user').extend(withSuspense())
+  try {
+    context.start().run(() => {
+      expect(() => user.suspended()).toThrow()
+      context.reset() // logout
+    })
+    request.resolve('Ann')
+    await wrap(new Promise<void>((resolve) => setImmediate(resolve)))
+  } finally {
+    process.off('unhandledRejection', onError)
+  }
+  expect(errors).toEqual([])
+})
