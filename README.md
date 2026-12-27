@@ -230,7 +230,7 @@ The CI job does not run the tests of `solid-js` yet, because 15 of 16 fail on `v
 
 ## Games
 
-Three puzzle games stay in their branches, without a PR. The next one, **Winkwater** ([#1487](https://github.com/reatom/reatom/issues/1487), draft), combines the garden of Drizzlewink with the idea of Lanternturn, and it is the only PR for a game. [Play eleven gardens and the finale](https://htmlpreview.github.io/?https://github.com/reatom/reatom/blob/explore/previews/winkwater/live.html).
+Three puzzle games stay in their branches, without a PR. The next one, **Winkwater** ([#1487](https://github.com/reatom/reatom/issues/1487), draft), combines the garden of Drizzlewink with the idea of Lanternturn, and it is the only PR for a game. [Play eleven gardens, the finale and five turning gardens](https://htmlpreview.github.io/?https://github.com/reatom/reatom/blob/explore/previews/winkwater/live.html).
 
 | Game | Idea | Play, best on a phone | Branch |
 | --- | --- | --- | --- |
