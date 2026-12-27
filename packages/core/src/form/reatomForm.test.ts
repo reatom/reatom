@@ -1660,32 +1660,150 @@ describe('submit during an async validation', () => {
     expect(form.submitted()).toBe(true)
   })
 
-  test.each([
-    [false, false],
-    [false, true],
-    [true, true],
-  ])(
-    'a validator writes its own field, validateOnChange %s, async %s',
-    async (validateOnChange, deferred) => {
+  for (const deferred of [false, true])
+    test.each(['submit', 'blur', 'change'])(
+      `trim a name on %s, async: ${deferred}`,
+      async (when) => {
+        const trim = (state: string) => {
+          if (state !== state.trim()) name.set(state.trim())
+        }
+        const name: FieldAtom<string> = reatomField(' Ann ', {
+          validate: ({ state }) =>
+            deferred
+              ? Promise.resolve().then(wrap(() => trim(state)))
+              : trim(state),
+        })
+        const sent: string[] = []
+        const form = reatomForm(
+          { name },
+          {
+            validateOnChange: when === 'change',
+            validateOnBlur: when === 'blur',
+            onSubmit: (data) => void sent.push(data.name),
+          },
+        )
+        if (when === 'change') name.change('  Ann ')
+        if (when === 'blur') name.focus.out()
+        notify()
+        if (name.validation().validating)
+          await wrap(name.validation().validating)
+        await wrap(form.submit())
+        await wrap(form.submit())
+        expect(sent).toEqual(['Ann', 'Ann'])
+      },
+    )
+
+  test.each(['state', 'field', 'form'])(
+    'a validator replaces an address once using %s',
+    async (read) => {
       let calls = 0
       const address: FieldAtom<{ country: string }> = reatomField(
         { country: 'us' },
         {
           async validate({ state }) {
             if (++calls > 5) return
-            if (deferred) await wrap(Promise.resolve())
-            address.set({ country: state.country.toUpperCase() })
+            const value =
+              read === 'state'
+                ? state
+                : read === 'field'
+                  ? address()
+                  : form().address
+            await wrap(Promise.resolve())
+            const country = value.country.toUpperCase()
+            if (read === 'field') address.change({ country })
+            else address.set({ country })
           },
         },
       )
       const onSubmit = vi.fn()
-      const form = reatomForm({ address }, { onSubmit, validateOnChange })
-      await wrap(expect(form.submit()).rejects.toThrow('changed its own field'))
-      expect(address.validation().error).toContain('changed its own field')
-      expect(onSubmit).toHaveBeenCalledTimes(0)
+      const form = reatomForm({ address }, { onSubmit, validateOnChange: true })
+      await wrap(form.submit())
+      expect(onSubmit).toHaveBeenCalledWith({ address: { country: 'US' } })
       expect(calls).toBe(1)
     },
   )
+
+  test('a validator changes another field that already passed', async () => {
+    const email = reatomField('free', {
+      validate: ({ state }) => (state === 'free' ? undefined : 'taken'),
+    })
+    const user = reatomField('Ann', {
+      validate: () => void email.set('taken'),
+    })
+    const onSubmit = vi.fn()
+    const form = reatomForm({ email, user }, { onSubmit })
+    await wrap(expect(form.submit()).rejects.toThrow('taken'))
+    expect(onSubmit).toHaveBeenCalledTimes(0)
+  })
+
+  test.each([false, true])(
+    'user edit after normalization, same tick: %s',
+    async (sameTick) => {
+      const gate = Promise.withResolvers<void>()
+      const seen: string[] = []
+      const name: FieldAtom<string> = reatomField(' Ann ', {
+        async validate({ state }) {
+          seen.push(state)
+          if (state === 'taken') return 'taken'
+          name.set(state.trim())
+          await wrap(gate.promise)
+          return undefined
+        },
+      })
+      const onSubmit = vi.fn()
+      const form = reatomForm({ name }, { onSubmit })
+      const submit = form.submit()
+      if (!sameTick) notify()
+      name.change('taken')
+      gate.resolve()
+      await wrap(expect(submit).rejects.toThrow('taken'))
+      expect(seen).toEqual([' Ann ', 'taken'])
+      expect(onSubmit).toHaveBeenCalledTimes(0)
+    },
+  )
+
+  test.each([false, true])(
+    'user edit while normalization resolves, late: %s',
+    async (late) => {
+      const gate = Promise.withResolvers<void>()
+      const name: FieldAtom<string> = reatomField(' Ann ', {
+        validate: ({ state }) =>
+          state === 'taken'
+            ? 'taken'
+            : gate.promise.then(wrap(() => void name.set(state.trim()))),
+      })
+      const onSubmit = vi.fn()
+      const form = reatomForm({ name }, { onSubmit, validateOnChange: true })
+      const submit = form.submit()
+      gate.resolve()
+      if (late) await wrap(Promise.resolve())
+      name.change('taken')
+      await wrap(expect(submit).rejects.toThrow('taken'))
+      expect(name()).toBe('taken')
+      expect(onSubmit).toHaveBeenCalledTimes(0)
+    },
+  )
+
+  test('a computed field changes during its check', async () => {
+    const source = atom('free', 'source')
+    const gate = Promise.withResolvers<void>()
+    const email = atom('free', 'email').extend(
+      withComputed(() => source()),
+      withField({
+        async validate({ state }) {
+          await wrap(gate.promise)
+          return state === 'taken' ? 'taken' : undefined
+        },
+      }),
+    )
+    const onSubmit = vi.fn()
+    const form = reatomForm({ email }, { onSubmit })
+    const submit = form.submit()
+    source.set('taken')
+    gate.resolve()
+    await wrap(expect(submit).rejects.toThrow('taken'))
+    expect(onSubmit).toHaveBeenCalledTimes(0)
+  })
 
   test('a reset of a field does not let its value through', async () => {
     const { form, sent, email, hold } = setup()
