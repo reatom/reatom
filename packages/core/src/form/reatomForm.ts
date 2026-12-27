@@ -632,8 +632,8 @@ export function reatomForm<
   const origTriggerValidation = fieldSet.validation.trigger
   const triggerValidation = action(async () => {
     let status = origTriggerValidation()
-    while (status.validating) {
-      await wrap(status.validating)
+    while (status.validating || !status.triggered) {
+      if (status.validating) await wrap(status.validating)
       // An edit, a reset or another submit can abort a check, then it starts again.
       // A new call of the whole trigger would stop the checks that are finished.
       for (const field of fieldSet.fieldsList()) {
