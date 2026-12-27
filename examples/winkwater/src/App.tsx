@@ -14,6 +14,7 @@ import {
   soundOn,
 } from './model.ts'
 import { setGarden, setSound, sounds, stopSound, wakeSound } from './sound.ts'
+import { Ending } from './ui/Ending.tsx'
 import { Guide } from './ui/Guide.tsx'
 import { Menu } from './ui/Menu.tsx'
 import { RoundButton } from './ui/RoundButton.tsx'
@@ -36,13 +37,18 @@ const run = (canvas: HTMLCanvasElement) => {
       stage.isTitle = screen() === 'title'
     }, 'stage.title'),
     effect(() => {
+      const show = screen() === 'finale'
+      peek(() => stage.showFinale(show))
+    }, 'stage.finale'),
+    effect(() => {
       if (game().won()) peek(() => finish(game().level.id))
     }, 'stage.won'),
     effect(() => setSound(soundOn()), 'sound.on'),
     effect(() => {
       setGarden(
         levels.indexOf(game().level),
-        screen() === 'title' || game().won(),
+        screen() === 'title' || screen() === 'finale' || game().won(),
+        screen() === 'finale',
       )
     }, 'sound.garden'),
   ]
@@ -52,6 +58,9 @@ const run = (canvas: HTMLCanvasElement) => {
     stage.quality.update(now - last)
     stage.update(Math.min(0.05, Math.max(0.001, (now - last) / 1000)))
     last = now
+    const sunrise = stage.sunrise
+    if (sunrise >= 4) screen.setFinale()
+    else if (sunrise > 3.45) canvas.style.opacity = String((4 - sunrise) / 0.55)
     stage.render()
     id = requestAnimationFrame(frame)
   })
@@ -128,11 +137,13 @@ const Play = () => {
               label="Next"
               big
               onPress={() =>
-                index + 1 < levels.length
-                  ? open(index + 1)
-                  : levels.length > 1
-                    ? screen.setMenu()
-                    : screen.setTitle()
+                current.level.id === 'mega'
+                  ? screen.setFinale()
+                  : index + 1 < levels.length
+                    ? open(index + 1)
+                    : levels.length > 1
+                      ? screen.setMenu()
+                      : screen.setTitle()
               }
             />
           )
@@ -149,13 +160,14 @@ export const App = () => (
     on:pointerup={wakeSound}
     on:click={(event: Event) => {
       wakeSound()
-      if ((event.target as Element).closest('button')) sounds.button()
+      if ((event.target as Element).closest('button:not([data-petal])'))
+        sounds.button()
     }}
     css={`
       position: fixed;
       inset: 0;
       overflow: hidden;
-      background: #7fb8dc;
+      background: #fff5d8;
       font-family:
         ui-rounded, 'SF Pro Rounded', 'Nunito', system-ui, sans-serif;
       user-select: none;
@@ -180,6 +192,7 @@ export const App = () => (
     <canvas ref={run} />
     {() => screen() === 'play' && <Play />}
     {() => screen() === 'menu' && <Menu />}
+    {() => screen() === 'finale' && <Ending stage={stage} />}
     {() =>
       screen() === 'title' && (
         <div
@@ -208,7 +221,11 @@ export const App = () => (
             label="Play"
             big
             onPress={() =>
-              done().length && levels.length > 1 ? screen.setMenu() : open(0)
+              location.hash === '#finale'
+                ? screen.setFinale()
+                : done().length && levels.length > 1
+                  ? screen.setMenu()
+                  : open(0)
             }
           />
         </div>

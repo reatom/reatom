@@ -26,6 +26,7 @@ import {
 import { Bloom } from './bloom.ts'
 import { passes, spring, unfold } from './clock.ts'
 import { Critters } from './critters.ts'
+import { Finale } from './finale.ts'
 import { Land, shadeCorners } from './land.ts'
 import { isCalm } from './look.ts'
 import {
@@ -110,6 +111,7 @@ export interface StageEvents {
   open: () => void
   step: (force: number, wet: boolean) => void
   ripple: () => void
+  phrase: (i: number) => void
   /** How many tiles have water, in every frame. */
   water: (tiles: number) => void
   fountain: () => void
@@ -128,6 +130,8 @@ export interface StageEvents {
 export class Stage {
   readonly wink: Wink
   private readonly tracks = new Tracks()
+  private ending: Finale | null = null
+  private inFinale = false
   private readonly reducedMotion = window.matchMedia(
     '(prefers-reduced-motion: reduce)',
   )
@@ -300,6 +304,7 @@ export class Stage {
 
   load(game: Garden) {
     this.clear()
+    this.canvas.style.opacity = '1'
     this.game = game
     const { level } = game
     const pens = new Map<string | undefined, Pen>()
@@ -985,10 +990,34 @@ export class Stage {
     this.press = null
   }
 
+  showFinale(show: boolean) {
+    this.canvas.style.opacity = show && !this.inFinale ? '0' : '1'
+    this.inFinale = show
+    if (!show) return
+    this.press = null
+    this.ending ??= new Finale(this.materials)
+    this.ending.resize(this.width, this.height)
+    this.ending.reset()
+    this.ending.update(0, this.reducedMotion.matches || isCalm)
+  }
+
+  playPetal(i: number) {
+    this.ending?.play(i)
+  }
+
+  get sunrise() {
+    return this.game?.level.id === 'mega' &&
+      this.game.won() &&
+      this.game.isLive()
+      ? this.wonTime
+      : 0
+  }
+
   resize() {
     this.width = this.canvas.clientWidth || 1
     this.height = this.canvas.clientHeight || 1
     this.renderer.setSize(this.width, this.height, false)
+    this.ending?.resize(this.width, this.height)
     this.sky.paint(
       this.renderer,
       this.width,
@@ -1026,7 +1055,7 @@ export class Stage {
     return { x: event.clientX - box.left, y: event.clientY - box.top }
   }
   private readonly down = wrap((event: PointerEvent) => {
-    if (!this.game || this.press) return
+    if (!this.game || this.press || this.inFinale) return
     this.canvas.setPointerCapture?.(event.pointerId)
     const at = this.local(event)
     const grab = this.pick(at.x, at.y)
@@ -1315,6 +1344,17 @@ export class Stage {
   // --------------------------------------------------------------------- frame
 
   update(dt: number) {
+    if (this.inFinale) {
+      const ending = this.ending!
+      ending.update(
+        dt,
+        this.reducedMotion.matches || isCalm,
+        this.events.phrase,
+      )
+      if (this.canvas.style.opacity !== '1')
+        this.canvas.style.opacity = String(ending.reveal)
+      return
+    }
     const { game } = this
     if (!game) return
     this.time += dt
@@ -1963,6 +2003,11 @@ export class Stage {
   }
 
   render() {
+    if (this.inFinale) {
+      const { scene, camera } = this.ending!
+      this.renderer.render(scene, camera)
+      return
+    }
     this.pond?.reflect(
       this.renderer,
       this.scene,
@@ -1981,6 +2026,7 @@ export class Stage {
     canvas.removeEventListener('pointerup', this.up)
     canvas.removeEventListener('pointercancel', this.cancel)
     this.clear()
+    this.ending?.dispose()
     this.tracks.dispose()
     this.sky.dispose()
     this.renderer.dispose()

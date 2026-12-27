@@ -288,9 +288,10 @@ export async function play({
     mark('next')
     document.querySelector('[aria-label="Next"]').click()
     await advance(fps * 0.4)
-    // After the last garden the menu opens.
+    // The last garden opens the flower. Short previews return to the menu.
     const isMenu = document.querySelector('[aria-label="Title"]')
-    if (game() === g && !s.isTitle && !isMenu) throw Error('next')
+    const ending = document.querySelector('[data-finale]')
+    if (game() === g && !s.isTitle && !isMenu && !ending) throw Error('next')
   } else {
     await advance(3.4 * fps)
     mark('green')

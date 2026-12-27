@@ -47,6 +47,11 @@ const run = async (locale) => {
     await page.waitForTimeout(400)
     await look(`garden ${i + 1}, won`)
   }
+  if (await page.evaluate(() => window.winkwater.game().level.id === 'mega')) {
+    await page.getByLabel('Next').click()
+    await page.waitForSelector('[data-finale]')
+    await look('finale')
+  }
   if (count > 1) {
     await page.getByLabel('Gardens').click()
     await page.waitForTimeout(150)

@@ -12,7 +12,7 @@ The screen shows the name of the game and icons. It shows no other text.
 2. All gardens were once one large flower, and dandelions carried its pieces into the sky.
 3. The pieces are dry now, and their buds are closed and wait.
 4. Wink waters each garden: it turns green, the dandelion lets go, and a small cloud leads to the next garden.
-5. At the end the player turns the sky once more, and from one side the ten gardens are one flower again.
+5. At sunrise the eleven gardens become one flower again. Each petal sings.
 
 ## Rules of the world
 
@@ -84,6 +84,8 @@ What changed after them: a grown stem is shown from the side for two seconds. A 
 Garden 11 opens after Garden 10. Wink rides a bamboo lift to cross the first gap. A stem carries water to the second channel. The stream lifts Wink three tiles on a lily. The last view joins the butterfly and the high path together. The butterfly opens a bridge of petals. If the player turns away, the petals stay open and the high path separates. Wink waters a flower with eleven outer petals in the colours of the menu.
 
 The gardens with a long stream show the passage of a day. Garden 3 starts at dawn. The sun is high in Garden 6. Garden 10 goes from dusk to night. Garden 11 starts under the same moon. Water opens the outer petals first. A wave moves around the flower and in towards its centre. As it opens, the sky and the light on the islands return to dawn. The player can still turn the garden.
+
+The last sunrise fades into a flower with one petal for each garden. A bell plays as each drop of dew lights up. The butterfly lands on the last note. The player can tap the drops or use Tab and Enter to play the melody in any order. The arrow repeats the song. After Garden 11, a music note in the menu opens the scene again. With reduced motion, the flower starts open and the butterfly rests on it.
 
 Garden 1 is one island, cut in two, and one half is moved along the line of one view. From there the whole island closes: path, grass, earth and a flower arch. The title shows it whole and green. After "play" the garden turns, breaks and falls asleep.
 

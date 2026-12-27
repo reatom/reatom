@@ -246,12 +246,12 @@ export const makeVoices = (ctx: BaseAudioContext) => {
     /** The air of a garden: pale wind when it is dry, a warm chord when green. */
     garden(index: number, green: boolean, finale = false) {
       inFinale = finale
-      if (finale) {
+      if (finale || !green) {
         flow = 0
         glide(stream.gain, 0, 0.16)
         lastPetal = -Infinity
       }
-      root = ROOTS[index % ROOTS.length]
+      root = finale ? ROOTS[0] : ROOTS[index % ROOTS.length]
       isGreen = green
       nextNote = ctx.currentTime + (finale ? 9 : 2.5)
       for (const { osc, n } of chord)
@@ -455,6 +455,7 @@ export const makeVoices = (ctx: BaseAudioContext) => {
     },
     /** The score runs on the picture clock. Leaving the scene stops the phrase. */
     phrase(i: number) {
+      if (i === 0) nextNote = ctx.currentTime + 9
       const end = i === NOTES.length - 1
       bell(degree(NOTES[i]), end ? 0.135 : 0.105, 0, end ? 3.2 : 1.65)
       if (i === 0 || i === 3 || i === 6 || end) {
@@ -571,10 +572,11 @@ export const stopSound = () => {
 
 /** Turning it on must happen in a touch. Before the first touch it only notes. */
 export const setSound = (value: boolean) => {
+  if (value === isOn) return
   isOn = value
-  if (!context) return
   if (value) wakeSound()
-  else sleepSound()
+  // A note cut short by mute must not resume halfway through another song.
+  else if (context) stopSound()
 }
 
 export const setGarden = (index: number, isGreen: boolean, finale = false) => {

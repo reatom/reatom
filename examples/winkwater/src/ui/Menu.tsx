@@ -66,6 +66,13 @@ export const Menu = () => (
         position: absolute;
         top: max(14px, env(safe-area-inset-top));
         left: 14px;
+        right: 14px;
+        display: flex;
+        justify-content: space-between;
+        pointer-events: none;
+      }
+      nav > button {
+        pointer-events: auto;
       }
       section {
         position: absolute;
@@ -157,6 +164,15 @@ export const Menu = () => (
         label="Title"
         onPress={() => screen.setTitle()}
       />
+      {() =>
+        done().includes('mega') && (
+          <RoundButton
+            icon="music"
+            label="Play ending"
+            onPress={() => screen.setFinale()}
+          />
+        )
+      }
     </nav>
   </div>
 )

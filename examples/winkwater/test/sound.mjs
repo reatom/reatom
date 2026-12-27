@@ -17,7 +17,7 @@ const page = await browser.newPage({ viewport: { width: 1240, height: 900 } })
 await page.goto(args.url)
 
 const result = await page.evaluate(async () => {
-  const { SCORE } = await import('/src/score.ts')
+  const { SCORE, NOTES } = await import('/src/score.ts')
   const { makeVoices } = await import('/src/sound.ts')
   // The same chance in every run.
   let seed = 7
@@ -179,6 +179,37 @@ const result = await page.evaluate(async () => {
     SCORE.forEach((t, i) => at(t, () => v.phrase(i)))
   })
   rows.push({ name: 'finale', data: ending, ...measure(ending) })
+  if (NOTES.length !== SCORE.length) throw Error('A petal is missing its note')
+  // Subtract the same wind and chord to test each bell's decay in isolation.
+  const beforeKeys = seed
+  const backing = await render(6, (v) => v.garden(3, true, true))
+  seed = beforeKeys
+  const withKeys = await render(6, (v, at) => {
+    v.garden(3, true, true)
+    SCORE.forEach((_, i) => at(i * 0.32, () => v.petal(i)))
+  })
+  const keys = withKeys.map((sample, i) => sample - backing[i])
+  for (const [i, t] of SCORE.entries()) {
+    for (const [wave, start] of [
+      [ending, t],
+      [keys, i * 0.32],
+    ]) {
+      const [peak] = top(
+        wave,
+        Math.floor(start * RATE),
+        Math.floor((start + 0.12) * RATE),
+      )
+      if (db(peak) < -30) throw Error(`Silent petal ${i + 1}`)
+    }
+  }
+  rows.push({ name: 'play the petals', data: keys, ...measure(keys) })
+  const dry = await render(4, (v, at) => {
+    v.water(5)
+    at(0.9, () => v.garden(1, false))
+  })
+  const wind = await render(4, (v) => v.garden(1, false))
+  if (measure(dry.slice(-RATE)).rms > measure(wind.slice(-RATE)).rms + 3)
+    throw Error('The previous stream is still audible')
 
   // The worst five together: all groups of five, then the real chain.
   const names = Object.keys(list).filter((n) => !/again|turning|near/.test(n))
