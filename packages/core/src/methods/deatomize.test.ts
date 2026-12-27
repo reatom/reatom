@@ -27,6 +27,7 @@ describe('runtime', () => {
 
     expect(draft()).toBe('text')
     expect(menu.run).toBe(clear)
+    expectTypeOf(menu.run).toEqualTypeOf<typeof clear>()
   })
 
   test('should parse records', () => {
