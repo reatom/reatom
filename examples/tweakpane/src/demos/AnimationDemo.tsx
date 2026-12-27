@@ -230,6 +230,9 @@ export const AnimationDemo = reatomFactoryComponent(() => {
   const onTogglePause = hotWrap(togglePause)
   const onReset = hotWrap(reset)
 
+  const canvasRef = wrap(
+    (el: HTMLCanvasElement | null) => void canvasAtom.set(el),
+  )
   return () => (
     <section>
       <h3>Animation Demo</h3>
@@ -239,7 +242,7 @@ export const AnimationDemo = reatomFactoryComponent(() => {
       </p>
 
       <canvas
-        ref={wrap((el) => void canvasAtom.set(el))}
+        ref={canvasRef}
         width={400}
         height={400}
         style={{

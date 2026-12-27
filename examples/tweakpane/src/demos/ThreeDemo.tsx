@@ -221,6 +221,7 @@ export const ThreeDemo = reatomFactoryComponent(() => {
     rendererAtom()
   })
 
+  const containerRef = wrap(containerAtom.ref)
   return () => (
     <section
       style={{
@@ -236,7 +237,7 @@ export const ThreeDemo = reatomFactoryComponent(() => {
         update the live WebGL view.
       </p>
       <div
-        ref={wrap(containerAtom.ref)}
+        ref={containerRef}
         id="three-container"
         style={{
           flex: 1,
