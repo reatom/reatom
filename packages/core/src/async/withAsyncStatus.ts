@@ -13,7 +13,7 @@ import {
 import { withCallHook, withComputed } from '../extensions'
 import { cacheVar, type CacheVarState } from '../extensions/withCache'
 import { withMemo } from '../extensions/withMemo'
-import { getCalls, memoKey, peek } from '../methods'
+import { getCalls, ifChanged, memoKey, peek } from '../methods'
 import { isAbort } from '../utils'
 import type { AsyncDataExt } from './withAsyncData'
 import type {
@@ -172,8 +172,6 @@ export const withAsyncStatus =
 
     const getDataValue = () => asyncTarget.data?.()
 
-    const getErrorValue = () => asyncTarget.error?.()
-
     const getMeta = () =>
       memoKey('meta', () => ({
         calls: new WeakSet<object>(),
@@ -263,10 +261,14 @@ export const withAsyncStatus =
         const isPending = pending > 0
         const isFulfilled = !isPending && result === 'fulfilled'
         const isRejected = !isPending && !!result && result !== 'fulfilled'
-        let error = isFulfilled ? undefined : getErrorValue()
+        let error = state.error
+        ifChanged(asyncTarget.error!, (value) => {
+          error = value
+        })
         // A rejection or abort restores the last error. Later explicit writes win.
-        if (isRejected && results.length) error = result.error
-        if (history && !result) error = undefined
+        if (isFulfilled || (history && !result)) error = undefined
+        else if (isRejected && (results.length || !state.isRejected))
+          error = result.error
         else if (settlements.length && !results.length) error = state.error
         const isFirstPending =
           started > 0
