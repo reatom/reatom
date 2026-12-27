@@ -174,5 +174,18 @@ export const Menu = () => (
         )
       }
     </nav>
+    <div
+      css={`
+        position: absolute;
+        right: 14px;
+        bottom: max(18px, env(safe-area-inset-bottom));
+      `}
+    >
+      <RoundButton
+        icon="orchard"
+        label="Turning gardens"
+        onPress={() => screen.setOrchard()}
+      />
+    </div>
   </div>
 )

@@ -310,7 +310,10 @@ export const reatomGarden = (
 }
 export type Garden = ReturnType<typeof reatomGarden>
 
-export const screen = reatomEnum(['title', 'menu', 'play', 'finale'], 'screen')
+export const screen = reatomEnum(
+  ['title', 'menu', 'play', 'finale', 'orchard', 'turns'],
+  'screen',
+)
 export const done = atom<readonly string[]>([], 'done').extend(
   withLocalStorage('winkwater.done'),
 )

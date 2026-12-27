@@ -99,6 +99,19 @@ export const Ending = ({ stage }: { stage: Stage }) => (
       />
       <SoundButton />
     </nav>
+    <div
+      css={`
+        position: absolute;
+        left: 14px;
+        bottom: max(20px, env(safe-area-inset-bottom));
+      `}
+    >
+      <RoundButton
+        icon="orchard"
+        label="Turning gardens"
+        onPress={() => screen.setOrchard()}
+      />
+    </div>
     <footer>
       <RoundButton
         icon="again"

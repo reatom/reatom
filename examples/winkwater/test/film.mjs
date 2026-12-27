@@ -20,7 +20,7 @@ export function save(name, data) {
     data.startsWith('data:') ? Buffer.from(data.split(',')[1], 'base64') : data,
   )
 }
-function clock(fps) {
+export function clock(fps) {
   let n = 0,
     id = 0,
     seed = 431

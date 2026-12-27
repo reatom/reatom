@@ -3,6 +3,7 @@
 import { effect, peek, wrap } from '@reatom/core'
 import { h } from '@reatom/jsx'
 
+import { round, startPlot } from './chapter.ts'
 import { levels } from './levels/index.ts'
 import {
   done,
@@ -16,6 +17,8 @@ import {
 import { setGarden, setSound, sounds, stopSound, wakeSound } from './sound.ts'
 import { Ending } from './ui/Ending.tsx'
 import { Guide } from './ui/Guide.tsx'
+import { Orchard } from './ui/Orchard.tsx'
+import { Turns } from './ui/Turns.tsx'
 import { Menu } from './ui/Menu.tsx'
 import { RoundButton } from './ui/RoundButton.tsx'
 import { SoundButton } from './ui/SoundButton.tsx'
@@ -26,7 +29,7 @@ let stage: Stage
 const run = (canvas: HTMLCanvasElement) => {
   stage = new Stage(canvas, sounds)
   // For the tests and the curious.
-  Object.assign(window, { winkwater: { stage, game, levels, open } })
+  Object.assign(window, { winkwater: { stage, game, levels, open, round } })
   const effects = [
     effect(() => {
       const current = game()
@@ -41,10 +44,19 @@ const run = (canvas: HTMLCanvasElement) => {
       peek(() => stage.showFinale(show))
     }, 'stage.finale'),
     effect(() => {
+      const current = screen() === 'turns' ? round() : null
+      peek(() => stage.showRound(current))
+    }, 'stage.turns'),
+    effect(() => {
       if (game().won()) peek(() => finish(game().level.id))
     }, 'stage.won'),
     effect(() => setSound(soundOn()), 'sound.on'),
     effect(() => {
+      if (screen() === 'turns') {
+        const current = round()!
+        setGarden(current.index, current.won())
+        return
+      }
       setGarden(
         levels.indexOf(game().level),
         screen() === 'title' || screen() === 'finale' || game().won(),
@@ -191,6 +203,8 @@ export const App = () => (
   >
     <canvas ref={run} />
     {() => screen() === 'play' && <Play />}
+    {() => screen() === 'orchard' && <Orchard />}
+    {() => screen() === 'turns' && <Turns game={round()!} stage={stage} />}
     {() => screen() === 'menu' && <Menu />}
     {() => screen() === 'finale' && <Ending stage={stage} />}
     {() =>
@@ -215,17 +229,32 @@ export const App = () => (
           >
             <SoundButton />
           </div>
+          <div
+            css={`
+              position: absolute;
+              left: 14px;
+              top: max(14px, env(safe-area-inset-top));
+            `}
+          >
+            <RoundButton
+              icon="orchard"
+              label="Turning gardens"
+              onPress={() => screen.setOrchard()}
+            />
+          </div>
           <Wordmark />
           <RoundButton
             icon="play"
             label="Play"
             big
             onPress={() =>
-              location.hash === '#finale'
-                ? screen.setFinale()
-                : done().length && levels.length > 1
-                  ? screen.setMenu()
-                  : open(0)
+              location.hash === '#turns'
+                ? startPlot(0)
+                : location.hash === '#finale'
+                  ? screen.setFinale()
+                  : done().length && levels.length > 1
+                    ? screen.setMenu()
+                    : open(0)
             }
           />
         </div>

@@ -1,6 +1,7 @@
 import { effect, peek, wrap } from '@reatom/core'
 import * as THREE from 'three'
 
+import type { Round } from '../chapter.ts'
 import type { Garden } from '../model.ts'
 import {
   add,
@@ -43,6 +44,7 @@ import { Quality } from './quality.ts'
 import { aim, mix, Pen, v3 } from './shapes.ts'
 import { Sky } from './sky.ts'
 import { makeMaterials, soul, SPOTS } from './soul.ts'
+import { Turning } from './turning.ts'
 import { Tracks } from './tracks.ts'
 import { SPOUT, Wink } from './wink.ts'
 
@@ -990,6 +992,16 @@ export class Stage {
     this.press = null
   }
 
+  readonly flowerTargets = new Map<number, HTMLButtonElement>()
+  turning: Turning | null = null
+
+  showRound(round: Round | null) {
+    this.turning?.dispose()
+    this.turning = round ? new Turning(round, this.materials) : null
+    this.turning?.resize(this.renderer, this.width, this.height)
+    this.press = null
+  }
+
   showFinale(show: boolean) {
     this.canvas.style.opacity = show && !this.inFinale ? '0' : '1'
     this.inFinale = show
@@ -1018,6 +1030,7 @@ export class Stage {
     this.height = this.canvas.clientHeight || 1
     this.renderer.setSize(this.width, this.height, false)
     this.ending?.resize(this.width, this.height)
+    this.turning?.resize(this.renderer, this.width, this.height)
     this.sky.paint(
       this.renderer,
       this.width,
@@ -1344,6 +1357,8 @@ export class Stage {
   // --------------------------------------------------------------------- frame
 
   update(dt: number) {
+    if (this.turning)
+      return this.turning.update(dt, this.sun.castShadow, this.flowerTargets)
     if (this.inFinale) {
       const ending = this.ending!
       ending.update(
@@ -2003,6 +2018,8 @@ export class Stage {
   }
 
   render() {
+    if (this.turning)
+      return this.renderer.render(this.turning.scene, this.turning.camera)
     if (this.inFinale) {
       const { scene, camera } = this.ending!
       this.renderer.render(scene, camera)
@@ -2027,6 +2044,7 @@ export class Stage {
     canvas.removeEventListener('pointercancel', this.cancel)
     this.clear()
     this.ending?.dispose()
+    this.turning?.dispose()
     this.tracks.dispose()
     this.sky.dispose()
     this.renderer.dispose()
