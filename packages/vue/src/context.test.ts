@@ -148,3 +148,20 @@ test('a delayed server render without a provider throws', async () => {
   }
   scope.stop()
 })
+
+test('a server render reads the request state without subscribing', async () => {
+  const count = atom(0, 'count')
+  for (const value of [1, 2]) {
+    const frame = context.start()
+    frame.run(count.set, value)
+    const app = createSSRApp({
+      setup() {
+        const ref = reatomRef(count)
+        return () => h('p', ref.value)
+      },
+    }).use(createReatomVue(frame))
+
+    expect(await renderToString(app)).toBe(`<p>${value}</p>`)
+    expect(frame.run(() => isConnected(count))).toBe(false)
+  }
+})

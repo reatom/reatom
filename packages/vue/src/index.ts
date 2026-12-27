@@ -8,7 +8,13 @@ import {
   wrap,
 } from '@reatom/core'
 import type { App, Ref } from 'vue'
-import { customRef, hasInjectionContext, inject, onScopeDispose } from 'vue'
+import {
+  customRef,
+  hasInjectionContext,
+  inject,
+  onScopeDispose,
+  ssrContextKey,
+} from 'vue'
 
 const ReatomContextKey = 'ReatomContextKey'
 
@@ -51,9 +57,8 @@ export function reatomRef<T>(
   if (!isAtom(target)) throw 42
 
   // The context of the app, see `createReatomVue`.
-  const frame = hasInjectionContext()
-    ? inject<Frame | null>(ReatomContextKey, null)
-    : null
+  const canInject = hasInjectionContext()
+  const frame = canInject ? inject<Frame | null>(ReatomContextKey, null) : null
 
   // Vue renders and calls handlers later, outside of the context of the app.
   const run = <I extends any[], O>(fn: (...params: I) => O, ...params: I): O =>
@@ -78,6 +83,9 @@ export function reatomRef<T>(
       },
     }
   })
+
+  // Vue does not unmount components after a server render.
+  if (canInject && inject(ssrContextKey, null)) return ref
 
   const unsubscribe = run(() => target.subscribe(() => trigger()))
 
