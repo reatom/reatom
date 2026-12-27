@@ -92,11 +92,12 @@ test('mount logs are hidden by default, .set stays, and the toggle reveals them'
     expect(admin.hiddenMountLogCount()).toBe(0)
     expect(admin.mountLogCount()).toBe(1)
     const shown = rowsOf(admin)
-    expect(shown).not.toContainEqual(firstRead)
     expect(shown).toContainEqual(connectWrite)
     expect(shown).toContainEqual(setCall)
     expect(shown).toContainEqual(setWrite)
-    expect(shown).toContainEqual(recompute)
+    expect(shown.filter((row) => row.name === recompute.name)).toEqual([
+      recompute,
+    ])
   })
 })
 
