@@ -203,7 +203,7 @@ test('unsubscribe during delivery cancels a pending error callback', () => {
   count.set(1)
   notify()
   expect(liveError).toHaveBeenCalledTimes(1)
-  expect(removedError).not.toHaveBeenCalled()
+  expect(removedError).toHaveBeenCalledTimes(0)
 })
 
 test('conditional deps duplication', () => {
