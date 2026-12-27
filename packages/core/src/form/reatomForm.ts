@@ -19,6 +19,7 @@ import {
   isFieldAtom,
   isRec,
   named,
+  throwAbort,
   withAbort,
   withAsync,
   withAsyncData,
@@ -35,6 +36,7 @@ import type {
   ValidationlessFieldSetAtom,
 } from './reatomFieldSet'
 import { reatomFieldSet } from './reatomFieldSet'
+import { abortedChecks } from './utils'
 
 /**
  * Type for the form's submit action with async data extensions.
@@ -641,6 +643,8 @@ export function reatomForm<
           !field.disabled() &&
           (!field.validation().triggered || field.validation.isOutdated())
         ) {
+          if (abortedChecks.has(field.validation()))
+            throwAbort('Validation aborted')
           field.validation.trigger()
           isRepeated = true
         }
