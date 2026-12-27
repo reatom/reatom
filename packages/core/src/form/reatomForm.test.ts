@@ -864,7 +864,7 @@ describe('submit during an async validation', () => {
       const form = reatomForm({ address }, { onSubmit, validateOnChange })
       await wrap(expect(form.submit()).rejects.toThrow('changed its own field'))
       expect(address.validation().error).toContain('changed its own field')
-      expect(onSubmit).not.toHaveBeenCalled()
+      expect(onSubmit).toHaveBeenCalledTimes(0)
       expect(calls).toBe(1)
     },
   )
@@ -1539,7 +1539,7 @@ describe('a validator that reads a validation', () => {
     start.change(2)
     await wrap(start.validation.trigger().validating!)
     await wrap(expect(form.submit()).rejects.toThrow('late'))
-    expect(onSubmit).not.toHaveBeenCalled()
+    expect(onSubmit).toHaveBeenCalledTimes(0)
   })
 
   test('follows the validation of another field through a computed', async () => {
