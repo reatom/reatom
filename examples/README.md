@@ -1,12 +1,12 @@
 # Examples
 
-Run examples from the pnpm workspace in this repository.
+Start at the repository root so pnpm uses `pnpm-lock.yaml`. Some examples set `lockfile=false` in their local `.npmrc`.
 
 By default, pnpm links local Reatom packages when their versions satisfy the ranges in an example's `package.json`. To keep an example usable as a standalone copy, use npm ranges in its manifest and avoid `workspace:` and `catalog:` ranges.
 
 ```bash
-cd examples/<name>
 pnpm install
+cd examples/<name>
 pnpm --filter "{.}^..." build # local Reatom packages
 pnpm dev
 ```
@@ -18,7 +18,7 @@ Some examples need code that is not on npm yet, so they start only from the work
 
 The `stackblitz` start command in some manifests leaves out TypeScript, because the online editor cannot install version 7.1.
 
-Examples use the root `pnpm-lock.yaml` in the monorepo. Per-example `pnpm-lock.yaml` files should not be committed.
+Do not commit per-example `pnpm-lock.yaml` files.
 
 `examples/opentelemetry/` contains reference snippets only (no `package.json`).
 
