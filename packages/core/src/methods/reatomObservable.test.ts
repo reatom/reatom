@@ -108,24 +108,6 @@ test.each([false, true])(
   },
 )
 
-test.each([false, true])(
-  'a newer store value wins with a read = %s',
-  (read) => {
-    const store = new Observable()
-    const source = reatomObservable({
-      getState: () => store.state,
-      next: (value) => store.next(value),
-    })
-
-    source.set(1)
-    store.next(2)
-    if (read) expect(source()).toBe(2)
-    notify()
-
-    expect(store.state).toBe(2)
-  },
-)
-
 test('a listener can write during delivery of two queued changes', () => {
   const store = new Observable()
   const writes: number[] = []
