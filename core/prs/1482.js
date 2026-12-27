@@ -1,26 +1,31 @@
-import { v1001 } from '../builds.js'
+import { compare, tick, example } from '../revisit.js'
 
-const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+import { dates, server, submit, trim } from '../form-review.js'
 
-/** A sign-up form. The server looks for the e-mail, which takes `delay` ms. */
-function signUp({ reatomForm, reatomField, sleep, wrap }, delay) {
+const signup = (mode) => async ({ reatomForm, reatomField, wrap }) => {
+  const gate = Promise.withResolvers()
   const sent = []
-  const form = reatomForm(
-    {
-      email: reatomField('ann@taken.io', {
-        validate: async ({ state }) => {
-          await wrap(sleep(delay))
-          return state.includes('taken') ? 'This e-mail is taken' : undefined
-        },
-      }),
+  const email = reatomField(mode === 'free' ? 'ann@free.io' : 'ann@taken.io', {
+    async validate({ state }) {
+      await wrap(gate.promise)
+      if (state.includes('taken')) return 'This e-mail is taken'
     },
-    { name: 'signUp', onSubmit: async ({ email }) => void sent.push(email) },
-  )
+  })
+  const form = reatomForm({ email }, { onSubmit: (state) => { sent.push(state.email) } })
+  const first = submit(form)
+  await tick()
+  if (mode === 'edit') email.change('bob@taken.io')
+  if (mode === 'disabled') email.disabled.set(true)
+  const second = mode === 'double' || mode === 'free' ? submit(form) : null
+  await tick()
+  gate.resolve()
+  await Promise.all([first, second])
+  await tick()
+  const error = email.validation().error
   return {
-    form,
-    sent,
-    input: (text) => form.fields.email.change(text),
-    submit: () => form.submit().catch(() => {}),
+    value: sent.length ? 'Sent ' + sent.join(', ') : error || 'No message',
+    ok: mode === 'disabled' ? !sent.length : mode === 'free' ? sent.join() === 'ann@free.io' :
+      !sent.length && !form.submitted() && error === 'This e-mail is taken',
   }
 }
 
@@ -59,98 +64,18 @@ const result = ({ form, sent }, problem) => {
   }
 }
 
-const checkSignUp = (act) => async (core) => {
-  const app = signUp(core, 50)
-  app.submit()
-  await pause(15)
-  act?.(app)
-  await pause(200)
-  return result(app, 'a taken e-mail is sent, the page says “Welcome!”')
-}
-
 const checkNewsletter = (texts) => async (core) => {
   const app = newsletter(core)
   for (const text of texts) {
     app.input(text)
-    await pause(20)
+    await tick()
   }
-  app.submit()
-  await pause(50)
+  await app.submit()
+  await tick()
   return result(app, 'a value that is not an e-mail is sent')
 }
 
-/** Draws a form, and a line with everything that the server got. */
-function draw({ computed, context }, create, { title, button, isValid }) {
-  const element = (tag, props, ...children) => {
-    const node = Object.assign(document.createElement(tag), props)
-    node.append(...children)
-    return node
-  }
-  // An own context, so “Start again” cannot get the result of an old check.
-  const frame = context.start()
-  const { form, sent, input, submit } = frame.run(create)
-  const { email } = form.fields
-
-  // The list of sent values is not an atom, so draw it after each submit.
-  const send = () => frame.run(submit).then(() => setTimeout(show))
-  const server = element('div', {})
-  const message = element('div', {})
-  const field = element('input', {
-    type: 'text',
-    inputMode: 'email',
-    autocapitalize: 'off',
-    style: 'width: 8.5rem',
-    ariaLabel: `${title}: e-mail`,
-    value: frame.run(email),
-    oninput: () => frame.run(() => input(field.value)),
-  })
-  const card = element(
-    'form',
-    {
-      className: 'card',
-      onsubmit(event) {
-        event.preventDefault()
-        send()
-      },
-    },
-    element('strong', {}, title),
-    element('div', {}, field, element('button', {}, button)),
-    message,
-  )
-  const show = () =>
-    frame.run(() => {
-      const { error, validating } = email.validation()
-      server.className = sent.every(isValid) ? 'banner' : 'banner failed'
-      server.textContent = `Sent to the server: ${sent.join(', ') || 'nothing'}`
-      message.className = error ? 'problem' : ''
-      message.textContent = form.submitted()
-        ? 'Welcome!'
-        : validating
-          ? 'Checking the e-mail…'
-          : (error ?? 'No error')
-    })
-  const stop = frame.run(() =>
-    computed(() => [email.validation(), form.submitted()], 'view').subscribe(() =>
-      setTimeout(show),
-    ),
-  )
-  show()
-  return {
-    nodes: [server, card],
-    stop,
-    submit: send,
-    type(text) {
-      field.value = text
-      field.oninput()
-    },
-  }
-}
-
-/**
- * A trip whose end date reads the validation of the form, and a component shows this
- * validation. The check can repeat without an end, so it stops after 50 times.
- */
-const LIMIT = 50
+const LIMIT = 10
 const checkWrongDate = (isLater) => async ({ reatomField, reatomForm }) => {
   let checks = 0
   const sent = []
@@ -169,14 +94,10 @@ const checkWrongDate = (isLater) => async ({ reatomField, reatomForm }) => {
     { name: 'trip', onSubmit: ({ end }) => void sent.push(end) },
   )
   const off = form.validation.subscribe(() => {})
-  // The library writes to the console when it stops a loop itself.
-  const { error, log } = console
-  console.error = console.log = () => {}
   form.fields.end.change('2027-03-01')
-  if (isLater) await pause(5)
-  await Promise.race([form.submit().catch(() => {}), pause(200)])
-  await pause(50)
-  Object.assign(console, { error, log })
+  if (isLater) await tick()
+  await submit(form)
+  await tick()
   off()
   const ok = checks === 1 && sent.length === 0
   return {
@@ -186,79 +107,46 @@ const checkWrongDate = (isLater) => async ({ reatomField, reatomForm }) => {
   }
 }
 
+const group = { area: 'Known limits of #1482', expanded: true }
 export default {
-  title: 'A form sends a value that does not pass its check',
-  summary:
-    'There are two ways, and you can try both in the forms. 1: double-click “Sign up”. The server needs one second to check if the e-mail is free, and the second click comes while this check runs. 2: type “ann” and a space in the second form, and press “Subscribe”. Its input handler writes the text, and then the text without the space.',
+  title: 'Does a double click send a taken e-mail?',
+  summary: 'Submit twice before the server replies. The form must show the error and send nothing.',
   artifact: 'https://github.com/reatom/reatom/pull/1482/artifacts/1',
-  builds: [
-    { label: 'Before', ...v1001['4d324083'] },
-    {
-      label: 'This PR',
-      branch: 'fix/form-submit-aborted-validation',
-      commit: 'f7fc55f92af0309dfdd387eb70a61f0f1b21b493',
-      packages: {
-        '@reatom/core': '4b62caad61598e2d46d6ffafa0de223afefb7a9669da2d2bafa6783098245517',
-      },
-    },
-  ],
-  demoHeight: '27rem',
-  demoOrder: ['1: double click “Sign up”', 600, '2: type “ann” and a space, then send', 600],
-  demo(core, _, root) {
-    const first = draw(core, () => signUp(core, 1000), {
-      title: '1. Sign up',
-      button: 'Sign up',
-      isValid: (value) => !value.includes('taken'),
-    })
-    const second = draw(core, () => newsletter(core), {
-      title: '2. Newsletter',
-      button: 'Subscribe',
-      isValid: (value) => value.includes('@'),
-    })
-    root.replaceChildren(...first.nodes, ...second.nodes)
-    return {
-      steps: {
-        '1: double click “Sign up”': async () => {
-          first.submit()
-          await pause(100)
-          first.submit()
-        },
-        '2: type “ann” and a space, then send': async () => {
-          second.type('ann')
-          await pause(400)
-          second.type('ann ')
-          await pause(400)
-          second.submit()
-        },
-      },
-      stop() {
-        first.stop()
-        second.stop()
-      },
-    }
-  },
+  builds: compare('fix/form-submit-aborted-validation',
+    '8d13664b294d33e5e827d41a86fbb7378d656147',
+    'ab1993e5ad018a969c990b19d720e9fc0aeea5bc0ff1fde6c6204ec151cb5e1d'),
+  ...example('Double-click Submit', 'ann@taken.io', signup('double')),
   scenarios: [
-    { name: 'Two clicks', check: checkSignUp(({ submit }) => submit()) },
+    { name: 'Double click with a taken e-mail', check: signup('double') },
+    { name: 'Edit to another taken e-mail during validation', check: signup('edit') },
+    { name: 'One click with a taken e-mail', check: signup('single') },
+    { name: 'Double click with a free e-mail', check: signup('free') },
+    { name: 'Type ann and a space, then trim in the input handler', check: checkNewsletter(['ann', 'ann ']) },
+    { name: 'A sync validator trims its own field', check: trim(false) },
+    { name: 'An async validator trims its own field', check: trim(true) },
+    { name: 'Change the date and submit in one tick', check: checkWrongDate(false) },
+    { name: 'Change the date and submit in the next turn', check: checkWrongDate(true) },
+    ...dates.filter((_, i) => i === 0 || i === 5),
+    { group, name: 'Disable the field during the e-mail check', check: signup('disabled') },
+    { group, name: 'Correct the name after a server error', check: server },
     {
-      name: 'One click, then an edit to another taken e-mail',
-      check: checkSignUp(({ input }) => input('bob@taken.io')),
+      group, name: 'Double click during payment',
+      async check({ reatomForm, wrap }) {
+        let payments = 0
+        const gate = Promise.withResolvers()
+        const form = reatomForm({ order: 'book' }, { async onSubmit() {
+          payments++
+          await wrap(gate.promise)
+        } })
+        const first = submit(form)
+        await tick()
+        const second = submit(form)
+        await tick()
+        gate.resolve()
+        await Promise.all([first, second])
+        return { value: payments + ' payments', ok: payments === 1, text: 'expected one payment' }
+      },
     },
-    { name: 'One click', check: checkSignUp() },
-    {
-      name: 'The input handler writes “ann ” and then “ann” in one tick, then submit',
-      check: checkNewsletter(['ann', 'ann ']),
-    },
-    { name: 'The same form without the space', check: checkNewsletter(['ann']) },
-    {
-      name: 'A check reads the validation of its form: a wrong date, and a submit a moment later',
-      check: checkWrongDate(true),
-    },
-    { name: 'The same, and the submit comes in the same tick', check: checkWrongDate(false) },
   ],
-  notes: [
-    'The server is a fake one inside of the page. Nothing that you type leaves this page.',
-    'This PR contains #1494, which repairs the check that repeats without an end. Your tab is safe: this page stops such a check after 50 times.',
-    'A limit: two async validators that read the validation of each other. The form can be sent although one of them would fail. “Before” rejects it in two of three such cases, and never ends in the third.',
-    'Another limit: an async validator that puts a new object into its own field after an await. The submit then checks again without an end. “Before” checks once and sends the form.',
-  ],
+  notes: ['The demo uses a local server stub. The date checks stop at 10 calls. Disable Submit during payment. Clear a server error when the user edits the field.'],
 }

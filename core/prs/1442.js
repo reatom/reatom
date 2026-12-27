@@ -1,4 +1,5 @@
-import { v1001 } from '../builds.js'
+import { guestEdit, server } from '../form-review.js'
+import { compare, tick } from '../revisit.js'
 
 /** A form with a title and tags. It needs at least one tag, and no empty one. */
 function app({ reatomField, reatomFieldArray, reatomForm }) {
@@ -29,17 +30,15 @@ const result = (value, expected, text) => ({
   text: value === expected ? 'right' : text,
 })
 
-const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
-
 /** The server has declined the title. The tags are checked on a server, and they are right. */
-async function checkServerError({ reatomField, reatomFieldArray, reatomForm, sleep, wrap }) {
+async function checkServerError({ reatomField, reatomFieldArray, reatomForm, wrap }) {
   const form = reatomForm(
     {
       title: reatomField('Release notes', 'title'),
       tags: reatomFieldArray(['reatom'], {
         name: 'tags',
         validate: async () => {
-          await wrap(sleep(10))
+          await wrap(Promise.resolve())
         },
       }),
     },
@@ -69,7 +68,7 @@ async function checkOldSchemaError({ reatomField, reatomFieldArray, reatomForm }
   const first = tags.validation().error
   tags.reset(['good'])
   title.change('')
-  await pause(5)
+  await tick()
   await form.submit().catch(() => {})
   return result(
     `first: ${first ?? 'no error'}, after the reset: ${tags.validation().error ?? 'no error'}`,
@@ -96,48 +95,26 @@ async function checkReadsForm({ reatomFieldArray, reatomForm }) {
     { name: 'form', onSubmit: () => {} },
   )
   const off = form.validation.subscribe(() => {})
-  // The library writes to the console when it stops a loop itself.
-  const { error, log } = console
-  console.error = console.log = () => {}
   form.fields.tags.clear()
-  await pause(5)
-  const answer = await Promise.race([
-    form.submit().then(() => 'sent', ({ message }) => message),
-    pause(300).then(() => 'no answer'),
-  ])
-  await pause(50)
-  Object.assign(console, { error, log })
+  await tick()
+  const answer = await form.submit().then(() => 'sent', ({ message }) => message)
+  await tick()
   off()
   const count = checks > LIMIT ? `more than ${LIMIT}` : checks
   return result(`${answer}, checks: ${count}`, 'At least one tag, checks: 1', 'should be “At least one tag” after 1 check')
 }
 
+const group = { area: 'Known limits of #1442', expanded: true }
 export default {
   title: 'A form submits with an invalid field array',
   summary:
     'The form needs at least one tag, and no empty tag. Press “Remove all tags” and “Submit”: “Before” sends the form. You can also type in each form.',
   artifact: 'https://github.com/reatom/reatom/pull/1442/artifacts/1',
-  builds: [
-    { label: 'Before', ...v1001['4d324083'] },
-    {
-      label: 'Earlier version',
-      branch: 'fix/form-field-array-aggregates',
-      commit: 'd91b16beb97769de7634c88571efce13cf7c1d3a',
-      packages: {
-        '@reatom/core': 'cfcc38b79f103ddeadb5d14a76c270a1482adfa7f773af740940962951cfbe48',
-      },
-    },
-    {
-      label: 'This PR',
-      branch: 'fix/form-field-array-aggregates',
-      commit: '7bddf5bd779fad66c8c4ac90df88fc6580ac70d5',
-      packages: {
-        '@reatom/core': '4fa20aadec10ae6de7c9c390f90bda60bbe17b84bdefe27ba079d490cb24f5b2',
-      },
-    },
-  ],
-  demoHeight: '15rem',
-  demoOrder: ['Remove all tags', 'Submit', 'Add an empty tag', 'Submit', 'Fill the tag', 'Submit'],
+  builds: compare('fix/form-field-array-aggregates',
+    '8d992d24e680a55865520a03aa903ae853da71df',
+    '9dd2f83a1c8b2c03f2715d1376a02f251aef3b15eaffa075f795504246e99d32'),
+  demoHeight: '19rem',
+  demoOrder: ['Remove all tags', 'Submit'],
   demo(core, _, root) {
     const { form, tags, submit, submitted } = app(core)
     const make = (tag, props, ...children) => {
@@ -236,10 +213,43 @@ export default {
     { name: 'The server declined the title, and the tags are checked async', check: checkServerError },
     { name: 'The check of the tags reads its form, and there is no tag', check: checkReadsForm },
     { name: 'The tags are reset after an error of the schema, and then the title stops the submit', check: checkOldSchemaError },
+    { name: 'Change Ann to Bob during the async array check', check: guestEdit(false) },
+    { name: 'Make the same edit during the array schema check', check: guestEdit(true) },
+    { group, name: 'Correct a name after a server error', check: server },
+    {
+      group, name: 'Validate a list of strings with a direct array schema',
+      async check({ reatomFieldArray, reatomForm }) {
+        const tags = reatomFieldArray(['forms'], { validate: { '~standard': {
+          version: 1, vendor: 'demo', validate(value) {
+            return value.every((item) => typeof item === 'string') ? { value } :
+              { issues: [{ message: 'Expected a string' }] }
+          },
+        } } })
+        const form = reatomForm({ tags })
+        const value = await form.submit().then(() => 'sent', (e) => e.message)
+        return { value, ok: value === 'sent', text: 'expected sent' }
+      },
+    },
+    {
+      group, name: 'Submit empty tags, clear the title and submit again',
+      async check({ reatomField, reatomFieldArray, reatomForm }) {
+        const tags = reatomFieldArray([])
+        const title = reatomField('Notes', { validate: ({ state }) => state ? undefined : 'Required' })
+        const form = reatomForm({ tags, title }, { schema: { '~standard': {
+          version: 1, vendor: 'demo', validate: () => ({ issues: [{ message: 'Need tags', path: ['tags'] }] }),
+        } } })
+        await form.submit().catch(() => {})
+        const before = tags.validation().error
+        title.change('')
+        await tick()
+        await form.submit().catch(() => {})
+        const after = tags.validation().error
+        return { value: before + ' → ' + (after || 'no message'), ok: before === 'Need tags' && after === before }
+      },
+    },
   ],
   notes: [
     'A limit: if another field stops the submit, an old message of the schema on the tags disappears until the schema runs again. “Before” keeps it.',
-    'The page also shows an earlier version of this PR, which was wrong in two rows. The last row was wrong only in another earlier version, fbee68b1.',
     'This PR is stacked on #1485, so “This PR” contains #1494, #1482, #1485 and this one. “Before” is v1001.',
     'Your tab is safe: this page stops an endless check after 50 times.',
   ],

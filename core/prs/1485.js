@@ -1,5 +1,6 @@
-import { v1001 } from '../builds.js'
-import { element, pause } from '../demo.js'
+import { server, trim } from '../form-review.js'
+import { compare, tick } from '../revisit.js'
+import { element } from '../demo.js'
 
 /** A form with “Password” and “Repeat password”. The second one reads the first one. */
 function account({ reatomField, reatomForm }, start, { validateOnBlur } = {}) {
@@ -25,14 +26,14 @@ const actions = {
   },
   async leaveTwice({ repeat }) {
     repeat.focus.out()
-    await pause(10)
+    await tick()
     repeat.focus.out()
-    await pause(10)
+    await tick()
   },
   async abort({ submit, form }) {
     await submit()
     form.submit.abort()
-    await pause(10)
+    await tick()
   },
 }
 
@@ -41,10 +42,10 @@ const check = (act, start, next) => async (core) => {
   await act(app)
   app.sent.length = 0
   app.password.change(next)
-  await pause(10)
+  await tick()
   await app.submit()
   const isSame = next === 'apple'
-  const ok = isSame === app.sent.length > 0
+  const ok = isSame ? app.sent.length === 1 : !app.sent.length && app.form.submit.error()?.message === 'mismatch'
   return {
     value: app.sent.length ? `sent ${app.sent[0]}` : `blocked: ${app.form.submit.error()?.message}`,
     ok,
@@ -60,17 +61,18 @@ const both = (name, act) => [
  * A booking: the end must not be before the start, and a server checks the number of guests.
  * While the submit waits for the server, the user moves the start to a day after the end.
  */
-const checkBooking = (isRepeated) => async ({ reatomField, reatomForm, sleep, wrap }) => {
+const checkBooking = (isRepeated) => async ({ reatomField, reatomForm, wrap }) => {
   const sent = []
   const start = reatomField(10, 'start')
   const end = reatomField(12, {
     name: 'end',
     validate: ({ state }) => (state < start() ? 'the end is before the start' : undefined),
   })
+  let gate = Promise.resolve()
   const guests = reatomField(1, {
     name: 'guests',
     validate: async () => {
-      await wrap(sleep(20))
+      await wrap(gate)
     },
   })
   const form = reatomForm(
@@ -82,11 +84,14 @@ const checkBooking = (isRepeated) => async ({ reatomField, reatomForm, sleep, wr
     await submit()
     sent.length = 0
     guests.change(2)
-    await pause(5)
+    await tick()
   }
+  const reply = Promise.withResolvers()
+  gate = reply.promise
   const submitted = submit()
-  await pause(5)
+  await tick()
   start.change(15)
+  reply.resolve()
   await submitted
   const ok = sent.length === 0
   return {
@@ -139,12 +144,12 @@ function draw(core, root, title, start) {
   )
   return async (next) => {
     await submit()
-    await pause(300)
+    await tick()
     await submit()
-    await pause(300)
+    await tick()
     password.value = next
     password.oninput()
-    await pause(300)
+    await tick()
     await submit()
   }
 }
@@ -154,19 +159,11 @@ export default {
   summary:
     'Each form has a password and its repetition. Each button saves a form twice, changes the password, and saves again. 1: “Before” sends two different passwords. 2: “Before” says “mismatch” for two equal passwords, and never sends them. You can also type in the forms.',
   artifact: 'https://github.com/reatom/reatom/pull/1485/artifacts/1',
-  builds: [
-    { label: 'Before', ...v1001['4d324083'] },
-    {
-      label: 'This PR',
-      branch: 'fix/form-validation-after-resubmit',
-      commit: '5add665ce5b4a66c312db51fe6cac990faeccc89',
-      packages: {
-        '@reatom/core': 'af00b503c2af4086ff5486168b6b9163399720a91546c4650733b753b3e15082',
-      },
-    },
-  ],
+  builds: compare('fix/form-validation-after-resubmit',
+    '3023083fe50a73f20bc5b941ac2ec78aa239a495',
+    '5a697ce89221674321033f3df29405629f5540fad250268b6c2dcaa06a742b3c'),
   demoHeight: '22rem',
-  demoOrder: ['1: passwords become different', 400, '2: passwords become equal', 400],
+  demoOrder: ['1: passwords become different', '2: passwords become equal'],
   demo(core, _, root) {
     root.replaceChildren()
     const first = draw(core, root, '1. Equal at first', 'apple')
@@ -186,6 +183,9 @@ export default {
     ...both('One submit', actions.submit),
     { name: 'A booking: the start moves behind the end while the first submit waits for a server', check: checkBooking(false) },
     { name: 'The same during a second submit', check: checkBooking(true) },
+    { name: 'A validator trims its own field after an await', check: trim(true) },
+    { name: 'Correct a name after a server error', check: server,
+      group: { area: 'Known limit · inherited from #1482', expanded: true } },
   ],
   notes: [
     'This PR is stacked on #1482, so “This PR” contains #1494, #1482 and this one. “Before” is v1001.',

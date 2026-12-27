@@ -1,5 +1,6 @@
-import { v1001 } from '../builds.js'
-import { element, pause } from '../demo.js'
+import { guestEdit } from '../form-review.js'
+import { compare, tick } from '../revisit.js'
+import { element } from '../demo.js'
 
 /** Guests of a booking. Each guest needs a name, and the form checks a field on blur. */
 function booking({ reatomForm, reatomField, reatomFieldArray }) {
@@ -33,9 +34,9 @@ const check = (index) => async (core) => {
   const app = booking(core)
   app.guests.array()
   app.add()
-  await pause(10)
+  await tick()
   app.leave(index)
-  await pause(10)
+  await tick()
   const value = app.errorOf(app.guests.array()[index])
   const ok = value === 'Enter a name'
   return { value, ok, text: ok ? 'right' : 'the empty field shows no error' }
@@ -46,19 +47,11 @@ export default {
   summary:
     'A booking form with “validateOnBlur: true”. Press the buttons from left to right. Or press “Add a guest”, click into the empty name, and leave it. “Before” shows no error there.',
   artifact: 'https://github.com/reatom/reatom/pull/1491/artifacts/1',
-  builds: [
-    { label: 'Before', ...v1001['4d324083'] },
-    {
-      label: 'This PR',
-      branch: 'fix/form-options-new-items',
-      commit: 'ec6756b6ca9749701be7bb57ca8839bfcf2cd4f6',
-      packages: {
-        '@reatom/core': '71fb8ea8b859a7683770c14683114deac8b72939bdb1e245a001b402bca18139',
-      },
-    },
-  ],
+  builds: compare('fix/form-options-new-items',
+    '73187745d11b248bd107856e3c23ea0a11ffb5dd',
+    'a5aaa15fb25f0a5bc29f9fe9682961077d0180f05484a9073d87e6014a623306'),
   demoHeight: '19rem',
-  demoOrder: ['Leave guest 1 empty', 'Add a guest', 'Leave guest 2 empty'],
+  demoOrder: ['Add a guest', 'Leave guest 2 empty'],
   demo(core, _, root) {
     const frame = core.context.start()
     const app = frame.run(() => booking(core))
@@ -102,7 +95,7 @@ export default {
       })
     const act = (change) => {
       frame.run(change)
-      setTimeout(show, 20)
+      tick().then(show)
     }
     const leave = (index) => () =>
       act(() => {
@@ -116,15 +109,33 @@ export default {
     show()
     return {
       steps: {
-        'Leave guest 1 empty': leave(0),
         'Add a guest': add,
         'Leave guest 2 empty': leave(1),
+        'Leave guest 1 empty': leave(0),
       },
       stop() {},
     }
   },
   scenarios: [
-    { name: 'The first guest', check: check(0) },
-    { name: 'A guest that is added later', check: check(1) },
+    { name: 'Leave the new guest name empty', check: check(1) },
+    { name: 'Leave the first guest name empty', check: check(0) },
+    ...['new', 'nested', 'explicit'].map((mode) => ({
+      name: { new: 'Apply the form options to a new field', nested: 'Apply the options to a nested field',
+        explicit: 'Keep an explicit opt-out from blur validation' }[mode],
+      async check({ reatomField, reatomForm, reatomFieldArray }) {
+        const guests = reatomFieldArray([{ name: 'Ada' }])
+        reatomForm({ guests }, { validateOnBlur: true, validateOnChange: true })
+        const field = mode === 'nested' ? guests.create({ others: [{ name: '' }] }).others.array()[0].name :
+          guests.create({ name: mode === 'explicit' ? reatomField('', { validateOnBlur: false }) : '' }).name
+        await tick()
+        const { validateOnBlur, validateOnChange } = field.options()
+        return {
+          value: 'Blur ' + !!validateOnBlur + ' · change ' + !!validateOnChange,
+          ok: validateOnBlur === (mode !== 'explicit') && !!validateOnChange,
+        }
+      },
+    })),
+    { name: 'Edit a guest during the async array check', check: guestEdit(true) },
   ],
+  notes: ['When two forms share a list, the later form now supplies the options. A field can still override them.'],
 }
