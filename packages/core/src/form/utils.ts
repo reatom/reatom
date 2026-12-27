@@ -1,6 +1,8 @@
 import type { FieldValidation, RecordAtom, ValidationAtom } from '../'
 import { action } from '../'
 
+export const abortedChecks = new WeakSet<FieldValidation>()
+
 export const toError = (thing: unknown) =>
   thing instanceof Error ? thing.message : String(thing ?? 'Unknown error')
 

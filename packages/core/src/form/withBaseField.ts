@@ -40,7 +40,7 @@ import {
   withMiddleware,
   wrap,
 } from '../'
-import { toError } from './utils'
+import { abortedChecks, toError } from './utils'
 
 /**
  * Represents the focus-related state of a form field. Tracks whether the field
@@ -435,11 +435,7 @@ const isFrameOutdated = (frame: Frame): boolean => {
   return isChanged(frame)
 }
 
-// A check must not run again because of its own result, or without an end because
-// of async checks that read each other. After a write, these checks take the new
-// states of their inputs as seen, also if a new run could give another result.
-// Every other change starts them. The key is the list of subscribers, which all
-// copies of a frame in a context share.
+// Frame copies in one context share the same list of subscribers.
 const asyncChecks = new WeakMap<Frame['subs'], AtomLike | undefined>()
 
 const runValidation = <State, Value = State>({
@@ -529,6 +525,7 @@ const runValidation = <State, Value = State>({
   }
 
   const check = top().atom
+  const first = !peek(validationAtom).triggered
   const writer =
     promise instanceof Promise && check.__reatom.reactive ? check : undefined
   peek(validationAtom.errors)
@@ -540,10 +537,10 @@ const runValidation = <State, Value = State>({
     validating?: FieldValidation['validating'],
     triggered = true,
   ) => {
-    // Follow the async checks whose results we read. Only a circle can change
-    // their inputs here.
+    // Peers must see the first check start and finish. On repeats, updating
+    // pending promises around a cycle would keep restarting the same checks.
     const checks = new Set([check])
-    const sources = new Set(writer ? [check] : [])
+    const sources = new Set(writer && !first ? [check] : [])
     for (const source of sources) {
       const { pubs, subs } = _read(source)!
       for (const pub of pubs.slice(1)) sources.add(pub!.atom)
@@ -593,15 +590,14 @@ const runValidation = <State, Value = State>({
       } catch (error) {
         if (isAbort(error)) {
           // A newer check keeps its own state.
-          if (validationAtom().validating === validationPromise)
-            commit(
-              undefined,
-              undefined,
-              !abortVar.find(
-                (controller) => controller?.signal.aborted || undefined,
-                caller,
-              ),
+          if (validationAtom().validating === validationPromise) {
+            const cancelled = abortVar.find(
+              (controller) => controller?.signal.aborted || undefined,
+              caller,
             )
+            const result = commit(undefined, undefined, false)
+            if (!cancelled) abortedChecks.add(result)
+          }
           return { errors: validationAtom.errors() }
         }
 
@@ -748,6 +744,13 @@ export const withBaseField =
 
         validation.trigger.abort('change')
 
+        if (isCausedBy(validation.trigger)) {
+          const message = 'A validator changed its own field'
+          validation.errors.set([{ source: 'validation', message }])
+          validation.merge({ triggered: true, validating: undefined })
+          return
+        }
+
         const { keepErrorOnChange, validateOnChange, shouldValidate } =
           fieldOptions.value()
 
@@ -861,7 +864,8 @@ export const withBaseField =
             isStandardSchema(validateFn)
           ) {
             const state = target()
-            const result = runValidation({
+            checked.add(_read(target)!)
+            return runValidation({
               validateFn,
               caller,
               validationAtom: validationTarget,
@@ -871,8 +875,6 @@ export const withBaseField =
               value: getValue(state),
               keepErrorDuringValidating,
             })
-            checked.add(_read(target)!)
-            return result
           } else {
             return effect(() => {
               const validationArgs = peek(() => {
@@ -888,15 +890,14 @@ export const withBaseField =
 
               const { atom: check, pubs } = top()
               lastCheck.set({ check, from: pubs.length })
-              const result = runValidation({
+              checked.add(_read(target)!)
+              return runValidation({
                 validateFn,
                 caller,
                 validationAtom: validationTarget,
                 validationState,
                 ...validationArgs,
               })
-              checked.add(_read(target)!)
-              return result
             }, `${validationTarget.name}.trigger.validationEffect`)()!
           }
         }, `${validationTarget.name}.trigger`).extend(withAbort()),
