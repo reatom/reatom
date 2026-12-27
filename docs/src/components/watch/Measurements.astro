@@ -1,0 +1,64 @@
+---
+import Icon from './Icon.astro'
+import { toolchain } from './sizes'
+---
+
+<dialog id="units-dialog" aria-labelledby="method-title">
+  <button class="small" aria-label="Close size settings">
+    <Icon name="close" />
+  </button>
+  <h2 id="method-title">Bundle size</h2>
+  <fieldset>
+    <legend>Compression</legend>
+    <label>
+      <input type="radio" name="compression" value="gzip" checked />
+      gzip
+    </label>
+    <label>
+      <input type="radio" name="compression" value="brotli" />
+      Brotli
+    </label>
+  </fieldset>
+  <fieldset>
+    <legend>Reatom Core</legend>
+    <label>
+      <input type="radio" name="basis" value="bundled" checked />
+      Bundled
+    </label>
+    <label>
+      <input type="radio" name="basis" value="shared" />
+      Shared
+    </label>
+  </fieldset>
+  <p>
+    Bundled includes the parts of Core the entry uses. Shared leaves the import
+    of <code>@reatom/core</code> external. The table always shows both builds. A
+    Core-only entry with Core external contains just the ESM wrapper. That
+    assumes the entire Core package is supplied elsewhere. UI framework peers
+    such as React and Vue are external in both builds.
+  </p>
+  <p>
+    Import measures the entry on its own. + Auto trace builds the same entry
+    together with a call to reatomOpentelemetry with captureValues and
+    keepRecords off. This adds the automatic tracer once, even for an entry that
+    already imports it. It adds no transport.
+  </p>
+  <p>
+    An API measures one named export. A package measures the listed methods in
+    this area. An area uses a representative example, such as JSX for UI
+    bindings. A module measures the listed exports together. Both include the
+    code retained by tree shaking. The map shows how APIs work together,
+    including runtime wiring that a static import may omit.
+  </p>
+  <p>
+    Comparisons bundle complete examples twice and subtract the compressed
+    totals. Each comparison has its own baseline. Adding node sizes would count
+    shared code more than once.
+  </p>
+  <p>
+    Production ES2022 browser ESM, esbuild {toolchain.esbuild}, minified, gzip 9
+    or Brotli 11. One kB is 1,000 bytes. Reproduce from the repository root with
+    Node {toolchain.node}.
+  </p>
+  <code class="measure-cmd">node docs/scripts/measure-watch.mjs</code>
+</dialog>

@@ -1,6 +1,6 @@
 ---
 name: kahraman-storybook-testing
-description: Apply kahraman's recommended style when writing, extending, reviewing, or debugging Storybook interaction tests and portable stories. Use for Storybook `*.stories.ts(x)` tests, accessible actor/locator assertions, user-journey structure, async stabilization, taming noisy Testing Library element-not-found diagnostics, and maintaining a project-local `.storybook/README.md`. Also guides optional MSW state stories and responsive variants when configured.
+description: Use when writing, extending, reviewing or debugging Storybook stories and interaction tests (*.stories.ts(x)), or editing .storybook/README.md.
 license: MIT
 compatibility: Requires kahraman and an existing browser-capable Storybook 9+ setup with an established story format (CSF or Storybook preview factories). Optional recommendations have additional setup prerequisites described below.
 metadata:
@@ -147,8 +147,11 @@ assertion. Besides `see`, `dontSee`, `click`, and `fill`, check for the existing
 actor operations before reaching for raw `userEvent` or DOM assertions:
 
 - field and state assertions: `seeInField`, `seeChecked`, `seeDisabled`,
-  `seeAttribute`, and `seeNumberOfElements`;
-- interactions: `clear`, `selectOption`, and `press`;
+  `seeFocused`, `seeAttribute`, and `seeNumberOfElements`;
+- interactions: `doubleClick`, `hover`, `clear`, `selectOption`, `press`, `focus`, and `tab`. On a
+  native `<select>`, `selectOption` matches the option's accessible name, not
+  its `value`. `fill` presses Tab after typing; when focus must stay in the field,
+  pass `{ tab: false }`;
 - extraction: `grabTextFrom` and `grabTextFromAll`;
 - controlled resilience: `tryTo`, `retryTo`, and `hopeThat`.
 
@@ -156,8 +159,7 @@ Use `tryTo` only for genuinely optional behavior, not to turn a required outcome
 into a silent branch. Use `hopeThat` when several independent assertions should
 be reported together, and finish with `I.hopeThat.noErrors()` so collected
 failures cannot pass unnoticed. Raw Storybook/browser APIs remain appropriate
-for capabilities the actor does not model, such as focus, history, geometry, or
-screenshots.
+for capabilities the actor does not model, such as history, geometry, or screenshots.
 
 ## Build reusable page vocabulary with actor extensions
 
@@ -194,12 +196,15 @@ Use locator modifiers deliberately:
 - `locator.maybe()` makes an optional lookup nullable; use it only when an
   optional overlay must be acted on.
 - `locator.all()` asserts or extracts a collection.
-- `locator.within(container)` limits a query to a region; it accepts a locator,
-  captured `HTMLElement`, or `'global'` to escape the current actor scope.
+- `locator.within(container)` uses an explicit query region; it accepts a locator
+  or captured `HTMLElement`. To escape an active `I.within(...)` scope, pass
+  `context.canvasElement.ownerDocument.body`. The `'global'` keyword is removed;
+  omitting it inside `I.within(...)` keeps the query in the active scope.
 - `locator.options(...)` supplies Testing Library query options.
 
-Scope feature assertions to the region under test so global chrome and toasts do
-not produce false matches:
+By default, locators search the story document's body, including portals.
+Scope feature assertions to the region under test so global chrome and toasts
+do not produce false matches:
 
 ```ts
 await I.within(role('main'), async () => {
@@ -366,8 +371,8 @@ Default.test('creates a connection after completing the form', async () => {
 
 Prefer a journey that proves meaningful behavior over asserting internal state.
 Direct browser APIs or raw `storybook/test` assertions are appropriate for
-things outside the actor's scope, such as browser history, geometry, keyboard
-focus, screenshots, or an external admin panel. Keep that exceptional code
+things outside the actor's scope, such as browser history, geometry,
+screenshots, or an external admin panel. Keep that exceptional code
 local and use `waitFor` for its observable condition.
 
 ## Optional recommendation: responsive variants

@@ -350,3 +350,83 @@ test('dropQueued keeps records the predicate rejects', () => {
   })
   queue.dispose()
 })
+
+test('priority compares completed records only and bounds speculative reservations', () => {
+  const { queue, push } = setup({ maxQueueSize: 2, priority: (n) => n })
+  push(1)
+  push(2)
+  const pending = queue.reserve()!
+  const cancelled = queue.reserve()!
+  expect(queue.reserve()).toBeUndefined()
+  cancelled.cancel('oversized')
+  expect(push(1)).toBe(false)
+  expect(pending.commit(6)).toBe(true)
+  expect(pending.commit(7)).toBe(false)
+  expect(queue.stats()).toMatchObject({
+    active: 0,
+    queued: 2,
+    dropped: 4,
+    droppedByReason: { capacity: 3, oversized: 1 },
+  })
+  const lease = queue.takeForUnload()!
+  expect(lease.items).toEqual([2, 6])
+  expect(queue.reserve()).toBeUndefined()
+  success(lease)
+})
+
+test('priority preserves FIFO, transport ownership and flush snapshot on eviction', async () => {
+  const { queue, sent, push } = setup({
+    maxBatchSize: 2,
+    maxQueueSize: 3,
+    priority: (n) => n,
+  })
+  push(0)
+  push(5)
+  push(1)
+  const flushed = queue.flush()
+  push(6)
+  expect(sent[0]!.items).toEqual([0, 5])
+  expect(queue.stats()).toMatchObject({ inFlight: 2, queued: 1, dropped: 1 })
+  success(sent[0]!)
+  await flushed
+  expect(sent).toHaveLength(1)
+  const last = queue.flush()
+  expect(sent[1]!.items).toEqual([6])
+  success(sent[1]!)
+  await last
+})
+
+test('priority unload puts highest scores last for reverse byte selection and keeps FIFO leftovers', async () => {
+  let paused = true
+  const { queue, sent, push } = setup({
+    maxBatchSize: 2,
+    priority: (n) => n,
+    pauseWhile: () => paused,
+  })
+  for (const n of [6, 2, 4, 1]) push(n)
+  const lease = queue.takeForUnload()!
+  expect(lease.items).toEqual([4, 6])
+  success(lease)
+  paused = false
+  queue.wake()
+  expect(sent[0]!.items).toEqual([2, 1])
+  success(sent[0]!)
+})
+
+test('equal priorities keep earlier records and cancelled candidates never evict', async () => {
+  const { queue, sent, push } = setup({
+    maxQueueSize: 2,
+    priority: (n) => (n >= 10 ? 1 : 0),
+  })
+  push(1)
+  push(2)
+  queue.reserve()!.release()
+  expect(queue.stats().dropped).toBe(0)
+  expect(push(3)).toBe(false)
+  expect(push(10)).toBe(true)
+  const flushed = queue.flush()
+  expect(sent[0]!.items).toEqual([1, 10])
+  success(sent[0]!)
+  await flushed
+  expect(queue.stats()).toMatchObject({ exported: 2, dropped: 2, active: 0 })
+})
