@@ -227,7 +227,7 @@ export class Wink {
   /** A new garden: nothing of the last one goes on. */
   reset() {
     this.pourTime = this.blinkTime = -1
-    this.hop = this.shake = this.gait = this.walk = 0
+    this.hop = this.shake = this.gait = 0
   }
   pour() {
     this.pourTime = 0
