@@ -1,6 +1,6 @@
 import { stringifyJson } from '../../serialize'
 
-import { atom, bind } from '@reatom/core'
+import { atom } from '@reatom/core'
 
 import type { Admin } from '../../index'
 import type { AdminAtom, AdminFrame, AdminSession } from '../../types'
@@ -105,13 +105,10 @@ export const SessionControls = ({ admin }: SessionControlsProps) => {
 
   const scheduleConfirmRevert = () => {
     clearConfirmTimer()
-    confirmTimer = setTimeout(
-      bind(() => {
-        confirmAction.set(null)
-        confirmTimer = null
-      }),
-      3000,
-    )
+    confirmTimer = setTimeout(() => {
+      confirmAction.set(null)
+      confirmTimer = null
+    }, 3000)
   }
 
   const showFeedback = (message: string, tone: 'error' | 'success') => {
@@ -122,13 +119,10 @@ export const SessionControls = ({ admin }: SessionControlsProps) => {
     importFeedbackTone.set(tone)
     importFeedback.set(message)
     if (tone === 'success') {
-      feedbackTimer = setTimeout(
-        bind(() => {
-          importFeedback.set(null)
-          feedbackTimer = null
-        }),
-        2500,
-      )
+      feedbackTimer = setTimeout(() => {
+        importFeedback.set(null)
+        feedbackTimer = null
+      }, 2500)
     }
   }
 
@@ -396,7 +390,7 @@ export const SessionControls = ({ admin }: SessionControlsProps) => {
           if (!file) return
 
           const reader = new FileReader()
-          reader.onload = bind(() => {
+          reader.onload = () => {
             try {
               if (typeof reader.result !== 'string') {
                 showFeedback('Import failed: empty file', 'error')
@@ -412,10 +406,10 @@ export const SessionControls = ({ admin }: SessionControlsProps) => {
             } catch {
               showFeedback('Import failed: could not parse JSON', 'error')
             }
-          })
-          reader.onerror = bind(() => {
+          }
+          reader.onerror = () => {
             showFeedback('Import failed: could not read file', 'error')
-          })
+          }
           reader.readAsText(file)
           target.value = ''
         }}
