@@ -1,5 +1,5 @@
-import { v1001 } from '../builds.js'
-import { draw, pause } from '../demo.js'
+import { compare, tick } from '../revisit.js'
+import { draw } from '../demo.js'
 
 /** A page of a user. `answer(id)` ends the request for this user. */
 function profile({ atom, computed, suspense }) {
@@ -32,7 +32,7 @@ const check =
     page()
     if (fails) requests[1].reject(new Error('user 1 not found'))
     else requests[1].resolve('Ann, user 1')
-    await pause(10)
+    await tick()
     const value = page()
     off()
     const ok = value === 'Page of user 2: loading'
@@ -50,7 +50,7 @@ const checkNewAnswer = async (core) => {
   id.set(2)
   page()
   requests[2].resolve('Bob, user 2')
-  await pause(10)
+  await tick()
   const value = page()
   off()
   const ok = value === 'Page of user 2: Bob, user 2'
@@ -85,7 +85,7 @@ const checkSearch =
     const off = isOpen ? page.subscribe(() => {}) : () => {}
     page()
     requests.cat.resolve('3 cats')
-    await pause(10)
+    await tick()
     page()
     query.set('dog')
     const value = page()
@@ -103,17 +103,9 @@ export default {
   summary:
     'Press the buttons from left to right. 1: the user goes from user 1 to user 2, and the answer for user 1 comes after the switch. 2: a search with “preserve: true” must keep the old results while the next ones load.',
   artifact: 'https://github.com/reatom/reatom/pull/1489/artifacts/1',
-  builds: [
-    { label: 'Before', ...v1001['4d324083'] },
-    {
-      label: 'This PR',
-      branch: 'fix/suspense-old-answer',
-      commit: '7a0dfc16ad6f23bd89db8e248ec70fe31d13ba3c',
-      packages: {
-        '@reatom/core': '881feae9b185b895193ad5c9bf1af2284776563111bcc49110c221555e8bba2c',
-      },
-    },
-  ],
+  builds: compare('fix/suspense-old-answer',
+    '26858cbbe412873a793a17ebb8586c36e4bbdf23',
+    '341df8fe967fa45b366a36a49a30c0d700a726e699a640b888e10a5f9fc2166c'),
   demoHeight: '17rem',
   demoOrder: ['1: go to user 2', '1: answer for user 1', '2: answer for “cat”', '2: search “dog”'],
   demo(core, _, root) {
@@ -180,5 +172,50 @@ export default {
       name: '“preserve: true”: the old results stay while the next search loads',
       check: checkSearch({ isOpen: true }),
     },
+    {
+      name: 'Log out during a profile request (#1493)',
+      async check(core) {
+        const errors = []
+        const report = (event) => {
+          errors.push(event.reason.name)
+          event.preventDefault()
+        }
+        addEventListener('unhandledrejection', report)
+        try {
+          core.context.start(() => {
+            const { requests, page } = profile(core)
+            page()
+            core.context.reset()
+            requests[1].resolve('Ann')
+          })
+          // Let the browser dispatch rejected promises after the microtask checkpoint.
+          await tick()
+          await tick()
+          return { value: errors.join(', ') || 'No unhandled error', ok: !errors.length }
+        } finally {
+          removeEventListener('unhandledrejection', report)
+        }
+      },
+    },
+    {
+      name: 'Retry the profile and close the page',
+      group: { area: 'Known limit · needs #1425', expanded: true },
+      async check({ atom, computed, retryComputed, isConnected, notify, suspense }) {
+        const id = atom(1)
+        const user = computed(() => Promise.resolve(id()))
+        const page = computed(() => {
+          try { return suspense(user) } catch { return 'loading' }
+        })
+        const off = page.subscribe()
+        await tick()
+        retryComputed(user)
+        await tick()
+        off()
+        notify()
+        const open = isConnected(id)
+        return { value: open ? 'Still connected' : 'Closed', ok: !open }
+      },
+    },
   ],
+  notes: ['A connection can still stay open after retryComputed. That case needs #1425.'],
 }

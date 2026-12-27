@@ -1,7 +1,6 @@
-import { v1001 } from '../builds.js'
+import { compare, tick } from '../revisit.js'
 
 const DAY = 24 * 60 * 60 * 1000
-const pause = () => new Promise((resolve) => setTimeout(resolve, 10))
 const record = () => ({
   data: 'dark',
   id: 1,
@@ -13,6 +12,7 @@ const record = () => ({
 /** Reads a stored value that expires in one day. The atom keeps new values for 7 days. */
 const read = (isAsync) => async ({ atom, reatomPersist }) => {
   let stored = record()
+  const deadline = stored.to
   let writes = 0
   const withStorage = reatomPersist({
     name: `demo-${isAsync}`,
@@ -26,33 +26,25 @@ const read = (isAsync) => async ({ atom, reatomPersist }) => {
     withStorage({ key: 'theme', time: 7 * DAY }),
   )
   theme()
-  await pause()
-  const days = Math.round((stored.to - Date.now()) / DAY)
+  await tick()
+  const kept = stored.to === deadline
   const loaded = theme() === 'dark'
-  const ok = loaded && writes === 0 && days === 1
+  const ok = loaded && writes === 0 && kept
   return {
-    value: `${writes} ${writes === 1 ? 'write' : 'writes'}, expires in ${days} ${days === 1 ? 'day' : 'days'}`,
+    value: `${writes} ${writes === 1 ? 'write' : 'writes'}, expiry ${kept ? 'unchanged' : 'changed'}`,
     ok,
     text: ok ? 'right' : loaded ? 'the read was written back' : 'the value was not read',
   }
 }
 
 export default {
-  title: 'Persist: a read is not a write',
+  title: 'Does opening the app extend the saved theme’s lifetime?',
   summary:
     'A stored value expires in one day, and the atom reads it once. The storage has no subscribe. A read must not write, and must not move the expiry date.',
   artifact: 'https://github.com/reatom/reatom/pull/1436/artifacts/1',
-  builds: [
-    { label: 'Before', ...v1001['4d324083'] },
-    {
-      label: 'This PR',
-      branch: 't3/persist-bugs-write-back-and-cross-tab',
-      commit: 'a796d714ab37e9a538225c78a4abe5aa51fb0dad',
-      packages: {
-        '@reatom/core': 'e6a5b03564651480313a8aa9b833213303f8022ebdc3455396eb0fdade23c40a',
-      },
-    },
-  ],
+  builds: compare('t3/persist-bugs-write-back-and-cross-tab',
+    '2179c2cb95f9bd9778b5e202b914a9d022b1a940',
+    'b9a6ef02ae7992e86e6bbe53b1390409baa76f947523f583a0ca57aef821a674'),
   scenarios: [
     { name: 'One read from an async storage', check: read(true) },
     { name: 'One read from a sync storage', check: read(false) },
@@ -74,6 +66,46 @@ export default {
           ok,
           text: ok ? 'right' : 'the change was lost, “dark” comes back after a reload',
         }
+      },
+    },
+    {
+      name: 'Upgrade a saved 7 to 70, then to 71 on the next launch',
+      async check({ atom, reatomPersist }) {
+        let stored = { ...record(), version: 1, data: 7 }
+        const deadline = stored.to
+        const writes = []
+        const launch = (version, migration) => {
+          const persist = reatomPersist({
+            name: 'upgrade-' + version,
+            get: () => stored,
+            set(_, next) { writes.push(next.version); stored = next },
+          })
+          return atom(0).extend(persist({ key: 'total', version, migration, subscribe: false, time: 7 * DAY }))()
+        }
+        const second = launch(2, (r) => r.data * 10)
+        await tick()
+        const kept = stored.to === deadline
+        const third = launch(3, (r) => r.version === 2 ? r.data + 1 : 0)
+        await tick()
+        const same = kept && stored.to === deadline
+        return {
+          value: second + ' → ' + third + ' · expiry ' + (same ? 'kept' : 'changed'),
+          ok: same && second === 70 && third === 71 && stored.data === 71 && writes.join() === '2,3',
+          text: 'Saved versions ' + (writes.join(', ') || 'none'),
+        }
+      },
+    },
+    {
+      name: 'Reset before the async read finishes',
+      group: { area: 'Known limit of #1436', expanded: true },
+      async check({ atom, reatomPersist }) {
+        let stored = record()
+        const persist = reatomPersist({
+          name: 'async-reset', get: async () => stored, set: (_, next) => { stored = next },
+        })
+        atom('light').extend(persist('theme')).set('light')
+        await tick()
+        return { value: stored.data, ok: stored.data === 'light', text: 'expected light' }
       },
     },
   ],

@@ -1,9 +1,10 @@
-import { v1001 } from '../builds.js'
+import { errorFirst } from '../cache-scenarios.js'
+import { compare, tick } from '../revisit.js'
 
 /** Day B always fails. `withCache` keeps the days that were loaded. */
-function app({ action, sleep, withAsyncData, withCache, wrap }, duration) {
+function app({ action, withAsyncData, withCache, wrap }) {
   const fetchDay = action(async (id) => {
-    await wrap(sleep(duration))
+    await wrap(Promise.resolve())
     if (id === 'B') throw new Error('could not load day B')
     return `day ${id}`
   }, 'fetchDay').extend(
@@ -17,7 +18,7 @@ function app({ action, sleep, withAsyncData, withCache, wrap }, duration) {
 
 /** Opens the days in order and compares the error with the shown data. */
 const check = (days, expected) => async (core) => {
-  const { fetchDay, load, stop } = app(core, 1)
+  const { fetchDay, load, stop } = app(core)
   for (const day of days) await load(day)
   const error = fetchDay.error()?.message
   const { isRejected } = fetchDay.status()
@@ -31,11 +32,11 @@ const check = (days, expected) => async (core) => {
 }
 
 /** A refresh fails, and two components retry at once. A rejected status needs an error. */
-async function checkRetries({ action, sleep, withAsyncData, withCache, wrap }) {
+async function checkRetries({ action, withAsyncData, withCache, wrap }) {
   let count = 0
   const loadInbox = action(async () => {
     const number = ++count
-    await wrap(sleep(5))
+    await wrap(Promise.resolve())
     if (number === 2) throw new Error('offline')
     return `inbox ${number}`
   }, 'loadInbox').extend(withAsyncData({ status: true }), withCache())
@@ -44,7 +45,7 @@ async function checkRetries({ action, sleep, withAsyncData, withCache, wrap }) {
   await loadInbox().catch(() => {})
   loadInbox().catch(() => {})
   loadInbox().catch(() => {})
-  await new Promise((resolve) => setTimeout(resolve, 40))
+  await tick()
   const { isRejected, error } = loadInbox.status()
   stop()
   const ok = !isRejected || error !== undefined
@@ -60,20 +61,12 @@ export default {
   summary:
     'Open day A, then day B, which fails, then day A again. The cache answers the last one. “Before” still shows the error of day B.',
   artifact: 'https://github.com/reatom/reatom/pull/1441/artifacts/1',
-  builds: [
-    { label: 'Before', ...v1001['4d324083'] },
-    {
-      label: 'This PR',
-      branch: 'fix/cache-hit-resets-error',
-      commit: '8efb7bd32c7847faf4a2f39a9b2aee711be7b868',
-      packages: {
-        '@reatom/core': 'a785a7371dad07418daa0e0a0b96504e5ddb73917adb807502b810dfea548272',
-      },
-    },
-  ],
+  builds: compare('fix/cache-hit-resets-error',
+    '89409e7281313345908dd57d44f4b9aff84d4fd3',
+    'd21159d7b190cae9d3dc0392f2f43e7a74b72c000bf7cec5a59e866453c7a3fd'),
   demoOrder: ['Open day A', 'Open day B (fails)', 'Open day A'],
   demo(core, _, root) {
-    const { fetchDay, load, stop } = app(core, 300)
+    const { fetchDay, load, stop } = app(core)
     const data = document.createElement('div')
     const error = document.createElement('div')
     error.className = 'problem'
@@ -94,10 +87,12 @@ export default {
     }
   },
   scenarios: [
-    { name: 'Day A, then day B, which fails', check: check(['A', 'B'], 'could not load day B') },
     { name: 'Day A, day B, then day A from the cache', check: check(['A', 'B', 'A'], undefined) },
+    { name: 'Day A, then day B, which fails', check: check(['A', 'B'], 'could not load day B') },
     { name: 'Day A, day B, then day C, which is not cached', check: check(['A', 'B', 'C'], undefined) },
     { name: 'A refresh fails, then two retries at once: a rejected status has an error', check: checkRetries },
+    { name: 'Read the error banner first, then load C', check: errorFirst,
+      group: { area: 'Known limit · needs #1468', expanded: true } },
   ],
   notes: ['This pull request is stacked on #1452 and #1473, so “This PR” contains all three. “Before” is v1001.'],
 }

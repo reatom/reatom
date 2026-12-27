@@ -1,11 +1,5 @@
-import { element, pause } from '../demo.js'
-
-function build(label, branch, commit, sha256) {
-  return {
-    label, branch, commit, packages: {},
-    built: { '@reatom/core': { file: `packages/core/${commit}/index.js.gz`, sha256 } },
-  }
-}
+import { compare, tick } from '../revisit.js'
+import { element } from '../demo.js'
 
 const items = ['Buy milk', 'Return library books']
 
@@ -61,12 +55,9 @@ export default {
   title: 'Does saving a todo list remove its items?',
   summary: 'Press Save. Each todo has an ID and a remove action. Saving should keep both items and write only their IDs.',
   artifact: 'https://github.com/reatom/reatom/pull/1507/artifacts/1',
-  builds: [
-    build('Before', 'v1001', '19a477b2074d7e1ebf98dd142d0d0b429a39c948',
-      'c144e1f65180e7d9b054238dfbd546c248c11642ad67f6cd95e2e525773cd5e7'),
-    build('After', 'fix/action-json', 'e66b4cd666e9e0cb52a79c9ea3d09813b52248f0',
-      '29e011311753526cbd531479602b0873bc45aedacb3ca5e959167b907ec47bca'),
-  ],
+  builds: compare('fix/action-json',
+    'ede461b16e116fee62cbb224516c2a62e64320eb',
+    'e6aa62cb0329de1f31e3d201b13d9ee1e3c687cecb4565fa8dff45d1f607c0c4'),
   demoHeight: '16rem',
   demoOrder: ['Save'],
   demo(core, _, root) {
@@ -125,7 +116,7 @@ export default {
         let sent = 0
         const form = reatomForm({ title: 'a' }, { onSubmit: () => { sent++ } })
         const json = JSON.stringify({ submit: form.submit })
-        await pause(0)
+        await tick()
         return { value: `${sent} submit ${sent === 1 ? 'call' : 'calls'}`, ok: sent === 0 && json === '{}' }
       },
     },
@@ -161,6 +152,30 @@ export default {
         return { value, ok: !calls && value === JSON.stringify({ save: 'save' }, null, 1), text: `${calls} calls` }
       },
     },
+    {
+      name: 'Write an atom to JSON',
+      check({ atom }) {
+        const value = JSON.stringify(atom(42))
+        return { value, ok: value === '42' }
+      },
+    },
+    {
+      name: 'Write an array with one action',
+      check({ action }) {
+        let calls = 0
+        const value = JSON.stringify([action(() => ++calls)])
+        return { value, ok: !calls && value === '[null]', text: calls + (calls === 1 ? ' call' : ' calls') }
+      },
+    },
+    ...['withToJson on an action', 'An action as a form field value'].map((name, form) => ({
+      name, group: { area: 'Known limits of #1507', expanded: true },
+      check({ action, withToJson, reatomForm }) {
+        let calls = 0
+        const save = action(() => ++calls)
+        JSON.stringify(form ? reatomForm({ save }) : save.extend(withToJson((value) => value)))
+        return { value: calls + (calls === 1 ? ' call' : ' calls'), ok: !calls }
+      },
+    })),
   ],
   notes: [
     'Each Save starts with two todos. Their remove actions change the live list. The saved data comes from a separate snapshot. Both builds can store the same IDs even when the live list changes.',

@@ -1,4 +1,4 @@
-import { v1001 } from '../builds.js'
+import { compare } from '../revisit.js'
 
 /** Builds the widget `times` times. Returns what one click writes to the console. */
 function clickAfter({ action, connectLogger, log, notify }, times, options) {
@@ -62,28 +62,16 @@ export default {
   summary:
     'A widget calls connectLogger() each time it is built. The numbers show how often one click on “Save” is in the console.',
   artifact: 'https://github.com/reatom/reatom/pull/1463/artifacts/1',
-  builds: [
-    { label: 'Before', ...v1001['4d324083'] },
-    {
-      label: 'This PR',
-      branch: 'fix/connect-logger-once',
-      commit: '50646f4e1904801d1151bd523bf5f2ad82ec7a26',
-      packages: {
-        '@reatom/core': '23caad66f63bf0aac4468bf241e5b2946e7f86da5f132d84810f09753a947044',
-      },
-    },
-  ],
+  builds: compare('fix/connect-logger-once',
+    'a13e585f0f787a6d7599ab2e976ce663101ce14b',
+    '0f380481504a5e7c515447e1b784e828b2c22fedc20aa8a0f18144ca5a75fe53'),
   // The logger stays connected in a side. So the order of the scenarios matters, and
   // a second run needs a fresh page.
   reloadToRepeat: true,
   scenarios: [
     {
-      name: 'The widget is built once',
-      check: (core) => verdict(clickAfter(core, 1), { save: 1, log: 1 }),
-    },
-    {
-      name: 'The widget is closed and opened two more times',
-      check: (core) => verdict(clickAfter(core, 2), { save: 1, log: 1 }),
+      name: 'Open the widget three times and save once',
+      check: (core) => verdict(clickAfter(core, 3), { save: 1, log: 1 }),
     },
     {
       name: 'The last build hides “save”',

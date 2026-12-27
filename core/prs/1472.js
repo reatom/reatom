@@ -1,7 +1,4 @@
-import { sameCore, v1001 } from '../builds.js'
-
-const base = v1001['4d324083']
-const pause = () => new Promise((resolve) => setTimeout(resolve, 30))
+import { compare, tick } from '../revisit.js'
 
 /** A counter that uses `reatomRef` and `useAction` as the README shows. */
 function counter(
@@ -19,8 +16,11 @@ function counter(
       return () => h('button', { onClick: add }, `Count: ${value.value}`)
     },
   })
+  let failure
+  app.config.errorHandler = (error) => { failure = error }
   app.use(createReatomVue(frame))
   app.mount(root)
+  if (failure) { app.unmount(); throw failure }
   return {
     click: () => root.querySelector('button').click(),
     load: () => frame.run(() => count.set(10)),
@@ -53,9 +53,9 @@ async function renderTwoRequests(
 
 const check = (step, right, own) => async (core, libs) => {
   const model = counter(core, libs, document.createElement('div'), own)
-  await pause()
+  await tick()
   model[step]()
-  await pause()
+  await tick()
   const value = model.text()
   model.stop()
   const ok = value === right
@@ -67,43 +67,13 @@ export default {
   summary:
     'The app uses createReatomVue(context.start()), as the README shows. Press “Click the counters”, or click a counter itself: the atom changes on all sides, but the button of “Before” stays at 1. “Render two requests” renders two pages for two users on the server, with the states 11 and 22. An earlier version of this PR showed 0 to both.',
   artifact: 'https://github.com/reatom/reatom/pull/1472/artifacts/1',
-  libs: ['@reatom/vue', 'vue', '@vue/server-renderer'],
-  builds: [
-    {
-      label: 'Before',
-      ...base,
-      built: {
-        '@reatom/vue': {
-          file: 'packages/vue/4d32408397d8c219f8b9357d0972f1a9790a6cd6/index.js',
-          sha256: '90f461d66125eeaff3cd78a609034ededd3135388e674ea0ed22bd76f9885f83',
-        },
-      },
-    },
-    {
-      label: 'Earlier version',
-      branch: 'fix/vue-provided-context',
-      commit: 'eaea899ee4880f73553a43766f671b8b2945082d',
-      ...sameCore(base),
-      built: {
-        '@reatom/vue': {
-          file: 'packages/vue/eaea899ee4880f73553a43766f671b8b2945082d/index.js',
-          sha256: 'f52c97b624494dcae4f06405480eadf397406bbae13134a20d4ade74bbc4c765',
-        },
-      },
-    },
-    {
-      label: 'This PR',
-      branch: 'fix/vue-provided-context',
-      commit: 'c33d6fe6c88539f39cd56248eb507ea34856f1c4',
-      ...sameCore(base),
-      built: {
-        '@reatom/vue': {
-          file: 'packages/vue/c33d6fe6c88539f39cd56248eb507ea34856f1c4/index.js',
-          sha256: '077b060aadb84623c49032fcda2f5df4032c18f4c62a28dab01b852a05b7b7fb',
-        },
-      },
-    },
-  ],
+  libs: ['@reatom/vue'],
+  builds: compare('fix/vue-provided-context',
+    'cce600c678a004a86ecf8344da7f3e85a6b3fd0c',
+    '0b849957415c6eef6dc4608da03d4003d3f7eb9149bf51456bd10264fddc947c', [
+    { '@reatom/vue': { file: 'packages/vue/19a477b2074d7e1ebf98dd142d0d0b429a39c948/browser.js.gz', sha256: '6a7badc6b01154d014597d012131519bb5c66eecd4a99d2e7dbd434260fa8268' } },
+    { '@reatom/vue': { file: 'packages/vue/cce600c678a004a86ecf8344da7f3e85a6b3fd0c/browser.js.gz', sha256: '423203747c23f2c70fe3ef351a82669e9989e5b2465566ef943fcd317d82d295' } },
+  ]),
   demoHeight: '12rem',
   demoOrder: ['Click the counters', 'Load 10', 'Render two requests'],
   demo(core, libs, root) {
@@ -115,7 +85,7 @@ export default {
     const show = () => {
       atom.textContent = `The atom: ${model.stored()}`
     }
-    place.addEventListener('click', () => setTimeout(show))
+    place.addEventListener('click', () => queueMicrotask(show))
     show()
     return {
       steps: {
@@ -143,6 +113,60 @@ export default {
         const value = await renderTwoRequests(core, libs)
         const ok = value === '11 and 22'
         return { value, ok, text: ok ? 'right' : 'should be “11 and 22”' }
+      },
+    },
+    {
+      name: 'Mount after clearStack()',
+      async check(core, libs) {
+        const saved = core.STACK.slice()
+        core.clearStack()
+        try {
+          return await check('click', 'Count: 2')(core, libs)
+        } catch (error) {
+          return { value: error.message, ok: false }
+        } finally {
+          core.STACK.splice(0, core.STACK.length, ...saved)
+        }
+      },
+    },
+    {
+      name: 'Render three users on the server and count open subscriptions',
+      async check({ atom, context, withConnectHook }, { createSSRApp, h, renderToString, reatomRef, createReatomVue }) {
+        let active = 0
+        const user = atom('guest').extend(withConnectHook(() => {
+          active++
+          return () => { active-- }
+        }))
+        const pages = []
+        for (const id of ['A', 'B', 'C']) {
+          const frame = context.start()
+          frame.run(user.set, id)
+          const page = createSSRApp({
+            setup() {
+              const ref = reatomRef(user)
+              return () => h('b', ref.value)
+            },
+          }).use(createReatomVue(frame))
+          pages.push((await renderToString(page)).replace(/<.*?>/g, ''))
+          await tick()
+        }
+        return { value: pages.join(', ') + ' · ' + active + ' open', ok: pages.join() === 'A,B,C' && !active }
+      },
+    },
+    {
+      name: 'Read an app A ref inside app B',
+      group: { area: 'Known limit · mixed Vue apps', expanded: true },
+      check({ atom, context }, { createApp, createReatomVue, effectScope, reatomRef }) {
+        const a = context.start(), b = context.start()
+        const user = atom('guest')
+        a.run(user.set, 'A')
+        b.run(user.set, 'B')
+        const app = createApp({}).use(createReatomVue(a))
+        const scope = effectScope()
+        const ref = scope.run(() => app.runWithContext(() => reatomRef(user)))
+        const value = b.run(() => ref.value)
+        scope.stop()
+        return { value: 'App ' + value, ok: value === 'A', text: 'The provider owns the ref' }
       },
     },
   ],

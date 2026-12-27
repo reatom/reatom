@@ -1,5 +1,5 @@
 // Run after npx tsdown in packages/core and in the adapter with the frozen lockfile.
-// Usage: node scripts/bundle-adapter.mjs <checkout> <full commit> solid-js|lit|preact|react|opentelemetry
+// Usage: node scripts/bundle-adapter.mjs <checkout> <full commit> solid-js|lit|preact|react|opentelemetry|vue
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
@@ -10,6 +10,9 @@ const [checkout, commit, adapter] = process.argv.slice(2)
 const root = join(import.meta.dirname, '..')
 const cwd = resolve(checkout, 'packages', adapter)
 const entries = {
+  vue: `export { createApp, h, nextTick, effectScope, createSSRApp } from 'vue'
+    export { renderToString } from 'vue/server-renderer'
+    export * from './dist/index.js'`,
   opentelemetry: `export { reatomOpentelemetry, withOTLP, withBrowserErrors, withBrowserNetworkMonkeypatch, withBrowserActions } from './dist/index.js'`,
   react: `export { default as React } from 'react'
     export { createRoot } from 'react-dom/client'
@@ -36,6 +39,11 @@ if (!core.equals(readFileSync(join(checkout, 'packages/core/dist/index.js')))) {
 // The iframe supplies its separately verified @reatom/core through the import map.
 const bundle = execFileSync('pnpm', [
   'dlx', 'esbuild@0.28.2', '--bundle', '--format=esm', '--platform=browser',
+  ...(adapter === 'vue' ? [
+    '--define:__VUE_OPTIONS_API__=true',
+    '--define:__VUE_PROD_DEVTOOLS__=false',
+    '--define:__VUE_PROD_HYDRATION_MISMATCH_DETAILS__=false',
+  ] : []),
   '--external:@reatom/core', '--minify', '--legal-comments=inline',
 ], { cwd, input: entries[adapter], encoding: 'utf8' })
 const deps = {

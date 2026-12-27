@@ -51,4 +51,10 @@ button.link { padding: 0; border: 0; background: none; color: var(--accent); tex
   th, td { padding: 0.5rem; }
   tbody th { min-width: 8rem; }
   .group { min-width: 0; }
+  #results:has(thead th:nth-child(3):last-child) {
+    table-layout: fixed;
+    font-size: 0.875rem;
+    overflow-wrap: anywhere;
+  }
+  #results :is(th, td) { min-width: 0; padding: 0.5rem 0.25rem; }
 }

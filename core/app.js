@@ -95,7 +95,7 @@ async function start() {
         ? 'Times come from your browser and your machine, and other tabs change them. The measured result is in '
         : 'The full evidence is in ',
       config.artifact
-        ? link(config.artifact, 'the artifact of the pull request')
+        ? link(config.artifact, config.evidenceLabel ?? 'the artifact of the pull request')
         : 'the artifacts of each pull request',
       '. ',
       control

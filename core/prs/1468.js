@@ -1,13 +1,11 @@
-import { v1001 } from '../builds.js'
-import { checkReader } from '../cache-scenarios.js'
-
-const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+import { compare, tick, example } from '../revisit.js'
+import { checkReader, late, banner, errorFirst } from '../cache-scenarios.js'
 
 /** A cached request with the default options, and the text that a component shows. */
-function app({ action, computed, sleep, withAsyncData, withCache, wrap }, ms, { fails, onRequest } = {}) {
+function app({ action, computed, withAsyncData, withCache, wrap }, gate, { fails, onRequest } = {}) {
   const loadProfile = action(async () => {
     onRequest?.()
-    await wrap(sleep(ms))
+    await wrap(gate.promise)
     if (fails) throw new Error('no connection')
     return 'Ann'
   }, 'loadProfile').extend(withAsyncData({ status: true }), withCache())
@@ -23,11 +21,11 @@ function app({ action, computed, sleep, withAsyncData, withCache, wrap }, ms, { 
 }
 
 /** An inbox that two events refresh at once. Each answer has a new number. */
-function inbox({ action, sleep, withAsyncData, withCache, wrap }, ms) {
+function inbox({ action, withAsyncData, withCache, wrap }) {
   let requests = 0
   const loadInbox = action(async () => {
     const number = ++requests
-    await wrap(sleep(ms))
+    await wrap(Promise.resolve())
     return `inbox ${number}`
   }, 'loadInbox').extend(withAsyncData({ status: true }), withCache())
   const refresh = () => loadInbox().catch(() => {})
@@ -35,10 +33,10 @@ function inbox({ action, sleep, withAsyncData, withCache, wrap }, ms) {
 }
 
 const checkInbox = (times) => async (core) => {
-  const { loadInbox, refresh, requests } = inbox(core, 5)
+  const { loadInbox, refresh, requests } = inbox(core)
   await refresh()
   for (let i = 0; i < times; i++) refresh()
-  await pause(40)
+  await tick()
   const expected = 'inbox 2' // refreshes at the same time share one request
   const ok = loadInbox.data() === expected
   return {
@@ -48,32 +46,21 @@ const checkInbox = (times) => async (core) => {
   }
 }
 
-/** A list that is polled faster than the server answers. */
-function polling({ action, sleep, withAsyncData, withCache, wrap }, ms, { hasWrap = true, onRequest } = {}) {
+/** Four polls start before the server delivers the first page. */
+const checkPolling = (hasWrap) => async ({ action, withAsyncData, withCache, wrap }) => {
+  const gate = Promise.withResolvers()
   let requests = 0
-  const loadList = action(async () => {
-    const version = ++requests
-    onRequest?.()
-    await (hasWrap ? wrap(sleep(ms)) : sleep(ms))
-    return version
-  }, 'loadList').extend(withAsyncData(), withCache())
-  return { loadList, poll: () => loadList().catch(() => {}), requests: () => requests }
-}
-
-const checkPolling = (hasWrap) => async (core) => {
-  const { loadList, poll, requests } = polling(core, 70, { hasWrap })
-  const seen = []
-  for (let i = 0; i < 10; i++) {
-    poll()
-    await pause(20)
-    seen.push(loadList.data())
+  const load = action(() => {
+    requests++
+    return hasWrap ? wrap(gate.promise) : gate.promise
+  }).extend(withAsyncData(), withCache())
+  for (let i = 0; i < 4; i++) {
+    load().catch(() => {})
+    await tick()
   }
-  const ok = seen.some((data) => data !== undefined)
-  return {
-    value: `${requests()} requests, ${ok ? 'data appears' : 'never any data'}`,
-    ok,
-    text: ok ? 'right' : 'the list stays empty while it is polled',
-  }
+  gate.resolve('list')
+  await tick()
+  return { value: requests + (requests === 1 ? ' request · ' : ' requests · ') + (load.data() || 'empty'), ok: load.data() === 'list' }
 }
 
 /** A slow refresh runs, the user saves, and `invalidate()` loads the saved data. */
@@ -88,13 +75,13 @@ async function checkSave({ action, withAsyncData, withCache }) {
   await loadList()
   refreshing = true
   loadList().catch(() => {})
-  await pause(0)
+  await tick()
   server = 'new'
   refreshing = false
   await loadList.cacheAtom.invalidate()
   // Release the old response last even when the browser throttles timers.
   slow.resolve('old')
-  await pause(0)
+  await tick()
   const ok = loadList.data() === 'new'
   return { value: `the ${loadList.data()} data`, ok, text: ok ? 'right' : 'the old answer replaced the saved data' }
 }
@@ -110,26 +97,28 @@ async function checkLateRefresh({ action, withAsyncData, withCache }) {
   await loadPage('A')
   refreshing = true
   loadPage('A').catch(() => {}) // page A refreshes slowly
-  await pause(0)
+  await tick()
   await loadPage('B').catch(() => {}) // the user opens page B
   slow.resolve('page A')
-  await pause(0)
+  await tick()
   const ok = loadPage.data() === 'page B'
   return { value: `“${loadPage.data()}”`, ok, text: ok ? 'right' : 'page B is open, but page A replaced it' }
 }
 
 const check =
-  ({ calls, delay = 0, fails, expected }) =>
+  ({ calls, later = false, fails, expected }) =>
   async (core) => {
     let requests = 0
-    const { mount, page } = app(core, 20, { fails, onRequest: () => requests++ })
+    const gate = Promise.withResolvers()
+    const { mount, page } = app(core, gate, { fails, onRequest: () => requests++ })
     let shown
     const stop = page.subscribe((text) => (shown = text))
     for (let i = 0; i < calls; i++) {
       mount()
-      if (delay) await pause(delay)
+      if (later) await tick()
     }
-    await pause(80)
+    gate.resolve()
+    await tick()
     stop()
     const ok = shown === expected
     return {
@@ -139,97 +128,19 @@ const check =
     }
   }
 
+const group = { area: 'Known limits of #1468', expanded: true }
 export default {
-  title: 'Cached requests: an empty page, and polling without data',
-  summary:
-    'Press “Open the page”: a header and a sidebar load the same profile, and “Before” stays empty. Then press “Poll the list”: the page asks every 0.1 seconds, and the server needs 0.35 seconds. The list of “Before” never gets any data.',
+  title: 'Can the header and sidebar load the same profile?',
+  summary: 'Both ask for Ann at once. They should share one request and show her name.',
   artifact: 'https://github.com/reatom/reatom/pull/1468/artifacts/1',
-  builds: [
-    { label: 'Before', ...v1001['4d324083'] },
-    {
-      label: 'This PR',
-      branch: 'fix/cache-join-aborted',
-      commit: '283e9a7ea01025b425828b5596b40840b28296ec',
-      packages: {
-        '@reatom/core': 'acc21f11f85dba9f3a982052ce2d7f0d63a349e5d21bc1d402d5ad295446da29',
-      },
-    },
-  ],
-  demoHeight: '19rem',
-  demoOrder: ['Open the page', 'Poll the list'],
-  demo(core, _, root) {
-    let requests = 0
-    const { mount, page } = app(core, 500, {
-      onRequest: () => {
-        requests++
-        show()
-      },
-    })
-    const make = (className) => Object.assign(document.createElement('div'), { className })
-    const header = make('banner')
-    const sidebar = make('card')
-    const count = document.createElement('small')
-    root.replaceChildren(header, sidebar, count, document.createElement('hr'))
-    let polls = 0
-    let isPolling = false
-    const list = polling(core, 350, { onRequest: () => setTimeout(showList) })
-    const listState = make('banner')
-    const listNote = document.createElement('small')
-    root.append(listState, listNote)
-    const showList = () => {
-      const data = list.loadList.data()
-      listState.className = data === undefined ? 'banner busy' : 'banner'
-      listState.textContent = data === undefined ? 'List: no data' : `List: version ${data}`
-      listNote.textContent = `Polls: ${polls}. Requests to the server: ${list.requests()}${isPolling ? '. The polling runs…' : ''}`
-    }
-    const stopList = list.loadList.data.subscribe(() => setTimeout(showList))
-
-    let isOpen = false
-    let text = 'empty'
-    const show = () => {
-      header.textContent = isOpen ? `Header: ${text}` : 'The page is not open yet'
-      header.className = text.startsWith('hello') ? 'banner' : 'banner busy'
-      sidebar.textContent = isOpen ? `Sidebar: ${text}` : ''
-      sidebar.hidden = !isOpen
-      count.textContent = `Requests to the server: ${requests}`
-    }
-    const stop = page.subscribe((next) => {
-      text = next
-      show()
-    })
-    return {
-      steps: {
-        'Open the page': () => {
-          if (isOpen) return
-          isOpen = true
-          mount() // the header
-          mount() // the sidebar
-          show()
-        },
-        'Poll the list': async () => {
-          if (isPolling) return
-          isPolling = true
-          for (let i = 0; i < 30 && isPolling; i++) {
-            polls++
-            list.poll()
-            showList()
-            await pause(100)
-          }
-          isPolling = false
-          setTimeout(showList, 400)
-        },
-      },
-      stop() {
-        isPolling = false
-        stop()
-        stopList()
-      },
-    }
-  },
+  builds: compare('fix/cache-join-aborted',
+    'cbeabce9091b17ec6f5229d5da379c7ff682627b',
+    '8b2cdbba67fe0d2bcefc201edaeeb8270981d4c077e3d0dc609243917bf4c79d'),
+  ...example('Open the page', 'Header and sidebar closed', check({ calls: 2, expected: 'hello, Ann' })),
   scenarios: [
     { name: 'The header and the sidebar mount at once', check: check({ calls: 2, expected: 'hello, Ann' }) },
     { name: 'The same, and the request fails', check: check({ calls: 2, fails: true, expected: 'error: no connection' }) },
-    { name: 'The sidebar mounts a moment later', check: check({ calls: 2, delay: 5, expected: 'hello, Ann' }) },
+    { name: 'The sidebar mounts a moment later', check: check({ calls: 2, later: true, expected: 'hello, Ann' }) },
     { name: 'Only the header', check: check({ calls: 1, expected: 'hello, Ann' }) },
     { name: 'Polling faster than the server', check: checkPolling(true) },
     { name: 'The same, and the request does not use wrap', check: checkPolling(false) },
@@ -238,6 +149,62 @@ export default {
     { name: 'One refresh of the inbox', check: checkInbox(1) },
     { name: 'The user opens page B while page A refreshes slowly', check: checkLateRefresh },
     { name: 'Save during a slow refresh, then cacheAtom.invalidate()', check: checkSave },
+    { name: 'Read the error banner before the list', check: errorFirst },
+    { name: 'Open A, B and A. Show the failure of A, then clear it on C.', check: banner },
+    {
+      group, name: 'The first caller leaves while the sidebar waits',
+      async check({ action, withAsyncData, withCache, withAbort, wrap }) {
+        const gate = Promise.withResolvers()
+        const load = action(() => wrap(gate.promise)).extend(withAsyncData({ status: true }), withCache())
+        const mount = () => action(() => load()).extend(withAbort())
+        const header = mount(), sidebar = mount()
+        const done = Promise.allSettled([header(), sidebar()])
+        await tick()
+        header.abort()
+        await tick()
+        gate.resolve('Ann')
+        const [, result] = await done
+        await tick()
+        return { value: load.data() ?? result.reason?.name ?? 'Empty', ok: load.data() === 'Ann' }
+      },
+    },
+    {
+      group, name: 'Two components show a refresh indicator at once',
+      async check({ action, withAsyncData, withCache, wrap }) {
+        const gate = Promise.withResolvers()
+        let count = 0
+        const load = action(() => ++count === 1 ? Promise.resolve('old') : wrap(gate.promise))
+          .extend(withAsyncData({ status: true }), withCache())
+        await load()
+        load().catch(() => {})
+        load().catch(() => {})
+        await tick()
+        const shown = load.status().isSWR
+        gate.resolve('new')
+        await tick()
+        return { value: (shown ? 'Visible' : 'Hidden') + ' · ' + load.data(), ok: shown && load.data() === 'new' }
+      },
+    },
+    {
+      group, name: 'Save during a refresh, then call load() instead of invalidate()',
+      async check({ action, withAsyncData, withCache }) {
+        const pending = Promise.withResolvers()
+        let server = 'old', refresh = false
+        const load = action(() => refresh ? pending.promise : Promise.resolve(server))
+          .extend(withAsyncData(), withCache())
+        await load()
+        refresh = true
+        load().catch(() => {})
+        await tick()
+        server = 'new'
+        refresh = false
+        load().catch(() => {})
+        pending.resolve('old')
+        await tick()
+        return { value: load.data() + ' data', ok: load.data() === server }
+      },
+    },
+    { group, name: 'A computed refresh of A fails after B opens (#1476)', check: late(true) },
   ],
   notes: [
     'Know this before you choose: calls for the same data share one request. If a refresh already runs, load() after a save waits for it and can return the data from before the save. After a save, use cacheAtom.invalidate().',

@@ -1,12 +1,10 @@
-import { v1001 } from '../builds.js'
-import { element, pause } from '../demo.js'
+import { compare, example, tick } from '../revisit.js'
 
-/** A sign-up form. Its schema asks a server if the name is free, which takes `delay` ms. */
-function signUp({ reatomForm, top }, name, delay) {
+function signUp({ reatomForm, top }, name, gate) {
   const frame = top()
   const sent = []
   const validate = async (value) => {
-    await pause(delay)
+    await gate.promise
     return value.name === 'taken'
       ? { issues: [{ message: 'This name is taken', path: ['name'] }] }
       : { value }
@@ -33,145 +31,49 @@ function signUp({ reatomForm, top }, name, delay) {
   }
 }
 
-const check = (name, hasTab, want) => async (core) => {
-  const { form, submit } = signUp(core, name, 20)
-  form.fields.name.focus.in()
-  const answer = submit() // Enter
-  await pause(5)
-  if (hasTab) {
-    form.fields.name.focus.out()
-    form.fields.city.focus.in()
-  }
-  const value = await answer
-  await pause(40)
-  const ok = value === want
-  return { value, ok, text: ok ? 'right' : `should be “${want}”` }
-}
-
-/** Enter, a wrong name, Tab, and the user types the city before the server answers. */
-async function checkEdit(core) {
-  const { form, submit } = signUp(core, 'Ann', 20)
+const check = (mode) => async (core) => {
+  const gate = Promise.withResolvers()
+  const { form, submit } = signUp(core, mode === 'invalid' ? 'taken' : 'Ann', gate)
   const { name, city } = form.fields
   name.focus.in()
-  const answer = submit() // Enter
-  await pause(5)
-  name.change('taken')
-  name.focus.out()
-  city.focus.in()
-  await pause(5)
-  city.change('Bergen')
-  const sent = await answer
-  await pause(60)
-  const value = `${sent.startsWith('sent') ? sent : 'not sent'}, the name shows: ${name.validation().error ?? 'no message'}`
-  const want = 'sent: Ann, the name shows: This name is taken'
-  const ok = value === want
-  return { value, ok, text: ok ? 'right' : `should be “${want}”` }
-}
-
-/** Draws a form with real fields. The line above it tells about the last submit. */
-function draw(core, root, title, name) {
-  const frame = core.context.start()
-  const { form, submit } = frame.run(() => signUp(core, name, 1000))
-  const { fields } = form
-  const banner = element('div', { className: 'banner', textContent: `${title}: not submitted yet` })
-  const input = (field, label) => {
-    const node = element('input', {
-      ariaLabel: `${title}: ${label}`,
-      value: frame.run(field),
-      style: 'width: 5rem',
-      oninput: () => frame.run(() => field.change(node.value)),
-      onfocus: () => frame.run(() => field.focus.in()),
-      onblur: () => frame.run(() => field.focus.out()),
-    })
-    return node
+  const answer = submit()
+  await tick()
+  if (mode === 'edit' || mode === 'stay') name.change('taken')
+  if (mode === 'trigger') name.validation.trigger()
+  if (['edit', 'tab', 'invalid'].includes(mode)) {
+    name.focus.out()
+    city.focus.in()
+    await tick()
+    if (mode === 'edit') city.change('Bergen')
   }
-  const message = element('div', { className: 'problem' })
-  const stop = frame.run(() =>
-    fields.name.validation.subscribe(({ error }) => {
-      message.textContent = error ?? ''
-    }),
-  )
-  const nameInput = input(fields.name, 'name')
-  const cityInput = input(fields.city, 'city')
-  const send = async () => {
-    banner.className = 'banner busy'
-    banner.textContent = `${title}: the server checks the name…`
-    const answer = await frame.run(submit)
-    const isRight = nameInput.value === 'taken' ? answer.endsWith('is taken') : answer.startsWith('sent')
-    banner.className = isRight ? 'banner' : 'banner failed'
-    banner.textContent = `${title}: ${answer}`
-  }
-  root.append(
-    banner,
-    element(
-      'form',
-      {
-        className: 'card',
-        onsubmit(event) {
-          event.preventDefault()
-          send()
-        },
-      },
-      element('div', {}, nameInput, cityInput, element('button', {}, 'Send')),
-      message,
-    ),
-  )
+  gate.resolve()
+  const result = await answer
+  await tick()
+  const error = name.validation().error ?? form.submit.error()?.message
+  const sent = result.startsWith('sent:')
+  const changed = ['edit', 'stay', 'invalid'].includes(mode)
   return {
-    stop,
-    async enterAndTab() {
-      frame.run(() => fields.name.focus.in())
-      send()
-      await pause(200)
-      frame.run(() => {
-        fields.name.focus.out()
-        fields.city.focus.in()
-      })
-    },
+    value: (sent ? result : 'Not sent') + (error ? ' · ' + error : sent ? '' : ' · no message'),
+    ok: changed ? !sent && error === 'This name is taken' : result === 'sent: Ann',
   }
 }
 
+const group = { area: 'Known limits of #1495', expanded: true }
 export default {
-  title: 'Enter and then Tab: the form is not sent',
-  summary:
-    'The form has “validateOnBlur”, and its schema asks a server if the name is free. This takes one second. Press Enter in the name, and then Tab while the server checks it. Or use the two buttons. “Before” does not send the form, and nothing tells the user why. The name “taken” is taken.',
+  title: 'Press Enter, then Tab. Does the form submit?',
+  summary: 'The server checks the name. Leave the field before the answer. A valid name should go through once.',
   artifact: 'https://github.com/reatom/reatom/pull/1495/artifacts/1',
-  builds: [
-    { label: 'Before', ...v1001['4d324083'] },
-    {
-      label: 'This PR',
-      branch: 'fix/form-submit-blur-schema',
-      commit: '2837fe9ef96218232ced8e00e695cc74a368da85',
-      packages: {
-        '@reatom/core': '0a39e747a516f234cece3054a65df5b1927a8c3feb3932d1e48668c909b270c6',
-      },
-    },
-  ],
-  demoHeight: '19rem',
-  demoOrder: ['1: Enter, then Tab', 1400, '2: the same with a taken name', 1400],
-  demo(core, _, root) {
-    root.replaceChildren()
-    const free = draw(core, root, '1', 'Ann')
-    const taken = draw(core, root, '2', 'taken')
-    return {
-      steps: {
-        '1: Enter, then Tab': free.enterAndTab,
-        '2: the same with a taken name': taken.enterAndTab,
-      },
-      stop() {
-        free.stop()
-        taken.stop()
-      },
-    }
-  },
+  builds: compare('fix/form-submit-blur-schema',
+    'b5fcb7ba3f536c0621213b35bf333d8eb5105e12',
+    'cd3b98129e54ea862fbcfd7aa0db8d6d8edbe4df8a6b2c171a7f03ea65655091'),
+  ...example('Press Enter and Tab', 'Ann · Oslo', check('tab')),
   scenarios: [
-    { name: 'Enter, then Tab', check: check('Ann', true, 'sent: Ann') },
-    { name: 'Enter, then Tab, and the name is taken', check: check('taken', true, 'not sent, the submit has: This name is taken') },
-    { name: 'Enter, change the name to a taken one, Tab, and type the city', check: checkEdit },
-    { name: 'Only Enter', check: check('Ann', false, 'sent: Ann') },
+    { name: 'Enter, then Tab with Ann', check: check('tab') },
+    { name: 'Enter, then Tab with a taken name', check: check('invalid') },
+    { name: 'Enter, edit to a taken name, Tab and type in the city', check: check('edit') },
+    { name: 'Enter without Tab', check: check('control') },
+    { group, name: 'Edit to a taken name without leaving the field', check: check('stay') },
+    { group, name: 'Trigger field validation during submit', check: check('trigger') },
   ],
-  notes: [
-    'With a taken name, the submit of “Before” has no error too. But the field shows the message a second later, after its own check.',
-    'The server is a fake one inside of the page. Nothing that you type leaves this page.',
-    'In the row with the changed name, the form sends the name from before the edit. This is a limit: “Before” does the same for an edit without Tab.',
-  ],
+  notes: ['The demo releases the schema only after the last input. If it never answers, a blur can still wait until the submit is aborted.'],
 }

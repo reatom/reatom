@@ -1,93 +1,79 @@
-import { v1001 } from '../builds.js'
+import { compare, example, tick } from '../revisit.js'
 
-const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
-
-/** Two drafts are hidden at once. The server deletes A and refuses B. */
-function app({ action, atom, sleep, withAsync, withRollback, withTransaction, wrap }, ms) {
-  const a = atom('visible', 'draftA').extend(withRollback())
-  const b = atom('visible', 'draftB').extend(withRollback())
-  const hide = action(async (draft, duration, fails) => {
-    draft.set('hidden') // optimistic
-    await wrap(sleep(duration))
-    if (fails) throw new Error('not deleted')
-    hide.stop() // success, as in the docs
-  }, 'hide').extend(withAsync(), withTransaction())
-  const hideA = () => hide(a, ms, false).catch(() => {})
-  const hideB = () => hide(b, ms * 3, true).catch(() => {})
-  return { a, b, hide, hideA, hideB }
-}
-
-const verdict = ({ a, b }, wantA, wantB) => {
-  const ok = a() === wantA && b() === wantB
-  return { value: `A ${a()}, B ${b()}`, ok, text: ok ? 'right' : `should be A ${wantA}, B ${wantB}` }
+const drafts = (mode) => async ({ action, atom, withAsync, withRollback, withTransaction, wrap }) => {
+  const a = atom('visible').extend(withRollback())
+  const b = atom('visible').extend(withRollback())
+  const hide = action(async (draft, request) => {
+    draft.set('hidden')
+    await wrap(request)
+    hide.stop()
+  }).extend(withAsync(), withTransaction())
+  const first = Promise.withResolvers(), second = Promise.withResolvers()
+  const one = mode === 'single' ? null : hide(a, first.promise)
+  const two = hide(b, second.promise).catch(() => {})
+  if (mode === 'outside') hide.rollback()
+  const restored = b()
+  first.resolve()
+  await one
+  second.reject(Error('Offline'))
+  await two
+  await tick()
+  const visible = mode === 'outside' ? restored : b()
+  return { value: 'A ' + a() + ' · B ' + visible,
+    ok: a() === (mode === 'single' ? 'visible' : 'hidden') && visible === 'visible' }
 }
 
 export default {
-  title: 'A success that commits another request',
-  summary:
-    'Press “Hide both drafts”. The server deletes A and refuses B. “Before” keeps B hidden, although it still exists.',
+  title: 'Does a failed deletion bring back the draft?',
+  summary: 'Hide A and B. The server deletes A first, then refuses B. Only B should come back. This build includes #1488.',
   artifact: 'https://github.com/reatom/reatom/pull/1448/artifacts/1',
-  builds: [
-    { label: 'Before', ...v1001['4d324083'] },
-    {
-      label: 'This PR',
-      branch: 'fix/transaction-own-call',
-      commit: 'b004c79cb8409293e2535629a137011963354dc6',
-      packages: { '@reatom/core': 'ced751b085bae7c9d54e1f8592b40ac27d2be134c97aca463c5b5bb4986c3334' },
-    },
-  ],
-  demoOrder: ['Hide both drafts'],
-  demo(core, _, root) {
-    const model = app(core, 250)
-    let server = 'Nothing is sent yet'
-    const show = () => {
-      root.textContent = `Draft A: ${model.a()}, draft B: ${model.b()}. ${server}`
-    }
-    const stops = [model.a.subscribe(show), model.b.subscribe(show)]
-    return {
-      steps: {
-        'Hide both drafts': async () => {
-          server = 'Waiting for the server…'
-          const requests = [model.hideA(), model.hideB()]
-          show()
-          await Promise.all(requests)
-          server = 'The server deleted A and refused B.'
-          show()
-        },
-      },
-      stop: () => stops.forEach((stop) => stop()),
-    }
-  },
+  builds: compare('fix/transaction-own-call',
+    '3735fc36f9541a3cbd718faad2ebdecfd42b2a7f',
+    '691fb8a94516625b508371ac69bfb2d0c8412b3c9ddd42d406f86a8015e10570'),
+  ...example('Hide both drafts', 'A visible · B visible', drafts('both')),
   scenarios: [
+    { name: 'A succeeds, then B fails', check: drafts('both') },
+    { name: 'Only B fails', check: drafts('single') },
+    { name: 'Undo from outside targets B', check: drafts('outside') },
     {
-      name: 'A succeeds, then B fails',
-      async check(core) {
-        const model = app(core, 5)
-        model.hideA()
-        model.hideB()
-        await pause(60)
-        return verdict(model, 'hidden', 'visible')
+      name: 'Write 1 and 2, then reject both in order',
+      async check({ action, atom, withAsync, withRollback, withTransaction, wrap }) {
+        const count = atom(0).extend(withRollback())
+        const set = action(async (n, gate) => {
+          count.set(n)
+          await wrap(gate)
+          if (n === 1) set.rollback()
+          throw Error('Rejected')
+        }).extend(withAsync(), withTransaction())
+        const a = Promise.withResolvers(), b = Promise.withResolvers()
+        const one = set(1, a.promise).catch(() => {})
+        const two = set(2, b.promise).catch(() => {})
+        a.resolve()
+        await one
+        const first = count()
+        b.resolve()
+        await two
+        return { value: first + ' → ' + count(), ok: first === 2 && count() === 0, text: 'expected 2 → 0' }
       },
     },
     {
-      name: 'Only B, which fails',
-      async check(core) {
-        const model = app(core, 5)
-        model.hideB()
-        await pause(60)
-        return verdict(model, 'visible', 'visible')
-      },
-    },
-    {
-      name: 'Undo from outside reaches the latest call',
-      async check(core) {
-        const model = app(core, 5)
-        model.hideA()
-        model.hideB()
-        model.hide.rollback()
-        const result = verdict(model, 'hidden', 'visible')
-        await pause(60)
-        return result
+      name: 'Add milk and bread to one array. Only bread succeeds.',
+      group: { area: 'Known limit · rollback restores whole values', expanded: true },
+      async check({ action, atom, withAsync, withRollback, withTransaction, wrap }) {
+        const list = atom([]).extend(withRollback())
+        const add = action(async (item, gate) => {
+          list.set((old) => [...old, item])
+          await wrap(gate)
+          add.stop()
+        }).extend(withAsync(), withTransaction())
+        const a = Promise.withResolvers(), b = Promise.withResolvers()
+        const one = add('milk', a.promise).catch(() => {})
+        const two = add('bread', b.promise)
+        a.reject(Error('Offline'))
+        await one
+        b.resolve()
+        await two
+        return { value: list().join(', ') || 'Empty', ok: list().join() === 'bread', text: 'expected bread' }
       },
     },
   ],

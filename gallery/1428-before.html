@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Built from https://github.com/reatom/reatom/tree/4d32408397d8c219f8b9357d0972f1a9790a6cd6/examples/gallery by scripts/build-gallery-file.mjs -->
+<!-- Built from https://github.com/reatom/reatom/tree/19a477b2074d7e1ebf98dd142d0d0b429a39c948/examples/gallery by scripts/build-gallery-file.mjs -->
 <html lang="en">
 <head>
 <meta charset="UTF-8">
@@ -15,7 +15,7 @@
 </head>
 <body>
 <div id="app"></div>
-<p id="preview-note"><a href="https://github.com/reatom/reatom/pull/1428">#1428</a> before, <a href="https://github.com/reatom/reatom/commit/4d32408397d8c219f8b9357d0972f1a9790a6cd6">4d324083</a> · <a rel="external" href="https://htmlpreview.github.io/?https://github.com/reatom/reatom/blob/explore/previews/gallery/1428.html">Show after</a></p>
+<p id="preview-note"><a href="https://github.com/reatom/reatom/pull/1428">#1428</a> before, <a href="https://github.com/reatom/reatom/commit/19a477b2074d7e1ebf98dd142d0d0b429a39c948">19a477b2</a> · <a rel="external" href="https://htmlpreview.github.io/?https://github.com/reatom/reatom/blob/explore/previews/gallery/1428.html">Show after</a></p>
 <script>for (const name of ['pushState', 'replaceState']) {
   const original = history[name].bind(history)
   const file = location.search
@@ -104,7 +104,14 @@
   }
 
   window.showDirectoryPicker = (options) =>
-    own && native ? native(options) : sampleFolder()
+    own && native
+      ? native(options)
+      : sampleFolder().catch((error) => {
+          // Safari has no file storage in private tabs. Without this, nothing happens.
+          const note = document.getElementById('preview-note')
+          note?.append(document.createElement('br'), 'This tab cannot store the photos. Open the page in a normal, not a private tab.')
+          throw error
+        })
 
   // Reatom reads its global extensions from here when it starts.
   const images = new Map()

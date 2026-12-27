@@ -1,5 +1,5 @@
-import { compare } from '../embedded.js'
-import { element, pause } from '../demo.js'
+import { compare, tick } from '../revisit.js'
+import { element } from '../demo.js'
 
 const limit = 20
 const repair = { area: 'Observable', expanded: true }
@@ -33,7 +33,7 @@ async function run({ context, reatomObservable }, task) {
   })
   const off = frame.run(() => source.subscribe((n) => (shown = n)))
   try {
-    await pause(0)
+    await tick()
     frame.run(() => {
       if (task === 'outside') return set(2)
       if (task === 'twice') {
@@ -45,7 +45,7 @@ async function run({ context, reatomObservable }, task) {
       if (task === 'read') immediate = source()
       if (task === 'race') set(2)
     })
-    await pause(0)
+    await tick()
     // Reading the atom again here could hide the difference from the subscriber.
     return { value, shown, calls, immediate }
   } finally {
@@ -58,15 +58,40 @@ const callCount = (calls) => calls > limit
   : `${calls} ${calls === 1 ? 'call' : 'calls'}`
 const values = ({ value, shown }) => `Store ${value} · subscriber ${shown}`
 
+// No subscription can feed a write back into this store.
+const disconnected = (mode, expected) => async ({ reatomObservable }) => {
+  let store = mode === 'undo' ? false : 0
+  const count = reatomObservable({
+    getState: () => store,
+    next: (value) => { store = value },
+    subscribe: () => () => {},
+  })
+  if (mode === 'undo') {
+    count.set(true)
+    count.set(false)
+  } else {
+    count()
+    await tick()
+    if (mode === 'outside') {
+      count.set(1)
+      store = 2
+    } else {
+      count.set((n) => n + 1)
+      count.set((n) => n - 1)
+    }
+    count()
+  }
+  await tick()
+  return { value: 'Store ' + store, ok: store === expected, text: 'expected ' + expected }
+}
+
 export default {
   title: 'One write can keep a connected store busy forever',
-  summary: 'The last group lists the known limits of #1501.',
+  summary: 'Press Write 1. The store reports each write to its listeners. One write should call next once.',
   artifact: 'https://github.com/reatom/reatom/pull/1501/artifacts/1',
-  builds: compare(
-    'fix/observable-loop',
-    'packages/core/d011a14eed9a2fdd03648a0c850e0aa9c8e80ea7/index.js.gz',
-    '59f832ef22ac81715f158a746cb4f82dd399b96b0a91a26f569c2bc2936ef462',
-  ),
+  builds: compare('fix/observable-loop',
+    '2144b57cc1a12c85315d16b790e30dd56fb88837',
+    'bf5a76a4cefdbe099618ffedda4aec5b17162f8b3883b37f92509717b13ff0ca'),
   demoHeight: '11rem',
   demoOrder: ['Write 1'],
   demo(core, _, root) {
@@ -106,9 +131,12 @@ export default {
         return { value: values(state), ok: state.value === 2 && state.shown === 2 }
       },
     },
+    { group: repair, name: 'Turn on and off without a subscriber', check: disconnected('undo', false) },
+    { group: limits, name: 'Increment, decrement and read without a subscriber', check: disconnected('undoCount', 0) },
+    { group: limits, name: 'Write 1, set 2 outside and read without a subscriber', check: disconnected('outside', 2) },
     {
       group: limits,
-      name: 'Both builds read 0 instead of 1 immediately after set(1).',
+      name: 'Read immediately after set(1)',
       async check(core) {
         const { immediate } = await run(core, 'read')
         return { value: `read ${immediate}`, ok: immediate === 1, text: 'expected 1' }
@@ -116,7 +144,7 @@ export default {
     },
     {
       group: limits,
-      name: 'Neither build reaches 2 after two increments in one tick.',
+      name: 'Increment twice in one tick',
       async check(core) {
         const { value, calls } = await run(core, 'twice')
         return { value: `store ${value} · ${callCount(calls)}`, ok: value === 2, text: 'expected 2' }
@@ -124,7 +152,7 @@ export default {
     },
     {
       group: limits,
-      name: 'After set(1), v1001 keeps an outside change to 2 in the same tick, but #1501 overwrites it with 1.',
+      name: 'Write 1, then receive 2 from outside with a subscriber',
       async check(core) {
         const state = await run(core, 'race')
         const ok = state.value === 2 && state.shown === 2
