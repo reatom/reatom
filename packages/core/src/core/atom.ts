@@ -739,8 +739,9 @@ function subscribe(this: AtomLike, userCb?: Fn, errorCb?: Fn) {
         _enqueue(() => {
           if (active && frameSnapshot === frame) {
             if (isActionSubscription) {
-              ;(state as ActionState).forEach(({ payload, params }) =>
-                active && frame.run(userCb, payload, params),
+              ;(state as ActionState).forEach(
+                ({ payload, params }) =>
+                  active && frame.run(userCb, payload, params),
               )
             } else {
               frame.run(userCb, state)
