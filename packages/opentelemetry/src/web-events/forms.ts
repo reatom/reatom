@@ -8,7 +8,7 @@ import {
   targetOf,
   type Track,
 } from './dom.ts'
-import { type Field,sensitive } from './field.ts'
+import { type Field, sensitive } from './field.ts'
 
 export interface WebFormsOptions {
   fields?: boolean
