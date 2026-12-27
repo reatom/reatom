@@ -59,14 +59,17 @@ export const asyncStatusInitState: AsyncStatus<any, any, any> = {
   error: undefined,
 }
 
+export interface StatusHistory {
+  calls: WeakSet<object>
+  pending: number
+}
+
 /**
  * Extension that adds detailed status tracking to async atoms or actions.
  * Provides fine-grained state information about async operations including
  * current state, first-time flags, and historical tracking.
  *
- * This extension is typically used internally by {@link withAsync} when the
- * `status` option is enabled, but can also be applied directly to any atom that
- * has a `pending` computed.
+ * Used internally by {@link withAsync} when the `status` option is enabled.
  *
  * **Status Properties:**
  *
@@ -76,7 +79,8 @@ export const asyncStatusInitState: AsyncStatus<any, any, any> = {
  * - `isFulfilled` - The last completed operation succeeded
  * - `isRejected` - The last completed operation failed (non-abort errors only)
  * - `isSettled` - The operation has completed (either fulfilled or rejected)
- * - `error` - The last rejection error, or `undefined` when there is none
+ * - `error` - The parsed rejection, or the original error if parsing returned
+ *   null or undefined. Clearing `error` explicitly clears it here too.
  *
  * Historical tracking flags:
  *
@@ -159,7 +163,9 @@ export const withAsyncStatus =
     InitState = State,
     Err = Error,
     Target extends AtomLike = AtomLike,
-  >() =>
+  >(
+    histories: WeakMap<object, StatusHistory>,
+  ) =>
   (target: Target): { status: AsyncStatusAtom<State, InitState, Err> } => {
     // TODO support not AsyncExt targets
     const asyncTarget = target as Target & Partial<AsyncDataExt>
@@ -170,14 +176,12 @@ export const withAsyncStatus =
 
     const getMeta = () =>
       memoKey('meta', () => ({
-        call: undefined as unknown,
+        calls: new WeakSet<object>(),
         pending: 0,
         /** The last result, an abort is not a result */
-        result: undefined as undefined | { payload: unknown } | { error: Err },
+        result: undefined as undefined | 'fulfilled' | { error: Err },
         /** The cache mark of the last call */
         cacheState: undefined as undefined | CacheVarState,
-        /** `reset` hides the running calls until a new call comes */
-        isHidden: false,
       }))
 
     const status = atom<AsyncStatus<State, InitState, Err>>(
@@ -196,7 +200,8 @@ export const withAsyncStatus =
             target.set(() => {
               let meta = getMeta()
               meta.result = meta.cacheState = undefined
-              meta.isHidden = meta.pending > 0
+              meta.pending = 0
+              histories.set(top().root, { calls: new WeakSet(), pending: 0 })
 
               return {
                 ...asyncStatusInitState,
@@ -215,32 +220,54 @@ export const withAsyncStatus =
         // A new call and a settled one both update this status, so it does not
         // subscribe to `pending`: a body can read its own status.
         const call = isAction(target) ? getCalls(target).at(-1) : target()
-        const pending = peek(asyncTarget.pending!)
+        const history = histories.get(top().root)
+        const pending = history?.pending ?? peek(asyncTarget.pending!)
         const started = pending - meta.pending
         meta.pending = pending
 
-        const isCalled = !!call && call !== meta.call
+        const isCalled = !!call && !meta.calls.has(call)
         if (isCalled) {
-          meta.call = call
+          meta.calls.add(call)
           const cacheState = cacheVar.first(_read(target)!)
           // a call that joins a running request keeps its `isSWR`
           if (!cacheState || cacheState.payload) meta.cacheState = cacheState
         }
 
-        const results = getCalls(asyncTarget.onSettle!)
+        if (!meta.cacheState?.isSWR) meta.cacheState = undefined
+
+        const rejections = getCalls(asyncTarget.onReject!)
+        const settlements = getCalls(asyncTarget.onSettle!)
+        const results = settlements
           .map((call) => call.payload)
-          .filter((result) => !('error' in result && isAbort(result.error)))
-
-        if (meta.isHidden) {
-          meta.isHidden = !isCalled && pending > 0
-          if (!isCalled)
-            return { ...state, data: getDataValue() } as typeof state
+          .filter((result) => !history || history.calls.has(result.params))
+        const last = results.findLast(
+          (result) => !('error' in result && isAbort(result.error)),
+        )
+        if (last && 'error' in last) {
+          let error = last.error
+          if (error == null) {
+            // onReject receives the original reason before parseError runs.
+            const reason = rejections.findLast(
+              ({ params }) => params[1] === last.params,
+            )?.params[0]
+            if (reason != null && !(reason instanceof Promise)) {
+              error =
+                reason instanceof Error ? reason : new Error(String(reason))
+            }
+          }
+          meta.result = { error }
+        } else if (last) {
+          meta.result = 'fulfilled'
         }
-
-        const result = (meta.result = results.at(-1) ?? meta.result)
+        const result = meta.result
         const isPending = pending > 0
-        const isFulfilled = !isPending && !!result && 'payload' in result
-        const isRejected = !isPending && !!result && 'error' in result
+        const isFulfilled = !isPending && result === 'fulfilled'
+        const isRejected = !isPending && !!result && result !== 'fulfilled'
+        let error = isFulfilled ? undefined : getErrorValue()
+        // A rejection or abort restores the last error. Later explicit writes win.
+        if (isRejected && results.length) error = result.error
+        if (history && !result) error = undefined
+        else if (settlements.length && !results.length) error = state.error
         const isFirstPending =
           started > 0
             ? started === 1 && !state.isEverPending
@@ -259,10 +286,7 @@ export const withAsyncStatus =
           isSWR: !!meta.cacheState?.isSWR,
 
           data: getDataValue(),
-          // An aborted call could clear `error`, but the last result is rejected again
-          error: isFulfilled
-            ? undefined
-            : (getErrorValue() ?? (isRejected ? result.error : undefined)),
+          error,
         } as AsyncStatus<State, InitState, Err>
       }),
 
