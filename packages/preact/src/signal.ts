@@ -16,9 +16,6 @@ import {
   top,
 } from '@reatom/core'
 
-// The default context, unless `clearStack` has removed it.
-let globalFrame = STACK[0]
-
 export interface PreactExt<State> {
   preact: Signal<State>
 }
@@ -119,14 +116,6 @@ export function withPreact<Target extends Atom>(): Ext<
     let subscription = noop
     let frame: undefined | Frame
 
-    // Preact updates the DOM and calls handlers later, without a context. Use the
-    // context of the subscription then, but respect a context of the caller.
-    let run = <T>(fn: (...params: any[]) => T, ...params: any[]): T =>
-      frame &&
-      (STACK.length === 0 || (STACK.length === 1 && STACK[0] === globalFrame))
-        ? frame.run(fn, ...params)
-        : fn(...params)
-
     let preact = preactSignal<AtomState<Target>>(undefined as never, {
       watched() {
         // Without a DOM a missing context must throw. On a server the state of the
@@ -162,7 +151,11 @@ export function withPreact<Target extends Atom>(): Ext<
     Object.defineProperty(preact, 'value', {
       get() {
         let signalState = this[accessor]
-        let state = run(target)
+        let caller = STACK[STACK.length - 1]
+        // With two contexts a read without a context has no right answer.
+        if (caller && caller.root !== frame?.root) frame = undefined
+        // Preact reads the signal again later, without a context, to update the DOM.
+        let state = frame && !caller ? frame.run(target) : target()
 
         if (!init) {
           init = true
@@ -177,7 +170,7 @@ export function withPreact<Target extends Atom>(): Ext<
         if (!target.set) {
           throw new Error('Atom is not writable')
         }
-        run(target.set, value)
+        target.set(value)
         return descriptor.set!.call(this, value)
       },
       configurable: true,

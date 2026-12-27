@@ -32,6 +32,7 @@ export interface CapturedSpan extends CapturedBase {
   readonly endTimeMs: number
   readonly flags: number
   readonly status?: { readonly code: StatusCode; readonly message?: string }
+  readonly droppedEventsCount?: number
   readonly events: readonly {
     readonly name: string
     readonly timeMs: number

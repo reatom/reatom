@@ -49,10 +49,6 @@ afterEach(() => {
   vi.restoreAllMocks()
   host[key]?.()
   delete host[key]
-  Reflect.deleteProperty(
-    globalThis,
-    Symbol.for('reatom.opentelemetry.analytics.pageViews'),
-  )
   history.replaceState(state, '', startUrl)
 })
 
@@ -94,6 +90,16 @@ test('replays a return navigation once with original times, paths and one sessio
           (r) => r.attributes['session.id'] === otel.analytics.session().id,
         ),
       ).toBe(true)
+      const ids = early.map((record) => record.attributes['view.id'])
+      expect(new Set(ids).size).toBe(3)
+      expect(ids).toEqual([
+        ids[0],
+        ids[0],
+        ids[2],
+        ids[2],
+        ids[2],
+        otel.analytics.page().id,
+      ])
       expect(early[0]?.attributes['app.utm.source']).toBe('ref')
       expect(otel.analytics.attribution().source).toBe('ref')
       expect(early[1]?.attributes).toMatchObject({

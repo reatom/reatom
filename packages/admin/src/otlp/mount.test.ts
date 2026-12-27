@@ -66,17 +66,17 @@ test('mount logs are hidden by default, .set stays, and the toggle reveals them'
     admin.ingestCaptured(records)
     notify()
 
-    const mountLog = { name: 'search.results', kind: 'log', causes: 0 }
+    const firstRead = { name: 'search.results', kind: 'log', causes: 0 }
     const connectWrite = { name: 'search.history', kind: 'log', causes: 1 }
     const setCall = { name: 'search.query.set', kind: 'span', causes: 0 }
     const setWrite = { name: 'search.query', kind: 'log', causes: 1 }
     const recompute = { name: 'search.results', kind: 'log', causes: 1 }
 
     expect(admin.showMountLogs()).toBe(false)
-    expect(admin.mountLogCount()).toBe(2)
-    expect(admin.hiddenMountLogCount()).toBe(2)
+    expect(admin.mountLogCount()).toBe(1)
+    expect(admin.hiddenMountLogCount()).toBe(1)
     const hidden = rowsOf(admin)
-    expect(hidden).not.toContainEqual(mountLog)
+    expect(hidden).not.toContainEqual(firstRead)
     expect(hidden).not.toContainEqual(connectWrite)
     expect(hidden).toContainEqual(setCall)
     expect(hidden).toContainEqual(setWrite)
@@ -90,12 +90,13 @@ test('mount logs are hidden by default, .set stays, and the toggle reveals them'
     admin.showMountLogs.toggle()
     notify()
     expect(admin.hiddenMountLogCount()).toBe(0)
-    expect(admin.mountLogCount()).toBe(2)
+    expect(admin.mountLogCount()).toBe(1)
     const shown = rowsOf(admin)
-    expect(shown).toContainEqual(mountLog)
+    expect(shown).not.toContainEqual(firstRead)
     expect(shown).toContainEqual(connectWrite)
     expect(shown).toContainEqual(setCall)
     expect(shown).toContainEqual(setWrite)
+    expect(shown).toContainEqual(recompute)
   })
 })
 
@@ -122,8 +123,7 @@ test('a cause-free update named with .set is never a mount log', () => {
   ).toEqual(new Set(['read']))
 })
 
-// Lost since automatic tracing skips connect hooks: without the span of the hook
-// nothing tells its writes from other writes. The count should be 2.
+// Automatic tracing emits no span to identify the hook's write.
 test('writes of a connect hook are visible with automatic tracing', async () => {
   const records = await captureSearchApp({ traceConnectHook: false })
   const admin = reatomOtlpAdmin({ sourceId: 'local', resource: {} })
@@ -131,7 +131,7 @@ test('writes of a connect hook are visible with automatic tracing', async () => 
   ADMIN_FRAME.run(() => {
     admin.ingestCaptured(records)
     notify()
-    expect(admin.mountLogCount()).toBe(1)
+    expect(admin.mountLogCount()).toBe(0)
     expect(rowsOf(admin)).toContainEqual({
       name: 'search.history',
       kind: 'log',

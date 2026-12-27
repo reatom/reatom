@@ -5,7 +5,6 @@ import {
   computed,
   context,
   rAF,
-  STACK,
   take,
   top,
   wrap,
@@ -16,8 +15,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 
 import { toPreact, withPreact } from './signal'
 
-// TODO
-// clearStack()
+clearStack()
 
 const tick = async () => {
   await wrap(take(rAF))
@@ -202,43 +200,40 @@ describe('toPreact in JSX without reatomComponent', () => {
       expect(inputAtom()).toBe('typed value')
     }))
 
-  test('input works in its own context after the global one is cleared', async () => {
-    const globalStack = STACK.splice(0)
-    try {
-      const frame = context.start()
-      const inputAtom = atom('initial', 'input')
-      const input = document.createElement('div')
-      document.body.append(input)
+  test('input works in its own context with plain DOM events', async () => {
+    const frame = context.start()
+    const inputAtom = atom('initial', 'input')
+    const input = document.createElement('div')
+    document.body.append(input)
 
-      frame.run(() =>
-        render(
-          <input
-            value={toPreact(inputAtom)}
-            onInput={(e) => {
-              toPreact(inputAtom).value = e.currentTarget.value
-            }}
-          />,
-          input,
-        ),
-      )
-      const element = input.querySelector('input')!
-      const paint = () => new Promise((resolve) => setTimeout(resolve, 50))
+    frame.run(() =>
+      render(
+        <input
+          value={toPreact(inputAtom)}
+          onInput={wrap((e: InputEvent) => {
+            toPreact(inputAtom).value = (
+              e.currentTarget as HTMLInputElement
+            ).value
+          }, frame)}
+        />,
+        input,
+      ),
+    )
+    const element = input.querySelector('input')!
+    const paint = () => new Promise((resolve) => setTimeout(resolve, 50))
 
-      frame.run(() => inputAtom.set('from atom'))
-      await paint()
-      expect(element.value).toBe('from atom')
+    frame.run(() => inputAtom.set('from atom'))
+    await paint()
+    expect(element.value).toBe('from atom')
 
-      element.value = 'typed'
-      element.dispatchEvent(new Event('input', { bubbles: true }))
-      await paint()
-      expect(frame.run(inputAtom)).toBe('typed')
-      expect(element.value).toBe('typed')
+    element.value = 'typed'
+    element.dispatchEvent(new Event('input', { bubbles: true }))
+    await paint()
+    expect(frame.run(inputAtom)).toBe('typed')
+    expect(element.value).toBe('typed')
 
-      render(null, input)
-      input.remove()
-    } finally {
-      STACK.push(...globalStack)
-    }
+    render(null, input)
+    input.remove()
   })
 
   test('nested components with toPreact', () =>
@@ -474,4 +469,24 @@ test('a subscribed signal respects the context of the caller', () => {
     // A reset context cannot unsubscribe, see #1450.
   }
   expect(b.run(() => signal.value)).toBe(3)
+})
+
+test('a signal in two contexts throws for a read without a context', () => {
+  const count = atom(0, 'count')
+  const signal = toPreact(count)
+  const a = context.start()
+  const b = context.start()
+  a.run(() => count.set(10))
+
+  const disposeA = a.run(() => preactEffect(() => void signal.value))
+  expect(signal.value).toBe(10)
+
+  const disposeB = b.run(() => preactEffect(() => void signal.value))
+  expect(() => signal.value).toThrow('missing async stack')
+  b.run(disposeB)
+  a.run(disposeA)
+
+  const disposeAgain = b.run(() => preactEffect(() => void signal.value))
+  expect(signal.value).toBe(0)
+  b.run(disposeAgain)
 })

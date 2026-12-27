@@ -1,4 +1,4 @@
-import { action, atom, notify } from '@reatom/core'
+import { action, atom, computed, notify } from '@reatom/core'
 import { expect, test } from 'test'
 
 import { ADMIN_FRAME } from '../root'
@@ -203,4 +203,25 @@ test('pubIds capture dependency structure', () => {
   })
 
   reporter.dispose()
+})
+
+test('captures the first recomputation even when initialized to undefined', () => {
+  const reporter = ADMIN_FRAME.run(() =>
+    createReporter({ match: (name) => name === 'derived' }),
+  )
+  try {
+    const count = atom(0, 'count')
+    const derived = computed(() => count() || undefined, 'derived')
+    derived()
+    count.set(1)
+    derived()
+    count.set(2)
+    derived()
+    notify()
+    expect(
+      ADMIN_FRAME.run(() => reporter.frames().map((f) => f.state)),
+    ).toEqual([1, 2])
+  } finally {
+    reporter.dispose()
+  }
 })

@@ -40,3 +40,18 @@ export * from './strict-capture/index.ts'
 export * from './web-analytics/index.ts'
 export * from './web-vitals/index.ts'
 export { type ConsentSource, withConsent } from './withConsent.ts'
+export * from './jsx-interactions/index.ts'
+export * from './lite/index.ts'
+export {
+  withUrlSanitization,
+  reatomRoutePattern,
+  type UrlSanitizationOptions,
+  type UrlSource,
+} from './urlPolicy.ts'
+export * from './web-events/index.ts'
+export {
+  type ReactiveSpanEventsOptions,
+  type FailureOutcome,
+  withReactiveSpanEvents,
+} from './reactiveEvents.ts'
+export { withWatchHealth } from './watchHealth.ts'
