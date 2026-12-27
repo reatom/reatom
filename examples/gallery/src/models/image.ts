@@ -238,10 +238,6 @@ function reatomGalleryMedia(
     readBitmapDecodePriority: () =>
       lightboxImage() === image ? 'current' : 'preload',
     readPreloadCount: lightboxDisplayPreloadCount,
-    readDevelopMaxDimension: () => {
-      const target = displayTargetSize()
-      return target ? Math.max(target.width, target.height) : undefined
-    },
     readHeicDecodeSupported: heicDecodeSupported,
   })
 

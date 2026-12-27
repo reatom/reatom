@@ -4,9 +4,10 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { copyImageAsJpegToClipboard } from './copyImage'
 import type { ImageMeta } from './image-engine/types'
 import type { GalleryImageModel } from './models/contracts'
+import { developRawFullSize } from './models/preferences'
 import { resolveRawExportBlob } from './rawExport'
 
-vi.mock('./rawExport', () => ({ resolveRawExportBlob: vi.fn() }))
+vi.mock('./rawExport', { spy: true })
 
 const meta: ImageMeta = {
   width: 8000,
@@ -138,12 +139,34 @@ test('PNG-only clipboard keeps the selected 4K dimensions', () =>
     expect(raster.close).toHaveBeenCalledTimes(2)
   }))
 
+test('full RAW copy fails instead of silently copying an embedded preview', () =>
+  context.start(async () => {
+    developRawFullSize.set(true)
+    const clipboard = stubClipboard()
+    const image = fakeImage(new Blob(['raw']), {
+      ...meta,
+      format: 'arw',
+      embeddedPreview: {
+        blob: new Blob(['preview']),
+        width: 1920,
+        height: 1080,
+      },
+    })
+    Object.assign(image.media, {
+      viewer: () => ({ rawDevelopedFullSize: async () => null }),
+    })
+    await expect(copyImageAsJpegToClipboard(image)).rejects.toThrow(
+      'Full-resolution RAW development is unavailable',
+    )
+    expect(clipboard.copiedBlob()).toBeUndefined()
+  }))
+
 test('resizes the resolved RAW export and never upscales a smaller preview', () =>
   context.start(async () => {
     stubClipboard()
     const raster = stubRaster(2400, 1600)
     const preview = new Blob(['preview'], { type: 'image/jpeg' })
-    vi.mocked(resolveRawExportBlob).mockResolvedValue(preview)
+    vi.mocked(resolveRawExportBlob).mockResolvedValueOnce(preview)
 
     await wrap(
       copyImageAsJpegToClipboard(

@@ -1103,3 +1103,54 @@ test('deactivation immediately clears a pending native image source before decod
     vi.restoreAllMocks()
   }
 })
+
+test('RAW zoom and export share the uncapped development without a covering canvas', () =>
+  context.start(async () => {
+    const raw = await wrap(import('./image-engine/formats/rawDevelop'))
+    const meta = {
+      format: 'arw' as const,
+      width: 6000,
+      height: 4000,
+      isProgressive: false,
+      hasExifThumbnail: false,
+      embeddedPreview: { blob: makeJpegBlob(), width: 1920, height: 1280 },
+    }
+    using _preview = vi
+      .spyOn(imageEngine, 'parseImagePreviewMeta')
+      .mockResolvedValue(meta)
+    using _details = vi
+      .spyOn(imageEngine, 'parseImageMeta')
+      .mockResolvedValue(meta)
+    const developed = { blob: makeJpegBlob(), width: 6000, height: 4000 }
+    using develop = vi
+      .spyOn(raw, 'developRawToJpegBlob')
+      .mockResolvedValue(developed)
+    vi.stubGlobal(
+      'Image',
+      class {
+        style = {}
+        decode = async () => {}
+      },
+    )
+    const zoom = atom(1, 'zoom')
+    const image = reatomImage(new Blob(['raw']), 'sony.arw', {
+      readDisplayTarget: () => ({
+        width: 900 * zoom(),
+        height: 600 * zoom(),
+        zoom: zoom(),
+      }),
+      readSizedImageActive: () => true,
+    })
+    const viewer = image.viewer()!
+    const displayed = await wrap(viewer.rawDevelopedImage())
+    expect(displayed).toBeTruthy()
+    for (const scale of [1, 3, 8, 2]) {
+      zoom.set(scale)
+      expect(await wrap(viewer.sizedImage())).toBeNull()
+      expect(await wrap(viewer.rawDevelopedImage())).toBe(displayed)
+    }
+    expect(await wrap(viewer.rawDevelopedFullSize())).toBe(developed)
+    expect(develop).toHaveBeenCalledOnce()
+    expect(develop.mock.calls[0]![1]?.maxDimension).toBeUndefined()
+    image.dispose()
+  }))

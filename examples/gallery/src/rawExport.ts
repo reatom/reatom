@@ -33,12 +33,16 @@ export async function resolveRawExportBlob(
   image: GalleryImageModel,
   fileBlob: Blob,
   meta: ImageMeta & { format: RawImageFormat },
+  { allowPreviewFallback = true } = {},
 ): Promise<Blob | null> {
   if (developRawFullSize()) {
     const viewer = image.media.viewer()
     if (!viewer) throwAbort('inactive image')
     const developed = await wrap(viewer.rawDevelopedFullSize())
     if (developed) return developed.blob
+    if (!allowPreviewFallback) {
+      throw new Error('Full-resolution RAW development is unavailable')
+    }
   }
 
   return await wrap(largestRawPreviewBlob(fileBlob, meta))
