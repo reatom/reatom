@@ -4,7 +4,7 @@
  * mixes the baseline and the current core on one page. `node fuzzAsync.mjs
  * [count] [firstSeed] [single|two|on|no|late|lateon|lateno]`
  */
-import { kernel, seeds, runSeeds } from './build.mjs'
+import { kernel, runSeeds, seeds } from './build.mjs'
 await runSeeds(async (check) => {
   // The trace handlers can consume uncaught errors. Only a completed run can pass.
   process.exitCode = 1

@@ -1,4 +1,5 @@
 import { brotliCompressSync } from 'node:zlib'
+
 import { bundle } from './build.mjs'
 
 const rows = {}

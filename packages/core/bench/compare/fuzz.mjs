@@ -4,7 +4,8 @@
  * thrown errors, states and links. `node fuzz.mjs [count] [firstSeed]`
  */
 import vm from 'node:vm'
-import { kernel, seeds, runSeeds } from './build.mjs'
+
+import { kernel, runSeeds, seeds } from './build.mjs'
 
 const program = (R, seed, log) => {
   let s = seed * 2654435761

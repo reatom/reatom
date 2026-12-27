@@ -3,6 +3,7 @@
  * ratio is current / baseline of the fastest runs. Run it on a quiet machine.
  */
 import { execFileSync } from 'node:child_process'
+
 import { kernel } from './build.mjs'
 
 const scenarios = (R) => {

@@ -1,6 +1,7 @@
-import { Worker, isMainThread, parentPort } from 'node:worker_threads'
-import { pathToFileURL } from 'node:url'
 import { resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { isMainThread, parentPort, Worker } from 'node:worker_threads'
+
 import { build } from 'esbuild'
 
 const core = resolve(import.meta.dirname, '../..')
