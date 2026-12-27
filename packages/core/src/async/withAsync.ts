@@ -17,13 +17,18 @@ import {
   abortVar,
   getCalls,
   ifChanged,
+  isCausedBy,
   reset,
   retryComputed,
   wrap,
 } from '../methods'
 import type { Fn } from '../utils'
 import { isAbort } from '../utils'
-import { type AsyncStatusAtom, withAsyncStatus } from './withAsyncStatus'
+import {
+  type AsyncStatusAtom,
+  type StatusHistory,
+  withAsyncStatus,
+} from './withAsyncStatus'
 
 let defaultStatus = _createGlobal(
   'withAsync_defaultStatus',
@@ -237,6 +242,8 @@ export let withAsync: {
       cacheParams = false,
     } = options ?? {}
 
+    const histories = status ? new WeakMap<object, StatusHistory>() : undefined
+
     let onFulfill: AsyncExt['onFulfill'] = action((payload, params) => {
       if (resetError === 'onFulfill') error.set(emptyError)
       return onSettle({ payload, params }) as any // TODO
@@ -281,9 +288,9 @@ export let withAsync: {
       {
         initState: emptyError as any,
         computed: target.__reatom.reactive
-          ? (state) => {
+          ? () => {
               target()
-              return state
+              return top().state
             }
           : undefined,
       },
@@ -360,6 +367,13 @@ export let withAsync: {
       const isPromiseFresh =
         promiseToTrack !== undefined && !touched.has(promiseToTrack)
 
+      // After a status reset only new calls belong to the new history.
+      const history = histories?.get(frame.root)
+      if (history) {
+        history.calls.add(params)
+        if (!isCacheHit && isPromiseFresh) history.pending++
+      }
+
       if (isCacheHit) touched.add(promise)
 
       // Before the cached payload delivery, which may set a new error. A joined
@@ -368,7 +382,11 @@ export let withAsync: {
         resetError === 'onCall' &&
         (isCacheHit ? cacheState.payload : isPromiseFresh)
       ) {
-        error.set(emptyError)
+        // An error read can start this request. Do not clear the input of a
+        // request that uses its own error to choose a fallback.
+        if (error.__reatom.processing) {
+          if (!isCausedBy(error)) _read(error)!.state = emptyError
+        } else error.set(emptyError)
       }
 
       if (cacheState?.payload) {
@@ -387,14 +405,14 @@ export let withAsync: {
             if (cacheState) {
               cacheState.isSWR = false
               pending.set((state) => state + 1)
-            }
+            } else if (history) history.pending--
             abortVar.spawn(onFulfill, payload, params)
           }, frame),
           bind((error) => {
             if (cacheState) {
               cacheState.isSWR = false
               pending.set((state) => state + 1)
-            }
+            } else if (history) history.pending--
             if (isAbort(error)) {
               abortVar.spawn(onSettle, { error, params })
             } else {
@@ -433,6 +451,8 @@ export let withAsync: {
         params: paramsAtom,
         retry,
       }),
-      status ? withAsyncStatus() : () => ({ status: defaultStatus }),
+      histories
+        ? withAsyncStatus(histories)
+        : () => ({ status: defaultStatus }),
     ) satisfies AtomLike & AsyncExt
   }
