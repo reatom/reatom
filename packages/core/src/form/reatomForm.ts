@@ -7,6 +7,7 @@ import type {
   Atom,
   FieldArrayAtom,
   FieldError,
+  Frame,
 } from '../'
 import {
   type Action,
@@ -636,16 +637,18 @@ export function reatomForm<
     do {
       if (status.validating) await wrap(status.validating)
       isRepeated = false
+      const seen = new Set<Frame>()
       // An edit, a reset, another submit or a later check can make a result
       // outdated. A new call of the whole trigger would stop the finished checks.
       for (const field of fieldSet.fieldsList()) {
         if (
           !field.disabled() &&
-          (!field.validation().triggered || field.validation.isOutdated())
+          (!field.validation().triggered || field.validation.isOutdated(seen))
         ) {
           if (abortedChecks.has(field.validation()))
             throwAbort('Validation aborted')
           field.validation.trigger()
+          seen.clear()
           isRepeated = true
         }
       }

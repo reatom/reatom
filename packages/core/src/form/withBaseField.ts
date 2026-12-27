@@ -192,7 +192,7 @@ export interface ValidationAtom extends AtomLike<FieldValidation> {
    *
    * @internal
    */
-  isOutdated: () => boolean
+  isOutdated: (seen?: Set<Frame>) => boolean
 
   /** Action to clear all errors by passed sources. */
   clearErrors: Action<[...sources: FieldErrorSource[]], FieldValidation>
@@ -408,7 +408,10 @@ export const fieldInitValidationLess: FieldValidation = {
 }
 
 /** Checks if an atom that a validator has read has another result now. */
-const isFrameOutdated = (frame: Frame): boolean => {
+const isFrameOutdated = (frame: Frame, seen?: Set<Frame>): boolean => {
+  // Share a dependency walk until the next validator can change an input.
+  if (seen?.has(frame)) return false
+  seen?.add(frame)
   // To read an action would call it.
   if (!frame.atom.__reatom.reactive) return false
 
@@ -833,13 +836,13 @@ export const withBaseField =
       .extend((validationTarget) => ({
         // The effect of `trigger` stops with the submit that has called it, so
         // it can miss a change.
-        isOutdated: () => {
+        isOutdated: (seen?: Set<Frame>) => {
           const last = peek(lastCheck)
           return (
             !!last &&
             _read(last.check)!
               .pubs.slice(last.from)
-              .some((pub) => isFrameOutdated(pub!))
+              .some((pub) => isFrameOutdated(pub!, seen))
           )
         },
         trigger: action(() => {

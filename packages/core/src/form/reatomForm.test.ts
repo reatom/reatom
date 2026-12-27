@@ -16,6 +16,7 @@ import {
   withAsyncData,
   withCallHook,
   withComputed,
+  withMiddleware,
   wrap,
 } from '../'
 import {
@@ -1816,6 +1817,33 @@ describe('validation that reads another field stays reactive', () => {
     text.set('1')
     await wrap(form.submit())
     expect(form.validation().errors).toEqual([])
+  })
+
+  test('an unchanged submit reads a shared rule once per pass', async () => {
+    let reads = 0
+    const limit = atom(2, 'limit').extend(
+      withMiddleware(
+        () =>
+          (next, ...args) => {
+            reads++
+            return next(...args)
+          },
+        'read',
+      ),
+    )
+    const item = () =>
+      reatomField(1, {
+        validate: ({ state }) => (state > limit() ? 'too many' : undefined),
+      })
+    const form = reatomForm({ a: item(), b: item(), c: item() })
+    await wrap(form.submit())
+    reads = 0
+    await wrap(form.submit())
+    expect(reads).toBe(2)
+
+    limit.set(0)
+    await wrap(expect(form.submit()).rejects.toThrow('too many'))
+    expect(form.validation().errors).toHaveLength(3)
   })
 
   test('a computed with an equal result does not start the check again', async () => {
