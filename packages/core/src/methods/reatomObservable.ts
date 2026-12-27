@@ -12,6 +12,13 @@ import {
 } from '../core'
 import { withConnectHook } from '../extensions'
 import { type Fn, type MaybeUnsubscribe } from '../utils'
+import { memoKey } from './memo'
+
+interface PendingWrites {
+  value: unknown
+  count: number
+  sending: boolean
+}
 
 interface ProducerObject<T> {
   initState?: T
@@ -57,8 +64,23 @@ export const withObservable =
               state = lastState = frame.state = producer.initState
             }
 
-            if (producer.getState) {
-              state = producer.getState()
+            const writes = memoKey('observable', () => ({
+              pending: null as PendingWrites | null,
+            }))
+            const value = producer.getState?.()
+            const pending = writes.pending
+            // Some getters return a fresh object on every call.
+            const changed = (before: unknown, current: unknown) =>
+              !Object.is(before, current) &&
+              Object.is(current, producer.getState?.())
+
+            // Until delivery the store still has the old value. A change
+            // before delivery supersedes all writes based on it.
+            if (pending && !pending.sending && changed(pending.value, value)) {
+              writes.pending = null
+            }
+            if (producer.getState && !writes.pending) {
+              state = value
               if (!Object.is(lastState, state)) {
                 lastState = state = next(() => state)
                 top().pubs[0] = _read(producerAtom)!
@@ -77,7 +99,22 @@ export const withObservable =
             }
 
             if (producer.next && !Object.is(lastState, state)) {
-              _enqueue(() => producer.next!(state), 'effect')
+              const batch = (writes.pending ??= {
+                value,
+                count: 0,
+                sending: false,
+              })
+              batch.count++
+              _enqueue(() => {
+                if (writes.pending !== batch) return
+                writes.pending = null
+                if (!batch.sending && changed(value, producer.getState?.()))
+                  return
+                // Ignore echoes of intermediate writes.
+                batch.sending = true
+                if (--batch.count) writes.pending = batch
+                producer.next!(state)
+              }, 'effect')
             }
 
             return state
@@ -87,7 +124,8 @@ export const withObservable =
       withConnectHook(() =>
         producerAtom().subscribe?.(
           bind((value) => {
-            target.set(value)
+            if (producerAtom().getState) target()
+            else target.set(value)
           }, context()),
         ),
       ),
