@@ -562,6 +562,24 @@ describe('fieldArray own state in form aggregates', () => {
     expect(onSubmit).toHaveBeenCalledTimes(1)
   })
 
+  test('an array schema checks an item edited while it waits', async () => {
+    const gate = Promise.withResolvers<void>()
+    const guests = reatomFieldArray<string, string>(['Bob', 'Ann'], {
+      validate: z.array(z.any()).refine(async (rows) => {
+        const names = rows.map((row) => row())
+        await gate.promise
+        return new Set(names).size === names.length
+      }, 'duplicate'),
+    })
+    const onSubmit = vi.fn()
+    const form = reatomForm({ guests }, { onSubmit })
+    const submit = form.submit()
+    guests.array()[1]!.change('Bob')
+    gate.resolve()
+    await wrap(expect(submit).rejects.toThrow('duplicate'))
+    expect(onSubmit).toHaveBeenCalledTimes(0)
+  })
+
   test('concurrent submits do not bypass async array validation', async () => {
     const onSubmit = vi.fn()
     const form = reatomForm(
