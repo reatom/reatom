@@ -52,6 +52,7 @@ Before validating API usage, extension options, or documentation claims, also lo
    - `.extend(...)` cannot replace the atom reference and cannot override existing keys — colliding method names throw at runtime. Flag extensions whose assigned keys shadow `set`, `subscribe`, `extend`, or earlier extension methods.
    - Mutable fields inside dynamic objects should be atomized.
    - Flag normalized parallel UI state like separate `selectedIds`, `checkedIds`, or edit maps when item-local atoms would be clearer.
+   - Prefer object-as-handle APIs for known items: flag call sites that already hold an item (e.g. a row handler) yet scan with `indexOf`/`findIndex` or maintain synced order/index maps to swap, move, or remove when `reatomLinkedList` (`list.swap(a, b)`, `list.move`, `list.remove`, `getListPrev`/`getListNext`) fits. Keep `key` + `list.map()` for external IDs and arrays for index-driven access. See [Object-as-handle](../reatom-api-design/SKILL.md#object-as-handle-identity-based-apis), [Atomization](../../docs/src/content/docs/handbook/atomization.md), and check 4 for factory handle lifetimes.
    - Action vs pure transform:
      - A function that only maps one data shape to another — no IO, no `atom.set`, no other action calls — is **not** an action. Use a plain function or `computed`.
      - A function that performs side effects (network, storage, timers, DOM, logging) or changes Reatom state (`atom.set`, calling actions) **is** an action and should be named.
@@ -735,6 +736,7 @@ Why: `URL.createObjectURL` allocates a resource. Tie revocation to the owning co
 - Nullable auth loader -> `params() { return allowed ? {} : null }`; guards should block route ownership before loaders run.
 - `route.go('/users')` -> `usersRoute.go(params)`; route paths are declared without leading `/`.
 - Module-level route form singleton -> route/scoped factory or loader-created form when lifetime follows the route.
+- Array `indexOf` scan or synced order map when caller already holds both items -> `reatomLinkedList` (`list.swap(a, b)`, `list.move`, `getListPrev`).
 
 ### Async Extensions Ordered After Cache
 
@@ -828,6 +830,7 @@ If no findings remain, say so directly and list residual risks, especially untes
 - Did you check async context and `wrap` after every await/callback boundary?
 - Did you flag bare `wrap(() => ...)` statements and pointless `wrap(() => ...)()` IIFEs inside Reatom frames?
 - Did you challenge imperative fetching, manual routing, and parallel mutable state?
+- Did you flag `indexOf`/`findIndex` scans or synced order maps where callers already hold the item and an object-as-handle API (`reatomLinkedList`, atomization) fits?
 - Did you flag `action` used for pure mappers with no IO or state writes?
 - Did you flag thin `computed(() => helper(model))` wrappers where the helper only reads atom getters?
 - Did you flag atom/action factories named `get*` / `create*` instead of `reatom*`?
