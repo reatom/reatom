@@ -396,6 +396,21 @@ describe('subscribe false', () => {
     },
   )
 
+  test('a migration that falls back to the initial state keeps the record', () => {
+    const { withPersist, written } = setup(createRecord(7, { version: 3 }))
+    const target = atom(0).extend(
+      withPersist({
+        key: 'key',
+        subscribe: false,
+        version: 2,
+        migration: (record) => (record.version === 1 ? record.data * 10 : 0),
+      }),
+    )
+
+    expect(target()).toBe(0)
+    expect(written()).toEqual([])
+  })
+
   test('an edit on the first access saves only the edited value', () => {
     const { withPersist, written } = setup(createRecord(7))
     const target = atom(0).extend(

@@ -416,7 +416,12 @@ export const reatomPersist = <Snapshot = unknown, Options extends Rec = {}>(
             let newState = fromPersistRecord(persistRecord, notHydrated)
             // the record is absent, expired or has an incompatible version
             if (newState === notHydrated) return state
-            if (persistRecord && persistRecord.version !== version) {
+            // A migration can fall back to the initial state for an unknown version.
+            if (
+              persistRecord &&
+              persistRecord.version !== version &&
+              !Object.is(newState, state)
+            ) {
               migrationExpiry = persistRecord.to
             }
             return (persistedState = newState)
