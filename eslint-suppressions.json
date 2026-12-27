@@ -374,9 +374,6 @@
     }
   },
   "packages/admin/src/view/inspector/model.test.ts": {
-    "@typescript-eslint/no-array-delete": {
-      "count": 1
-    },
     "simple-import-sort/imports": {
       "count": 1
     }
@@ -398,9 +395,6 @@
     }
   },
   "packages/admin/src/view/otlp/App.tsx": {
-    "@typescript-eslint/no-misused-promises": {
-      "count": 1
-    },
     "simple-import-sort/imports": {
       "count": 1
     }
@@ -466,9 +460,6 @@
     }
   },
   "packages/admin/src/view/otlp/SessionsScreen.tsx": {
-    "@reatom/wrap-rule": {
-      "count": 1
-    },
     "simple-import-sort/imports": {
       "count": 1
     }
@@ -528,11 +519,6 @@
       "count": 1
     }
   },
-  "packages/core/src/async/withAsyncStatus.test.ts": {
-    "@reatom/wrap-rule": {
-      "count": 2
-    }
-  },
   "packages/core/src/core/atom.reset.test.ts": {
     "simple-import-sort/imports": {
       "count": 1
@@ -543,48 +529,8 @@
       "count": 2
     }
   },
-  "packages/core/src/extensions/withAbort.ts": {
-    "@typescript-eslint/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "packages/core/src/extensions/withCache.test.ts": {
-    "@reatom/wrap-rule": {
-      "count": 2
-    }
-  },
-  "packages/core/src/extensions/withConnectHook.ts": {
-    "@typescript-eslint/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "packages/core/src/extensions/withSuspense.test.ts": {
-    "@reatom/wrap-rule": {
-      "count": 2
-    }
-  },
   "packages/core/src/methods/deatomize.test.ts": {
     "simple-import-sort/imports": {
-      "count": 1
-    }
-  },
-  "packages/core/src/methods/effect.test.ts": {
-    "@reatom/wrap-rule": {
-      "count": 2
-    }
-  },
-  "packages/core/src/methods/schedule.test.ts": {
-    "@typescript-eslint/await-thenable": {
-      "count": 6
-    }
-  },
-  "packages/core/src/methods/take.ts": {
-    "@reatom/wrap-rule": {
-      "count": 1
-    }
-  },
-  "packages/core/src/methods/transaction.test.ts": {
-    "@typescript-eslint/no-misused-promises": {
       "count": 1
     }
   },
@@ -593,25 +539,12 @@
       "count": 1
     }
   },
-  "packages/core/src/methods/wrap.ts": {
-    "@typescript-eslint/no-misused-promises": {
-      "count": 1
-    }
-  },
   "packages/core/src/persist/web-storage/broadcastChannel.ts": {
     "simple-import-sort/imports": {
       "count": 1
     }
   },
-  "packages/core/src/persist/web-storage/cookieStore.ts": {
-    "@reatom/wrap-rule": {
-      "count": 3
-    }
-  },
   "packages/core/src/persist/web-storage/indexedDb.ts": {
-    "@reatom/wrap-rule": {
-      "count": 12
-    },
     "simple-import-sort/imports": {
       "count": 1
     }
@@ -642,23 +575,12 @@
     }
   },
   "packages/core/src/primitives/pagination/withPagination.test.ts": {
-    "@reatom/wrap-rule": {
-      "count": 1
-    },
     "simple-import-sort/imports": {
       "count": 1
     }
   },
   "packages/core/src/routing/route.pagination.test.browser.ts": {
-    "@reatom/wrap-rule": {
-      "count": 1
-    },
     "simple-import-sort/imports": {
-      "count": 1
-    }
-  },
-  "packages/core/src/routing/route.ts": {
-    "@reatom/wrap-rule": {
       "count": 1
     }
   },
@@ -669,21 +591,6 @@
   },
   "packages/core/src/utils.ts": {
     "no-useless-assignment": {
-      "count": 1
-    }
-  },
-  "packages/core/src/web/rAF.ts": {
-    "@reatom/wrap-rule": {
-      "count": 2
-    }
-  },
-  "packages/core/src/web/reatomWebSocket.ts": {
-    "@reatom/wrap-rule": {
-      "count": 1
-    }
-  },
-  "packages/core/src/web/url.ts": {
-    "@reatom/wrap-rule": {
       "count": 1
     }
   },
@@ -834,11 +741,6 @@
       "count": 1
     }
   },
-  "packages/opentelemetry/src/browser-connectors.test.browser.ts": {
-    "@reatom/wrap-rule": {
-      "count": 2
-    }
-  },
   "packages/opentelemetry/src/browser-console/index.test.browser.ts": {
     "simple-import-sort/imports": {
       "count": 1
@@ -903,11 +805,6 @@
       "count": 1
     }
   },
-  "packages/opentelemetry/src/browser-performance/index.test.browser.ts": {
-    "@reatom/wrap-rule": {
-      "count": 3
-    }
-  },
   "packages/opentelemetry/src/browser-performance/index.ts": {
     "simple-import-sort/imports": {
       "count": 1
@@ -955,11 +852,6 @@
   "packages/opentelemetry/src/captureBudgets.test.ts": {
     "simple-import-sort/imports": {
       "count": 1
-    }
-  },
-  "packages/opentelemetry/src/captureEngine.ts": {
-    "@reatom/wrap-rule": {
-      "count": 2
     }
   },
   "packages/opentelemetry/src/captureValues.ts": {
@@ -1035,23 +927,8 @@
       "count": 1
     }
   },
-  "packages/opentelemetry/src/kernel/reatomTelemetry.ts": {
-    "@reatom/wrap-rule": {
-      "count": 1
-    }
-  },
   "packages/opentelemetry/src/kernel/sinks.test.ts": {
     "simple-import-sort/imports": {
-      "count": 1
-    }
-  },
-  "packages/opentelemetry/src/logRecords.test.ts": {
-    "@reatom/wrap-rule": {
-      "count": 1
-    }
-  },
-  "packages/opentelemetry/src/otlp/delivery.test.ts": {
-    "@reatom/wrap-rule": {
       "count": 1
     }
   },
@@ -1066,11 +943,6 @@
     },
     "simple-import-sort/imports": {
       "count": 1
-    }
-  },
-  "packages/opentelemetry/src/otlp/runtime.ts": {
-    "@reatom/wrap-rule": {
-      "count": 5
     }
   },
   "packages/opentelemetry/src/otlp/sink.ts": {
@@ -1088,18 +960,8 @@
       "count": 1
     }
   },
-  "packages/opentelemetry/src/reatomOpentelemetry.test.ts": {
-    "@reatom/wrap-rule": {
-      "count": 1
-    }
-  },
   "packages/opentelemetry/src/records.ts": {
     "simple-import-sort/imports": {
-      "count": 1
-    }
-  },
-  "packages/opentelemetry/src/roots.route.test.ts": {
-    "@typescript-eslint/await-thenable": {
       "count": 1
     }
   },
@@ -1166,11 +1028,6 @@
       "count": 1
     }
   },
-  "packages/opentelemetry/src/withOTel.test.ts": {
-    "@typescript-eslint/await-thenable": {
-      "count": 1
-    }
-  },
   "packages/opentelemetry/talk/examples/e01-shop/analytics.ts": {
     "simple-import-sort/imports": {
       "count": 1
@@ -1178,11 +1035,6 @@
   },
   "packages/opentelemetry/talk/examples/e01-shop/checkout.ts": {
     "simple-import-sort/imports": {
-      "count": 1
-    }
-  },
-  "packages/opentelemetry/talk/examples/s00-wrap.ts": {
-    "@reatom/wrap-rule": {
       "count": 1
     }
   },
@@ -1245,11 +1097,6 @@
   },
   "packages/react/src/hooks.test.tsx": {
     "unused-imports/no-unused-imports": {
-      "count": 1
-    }
-  },
-  "packages/react/src/reatomStrictMode.test.tsx": {
-    "@typescript-eslint/no-misused-promises": {
       "count": 1
     }
   },

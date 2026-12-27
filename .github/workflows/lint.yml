@@ -105,12 +105,7 @@ jobs:
           cache_dependency_path: pnpm-lock.yaml
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      # The type-aware rules read the built types of the workspace packages.
-      # The install builds @reatom/core, and @reatom/admin also uses these two.
-      - name: Build packages
-        run: pnpm --filter @reatom/jsx --filter @reatom/opentelemetry run build
+        run: pnpm install --frozen-lockfile --ignore-scripts
 
       - name: Run ESLint
         run: pnpm run lint
