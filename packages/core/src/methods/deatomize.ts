@@ -74,11 +74,9 @@ export type Deatomize<T> =
  *   current states
  */
 export const deatomize = <Value>(value: Value): Deatomize<Value> => {
-  if (isAction(value)) return value as Deatomize<Value>
-
   if (isLinkedListAtom(value)) value = value.array as any
 
-  while (isAtom(value)) value = value()
+  while (isAtom(value) && !isAction(value)) value = value()
 
   if (typeof value !== 'object' || value === null) return value as any
 
