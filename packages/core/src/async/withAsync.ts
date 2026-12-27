@@ -13,7 +13,14 @@ import {
   withMiddleware,
 } from '../core'
 import { cacheVar } from '../extensions/withCache'
-import { abortVar, getCalls, ifChanged, reset, retryComputed } from '../methods'
+import {
+  abortVar,
+  getCalls,
+  ifChanged,
+  isCausedBy,
+  reset,
+  retryComputed,
+} from '../methods'
 import type { Fn } from '../utils'
 import { isAbort } from '../utils'
 import {
@@ -280,9 +287,9 @@ export let withAsync: {
       {
         initState: emptyError as any,
         computed: target.__reatom.reactive
-          ? (state) => {
+          ? () => {
               target()
-              return state
+              return top().state
             }
           : undefined,
       },
@@ -371,7 +378,11 @@ export let withAsync: {
         resetError === 'onCall' &&
         (isCacheHit ? cacheState.payload : isPromiseFresh)
       ) {
-        error.set(emptyError)
+        // An error read can start this request. Do not clear the input of a
+        // request that uses its own error to choose a fallback.
+        if (error.__reatom.processing) {
+          if (!isCausedBy(error)) _read(error)!.state = emptyError
+        } else error.set(emptyError)
       }
 
       if (cacheState?.payload) {

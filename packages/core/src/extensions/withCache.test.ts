@@ -1281,3 +1281,40 @@ test('two retries at once after a failed refresh leave a valid status', async ()
     error: undefined,
   })
 })
+
+test('reading the error first clears a failed return to the same page', async () => {
+  const page = atom('A', 'page')
+  const requests = Array.from({ length: 4 }, () =>
+    Promise.withResolvers<string>(),
+  )
+  let calls = 0
+  const list = computed(() => {
+    page()
+    return wrap(requests[calls++]!.promise)
+  }, 'list').extend(
+    withAsyncData(),
+    withCache({ ignoreAbort: true, swr: false }),
+  )
+  const off = list.data.subscribe()
+  const read = (key: string) => {
+    page.set(key)
+    list.error()
+    return list().catch(noop)
+  }
+
+  const b = read('B')
+  const a = read('A')
+  requests[2]!.reject(new Error('offline'))
+  await wrap(a)
+  expect(list.error()?.message).toBe('offline')
+
+  const c = read('C')
+  requests[3]!.resolve('C')
+  await wrap(c)
+  expect(list.data()).toBe('C')
+  expect(list.error()).toBeUndefined()
+  requests[0]!.resolve('A')
+  requests[1]!.resolve('B')
+  await wrap(b)
+  off()
+})

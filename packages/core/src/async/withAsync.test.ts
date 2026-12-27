@@ -1,6 +1,6 @@
 import { catalog, expect, subscribe, test, vi } from 'test'
 
-import { _read, action, computed, mock } from '../core'
+import { _read, action, atom, computed, mock } from '../core'
 import { withCallHook } from '../extensions'
 import { retryComputed, wrap } from '../methods'
 import { noop, sleep, throwAbort } from '../utils'
@@ -289,4 +289,23 @@ test('atom retry works without cacheParams', async () => {
   expect(await wrap(catalog.list.retry())).toEqual([{ id: 0, title: 'Alpha' }])
   expect(onFulfill).toHaveBeenCalledTimes(2)
   expect(catalog.list.error()).toBeUndefined()
+})
+
+test('a request can choose a backup from its own error', async () => {
+  const page = atom(0, 'page')
+  const failed = computed((): boolean => !!load.error(), 'failed')
+  let calls = 0
+  const load = computed(async () => {
+    if (++calls > 6) return 'stop'
+    if (page() && failed()) return 'backup'
+    throw new Error('offline')
+  }, 'load').extend(withAsync())
+
+  for (const key of [0, 1, 2]) {
+    page.set(key)
+    load.error()
+    await wrap(load().catch(noop))
+    failed()
+  }
+  expect(calls).toBe(3)
 })
