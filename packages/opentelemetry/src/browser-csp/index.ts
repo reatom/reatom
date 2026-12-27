@@ -1,3 +1,4 @@
+import { capturedUrl, sanitizeErrorText } from '../urlPolicy.ts'
 import type { BooleanAtom, Ext } from '@reatom/core'
 import { featureControl } from '../feature.ts'
 import { browserCaptureOf } from '../browserCapture.ts'
@@ -8,11 +9,11 @@ export interface BrowserCspOptions {
   details?: boolean
   maxPerMinute?: number
 }
-const safeUrl = (value: string) => {
+const safeUrl = (otel: BrowserTelemetry, value: string) => {
   try {
     const url = new URL(value)
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return ''
-    return `${url.origin}${url.pathname}`.slice(0, 2048)
+    return capturedUrl(otel, url, 'csp') ?? ''
   } catch {
     return /^(inline|eval|self|none)$/.test(value) ? value : ''
   }
@@ -50,7 +51,7 @@ export const withBrowserCsp =
             'referrer',
             'sourceFile',
           ] as const)
-            attributes[key] = safeUrl(event[key])
+            attributes[key] = safeUrl(otel, event[key])
           for (const key of [
             'columnNumber',
             'disposition',
@@ -62,7 +63,10 @@ export const withBrowserCsp =
             attributes[key] = String(event[key]).slice(0, 256)
           if (options.details)
             for (const key of ['originalPolicy', 'sample'] as const) {
-              const value = capture.capture(key, event[key])
+              const value = capture.capture(
+                key,
+                sanitizeErrorText(otel, event[key], 'csp'),
+              )
               if (!active) return
               if (value !== undefined) attributes[key] = value
             }

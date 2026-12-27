@@ -1,0 +1,186 @@
+---
+import { layerIds as ids, layers, labels, areaKey } from './layers'
+import { extensions } from './relations'
+import { colors, connections, points, groups, width, height } from './map'
+import Icon from './Icon.astro'
+import { resolveBase } from '../landing/resolve-base'
+---
+
+<div id="viewport" role="region" aria-label="Interactive architecture map">
+  <div id="map" style={`width:${width}px;height:${height}px`}>
+    <svg id="wires" width={width} height={height} aria-hidden="true">
+      {connections.map(({ from, to, secondary }, index) => {
+        const [x, y] = points[from]
+        const a = groups[from]
+        const [u, v] = points[to]
+        const b = groups[to]
+        const curve =
+          Math.abs(x - u) > Math.abs(y - v)
+            ? `C${x + (u - x) * 0.48} ${y} ${u + (x - u) * 0.48} ${v}`
+            : `C${x} ${y + (v - y) * 0.48} ${u} ${v + (y - v) * 0.48}`
+        const path = `M${x} ${y} ${curve} ${u} ${v}`
+        const color = colors[b]
+        return (
+          <g
+            class:list={['wire', { secondary }]}
+            data-from={from}
+            data-to={to}
+            style={`--color:${color};--delay:-${index * 1.27}s;--duration:${3.6 + (index % 7) * 0.52}s`}
+          >
+            <defs>
+              <linearGradient
+                id={`ink-${index}`}
+                gradientUnits="userSpaceOnUse"
+                x1={x}
+                y1={y}
+                x2={u}
+                y2={v}
+              >
+                <stop stop-color={colors[a]} />
+                <stop offset="1" stop-color={color} />
+              </linearGradient>
+            </defs>
+            <path d={path} stroke={`url(#ink-${index})`} class="line" />
+            <path d={path} pathLength="100" class="signal" />
+          </g>
+        )
+      })}
+    </svg>
+    {ids.map((id) => {
+      const [x, y] = points[id]
+      const group = groups[id]
+      const count = Object.values(extensions).filter((api) =>
+        layers[id].some((n) => n === api.group),
+      ).length
+      return (
+        <button
+          class="node"
+          data-node={id}
+          style={`left:${x}px;top:${y}px;--color:${colors[group]}`}
+          aria-label={labels[id]}
+          data-measure={areaKey(id)}
+          aria-expanded="false"
+        >
+          {id === 'core' ? (
+            <span class="star">
+              <svg aria-hidden="true" class="orbit" viewBox="-110 -110 220 220">
+                <circle
+                  r="104"
+                  stroke-dasharray="1 9.2"
+                  stroke-width="4"
+                  opacity=".48"
+                />
+                <circle r="94" opacity=".25" />
+                <circle
+                  r="84"
+                  stroke-dasharray="70 8 4 14 150 280"
+                  stroke-width="2"
+                  opacity=".85"
+                />
+                <circle
+                  r="94"
+                  stroke-dasharray="24 192 82 500"
+                  stroke-width="1.5"
+                />
+                <circle cx="94" r="4" fill="currentColor" />
+                <circle cy="-84" r="2" fill="currentColor" />
+              </svg>
+              <img
+                src={resolveBase('/favicon.svg')}
+                alt=""
+                width="57"
+                height="57"
+                draggable="false"
+              />
+              {labels[id]}
+            </span>
+          ) : (
+            <>
+              <Icon name={id} size={20} />
+              <span class="node-copy">
+                <b>{labels[id]}</b>
+                <span>
+                  <span data-count>{count} APIs</span> <i>↗</i>
+                </span>
+              </span>
+            </>
+          )}
+          <span class="node-size" aria-hidden="true"></span>
+        </button>
+      )
+    })}
+  </div>
+  <div id="universe"></div>
+</div>
+<div class="map-title">
+  <strong id="map-label">Architecture map</strong>
+  <span id="counter">{ids.length} areas</span>
+</div>
+<button
+  id="route-toggle"
+  role="switch"
+  aria-checked="true"
+  aria-controls="route-info"
+>
+  <Icon name="router" size={16} /> <span>Reatom Router</span>
+  <i></i>
+</button>
+
+<div id="levels" aria-label="Map depth">
+  <button data-depth="0">Overview</button>
+  <b>›</b>
+  <button data-depth="1">Packages</button>
+  <b>›</b>
+  <button data-depth="2">Methods</button>
+</div>
+<div id="legend">
+  {Object.entries(colors)
+    .filter(([g]) => g !== 'Core')
+    .map(([g, color]) => (
+      <span style={`--color:${color}`}>{g}</span>
+    ))}
+</div>
+<button id="minimap" aria-label="Recenter map" title="Recenter map">
+  <svg viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
+    {ids.map((id) => {
+      const [x, y] = points[id]
+      const group = groups[id]
+      return (
+        <circle
+          data-dot={id}
+          cx={x}
+          cy={y}
+          r={id === 'core' ? 54 : 22}
+          fill={colors[group]}
+        />
+      )
+    })}
+    <rect
+      id="bounds"
+      fill="#ffffff0e"
+      stroke="#babed5"
+      stroke-width="15"
+      rx="24"
+    />
+  </svg>
+</button>
+<button
+  id="size-lens"
+  aria-label="Pin bundle sizes on map"
+  aria-pressed="false"
+  title="Pin bundle sizes on map"
+>
+  kB
+</button>
+<div id="zoom">
+  <button id="minus" class="small" title="Zoom out" aria-label="Zoom out">
+    <Icon name="minus" />
+  </button>
+  <output id="scale" aria-label="Map zoom"></output>
+  <button id="plus" class="small" title="Zoom in" aria-label="Zoom in">
+    <Icon name="plus" />
+  </button>
+  <button id="fit" class="small" title="Fit map (0)" aria-label="Fit map">
+    <Icon name="fit" />
+  </button>
+</div>

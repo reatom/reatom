@@ -4,6 +4,7 @@
     "./compatibility.ts",
     "./v2-api.ts",
     "./web-analytics.ts",
+    "./web-events.ts",
     "./gdpr.ts",
     "./faro.ts",
     "./browser-metrics.ts",

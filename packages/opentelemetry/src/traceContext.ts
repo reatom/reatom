@@ -1,4 +1,4 @@
-import { hexFromBytes } from './hexFromBytes.ts'
+import { mintTracePart } from './ids.ts'
 
 type Brand<T, B extends string> = T & { readonly __brand: B }
 
@@ -7,18 +7,12 @@ export type TraceId = Brand<string, 'TraceId'>
 
 export type SpanContext = Readonly<{ traceId: TraceId; spanId: SpanId }>
 
-const newTraceId = (): TraceId =>
-  hexFromBytes(crypto.getRandomValues(new Uint8Array(16))) as TraceId
-
-const newSpanId = (): SpanId =>
-  hexFromBytes(crypto.getRandomValues(new Uint8Array(8))) as SpanId
-
 export const createChildContext = (
   parent?: { traceId: string; spanId: string } | SpanContext,
 ): SpanContext =>
   Object.freeze({
-    traceId: parent ? (parent.traceId as TraceId) : newTraceId(),
-    spanId: newSpanId(),
+    traceId: (parent ? parent.traceId : mintTracePart(16)) as TraceId,
+    spanId: mintTracePart(8) as SpanId,
   })
 
 /** Read external IDs once, before recording or crossing an async boundary. */

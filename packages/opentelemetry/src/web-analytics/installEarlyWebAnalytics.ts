@@ -23,7 +23,8 @@ export function installEarlyWebAnalytics(
   const controller = new AbortController()
   const listen = { capture: true, signal: controller.signal }
   const now = () => Math.round(performance.now())
-  const deadline = performance.now() + 15000
+  let deadline = 0
+  let timer: ReturnType<typeof setTimeout>
   const view = () => {
     // Keep the prefix intact and always hand off the latest committed page.
     rows[Math.min(rows.length, 31)] = [
@@ -32,34 +33,43 @@ export function installEarlyWebAnalytics(
       location.pathname.slice(0, 256),
     ]
   }
-  view()
-  if (options.navigationEvent)
-    document.addEventListener(options.navigationEvent, view, listen)
-  if (options.errors !== false) {
-    window.addEventListener(
-      'error',
-      (event) => {
-        if (rows.length >= 31) return
-        if (event.target === window && event instanceof ErrorEvent)
-          rows.push([now(), 'error', event.lineno, event.colno])
-        else {
-          const tag = (event.target as Element | null)?.tagName
-          if (tag === 'IMG' || tag === 'LINK' || tag === 'SCRIPT')
-            rows.push([now(), 'resource', tag])
-        }
-      },
-      listen,
-    )
-    window.addEventListener(
-      'unhandledrejection',
-      () => {
-        if (rows.length < 31) rows.push([now(), 'rejection'])
-      },
-      listen,
-    )
-  }
+  const start = () => {
+    deadline = performance.now() + 15000
+    view()
+    if (options.navigationEvent)
+      document.addEventListener(options.navigationEvent, view, listen)
+    if (options.errors !== false) {
+      window.addEventListener(
+        'error',
+        (event) => {
+          if (rows.length >= 31) return
+          if (event.target === window && event instanceof ErrorEvent)
+            rows.push([now(), 'error', event.lineno, event.colno])
+          else {
+            const tag = (event.target as Element | null)?.tagName
+            if (tag === 'IMG' || tag === 'LINK' || tag === 'SCRIPT')
+              rows.push([now(), 'resource', tag])
+          }
+        },
+        listen,
+      )
+      window.addEventListener(
+        'unhandledrejection',
+        () => {
+          if (rows.length < 31) rows.push([now(), 'rejection'])
+        },
+        listen,
+      )
+    }
 
-  const timer = setTimeout(take, 15000)
+    timer = setTimeout(take, 15000)
+  }
+  if ((window.document as Document & { prerendering?: boolean })?.prerendering)
+    document.addEventListener('prerenderingchange', start, {
+      ...listen,
+      once: true,
+    })
+  else start()
   function take() {
     clearTimeout(timer)
     controller.abort()
