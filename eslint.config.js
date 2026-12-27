@@ -8,7 +8,7 @@ import {
 } from './tools/eslint/index.js'
 
 export default tseslint.config(
-  { ignores: ['**/dist/**', '**/build/**'] },
+  { ignores: ['**/dist/**', '**/build/**', '**/.cache/**'] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
