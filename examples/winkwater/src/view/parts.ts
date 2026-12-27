@@ -479,7 +479,7 @@ export class Pond {
     if (!p) return
     p.sub(this.surface.position)
     const { width, height } = this.surface.geometry.parameters
-    this.ripples.splash(0.5 + p.x / width, 0.5 + p.z / height)
+    return this.ripples.splash(0.5 + p.x / width, 0.5 + p.z / height)
   }
 
   /** Looks from below the water, along the line that the water sends back. */

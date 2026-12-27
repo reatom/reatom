@@ -108,7 +108,8 @@ export interface StageEvents {
   near: (warmth: number) => void
   join: () => void
   open: () => void
-  step: (force: number) => void
+  step: (force: number, wet: boolean) => void
+  ripple: () => void
   /** How many tiles have water, in every frame. */
   water: (tiles: number) => void
   fountain: () => void
@@ -251,7 +252,12 @@ export class Stage {
     this.sky = new Sky(this.materials)
     this.wink = new Wink(this.materials)
     this.wink.root.scale.setScalar(WINK)
-    this.wink.onStep = (force) => this.events.step?.(force)
+    this.wink.onStep = (force) => {
+      const game = this.game!
+      const tile = game.level.blocks[game.step()?.from ?? game.state().at]
+      const leaf = tile.part && game.level.parts[tile.part].kind === 'lily'
+      this.events.step?.(force, !!leaf && this.isPoolFull())
+    }
     this.butterfly = new Butterfly(this.materials)
     this.critters = new Critters(this.materials)
     for (let i = 0; i < 7; i++) {
@@ -1253,7 +1259,7 @@ export class Stage {
     const { level } = game
     if (this.intro < INTRO) return
     if (game.won()) {
-      this.pond?.splash(this.rayTo(x, y))
+      if (this.pond?.splash(this.rayTo(x, y))) this.events.ripple?.()
       return
     }
     let best: { tile: number; far: number } | null = null
@@ -1279,7 +1285,7 @@ export class Stage {
       }
     }
     if (!aimed) {
-      this.pond?.splash(this.rayTo(x, y))
+      if (this.pond?.splash(this.rayTo(x, y))) this.events.ripple?.()
       return
     }
     const good = !!game.routeTo(aimed.tile)
@@ -1691,7 +1697,8 @@ export class Stage {
           new THREE.Vector3(),
         )
         image.y = 2 * level.pond.level - image.y
-        this.pond.splash(new THREE.Ray(image, v3(directionOf(this.look))))
+        if (this.pond.splash(new THREE.Ray(image, v3(directionOf(this.look)))))
+          this.events.ripple?.()
       }
     }
     this.flight += dt

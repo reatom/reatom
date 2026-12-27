@@ -17,6 +17,7 @@ const page = await browser.newPage({ viewport: { width: 1240, height: 900 } })
 await page.goto(args.url)
 
 const result = await page.evaluate(async () => {
+  const { SCORE } = await import('/src/score.ts')
   const { makeVoices } = await import('/src/sound.ts')
   // The same chance in every run.
   let seed = 7
@@ -57,6 +58,8 @@ const result = await page.evaluate(async () => {
     ],
     open: [1.6, (v) => v.open(), true],
     step: [1.1, (v) => v.step(1), true],
+    'step, wet': [1.4, (v) => v.step(1, true)],
+    ripple: [2, (v) => v.ripple()],
     'step, turning': [1.1, (v) => v.step(0.5), true],
     'notch bamboo': [1.6, (v) => v.notch('lift', 1), true],
     'notch lotus': [1.6, (v) => v.notch('boat', 1), true],
@@ -172,6 +175,11 @@ const result = await page.evaluate(async () => {
     rows.push({ name, data, isContact, isBed: name in beds, ...measure(data) })
   }
 
+  const ending = await render(11, (v, at) => {
+    SCORE.forEach((t, i) => at(t, () => v.phrase(i)))
+  })
+  rows.push({ name: 'finale', data: ending, ...measure(ending) })
+
   // The worst five together: all groups of five, then the real chain.
   const names = Object.keys(list).filter((n) => !/again|turning|near/.test(n))
   const short = names.map((n) => waves[n].subarray(0, RATE * 0.12))
@@ -214,7 +222,7 @@ const result = await page.evaluate(async () => {
       ).peak,
     )
   const joins = []
-  for (let g = 1; g < 10; g++)
+  for (let g = 1; g < window.winkwater.levels.length; g++)
     joins.push(measure(await render(1, (v) => v.join(), g)).peak)
 
   const canvas = document.createElement('canvas')

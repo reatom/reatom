@@ -5,10 +5,12 @@
  * speaker. The rest of the file is the living sound of the page.
  */
 
+import { NOTES } from './score.ts'
+
 /** Five notes that fit together in any order. */
 const SCALE = [0, 2, 4, 7, 9]
 /** The lowest note of each garden. The last one comes home to the first. */
-const ROOTS = [60, 62, 65, 58, 63, 60, 55, 57, 62, 60]
+const ROOTS = [60, 62, 65, 58, 63, 60, 55, 57, 62, 55, 60]
 /**
  * A sound starts a little later than now. The picture of the moment is on the
  * screen only one frame after the call, and the sound must not come before it.
@@ -45,6 +47,9 @@ export const makeVoices = (ctx: BaseAudioContext) => {
   let lastJoin = -Infinity
   let lastStop = -Infinity
   let lastStep = 0
+  let lastRipple = -Infinity
+  let lastPetal = -Infinity
+  let inFinale = false
 
   const gain = (value: number, to: AudioNode) => {
     const node = ctx.createGain()
@@ -160,6 +165,17 @@ export const makeVoices = (ctx: BaseAudioContext) => {
     tone(note, { at, loud, long })
     tone(note + 23.7, { at, loud: loud * 0.16, long: 0.07, room: 0.1 })
   }
+  /** A hollow bell with a bright attack and a much softer sustained octave. */
+  const bell = (note: number, loud: number, at = 0, long = 1.7) => {
+    tone(note, { at, loud, long, attack: 0.012, room: 0.62 })
+    tone(note + 12.04, {
+      at,
+      loud: loud * 0.29,
+      long: long * 0.58,
+      attack: 0.016,
+    })
+    tone(note + 19.1, { at, loud: loud * 0.13, long: 0.23, room: 0.48 })
+  }
   /** Two things of wood touch. */
   const knock = (loud: number, at = 0) => {
     tone(root - 12, { at, loud, long: 0.16, from: 5, slide: 0.03, room: 0.2 })
@@ -228,10 +244,16 @@ export const makeVoices = (ctx: BaseAudioContext) => {
     master,
 
     /** The air of a garden: pale wind when it is dry, a warm chord when green. */
-    garden(index: number, green: boolean) {
+    garden(index: number, green: boolean, finale = false) {
+      inFinale = finale
+      if (finale) {
+        flow = 0
+        glide(stream.gain, 0, 0.16)
+        lastPetal = -Infinity
+      }
       root = ROOTS[index % ROOTS.length]
       isGreen = green
-      nextNote = ctx.currentTime + 2.5
+      nextNote = ctx.currentTime + (finale ? 9 : 2.5)
       for (const { osc, n } of chord)
         glide(osc.frequency, hertz(degree(n)), 0.3)
       glide(wind.gain, green ? 0.008 : 0.022, 0.8)
@@ -302,13 +324,27 @@ export const makeVoices = (ctx: BaseAudioContext) => {
       wood(degree(1), 0.045, 0.08, 0.35)
     },
     /** Never the same note twice. `force` is small when Wink only turns. */
-    step(force = 1) {
+    step(force = 1, wet = false) {
       lastStep = (lastStep + (Math.random() < 0.5 ? 1 : 2)) % 3
-      const loud = vary(0.06, 0.2) * force
+      const loud = vary(0.057, 0.15) * force
+      if (wet) {
+        drop(degree(3 + lastStep), loud * 0.75)
+        air([1200, 560], { loud: loud * 0.85, long: 0.14, attack: 0.006 })
+        return
+      }
       const note = degree([3, 5, 4][lastStep]) + between(-0.15, 0.15)
       tone(note, { loud, long: 0.11, from: 3, slide: 0.02, room: 0.15 })
       const hz = between(650, 950)
       air([hz, hz * 0.6], { loud: loud * 0.7, long: 0.035, attack: 0.003 })
+    },
+    /** The tap and a quiet answer from the far rim. */
+    ripple() {
+      if (ctx.currentTime - lastRipple < 0.11) return
+      lastRipple = ctx.currentTime
+      drop(degree(3), 0.12)
+      air([550, 1100], { loud: 0.033, long: 0.42, attack: 0.024 })
+      bell(degree(8), 0.046, 0.14, 0.72)
+      drop(degree(10), 0.027, 0.31)
     },
     fountain() {
       drop(degree(0), 0.13)
@@ -408,17 +444,51 @@ export const makeVoices = (ctx: BaseAudioContext) => {
     },
     /** The flower opens at once. Then green runs to the end of the garden. */
     bloom() {
-      knock(0.2)
-      wood(degree(5), 0.06, 0, 1.2)
-      for (const [i, n] of [0, 3, 5, 7, 8, 10, 12].entries())
-        wood(degree(n), 0.12 - i * 0.01, i * 0.075, 1.2)
+      knock(0.17)
+      bell(degree(3), 0.09, 0, 1.2)
+      for (const [i, n] of [0, 2, 5, 9, 8, 7].entries())
+        bell(degree(n), 0.105 - i * 0.009, i * 0.125, 1.55)
+      air([440, 1300], { at: 0.2, loud: 0.036, long: 1.6, attack: 0.54 })
       breath([0, 2, 3, 5], 0.018, 0.1, 3.6)
-      for (let i = 0; i < 12; i++)
-        drop(
-          degree(Math.floor(between(5, 11))),
-          0.05 * (1 - i / 14),
-          0.6 + i * 0.17 + between(0, 0.06),
-        )
+      for (const [i, n] of [8, 10, 9, 8, 5].entries())
+        drop(degree(n), 0.042 * (1 - i / 6), 0.92 + i * 0.21)
+    },
+    /** The score runs on the picture clock. Leaving the scene stops the phrase. */
+    phrase(i: number) {
+      const end = i === NOTES.length - 1
+      bell(degree(NOTES[i]), end ? 0.135 : 0.105, 0, end ? 3.2 : 1.65)
+      if (i === 0 || i === 3 || i === 6 || end) {
+        const chord =
+          i === 3 ? [-3, 0, 4] : i === 6 ? [-2, 1, 3] : [-5, 0, 2, 3]
+        breath(chord, 0.018, 0, end ? 4.2 : 2.45)
+        tone(degree(chord[0]), {
+          loud: 0.082,
+          long: 2,
+          attack: 0.055,
+          room: 0.55,
+        })
+      }
+      // A low pluck answers in the spaces between the longer notes.
+      if ([2, 3, 5, 7, 8, 9].includes(i)) {
+        const answer = i === 3 ? 4 : i === 7 || i === 9 ? 1 : 2
+        bell(degree(answer), 0.044, 0.22, 1.1)
+        tone(degree(answer - 5), {
+          at: 0.22,
+          loud: 0.034,
+          long: 1.45,
+          attack: 0.03,
+        })
+      }
+      if (end) {
+        air([540, 1550], { loud: 0.038, long: 1.8, attack: 0.4 })
+        bell(degree(10), 0.038, 0.06, 2.3)
+      }
+    },
+    petal(i: number) {
+      if (!inFinale || ctx.currentTime - lastPetal < 0.065) return
+      lastPetal = ctx.currentTime
+      bell(degree(NOTES[i]), 0.12)
+      drop(degree(NOTES[i] + 5), 0.037, 0.04)
     },
     /** The title comes apart and falls asleep. */
     breaks() {
@@ -452,7 +522,7 @@ let waking = 0
 let timer: ReturnType<typeof setInterval> | undefined
 let rest: ReturnType<typeof setTimeout> | undefined
 /** What the garden is now. A new context starts from it. */
-const now = { index: 0, isGreen: true, tiles: 0 }
+const now = { index: 0, isGreen: true, tiles: 0, finale: false }
 
 const fade = (to: number) =>
   voices?.master.gain.setTargetAtTime(to, context!.currentTime, FADE / 3)
@@ -475,7 +545,7 @@ export const wakeSound = () => {
   if (!context) {
     context = new AudioContext()
     voices = makeVoices(context)
-    voices.garden(now.index, now.isGreen)
+    voices.garden(now.index, now.isGreen, now.finale)
     document.addEventListener('visibilitychange', onVisible)
   }
   clearTimeout(rest)
@@ -507,11 +577,11 @@ export const setSound = (value: boolean) => {
   else sleepSound()
 }
 
-export const setGarden = (index: number, isGreen: boolean) => {
+export const setGarden = (index: number, isGreen: boolean, finale = false) => {
   // A dry garden is a new one. Its water begins again.
-  if (!isGreen) now.tiles = 0
-  Object.assign(now, { index, isGreen })
-  voices?.garden(index, isGreen)
+  if (!isGreen || finale) now.tiles = 0
+  Object.assign(now, { index, isGreen, finale })
+  voices?.garden(index, isGreen, finale)
 }
 
 /** A sound that comes too late is worse than none. */
@@ -525,7 +595,10 @@ export const sounds = {
   near: (warmth: number) => live()?.near(warmth),
   join: () => live()?.join(),
   open: () => live()?.open(),
-  step: (force: number) => live()?.step(force),
+  step: (force: number, wet: boolean) => live()?.step(force, wet),
+  ripple: () => live()?.ripple(),
+  phrase: (i: number) => live()?.phrase(i),
+  petal: (i: number) => live()?.petal(i),
   water: (tiles: number) => {
     if (tiles === now.tiles) return
     const before = now.tiles

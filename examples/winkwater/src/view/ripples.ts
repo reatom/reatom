@@ -60,9 +60,10 @@ export class Ripples {
   private write = 0
 
   splash(x: number, z: number) {
-    if (x < 0 || x > 1 || z < 0 || z > 1) return
+    if (x < 0 || x > 1 || z < 0 || z > 1) return false
     this.drop.set(x, z, 1)
     this.remaining = LIFE
+    return true
   }
 
   update(renderer: THREE.WebGLRenderer, dt: number, enabled: boolean) {
