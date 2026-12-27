@@ -400,11 +400,7 @@ export const fieldInitValidationLess: FieldValidation = {
   validating: undefined,
 }
 
-// A check must not run again because of its own result, or without an end because
-// of async checks that read each other. After a write, these checks take the new
-// states of their inputs as seen, also if a new run could give another result.
-// Every other change starts them. The key is the list of subscribers, which all
-// copies of a frame in a context share.
+// Frame copies in one context share the same list of subscribers.
 const asyncChecks = new WeakMap<Frame['subs'], AtomLike | undefined>()
 
 const runValidation = <State, Value = State>({
@@ -494,6 +490,7 @@ const runValidation = <State, Value = State>({
   }
 
   const check = top().atom
+  const first = !peek(validationAtom).triggered
   const writer =
     promise instanceof Promise && check.__reatom.reactive ? check : undefined
   peek(validationAtom.errors)
@@ -505,10 +502,10 @@ const runValidation = <State, Value = State>({
     validating?: FieldValidation['validating'],
     triggered = true,
   ) => {
-    // Follow the async checks whose results we read. Only a circle can change
-    // their inputs here.
+    // Peers must see the first check start and finish. On repeats, updating
+    // pending promises around a cycle would keep restarting the same checks.
     const checks = new Set([check])
-    const sources = new Set(writer ? [check] : [])
+    const sources = new Set(writer && !first ? [check] : [])
     for (const source of sources) {
       const { pubs, subs } = _read(source)!
       for (const pub of pubs.slice(1)) sources.add(pub!.atom)

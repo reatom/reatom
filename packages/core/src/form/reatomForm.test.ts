@@ -1246,11 +1246,11 @@ describe('a validator that reads a validation', () => {
 
   test.each([
     ['the form, sync', false, 3, (form: any) => form.validation()],
-    ['the form, async', true, 2, (form: any) => form.validation()],
+    ['the form, async', true, 5, (form: any) => form.validation()],
     [
       'each other, async',
       true,
-      2,
+      5,
       (form: any, other: string) => form.fields[other].validation(),
     ],
   ])('two fields that read %s', async (_, isAsync, count, read) => {
@@ -1270,7 +1270,7 @@ describe('a validator that reads a validation', () => {
     form.validation.subscribe(() => {})
     form.submit().catch(noop)
     await wrap(sleep(10))
-    // A sync check runs again for the new result of the other field.
+    // The first async check publishes both a pending and a settled state.
     expect(checks).toBe(count)
     expect(form.validation().errors).toHaveLength(2)
   })
@@ -1294,7 +1294,7 @@ describe('a validator that reads a validation', () => {
     )
     form.submit().catch(noop)
     await wrap(sleep(10))
-    expect(checks).toBeLessThan(6)
+    expect(checks).toBe(8)
     expect(form.validation().errors).toHaveLength(3)
   })
 
@@ -1454,48 +1454,66 @@ describe('a validator that reads a validation', () => {
     expect(checks).toBeLessThan(LIMIT)
   })
 
-  // A known limit: the first check does not run again for the result of the second
-  // one, so the invalid form is sent. The tests are expected to fail.
-  test.fails.each([
-    ['the way back is a computed', true, false],
-    ['both read each other', false, false],
-    ['an edit in the tick of the check', true, true],
+  test.each([
+    [3, true],
+    [3, false],
+    [0, true],
+    [0, false],
   ])(
-    'two async rules that need each other: %s',
-    async (_, isComputed, isEdit) => {
-      let checks = 0
+    'two async rules that need each other, start %i, computed %s',
+    async (date, indirect) => {
+      let calls = 0
       const onSubmit = vi.fn(async () => {})
       const end: FieldAtom<number> = reatomField(1, {
-        name: 'end',
         validate: async ({ state }) => {
-          if (++checks > LIMIT) return undefined
-          const { triggered, validating } = start.validation()
-          const isReady = isEdit ? !validating : triggered
-          return isReady && state < start() ? 'late' : undefined
+          if (++calls > LIMIT) return 'loop'
+          return start.validation().triggered && state < start()
+            ? 'late'
+            : undefined
         },
       })
-      const isEndReady = computed(
-        () => end.validation().triggered,
-        'isEndReady',
-      )
-      const start: FieldAtom<number> = reatomField(isEdit ? 0 : 2, {
-        name: 'start',
+      const ready = computed(() => end.validation().triggered, 'ready')
+      const start: FieldAtom<number> = reatomField(date, {
         validate: async () => {
-          if (++checks > LIMIT) return undefined
-          const isReady = isComputed ? isEndReady() : end.validation().triggered
-          return isReady ? undefined : 'end first'
+          if (++calls > LIMIT) return 'loop'
+          const triggered = indirect ? ready() : end.validation().triggered
+          return triggered ? undefined : 'end first'
         },
       })
-      const form = reatomForm({ end, start }, { name: 'form', onSubmit })
-      end.validation.trigger()
-      await wrap(sleep(5))
-      if (isEdit) start.change(2)
-      start.validation.trigger()
-      await wrap(sleep(5))
-      await wrap(form.submit().catch(noop))
-      expect(onSubmit).toBeCalledTimes(0)
+      const form = reatomForm(
+        { start, end },
+        { validateOnBlur: true, onSubmit },
+      )
+      for (const field of date ? [end, start] : [start, end]) {
+        field.focus.out()
+        notify()
+        while (form.validation().validating)
+          await wrap(form.validation().validating!)
+      }
+      if (date) await wrap(expect(form.submit()).rejects.toThrow('late'))
+      else await wrap(form.submit())
+      expect(onSubmit).toBeCalledTimes(date ? 0 : 1)
+      expect(calls).toBeLessThan(LIMIT)
     },
   )
+
+  test('a change in the same tick as a dependent check', async () => {
+    const end: FieldAtom<number> = reatomField(1, {
+      validate: async ({ state }) =>
+        !start.validation().validating && state < start() ? 'late' : undefined,
+    })
+    const ready = computed(() => end.validation().triggered, 'ready')
+    const start = reatomField(0, {
+      validate: async () => (ready() ? undefined : 'end first'),
+    })
+    const onSubmit = vi.fn()
+    const form = reatomForm({ end, start }, { onSubmit })
+    await wrap(end.validation.trigger().validating!)
+    start.change(2)
+    await wrap(start.validation.trigger().validating!)
+    await wrap(expect(form.submit()).rejects.toThrow('late'))
+    expect(onSubmit).not.toHaveBeenCalled()
+  })
 
   test('follows the validation of another field through a computed', async () => {
     const first: FieldAtom<string> = reatomField('', {
