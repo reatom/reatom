@@ -82,7 +82,7 @@ await gardens(
     await advance(6)
     await score()
     await page.getByLabel('Sound off').click()
-    await page.getByLabel('Gardens').click()
+    await page.getByLabel('Gardens', { exact: true }).click()
     await page.emulateMedia({ reducedMotion: 'reduce' })
     await page.getByLabel('Play ending').click()
     await advance(0.12)
@@ -92,7 +92,7 @@ await gardens(
         return petals.every((p) => p.scale.x === 1) && visitor.root.visible
       }),
     )
-    await page.getByLabel('Gardens').click()
+    await page.getByLabel('Gardens', { exact: true }).click()
     await page.locator('[data-garden="eye"]').click()
     await advance(4.5)
     assert.equal(await keys.count(), 0)

@@ -52,7 +52,7 @@ const play = (plot: Plot, moves: TurnMove[], from = begin(plot)) =>
 const starts = (plot: Plot, { order }: TurnState) =>
   order.every((flower, i) => flower === plot.sequence[i])
 
-test('the chapter: five gardens, stars and a shortcut', () => {
+test('the chapter: five gardens, stars and two shortcuts', () => {
   assert.deepEqual(
     plots.map((p) => p.branches.length),
     [2, 2, 2, 3, 4],
@@ -60,7 +60,7 @@ test('the chapter: five gardens, stars and a shortcut', () => {
   assert.equal(new Set(plots.map((p) => p.id)).size, plots.length)
   assert.deepEqual(
     plots.map((p) => p.shortcut),
-    [undefined, 3, undefined, undefined, undefined],
+    [undefined, 3, 4, undefined, undefined],
   )
   assert.deepEqual(plots[0].sequence, [])
   for (const { id, branches, sequence } of plots.slice(1))

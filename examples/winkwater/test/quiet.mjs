@@ -53,9 +53,14 @@ const run = async (locale) => {
     await look('finale')
   }
   if (count > 1) {
-    await page.getByLabel('Gardens').click()
+    await page.getByLabel('Gardens', { exact: true }).click()
     await page.waitForTimeout(150)
     await look('menu')
+    await page.getByLabel('Turning gardens', { exact: true }).click()
+    await look('turning garden map')
+    await page.locator('[data-plot]').first().click()
+    await page.waitForSelector('[data-turns]')
+    await look('turning garden')
   }
   // The test itself can fail: a word on the screen is found.
   const before = bad.length

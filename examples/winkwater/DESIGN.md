@@ -89,6 +89,24 @@ The last sunrise fades into a flower with one petal for each garden. A bell play
 
 Garden 1 is one island, cut in two, and one half is moved along the line of one view. From there the whole island closes: path, grass, earth and a flower arch. The title shows it whole and green. After "play" the garden turns, breaks and falls asleep.
 
+## The turning gardens
+
+The two drops on the title, menu and musical ending lead to a second map. Its progress is separate. The first eleven gardens and their song keep their original order.
+
+In one view the two halves of the gutter meet. The spring fills Wink with two drops on the central island. In the other view the two halves of each level path meet. The water stays in the can when the gutter separates. Tap an unopened flower to walk there and give it one drop. Tap the centre to return. The two drops above the scene show what is left.
+
+| Garden | What changes                                                       | What to try                                        |
+| ------ | ------------------------------------------------------------------ | -------------------------------------------------- |
+| Spring | One fill is enough for both buds.                                  | Swipe across the sky or tap the gutter.            |
+| Stairs | The two staircases move in opposite directions.                    | Slide a striped handle or use the stair button.    |
+| Wall   | A quarter turn makes the wall a floor. The spring tips and spills. | Tap the wall flower or use the corner button.      |
+| Refill | Three flowers need two trips to the spring.                        | Return to the centre and set the spring upright.   |
+| Crown  | Four flowers grow on two floors. The lower wall also has stairs.   | Carry the second drop through a change of gravity. |
+
+All controls also take Tab and Enter. The hand shows the next step from the current position. The flower row gives an optional order. Tap it for a hint towards the star. In a different order the garden still blooms. A star brings a butterfly and stays on the map. A star in Stairs opens a path to Refill. A star in Wall opens a path to Crown. The ordinary arrow still leads to the next garden.
+
+The camera turns continuously under a finger and settles in one of two views. The far halves of the paths and the aqueduct sit at different depths along the two sight lines. A walk crosses the depth change only in the aligned view. The camera and the steps stay still until Wink lands. The rules and hints use the same search. Run `node test/turns.mjs --url <game-url>` to check the controls, the projected joints, the walks and saved progress at 30 and 60 frames per second.
+
 ## What a person changed
 
 A person played the prototype and asked: "Why grow something if it is already connected?" In that version, a joint with a bud was closed until Wink watered it. This broke the first rule of the game. Now every joint works at once. Growing is no task: it happens when water crosses the joint. Stems exist only for water, because feet do not need them.

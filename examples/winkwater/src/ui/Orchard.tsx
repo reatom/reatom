@@ -63,6 +63,10 @@ export const Orchard = () => (
         right: 14px;
         display: flex;
         justify-content: space-between;
+        pointer-events: none;
+      }
+      nav button {
+        pointer-events: auto;
       }
       section {
         position: absolute;
@@ -160,17 +164,20 @@ export const Orchard = () => (
             transform={`translate(${x} ${y + 6}) scale(${i % 2 ? -1 : 1} 1)`}
           />
         ))}
-        {() =>
-          marks()[plots[1].id] === 'star' && (
+        {plots.map((p, i) => () => {
+          if (p.shortcut === undefined || marks()[p.id] !== 'star') return null
+          const [x, y] = points[i],
+            [u, v] = points[p.shortcut]
+          return (
             <svg:path
-              d="M252 399Q368 295 238 207"
+              d={`M${x} ${y}Q${x > 180 ? 368 : -8} ${(y + v) / 2} ${u} ${v}`}
               fill="none"
               stroke="#ffac23"
               stroke-width="9"
               stroke-dasharray="7 6"
             />
           )
-        }
+        })}
       </svg:svg>
       {plots.map((p, i) => (
         <button
@@ -196,7 +203,7 @@ export const Orchard = () => (
               </svg:g>
             ))}
             <svg:path
-              d="M0-36Q-18-14 0-14Q18-14 0-36"
+              d="M0-37Q-15-16 0-16Q15-16 0-37"
               fill="#39b5db"
               stroke="#fff"
               stroke-width="2"

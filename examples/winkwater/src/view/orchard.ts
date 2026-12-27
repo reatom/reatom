@@ -11,7 +11,7 @@ export const PITCH = 30
 export const SEAM = 2.52
 export const STOP = 3.55
 export const FLOWER = 4.82
-export const SPOUT = 2.28
+export const LIP = 2.28
 export const CHANNEL = 2.35
 export const ray = (yaw: number) => v3(directionOf({ yaw, pitch: PITCH }))
 type Materials = Record<string, THREE.Material>
@@ -149,6 +149,9 @@ function plant(i: number, m: Materials) {
 const TREAD = 0.36
 const RISE = 0.16
 const START = SEAM - 4 * TREAD
+/** The body rises smoothly between treads. The sole uses the exact step. */
+export const carriage = (d: number) =>
+  RISE * Math.min(4, Math.max(0, (d - START) / TREAD + 0.5))
 export const top = (distance: number, steps: boolean) =>
   steps
     ? RISE * Math.min(4, Math.max(0, Math.ceil((distance - START) / TREAD)))
@@ -210,6 +213,24 @@ export function arm(plot: Plot, i: number, m: Materials) {
   }
   slab(far, SEAM, STOP + 0.25, height)
   far.rod(0.53, 0.53, 0.06, '#ffedbc', { p: [sign * STOP, height - 0.03, 0] })
+  // Striped bamboo pistons share a drive under the central island.
+  const link = new Pen()
+  if (steps) {
+    link.tube(
+      [
+        [sign * 0.52, -0.65, 0],
+        [sign * 1.12, -0.91, 0],
+        [sign * 1.97, -0.91, 0],
+      ],
+      0.086,
+      '#d58b39',
+      'gloss',
+    )
+    link.rod(0.145, 0.145, 1.05, '#8eaa4c', { p: [sign * 1.97, -1.34, 0] })
+    for (const y of [-0.88, -1.33, -1.78])
+      link.ring(0.15, 0.047, '#ffe294', { p: [sign * 1.97, y, 0] }, 'gloss')
+    link.ball(0.18, '#ffb13c', { p: [sign * 1.97, -1.88, 0] }, 'gloss')
+  }
   const inner = near.build(m),
     outer = far.build(m)
   outer.position.copy(shift)
@@ -227,7 +248,7 @@ export function arm(plot: Plot, i: number, m: Materials) {
     part.add(gate)
     return gate
   })
-  root.add(inner, outer)
+  root.add(inner, outer, link.build(m))
   return { root, sign, shift, inner, outer, ends, bloom, steps, branch, height }
 }
 
@@ -244,7 +265,7 @@ export function spring(m: Materials) {
     p.box(
       [0.49, 0.08, end - start],
       '#52c9ee',
-      { p: [0, SPOUT + 0.01, -(start + end) / 2] },
+      { p: [0, LIP + 0.01, -(start + end) / 2] },
       'water',
     )
     return p.build(m)
@@ -252,11 +273,11 @@ export function spring(m: Materials) {
   const trough = (start: number, end: number) => {
     const p = new Pen(),
       z = -(start + end) / 2
-    p.box([0.7, 0.31, end - start], '#588c50', { p: [0, SPOUT - 0.18, z] })
-    p.box([0.48, 0.06, end - start], '#9cbe63', { p: [0, SPOUT - 0.028, z] })
+    p.box([0.7, 0.31, end - start], '#588c50', { p: [0, LIP - 0.18, z] })
+    p.box([0.48, 0.06, end - start], '#9cbe63', { p: [0, LIP - 0.028, z] })
     for (const x of [-0.3, 0.3]) {
-      p.box([0.12, 0.18, end - start], '#c4de6a', { p: [x, SPOUT, z] })
-      p.ball(0.094, '#fff6b8', { p: [x, SPOUT + 0.08, -CHANNEL] }, 'glow', 8)
+      p.box([0.12, 0.18, end - start], '#c4de6a', { p: [x, LIP, z] })
+      p.ball(0.094, '#fff6b8', { p: [x, LIP + 0.08, -CHANNEL] }, 'glow', 8)
     }
     return p.build(m)
   }
@@ -266,27 +287,23 @@ export function spring(m: Materials) {
   const stream = water(0.15, CHANNEL)
   lower.add(stream)
   upper.add(water(CHANNEL, far))
-  source.rod(0.56, 0.82, 0.62, '#43986a', { p: [0, SPOUT - 0.36, -far] })
-  source.ring(0.75, 0.11, '#b3dc50', { p: [0, SPOUT - 0.01, -far] })
-  source.rod(0.68, 0.68, 0.09, '#3ac9ee', { p: [0, SPOUT, -far] }, 'water')
+  source.rod(0.56, 0.82, 0.62, '#43986a', { p: [0, LIP - 0.36, -far] })
+  source.ring(0.75, 0.11, '#b3dc50', { p: [0, LIP - 0.01, -far] })
+  source.rod(0.68, 0.68, 0.09, '#3ac9ee', { p: [0, LIP, -far] }, 'water')
   for (let i = 0; i < 8; i++) {
     const a = (TAU * i) / 8
     source.ball(
       0.52,
       (k) => mix('#95bfec', '#ffffff', k),
       {
-        p: [
-          0.63 * cos(a),
-          SPOUT + 1.6 + 0.32 * sin(a * 3),
-          -far + 0.32 * sin(a),
-        ],
+        p: [0.63 * cos(a), LIP + 1.6 + 0.32 * sin(a * 3), -far + 0.32 * sin(a)],
         s: [1.18, 1, 1],
       },
       'cloud',
       12,
     )
   }
-  source.ball(0.68, '#faffff', { p: [0, SPOUT + 1.9, -far] }, 'cloud')
+  source.ball(0.68, '#faffff', { p: [0, LIP + 1.9, -far] }, 'cloud')
   upper.add(source.build(m))
   const drops = (parent: THREE.Object3D, n: number) => {
     return Array.from({ length: n }, (_, i) => {
@@ -305,7 +322,8 @@ export function spring(m: Materials) {
   }
   const rain = drops(upper, 12),
     fall = drops(root, 12)
-  const lip = new THREE.Vector3(0, SPOUT, -CHANNEL)
+  const runoff = drops(upper, 14)
+  const lip = new THREE.Vector3(0, LIP, -CHANNEL)
   root.add(upper, lower)
-  return { root, upper, lower, lip, rain, fall, stream, far }
+  return { root, upper, lower, lip, rain, fall, runoff, stream, far }
 }

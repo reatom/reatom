@@ -55,6 +55,7 @@ export const plots: Plot[] = [
     id: 'turn-wall',
     branches: [{ gravity: 0 }, { gravity: 1 }],
     sequence: [1, 0],
+    shortcut: 4,
   },
   {
     id: 'turn-refill',

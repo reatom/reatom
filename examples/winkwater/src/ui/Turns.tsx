@@ -1,7 +1,7 @@
 // @jsxRuntime classic
 // @jsx h
-import { effect, wrap } from '@reatom/core'
 // @jsxFrag hf
+import { effect, wrap } from '@reatom/core'
 import { h, hf } from '@reatom/jsx'
 import { type Round, startPlot } from '../chapter.ts'
 import { screen } from '../model.ts'
@@ -14,12 +14,21 @@ import { SoundButton } from './SoundButton.tsx'
 
 export const Turns = ({ game: g, stage }: { game: Round; stage: Stage }) => {
   const plot = g.plot
+  const wallAt = (i: number) =>
+    i !== HUB &&
+    (plot.branches[i].gravity ?? 0) !== g.state().gravity &&
+    g.moves().includes('gravity')
   const target = (move: TurnMove) =>
     g.hint() === move ? 'hint' : g.moves().includes(move) ? 'ready' : 'off'
   const play = (move: TurnMove) => {
     if (!g.pending() && !g.won() && !g.play(move)) sounds.no()
   }
-  let press: { x: number; y: number; id: number } | null = null
+  let press: {
+    x: number
+    y: number
+    id: number
+    part: TurnMove | null
+  } | null = null
   let dragged = false
   const stop = () => {
     press = null
@@ -199,14 +208,19 @@ export const Turns = ({ game: g, stage }: { game: Round; stage: Stage }) => {
         on:pointerdown={(e: PointerEvent) => {
           if (press || g.pending() || g.won()) return
           dragged = false
-          press = { x: e.clientX, y: e.clientY, id: e.pointerId }
-          ;(e.target as Element).setPointerCapture(e.pointerId)
+          const target = e.target as Element
+          const part =
+            target === e.currentTarget
+              ? (stage.turning?.pick(e.clientX, e.clientY) ?? null)
+              : null
+          press = { x: e.clientX, y: e.clientY, id: e.pointerId, part }
+          target.setPointerCapture(e.pointerId)
         }}
         on:pointermove={(e: PointerEvent) => {
           if (!press || e.pointerId !== press.id) return
           const dx = e.clientX - press.x
           if (Math.abs(dx) > 9) dragged = true
-          if (dragged)
+          if (dragged && Math.abs(e.clientY - press.y) <= Math.abs(dx))
             stage.turning?.preview(
               Math.abs(
                 g.state().view -
@@ -218,11 +232,20 @@ export const Turns = ({ game: g, stage }: { game: Round; stage: Stage }) => {
         on:pointerup={(e: PointerEvent) => {
           if (!press || e.pointerId !== press.id) return
           const dx = Math.abs(e.clientX - press.x)
+          const dy = Math.abs(e.clientY - press.y)
+          const part = press.part
           stop()
-          if (dx >= 24) {
+          if (
+            dy >= 18 &&
+            dy > dx &&
+            (part === 'stairs' || part === 'gravity')
+          ) {
+            dragged = true
+            play(part)
+          } else if (dx >= 24) {
             dragged = true
             play('view')
-          }
+          } else if (part !== null && Math.max(dx, dy) < 10) play(part)
         }}
       >
         {[HUB, ...plot.branches.map((_, i) => i)].map((i) => (
@@ -230,18 +253,24 @@ export const Turns = ({ game: g, stage }: { game: Round; stage: Stage }) => {
             type="button"
             data-move={i}
             data-mode={() => target(i)}
-            aria-label={
-              i === HUB ? 'Return to spring' : `Water flower ${i + 1}`
+            aria-label={() =>
+              i === HUB
+                ? 'Return to spring'
+                : wallAt(i)
+                  ? `Turn wall for flower ${i + 1}`
+                  : `Water flower ${i + 1}`
             }
             ref={(el: HTMLButtonElement) => {
               const targets = stage.flowerTargets
-              targets?.set(i, el)
+              targets.set(i, el)
               return () => {
-                targets?.delete(i)
+                if (targets.get(i) === el) targets.delete(i)
               }
             }}
             on:click={(e: MouseEvent) => {
-              if (!dragged || !e.detail) play(i)
+              if (!dragged || !e.detail) {
+                play(wallAt(i) ? 'gravity' : i)
+              }
             }}
           />
         ))}

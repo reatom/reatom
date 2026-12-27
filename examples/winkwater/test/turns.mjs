@@ -1,5 +1,5 @@
 // Exercise the chapter through its actual buttons, with a deterministic clock.
-// node test/turns.mjs --url http://localhost:5396/ --out <pictures>
+// node test/turns.mjs --url http://localhost:5396/ --sheet --out <pictures>
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
 import { args, clock, save } from './film.mjs'
@@ -35,7 +35,24 @@ async function run(fps) {
         window.draw = s.render.bind(s)
         s.render = () => s.turning?.scene.updateMatrixWorld(true)
       }
-      for (let i = 0; i < frames; i++) await window.tick()
+      for (let i = 0; i < frames; i++) {
+        const board = s.turning
+        const journey = board?.round.pending()
+        const walking = typeof journey?.move === 'number'
+        const point = () =>
+          board.wink.root.position.clone().project(board.camera)
+        const start = walking ? point() : null
+        await window.tick()
+        if (walking) {
+          const end = point()
+          const step = Math.hypot(
+            (start.x - end.x) * board.camera.right,
+            (start.y - end.y) * board.camera.top,
+          )
+          // Projected distance across a seam must match the walking speed.
+          if (!(step < 0.115)) throw Error('Jump in a walk: ' + step)
+        }
+      }
       window.draw()
     }, frames)
   const shot = async (n) => {
@@ -133,13 +150,39 @@ async function run(fps) {
     await page.locator('[data-mode=hint]').getAttribute('data-move'),
     'view',
   )
-  let shortcut = false
+  // A tap on the actual gutter works, even without the bottom control.
+  const partPoint = async (part) =>
+    page.evaluate((part) => {
+      const { camera, spring, arms } = window.winkwater.stage.turning
+      const p =
+        part === 'water'
+          ? spring.upper.localToWorld(spring.lip.clone())
+          : arms[0].inner.localToWorld(spring.lip.clone().set(-1.97, -0.22, 0))
+      p.project(camera)
+      return [((1 + p.x) * innerWidth) / 2, ((1 - p.y) * innerHeight) / 2]
+    }, part)
+  await page.touchscreen.tap(...(await partPoint('water')))
+  await tick(2 * fps)
+  assert.equal((await state()).water, 2)
+  await label('Restart').tap()
+  let shortcuts = 0
   for (const [index, plot] of plots.entries()) {
     await tick()
     assert.equal(
       await page.locator('[data-turns]').getAttribute('data-turns'),
       plot.id,
     )
+    if (index === 1 && fps === 60) {
+      const [x, y] = await partPoint('stairs')
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+      await page.mouse.move(x, y + 48)
+      await page.mouse.up()
+      await tick(fps)
+      assert.equal((await state()).stairs, 1)
+      await label('Restart').tap()
+      await tick()
+    }
     let s = begin(plot)
     const gold = index > 0
     const path = solvePlot(plot, s, gold)
@@ -182,19 +225,22 @@ async function run(fps) {
         .locator('[data-plot]')
         .nth(index + 1)
         .tap()
-      shortcut = true
+      shortcuts++
     } else await label('Next').tap()
     console.log(fps, plot.id, path.length, gold ? 'star' : 'bloom')
   }
-  assert.ok(shortcut)
+  assert.equal(shortcuts, 2)
   await start()
   assert.equal(await page.locator('[data-plot]:enabled').count(), plots.length)
   assert.equal(await page.locator('[data-plot][aria-label*="star"]').count(), 4)
   await shot('map')
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.setViewportSize({ width: 320, height: 596 })
   await page.locator('[data-plot]').nth(1).tap()
   await tick()
   let s = begin(plots[1])
   for (const m of solvePlot(plots[1], s)) {
+    await verify()
     await move(m)
     await tick(fps * 3)
     s = turn(plots[1], s, m)

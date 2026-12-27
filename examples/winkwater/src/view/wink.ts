@@ -211,6 +211,12 @@ export class Wink {
     }
   }
 
+  /** Only the turning gardens have a can with a limited supply. */
+  setDrops(count: number) {
+    this.water.visible = count > 0
+    this.water.position.y = count === 1 ? 0.59 : 0.7
+  }
+
   /** A foot touches the ground, from 0 to 1. */
   onStep?: (force: number) => void
 
@@ -250,7 +256,12 @@ export class Wink {
    * `speed` is tiles in a second. A foot on the ground goes back exactly as
    * fast as Wink goes forward, so it does not slide.
    */
-  update(dt: number, speed: number, isStepping = false) {
+  update(
+    dt: number,
+    speed: number,
+    isStepping = false,
+    tread?: (z: number) => number,
+  ) {
     const before = Math.floor(this.walk)
     this.time += dt
     const goes = speed > 0 || isStepping
@@ -270,9 +281,10 @@ export class Wink {
       const isDown = t < 1
       const far = this.reach * this.gait
       const z = isDown ? far * (1 - 2 * t) : -far * cos((t - 1) * PI)
-      const y = isDown ? 0 : sin((t - 1) * PI) * 0.12 * this.gait
+      const lift = isDown ? 0 : sin((t - 1) * PI) * 0.12 * this.gait
+      const y = lift + (tread?.(z) ?? 0)
       foot.position.set(side * 0.15, y, z)
-      foot.rotation.x = -y * 1.6
+      foot.rotation.x = -lift * 1.6
       const hip = this.body.position.y + 0.05
       shin.position.set(side * 0.15, y + 0.06, z)
       shin.scale.y = Math.hypot(hip - y - 0.06, z)

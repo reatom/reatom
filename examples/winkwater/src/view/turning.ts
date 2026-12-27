@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import type { Journey, Round } from '../chapter.ts'
-import { HUB, solved } from '../turns.ts'
+import { HUB, solved, type TurnMove } from '../turns.ts'
 import { sounds } from '../sound.ts'
 import { passes, unfold } from './clock.ts'
 import {
@@ -8,7 +8,8 @@ import {
   island,
   ray,
   SEAM,
-  SPOUT as LIP,
+  LIP,
+  carriage,
   spring,
   STOP,
   top,
@@ -102,6 +103,7 @@ export class Turning {
   }
   /** Drag the sky. A short drag can still settle back to the same view. */
   preview(amount: number | null) {
+    if (this.quiet.matches || isCalm) return
     this.drag = amount
   }
   private aim(yaw: number, flip: number) {
@@ -112,7 +114,8 @@ export class Turning {
     const long = hasWall && this.arms.length >= 3
     const below = this.arms.length === 4 ? 6.6 : long ? ease(3, 6.6, flip) : 3.1
     const above = hasWall ? 7.4 : 5.8
-    const reserve = portrait ? 190 : Math.min(126, h * 0.31)
+    const wide = w / h >= 1.2 && h <= 560
+    const reserve = wide ? 84 : portrait ? 190 : Math.min(176, h * 0.4)
     const span = 10.65 + 3.45 * unfold(YAW - yaw, 0, 45)
     const zoom = Math.min(w / span, (h - reserve) / (above + below))
     const cam = this.camera
@@ -120,15 +123,28 @@ export class Turning {
     cam.bottom = -(cam.top = h / Math.max(1, zoom) / 2)
     cam.position.copy(ray(yaw)).multiplyScalar(36)
     cam.lookAt(0, 0, 0)
-    cam.translateY((above - below) / 2)
+    cam.translateY((above - below) / 2 + (wide ? 26 / zoom : 0))
     cam.updateProjectionMatrix()
     cam.updateMatrixWorld()
   }
 
-  private flow(on: boolean, quiet: boolean) {
+  private flow(on: boolean, quiet: boolean, tilt: number) {
     const s = this.spring
     const t = quiet ? 0 : this.time
     s.stream.visible = on
+    // When the spring tips, water spills from the outer lip. The drops fall
+    // straight down in the new gravity, independent of the gutter's rotation.
+    s.runoff.forEach((d, i) => {
+      const f = (t * 1.1 + i / s.runoff.length) % 1
+      d.visible = !on
+      const length = 1.6 + tilt * 1.1
+      d.position.copy(s.lip)
+      d.position.x += 0.12 * sin(i * 7) + length * f * f * sin((tilt * PI) / 2)
+      d.position.y -= length * f * f * Math.cos((tilt * PI) / 2)
+      d.position.z += f * 0.46
+      d.rotation.z = (tilt * PI) / 2
+      d.scale.setScalar(1 - f * f)
+    })
     s.rain.forEach((d, i) => {
       const a = i * 2.4,
         f = (i / 12 + t * 1.45) % 1
@@ -149,7 +165,58 @@ export class Turning {
     })
   }
 
-  private holes(targets: Map<number, HTMLButtonElement>) {
+  /**
+   * Tapping a handle, a bank or a gutter should work even if the child misses
+   * the centre of its button. Distances are in screen pixels.
+   */
+  pick(x: number, y: number): TurnMove | null {
+    let move: TurnMove | null = null
+    let best = Math.min(
+      48,
+      Math.max(28, (this.width / this.camera.right) * 0.48),
+    )
+    const consider = (
+      part: THREE.Object3D,
+      local: THREE.Vector3,
+      choice: TurnMove,
+    ) => {
+      const p = part.localToWorld(local).project(this.camera)
+      const d = Math.hypot(
+        ((1 + p.x) * this.width) / 2 - x,
+        ((1 - p.y) * this.height) / 2 - y,
+      )
+      if (d < best) {
+        best = d
+        move = choice
+      }
+    }
+    const s = this.round.state()
+    if (s.at !== HUB) consider(this.scene, new THREE.Vector3(), HUB)
+    if (!s.gravity) {
+      for (const half of [this.spring.upper, this.spring.lower])
+        consider(half, this.spring.lip.clone(), 'view')
+      consider(
+        this.spring.upper,
+        new THREE.Vector3(0, LIP, -this.spring.far),
+        'view',
+      )
+    }
+    for (const [i, a] of this.arms.entries()) {
+      const active = (a.branch.gravity ?? 0) === s.gravity
+      if (a.steps && active)
+        consider(a.inner, new THREE.Vector3(1.97 * a.sign, -0.22, 0), 'stairs')
+      if (!active)
+        consider(a.inner, new THREE.Vector3(1.97 * a.sign, 0, 0), 'gravity')
+      consider(
+        a.outer,
+        new THREE.Vector3(a.sign * 4.25, a.height, 0),
+        active ? i : 'gravity',
+      )
+    }
+    return move
+  }
+
+  private projectButtons(targets: Map<number, HTMLButtonElement>) {
     for (const [index, el] of targets) {
       const p =
         index === HUB
@@ -160,12 +227,7 @@ export class Turning {
       p.project(this.camera)
       const x = ((p.x + 1) * this.width) / 2,
         y = ((1 - p.y) * this.height) / 2
-      el.style.transform =
-        'translate(' +
-        x.toFixed(2) +
-        'px,' +
-        y.toFixed(2) +
-        'px) translate(-50%,-50%)'
+      el.style.transform = `translate(${x.toFixed(2)}px,${y.toFixed(2)}px) translate(-50%,-50%)`
     }
   }
 
@@ -183,8 +245,8 @@ export class Turning {
       this.current = j
       this.elapsed = 0
       this.startView = this.view
-      if (move === 'stairs') sounds.notch('lift', j!.to.stairs)
-      if (move === 'gravity') sounds.notch('sun', j!.to.gravity)
+      if (j?.move === 'stairs') sounds.notch('lift', j.to.stairs)
+      if (j?.move === 'gravity') sounds.notch('sun', j.to.gravity)
       if (move === 'view') sounds.open()
     }
     this.elapsed += dt
@@ -212,12 +274,18 @@ export class Turning {
     this.aim(yaw, gravity)
     this.sun.castShadow = shadows
     this.wheel.rotation.z = (-gravity * PI) / 2
-    // The gutter folds behind its spring when the wall becomes a floor.
-    this.spring.root.scale.setScalar(Math.max(0.001, 1 - gravity))
-    this.spring.root.position.set(0, gravity * 3, -gravity * 4)
-    this.spring.root.visible = gravity < 1
-    const running = this.view === 0 && gravity === 0 && s.at === HUB
-    this.flow(running, quiet)
+    // The spring is mounted on the same wheel. Its cloud drifts away as it tips.
+    const basin = this.spring
+    basin.root.rotation.z = (-gravity * PI) / 2
+    basin.root.position.set(-4.75 * gravity, gravity * 2.78, gravity * 1.14)
+    basin.root.scale.setScalar(1 - 0.24 * gravity)
+    basin.lower.scale.z = Math.max(0.001, 1 - gravity)
+    basin.lower.visible = gravity < 1
+    for (const drop of basin.rain) drop.visible = gravity < 0.3
+    const running =
+      this.drag === null && this.view === 0 && gravity === 0 && s.at === HUB
+    this.flow(running, quiet, gravity)
+    sounds.water(running ? 2 : 0)
     if (j && passes(t, dt, TURN)) {
       if (fill) sounds.fountain()
       else if (!walk && to.view === 1) sounds.join()
@@ -235,8 +303,8 @@ export class Turning {
       const wall = a.branch.gravity === 1
       const lift = wall ? 1 - gravity : gravity
       a.root.position.set(wall ? -lift * 1.35 : 0, wall ? 0 : lift * 1.35, 0)
-      if (a.steps)
-        a.inner.position.y = -1.24 * Math.abs(stairs - a.branch.stairs!)
+      if (a.branch.stairs !== undefined)
+        a.inner.position.y = -1.24 * Math.abs(stairs - a.branch.stairs)
       const flower = s.order.includes(i)
         ? 1
         : move === i
@@ -252,9 +320,10 @@ export class Turning {
         this.view === 1
       for (const light of a.ends) light.visible = open
     }
-    const i = move !== undefined && walk && move !== HUB ? move : s.at
+    const i = walk && move !== HUB ? move : s.at
     const a = this.arms[i]
     let speed = 0
+    let tread: ((z: number) => number) | undefined
     let yawTo = (yaw * PI) / 180
     wink.root.position.set(0, 0, 0)
     if (a) {
@@ -262,7 +331,11 @@ export class Turning {
       const f = walk ? Math.min(1, t / WALK) : 1
       const dist = (out ? f : 1 - f) * STOP
       // At the cut both positions project to exactly the same pixel.
-      wink.root.position.set(a.sign * dist, top(dist, a.steps), 0)
+      const rise = a.steps ? carriage(dist) : 0
+      wink.root.position.set(a.sign * dist, rise, 0)
+      if (a.steps)
+        tread = (z) =>
+          (top(dist + (out ? 1 : -1) * z * HEIGHT, true) - rise) / HEIGHT
       if (dist >= SEAM) wink.root.position.add(a.shift)
       if (f < 1) {
         speed = STOP / WALK
@@ -273,7 +346,10 @@ export class Turning {
     this.facing += Math.atan2(sin(diff), Math.cos(diff)) * Math.min(1, dt * 19)
     wink.root.rotation.y = this.facing
     wink.lookTo(ray(yaw), dt)
-    wink.update(dt, speed)
+    wink.setDrops(
+      (walk && t >= growAt) || (fill && t >= TURN + 0.38) ? to.water : s.water,
+    )
+    wink.update(dt, speed, false, tread)
     if (solved(round.plot, s)) {
       if (!this.wonTime && s.star) sounds.butterfly()
       this.wonTime += dt
@@ -302,7 +378,7 @@ export class Turning {
     soul.uWind.value.set(0, 0, 0)
     soul.uBrush.value.w = 0
     for (const spot of soul.uSpots.value) spot.w = 0
-    this.holes(targets)
+    this.projectButtons(targets)
     if (j && t >= duration) round.land(j)
   }
 
