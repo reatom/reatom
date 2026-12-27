@@ -172,16 +172,12 @@ test('take map reads and changes atoms after an async target settles', async () 
   const name = 'takeAsyncMapContext'
   const quantity = atom(3, `${name}.quantity`)
   const total = atom(0, `${name}.total`)
-  const price = computed(async () => {
-    await wrap(sleep())
-    return 10
-  }, `${name}.price`).extend(withAsyncData())
+  const price = computed(() => Promise.resolve(10), `${name}.price`).extend(
+    withAsyncData(),
+  )
 
   const result = await wrap(
-    Promise.race([
-      take(price, (value) => total.set(value * quantity())),
-      sleep(50).then(() => 'timeout'),
-    ]),
+    take(price, (value) => total.set(value * quantity())),
   )
 
   expect(result).toBe(30)
@@ -197,11 +193,10 @@ test('take map does not run after an abort', async () => {
     await wrap(take(price, map))
   }, `${name}.run`).extend(withAbort())
 
-  run().catch(noop)
-  await wrap(sleep())
+  const pending = run().catch(noop)
   run.abort()
   request.resolve(10)
-  await wrap(sleep())
+  await wrap(pending)
 
   expect(map).toBeCalledTimes(0)
 })
@@ -214,27 +209,30 @@ test('take with a map waits for the next value if the first request fails', asyn
   )
 
   const result = take(data, (value) => value * 10)
-  await wrap(sleep())
+  await wrap(Promise.resolve())
   data.set(Promise.resolve(2))
 
-  expect(await wrap(Promise.race([result, sleep(50)]))).toBe(20)
+  expect(await wrap(result)).toBe(20)
 })
 
-test('take settles after a context reset', async () => {
-  const name = 'takeReset'
-  const request = Promise.withResolvers<number>()
-  const data = atom<Promise<number>>(request.promise, `${name}.data`)
-  const factor = atom(1, `${name}.factor`)
-  factor.set(10)
-
-  const mapped = take(data, (value) => value * factor())
+test('a late take mapper cannot change the next account after reset', async () => {
+  const request = Promise.withResolvers<string>()
+  const data = atom(request.promise, 'takeReset.data')
+  const profile = atom('guest', 'takeReset.profile')
+  const mapped = take(data, (value) => profile.set(value))
   const plain = take(data)
-  data.set(request.promise.then((value) => value))
+  data.set(request.promise.then(identity))
   notify()
-  context.reset()
-  request.resolve(2)
 
-  const results = Promise.all([mapped, plain])
-  // `map` reads the new state: `factor` is 1 again
-  expect(await Promise.race([results, sleep(50)])).toEqual([2, 2])
+  context.reset()
+  profile.set('new account')
+  request.resolve('old account')
+
+  const [result, value] = await wrap(Promise.allSettled([mapped, plain]))
+  expect(profile()).toBe('new account')
+  expect(result).toMatchObject({
+    status: 'rejected',
+    reason: { name: 'AbortError' },
+  })
+  expect(value).toEqual({ status: 'fulfilled', value: 'old account' })
 })

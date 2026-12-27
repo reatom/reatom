@@ -10,7 +10,7 @@ import {
 } from '../core'
 import { withDynamicSubscription } from '../extensions/withDynamicSubscription'
 import type { Fn, Unsubscribe } from '../utils'
-import { isAbort, noop } from '../utils'
+import { isAbort, noop, toAbortError } from '../utils'
 import { getCalls } from './ifChanged'
 
 let takeOrdinal = _createGlobal('takeOrdinal', () => ({ n: 0 }))
@@ -123,8 +123,10 @@ export function take(
           if (map) {
             // aborted or already resolved
             if (!frame.run(isConnected, frame.atom)) return
-            // the root frame has the new state after `context.reset()`
-            value = frame.root.frame.run(map, value)
+            const { root } = frame
+            if (root !== root.frame.root)
+              return rej(toAbortError('context reset'))
+            value = root.frame.run(map, value)
           }
         } else if (map) value = map(value)
 
