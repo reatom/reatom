@@ -49,9 +49,6 @@
   "peerDependenciesMeta": {
     "@preact/signals": {
       "optional": true
-    },
-    "@preact/signals-core": {
-      "optional": true
     }
   },
   "author": "artalar",
