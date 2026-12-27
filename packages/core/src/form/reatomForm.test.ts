@@ -842,6 +842,33 @@ describe('submit during an async validation', () => {
     expect(form.submitted()).toBe(true)
   })
 
+  test.each([
+    [false, false],
+    [false, true],
+    [true, true],
+  ])(
+    'a validator writes its own field, validateOnChange %s, async %s',
+    async (validateOnChange, deferred) => {
+      let calls = 0
+      const address: FieldAtom<{ country: string }> = reatomField(
+        { country: 'us' },
+        {
+          async validate({ state }) {
+            if (++calls > 5) return
+            if (deferred) await wrap(Promise.resolve())
+            address.set({ country: state.country.toUpperCase() })
+          },
+        },
+      )
+      const onSubmit = vi.fn()
+      const form = reatomForm({ address }, { onSubmit, validateOnChange })
+      await wrap(expect(form.submit()).rejects.toThrow('changed its own field'))
+      expect(address.validation().error).toContain('changed its own field')
+      expect(onSubmit).not.toHaveBeenCalled()
+      expect(calls).toBe(1)
+    },
+  )
+
   test('a reset of a field does not let its value through', async () => {
     const { form, sent, email, hold } = setup()
     const open = hold()
@@ -1120,13 +1147,13 @@ describe('submit during an async validation', () => {
     ['its controller', () => abortVar.require().abort('timeout')],
   ])('a check that aborts itself with %s runs once', async (_, abort) => {
     const validate = vi.fn(async () => {
-      await wrap(sleep())
+      await wrap(Promise.resolve())
       abort()
     })
     const form = reatomForm({
       email: reatomField('', { name: 'selfAbort.email', validate }),
     })
-    await wrap(form.submit().catch(noop))
+    await wrap(expect(form.submit()).rejects.toThrow())
     expect(validate).toHaveBeenCalledTimes(1)
   })
 })
@@ -1246,11 +1273,11 @@ describe('a validator that reads a validation', () => {
 
   test.each([
     ['the form, sync', false, 3, (form: any) => form.validation()],
-    ['the form, async', true, 5, (form: any) => form.validation()],
+    ['the form, async', true, 4, (form: any) => form.validation()],
     [
       'each other, async',
       true,
-      5,
+      4,
       (form: any, other: string) => form.fields[other].validation(),
     ],
   ])('two fields that read %s', async (_, isAsync, count, read) => {
@@ -1294,7 +1321,7 @@ describe('a validator that reads a validation', () => {
     )
     form.submit().catch(noop)
     await wrap(sleep(10))
-    expect(checks).toBe(8)
+    expect(checks).toBe(6)
     expect(form.validation().errors).toHaveLength(3)
   })
 

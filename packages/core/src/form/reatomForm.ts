@@ -19,6 +19,7 @@ import {
   isFieldAtom,
   isRec,
   named,
+  throwAbort,
   withAbort,
   withAsync,
   withAsyncData,
@@ -35,6 +36,7 @@ import type {
   ValidationlessFieldSetAtom,
 } from './reatomFieldSet'
 import { reatomFieldSet } from './reatomFieldSet'
+import { abortedChecks } from './utils'
 
 /**
  * Type for the form's submit action with async data extensions.
@@ -635,8 +637,11 @@ export function reatomForm<
       // An edit, a reset or another submit can abort a check, then it starts again.
       // A new call of the whole trigger would stop the checks that are finished.
       for (const field of fieldSet.fieldsList()) {
-        if (!field.disabled() && !field.validation().triggered)
+        if (!field.disabled() && !field.validation().triggered) {
+          if (abortedChecks.has(field.validation()))
+            throwAbort('Validation aborted')
           field.validation.trigger()
+        }
       }
       status = fieldSet.validation()
     }

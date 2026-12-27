@@ -40,7 +40,7 @@ import {
   withMiddleware,
   wrap,
 } from '../'
-import { toError } from './utils'
+import { abortedChecks, toError } from './utils'
 
 /**
  * Represents the focus-related state of a form field. Tracks whether the field
@@ -555,15 +555,14 @@ const runValidation = <State, Value = State>({
       } catch (error) {
         if (isAbort(error)) {
           // A newer check keeps its own state.
-          if (validationAtom().validating === validationPromise)
-            commit(
-              undefined,
-              undefined,
-              !abortVar.find(
-                (controller) => controller?.signal.aborted || undefined,
-                caller,
-              ),
+          if (validationAtom().validating === validationPromise) {
+            const cancelled = abortVar.find(
+              (controller) => controller?.signal.aborted || undefined,
+              caller,
             )
+            const result = commit(undefined, undefined, false)
+            if (!cancelled) abortedChecks.add(result)
+          }
           return { errors: validationAtom.errors() }
         }
 
@@ -710,6 +709,13 @@ export const withBaseField =
 
         validation.trigger.abort('change')
 
+        if (isCausedBy(validation.trigger)) {
+          const message = 'A validator changed its own field'
+          validation.errors.set([{ source: 'validation', message }])
+          validation.merge({ triggered: true, validating: undefined })
+          return
+        }
+
         const { keepErrorOnChange, validateOnChange, shouldValidate } =
           fieldOptions.value()
 
@@ -802,7 +808,8 @@ export const withBaseField =
             isStandardSchema(validateFn)
           ) {
             const state = target()
-            const result = runValidation({
+            checked.add(_read(target)!)
+            return runValidation({
               validateFn,
               caller,
               validationAtom: validationTarget,
@@ -812,8 +819,6 @@ export const withBaseField =
               value: getValue(state),
               keepErrorDuringValidating,
             })
-            checked.add(_read(target)!)
-            return result
           } else {
             return effect(() => {
               const validationArgs = peek(() => {
@@ -827,15 +832,14 @@ export const withBaseField =
                 }
               })
 
-              const result = runValidation({
+              checked.add(_read(target)!)
+              return runValidation({
                 validateFn,
                 caller,
                 validationAtom: validationTarget,
                 validationState,
                 ...validationArgs,
               })
-              checked.add(_read(target)!)
-              return result
             }, `${validationTarget.name}.trigger.validationEffect`)()!
           }
         }, `${validationTarget.name}.trigger`).extend(withAbort()),
