@@ -1,31 +1,32 @@
-import type { AnalyticsHooks } from '../web-analytics/hooks.ts'
-import { bind, type AtomLike, type BooleanAtom, type Ext } from '@reatom/core'
+import { type AtomLike, bind, type BooleanAtom, type Ext } from '@reatom/core'
+
 import type { BrowserTelemetry } from '../captureEngine.ts'
 import {
-  withWebAnalytics,
   type WebAnalytics,
   type WebAnalyticsOptions,
+  withWebAnalytics,
 } from '../web-analytics/connectWebAnalytics.ts'
+import type { AnalyticsHooks } from '../web-analytics/hooks.ts'
+import { installClicks, type WebClicksOptions } from './clicks.ts'
 import {
   causeOf,
-  webCollector,
   type Collector,
   type Track,
+  webCollector,
   type WebCollectorHost,
 } from './dom.ts'
-import { installClicks, type WebClicksOptions } from './clicks.ts'
 import { installForms, type WebFormsOptions } from './forms.ts'
-import { installScroll, type WebScrollOptions } from './scroll.ts'
 import {
   installImpressions,
   type WebImpressionsOptions,
 } from './impressions.ts'
+import { installScroll, type WebScrollOptions } from './scroll.ts'
 
 export type {
   WebClicksOptions,
   WebFormsOptions,
-  WebScrollOptions,
   WebImpressionsOptions,
+  WebScrollOptions,
 }
 
 type Analytics =

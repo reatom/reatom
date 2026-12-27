@@ -1,6 +1,6 @@
 import { type AtomLike, bind, top, withMiddleware } from '@reatom/core'
 
-import type { SpanKind, SpanEventInput } from './buildSpan.ts'
+import type { SpanEventInput,SpanKind } from './buildSpan.ts'
 import type { BrowserTelemetry } from './captureEngine.ts'
 import { OTEL } from './diag.ts'
 import type { OtlpAttrValue } from './toOtlpValue.ts'

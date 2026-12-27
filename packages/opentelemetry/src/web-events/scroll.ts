@@ -1,4 +1,4 @@
-import { ignored, targetOf, type Collector, type Track } from './dom.ts'
+import { type Collector, ignored, targetOf, type Track } from './dom.ts'
 
 export interface WebScrollOptions {
   thresholds?: readonly number[]

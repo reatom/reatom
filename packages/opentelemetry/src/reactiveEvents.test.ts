@@ -1,5 +1,6 @@
 import { action, atom, computed, context, wrap } from '@reatom/core'
-import { test, expect, onTestFinished } from 'vitest'
+import { expect, onTestFinished,test } from 'vitest'
+
 import { withReactiveSpanEvents } from './reactiveEvents.ts'
 import { reatomTestTelemetry } from './test-helpers.ts'
 

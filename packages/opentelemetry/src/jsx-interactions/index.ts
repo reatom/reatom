@@ -1,25 +1,26 @@
 import {
   type Action,
+  bind,
   type BooleanAtom,
   type Ext,
   type Fn,
-  bind,
   isAbort,
   top,
   withActionMiddleware,
 } from '@reatom/core'
-import type { BrowserTelemetry } from '../captureEngine.ts'
+
 import { browserCaptureOf } from '../browserCapture.ts'
+import type { BrowserTelemetry } from '../captureEngine.ts'
 import { featureControl } from '../feature.ts'
 import { mintIdentityId } from '../ids.ts'
 import { getInstanceRegistry, rootInstances } from '../instanceRegistry.ts'
-import { causeOf, targetOf } from '../web-events/dom.ts'
-import { privateTarget } from '../web-events/field.ts'
 import { fieldEvents, interactionId, skipFieldLabel } from '../interaction.ts'
 import { observe } from '../observation.ts'
-import { isUntracedRoot } from '../untracedRoots.ts'
 import type { OtlpAttrValue } from '../toOtlpValue.ts'
+import { isUntracedRoot } from '../untracedRoots.ts'
 import { analyticsLifecycle } from '../web-analytics/hooks.ts'
+import { causeOf, targetOf } from '../web-events/dom.ts'
+import { privateTarget } from '../web-events/field.ts'
 
 type Finish = (outcome: 'success' | 'error' | 'aborted') => void
 type Start = (...params: any[]) => Finish | void

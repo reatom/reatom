@@ -1,5 +1,6 @@
-import { withBrowserConsoleMonkeypatch } from './browser-console/index.ts'
 import { expect, test } from 'vitest'
+
+import { withBrowserConsoleMonkeypatch } from './browser-console/index.ts'
 import { withBrowserCsp } from './browser-csp/index.ts'
 import { withBrowserErrors } from './browser-errors/index.ts'
 import { withBrowserMetadata } from './browser-metadata/index.ts'

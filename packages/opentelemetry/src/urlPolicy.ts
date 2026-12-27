@@ -1,4 +1,5 @@
 import type { Ext } from '@reatom/core'
+
 import type { BrowserTelemetry } from './captureEngine.ts'
 import { assertFeature } from './feature.ts'
 
@@ -142,7 +143,9 @@ const scrubText = (
       const url = new URL(raw.slice(0, raw.length - position.length))
       const safe = capturedUrl(otel, url, source)
       if (safe) return safe + position
-    } catch {}
+    } catch {
+      /* Keep the redaction fallback for invalid URLs. */
+    }
     return '[redacted]'
   })
 }

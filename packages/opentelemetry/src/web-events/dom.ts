@@ -1,4 +1,5 @@
 import type { BooleanAtom } from '@reatom/core'
+
 import type { OtlpAttrValue } from '../toOtlpValue.ts'
 
 export const webCollector: unique symbol = Symbol.for(

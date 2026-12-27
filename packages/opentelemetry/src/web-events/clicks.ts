@@ -1,12 +1,12 @@
-import { privateTarget } from './field.ts'
 import {
   capture,
+  type Collector,
   label,
   selector,
   targetOf,
-  type Collector,
   type Track,
 } from './dom.ts'
+import { privateTarget } from './field.ts'
 
 export interface WebClicksOptions {
   outbound?: boolean

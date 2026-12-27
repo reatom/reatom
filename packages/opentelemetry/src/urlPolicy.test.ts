@@ -1,5 +1,6 @@
 import { reatomRoute } from '@reatom/core'
 import { expect, onTestFinished, test } from 'vitest'
+
 import { reatomTestTelemetry } from './test-helpers.ts'
 import {
   capturedUrl,

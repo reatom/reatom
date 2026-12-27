@@ -38,8 +38,8 @@ import { internalName } from '../internalName.ts'
 import { isObserving, observe, suppressTracing } from '../observation.ts'
 import { readExportResponse } from '../parseExportResponse.ts'
 import { resolveQueueOptions } from '../queueOptions.ts'
-import type { CapturedRecord } from '../records.ts'
 import { reatomReadonlyView } from '../readonlyView.ts'
+import type { CapturedRecord } from '../records.ts'
 import {
   retryWithBackoff,
   type RetryWithBackoffInput,

@@ -1,4 +1,3 @@
-import { actionEvents, type FailureOutcome } from './reactiveEvents.ts'
 import type {
   AtomLike,
   Ext,
@@ -45,6 +44,7 @@ import { type ActionObserver, followAction } from './followAction.ts'
 import { internalName, isInternalName, isInternalUnit } from './internalName.ts'
 import type { LocalValues, LocalValuesMode } from './localValues.ts'
 import { isObserving, observe } from './observation.ts'
+import { actionEvents, type FailureOutcome } from './reactiveEvents.ts'
 import type { CapturedValues } from './records.ts'
 import {
   isRouteAtom,
