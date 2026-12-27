@@ -37,6 +37,10 @@ The screen shows the name of the game and icons. It shows no other text.
 | Bees and ladybirds  | Come only into green gardens                                                                           |
 | Wind                | The speed of the finger. It bends grass and moves no part                                              |
 
+Wink leaves wet footprints on stone. A print stays with its stone, even when the lift moves or the player turns two islands apart. The stone dries in a few seconds. Grass and flowers bend as Wink walks by, then spring back.
+
+A tap on open water sends a ripple across the pond. Another ripple starts where the reflected wing leaves the water. The ripples change the light on the water. The reflection stays in place so the wings can still meet.
+
 Dry gardens are pale, not yellow, so orange stays free for the handles.
 
 ## Mechanics

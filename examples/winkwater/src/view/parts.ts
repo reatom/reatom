@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 
 import { add, DIRS, type Side, type Vec } from '../rules.ts'
+import { Ripples } from './ripples.ts'
 import { mix, Pen } from './shapes.ts'
 
 const { PI, sin } = Math
@@ -265,6 +266,7 @@ export class Butterfly {
 
 /** A pond: walls, and water that shows the world upside down. */
 export class Pond {
+  readonly ripples = new Ripples()
   readonly root = new THREE.Group()
   /** They stand at the edge, and the water shows them too. */
   readonly plants = new THREE.Group()
@@ -323,6 +325,8 @@ export class Pond {
       new THREE.ShaderMaterial({
         uniforms: {
           mirror: { value: this.target.texture },
+          ripple: this.ripples.height,
+          strength: this.ripples.amount,
           size: { value: new THREE.Vector2() },
           time: { value: 0 },
           halfSize: { value: new THREE.Vector2(w / 2, d / 2) },
@@ -335,7 +339,8 @@ export class Pond {
           }`,
         // The picture stays exact. Only thin lines of light move.
         fragmentShader: /* glsl */ `
-          uniform sampler2D mirror;
+          uniform sampler2D mirror, ripple;
+          uniform float strength;
           uniform vec2 size;
           uniform float time;
           uniform vec2 halfSize;
@@ -352,6 +357,12 @@ export class Pond {
             float a = sin(at.y * 7. + sin(at.x * 2.6 + time * .8) * 1.1 + time * .6);
             float b = sin(at.x * 5. - at.y * 3.1 + sin(at.y * 2.2 - time * .7));
             c += vec3(.55, .8, .85) * smoothstep(.93, 1., a * .6 + b * .4) * (1. - back.a * .8);
+            if (strength > 0.) {
+              float h = texture2D(ripple, .5 + .5 * at / halfSize).r;
+              float wave = clamp(h * 4., -1., 1.) * strength * (1. - back.a);
+              c = mix(c, vec3(.01, .14, .26), max(0., -wave));
+              c = mix(c, vec3(.87, 1., 1.), max(0., wave));
+            }
             // Small waves come to the edge.
             float edge = min(far.x, far.y);
             float foam = smoothstep(.05, .0, abs(edge - .07 - .045 * sin(time * 1.3 + (at.x + at.y) * 2.)));
@@ -462,6 +473,15 @@ export class Pond {
     this.plants.add(pen.build(materials))
   }
 
+  /** A ray from the finger, or from the reflected wing towards the eye. */
+  splash(ray: THREE.Ray) {
+    const p = ray.intersectPlane(this.clip, new THREE.Vector3())
+    if (!p) return
+    p.sub(this.surface.position)
+    const { width, height } = this.surface.geometry.parameters
+    this.ripples.splash(0.5 + p.x / width, 0.5 + p.z / height)
+  }
+
   /** Looks from below the water, along the line that the water sends back. */
   reflect(
     renderer: THREE.WebGLRenderer,
@@ -499,6 +519,7 @@ export class Pond {
   }
 
   dispose() {
+    this.ripples.dispose()
     this.target.dispose()
     this.surface.material.dispose()
   }

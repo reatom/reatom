@@ -1251,7 +1251,11 @@ export class Stage {
   private tap(x: number, y: number) {
     const game = this.game!
     const { level } = game
-    if (game.won() || this.intro < INTRO) return
+    if (this.intro < INTRO) return
+    if (game.won()) {
+      this.pond?.splash(this.rayTo(x, y))
+      return
+    }
     let best: { tile: number; far: number } | null = null
     const consider = (tile: number, [sx, sy]: [number, number]) => {
       const reachable = game.routeTo(tile) ? 0 : 12
@@ -1274,7 +1278,10 @@ export class Stage {
         return
       }
     }
-    if (!aimed) return
+    if (!aimed) {
+      this.pond?.splash(this.rayTo(x, y))
+      return
+    }
     const good = !!game.routeTo(aimed.tile)
     this.marker.position.copy(this.floorOf(aimed.tile)).y += 0.05
     this.marker.material.color.set(good ? '#ffffff' : '#ff8f8a')
@@ -1369,6 +1376,11 @@ export class Stage {
     this.flower?.pose(this.bloom + over, this.time, yaw, this.call, wave)
     this.placeLight(dt)
     this.placeLife(dt)
+    this.pond?.ripples.update(
+      this.renderer,
+      dt,
+      !isCalm && !this.reducedMotion.matches && this.quality.step < 3,
+    )
     this.markerLife = Math.max(0, this.markerLife - dt * 1.7)
     this.marker.visible = this.markerLife > 0
     this.marker.scale.setScalar(1.3 - 0.6 * this.markerLife)
@@ -1671,6 +1683,16 @@ export class Stage {
     if (!fly) {
       this.pathFlower.pose(0, this.time)
       return false
+    }
+    if (this.flight === 0 && this.pond && level.pond) {
+      const i = level.halves.findIndex((half) => half.mirror)
+      if (i !== -1) {
+        const image = this.halves[i].object.getWorldPosition(
+          new THREE.Vector3(),
+        )
+        image.y = 2 * level.pond.level - image.y
+        this.pond.splash(new THREE.Ray(image, v3(directionOf(this.look))))
+      }
     }
     this.flight += dt
     const t = this.flight
