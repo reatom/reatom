@@ -856,21 +856,18 @@ describe('a blur while a submit waits for an async schema', () => {
     { value: 'taken', expected: ['taken'] },
     { value: 'other', expected: [] },
   ])(
-    'a blur after an edit checks the new value, the old one is sent: $value',
+    'a blur after an edit cancels the submit and checks $value',
     async ({ value, expected }) => {
       const { form, name, onSubmit, messages, hold } = setup()
       const open = hold()
-
       const submit = form.submit()
-      await wrap(sleep())
       name.change(value)
       name.focus.out()
+      notify()
       open()
-      await wrap(submit)
-      await wrap(sleep(10))
-
-      expect(onSubmit).toHaveBeenCalledTimes(1)
-      expect(onSubmit).toHaveBeenCalledWith({ name: 'free', city: '' })
+      await wrap(expect(submit).rejects.toMatchObject({ name: 'AbortError' }))
+      expect(onSubmit).toHaveBeenCalledTimes(0)
+      expect(form.submitted()).toBe(false)
       expect(messages()).toEqual(expected)
     },
   )
@@ -1022,15 +1019,13 @@ describe('a blur while a submit waits for an async schema', () => {
     const { form, name, city, messages, hold } = setup()
     const open = hold()
 
-    const submit = form.submit()
-    await wrap(sleep())
+    const submit = form.submit().catch(noop)
     name.change('taken')
     name.focus.out()
-    await wrap(sleep())
+    notify()
     city.change('L')
     open()
     await wrap(submit)
-    await wrap(sleep(10))
 
     expect(messages()).toEqual(['taken'])
   })
