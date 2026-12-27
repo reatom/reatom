@@ -11,13 +11,13 @@ import {
 } from '@reatom/core'
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 
+import { reatomOpentelemetry as reatomBrowserTelemetry } from './browser/index.ts'
 import { withBrowserActions } from './browser-actions/index.ts'
 import { withBrowserErrors } from './browser-errors/index.ts'
 import {
   aggregateRequests,
   withBrowserNetworkMonkeypatch,
 } from './browser-network/index.ts'
-import { reatomOpentelemetry as reatomBrowserTelemetry } from './browser/index.ts'
 import {
   withFormAnalytics,
   withJsxInteractions,
@@ -69,6 +69,28 @@ test.each([
     otel.extend(withOTLP({ endpoint: 'https://collector.invalid' })),
   )
   expect(STACK).toHaveLength(0)
+})
+
+test('delivery reads the endpoint in the context that installed OTLP', async () => {
+  STACK.push(...frames)
+  const sent: string[] = []
+  const { app, otel } = setup({
+    fetch: async (url) => {
+      sent.push(String(url))
+      return new Response('{}')
+    },
+  })
+  otel.otlp.set({ endpoint: 'https://default.example' })
+  const buy = app.run(() => action(() => 1, 'buy'))
+  app.run(buy)
+  await app.run(otel.flush)
+  app.run(() => otel.otlp.set({ endpoint: 'https://next.example' }))
+  app.run(buy)
+  await app.run(otel.flush)
+  expect(sent).toEqual([
+    'https://collector.invalid/v1/traces',
+    'https://next.example/v1/traces',
+  ])
 })
 
 test.each(['default', 'cleared'])(
