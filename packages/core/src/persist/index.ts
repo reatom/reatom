@@ -402,9 +402,10 @@ export const reatomPersist = <Snapshot = unknown, Options extends Rec = {}>(
           target.extend(withMiddleware(() => withProactivePersist))
         } else {
           // The state to compare a change with, set only during an update. A
-          // hydration moves it to the hydrated state, which the storage already
-          // has, so a read is not written back, but a change on top of it is.
+          // hydration moves it to the hydrated state. Only a migration needs
+          // to save that state, with the original expiry.
           let persistedState: AtomState<Target> | undefined
+          let migrationExpiry: number | undefined
 
           let notHydrated = {} as AtomState<Target>
 
@@ -415,6 +416,9 @@ export const reatomPersist = <Snapshot = unknown, Options extends Rec = {}>(
             let newState = fromPersistRecord(persistRecord, notHydrated)
             // the record is absent, expired or has an incompatible version
             if (newState === notHydrated) return state
+            if (persistRecord && persistRecord.version !== version) {
+              migrationExpiry = persistRecord.to
+            }
             return (persistedState = newState)
           }
 
@@ -445,15 +449,23 @@ export const reatomPersist = <Snapshot = unknown, Options extends Rec = {}>(
               () =>
                 function withPersistSync(next, ...params) {
                   let previous = persistedState
+                  let previousExpiry = migrationExpiry
                   persistedState = top().state
+                  migrationExpiry = undefined
                   try {
                     let newState = next(...params)
                     if (!Object.is(persistedState, newState)) {
                       storageAtom().set(getOptions, toPersistRecord(newState))
+                    } else if (migrationExpiry !== undefined) {
+                      storageAtom().set(getOptions, {
+                        ...toPersistRecord(newState),
+                        to: migrationExpiry,
+                      })
                     }
                     return newState
                   } finally {
                     persistedState = previous
+                    migrationExpiry = previousExpiry
                   }
                 },
             ),

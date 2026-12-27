@@ -342,6 +342,7 @@ describe('subscribe false', () => {
     })
     return {
       withPersist,
+      set,
       written: () => set.mock.calls.map(([, record]) => record.data),
     }
   }
@@ -356,24 +357,57 @@ describe('subscribe false', () => {
     const plainAtom = atom('initial').extend(
       plain.withPersist({ key: 'key', subscribe: false }),
     )
-    const migrated = setup(createRecord('old'), isAsync)
-    const migratedAtom = atom('initial').extend(
-      migrated.withPersist({
-        key: 'key',
-        subscribe: false,
-        version: 1,
-        migration: () => 'migrated',
-      }),
-    )
 
     plainAtom()
-    migratedAtom()
     await wrap(sleep())
 
     expect(plainAtom()).toBe('stored')
-    expect(migratedAtom()).toBe('migrated')
     expect(plain.written()).toEqual([])
-    expect(migrated.written()).toEqual([])
+  })
+
+  test.each(modes)(
+    '%s migration saves the next version with the original expiry',
+    async (_, isAsync) => {
+      const initial = createRecord(7, { version: 1 })
+      const { withPersist, set } = setup(initial, isAsync)
+      const migrated = Promise.withResolvers<void>()
+      const target = atom(0).extend(
+        withPersist({
+          key: 'key',
+          subscribe: false,
+          version: 2,
+          migration(record) {
+            migrated.resolve()
+            return record.data * 10
+          },
+        }),
+      )
+
+      target()
+      await wrap(migrated.promise)
+
+      expect(target()).toBe(70)
+      expect(set).toHaveBeenCalledTimes(1)
+      expect(set.mock.calls[0]![1]).toMatchObject({
+        version: 2,
+        data: 70,
+        to: initial.to,
+      })
+    },
+  )
+
+  test('an edit on the first access saves only the edited value', () => {
+    const { withPersist, written } = setup(createRecord(7))
+    const target = atom(0).extend(
+      withPersist({
+        key: 'key',
+        subscribe: false,
+        version: 1,
+        migration: () => 70,
+      }),
+    )
+    target.set((n) => n + 1)
+    expect(written()).toEqual([71])
   })
 
   test.each(modes)(
