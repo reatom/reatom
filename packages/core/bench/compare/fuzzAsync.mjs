@@ -59,7 +59,7 @@ await runSeeds(async (check) => {
                 : '{' +
                   Object.keys(v).map((k) => k + ':' + show(v[k], depth + 1)) +
                   '}'
-              : String(v)
+              : typeof v + ':' + String(v)
 
   async function program(Rs, seed, late) {
     let s = seed * 2654435761

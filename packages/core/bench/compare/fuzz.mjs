@@ -13,15 +13,11 @@ const program = (R, seed, log) => {
     return ((s ^ (s >>> 13)) >>> 0) % n
   }
   const { atom, computed, action, effect, notify, batch, _read, context } = R
-  const say = (...args) => log.push(args.join(' '))
+  const say = (...args) =>
+    log.push(JSON.stringify(args.map((value) => [typeof value, value])))
   const attempt = (label, cb) => {
     try {
-      const value = cb()
-      say(
-        label,
-        '=',
-        typeof value === 'function' ? 'fn' : JSON.stringify(value),
-      )
+      say(label, '=', cb())
     } catch (error) {
       say(label, '!', error?.message)
     }

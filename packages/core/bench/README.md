@@ -272,8 +272,11 @@ Size is in bytes. Both base and current use Brotli. A negative delta means the
 candidate is smaller. Run speed on an idle machine. It alternates processes and
 compares the fastest times. Repeat failures to check for noise.
 
+Run `sh bench/compare/check.sh` after building to check that both scripts
+detect a subscriber receiving a string in place of a number.
+
 The fuzzers compare traces of generated programs, including errors and
-subscriptions. Identical bugs in both versions can pass. To reproduce a
+subscription value types. Identical bugs in both versions can pass. To reproduce a
 difference, use count 1 and the reported seed. A seed that stalls for five
 seconds fails the run.
 
