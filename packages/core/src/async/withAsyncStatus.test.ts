@@ -437,6 +437,66 @@ test('a new call after reset during pending is the first one again', async () =>
   expect(fetchData.status()).toEqual(fulfilled)
 })
 
+for (const fail of [false, true]) {
+  test(`reset ignores an earlier request (fail: ${fail})`, async () => {
+    const save = action((request: Promise<void>) => request, 'save').extend(
+      withAsync({ status: true }),
+      withAbort('manual'),
+    )
+    const old = Promise.withResolvers<void>()
+    const first = save(old.promise).catch(noop)
+    save.status.reset()
+    const next = save(new Promise<void>(noop)).catch(noop)
+
+    if (fail) old.reject(testError)
+    else old.resolve()
+    await wrap(first)
+    expect(save.status().isFirstPending).toBe(true)
+    expect(save.status().isEverSettled).toBe(false)
+
+    save.abort()
+    await wrap(next)
+    expect(save.status()).toEqual(firstAborted)
+  })
+}
+
+test('the first request after reset can finish before the old one', async () => {
+  const save = action((request: Promise<void>) => request, 'save').extend(
+    withAsync({ status: true }),
+  )
+  const old = Promise.withResolvers<void>()
+  const first = save(old.promise).catch(noop)
+  save.status.reset()
+  await wrap(save(Promise.resolve()))
+  expect(save.status()).toEqual(fulfilled)
+  old.reject(testError)
+  await wrap(first)
+  expect(save.status()).toEqual(fulfilled)
+})
+
+for (const value of [null, undefined]) {
+  test(`status keeps the rejection when parseError returns ${value}`, async () => {
+    const save = action(async () => {
+      throw testError
+    }, 'save').extend(withAsync({ status: true, parseError: () => value }))
+
+    await wrap(save().catch(noop))
+    expect(save.error()).toBe(value)
+    expect(save.status().error).toBe(testError)
+  })
+}
+
+test('clearing an error clears it in status too', async () => {
+  const save = action(async () => {
+    throw testError
+  }, 'save').extend(withAsync({ status: true }))
+
+  await wrap(save().catch(noop))
+  expect(save.status().error).toBe(testError)
+  save.error.set(undefined)
+  expect(save.status().error).toBeUndefined()
+})
+
 test('abort() after a rejected call restores the rejected status with its error', async () => {
   const fetchData = action(async (fail: boolean) => {
     if (fail) throw testError
