@@ -14,7 +14,7 @@ import {
   type LLNode,
   reatomLinkedList,
 } from '../primitives'
-import { isShallowEqual } from '../utils'
+import { isShallowEqual, isStandardSchema } from '../utils'
 import type { FieldAtom } from './reatomField'
 import {
   type FieldsAtomize,
@@ -36,11 +36,12 @@ export type FieldArrayState<Node> = LinkedList<FieldArrayLLNode<Node>>
  * {@link BaseFieldExtOptions} with array-specific settings.
  *
  * @example
- *   // Validation on change
- *   const emails = reatomFieldArray([''], {
- *     validateOnChange: true,
- *     validate: z.array(z.string().email()),
- *   })
+ *   // Array schemas receive field nodes. Validate strings on the form.
+ *   const emails = reatomFieldArray([''])
+ *   const form = reatomForm(
+ *     { emails },
+ *     { schema: z.object({ emails: z.array(z.string().email()) }) },
+ *   )
  *
  * @example
  *   // Validation on blur with error preservation
@@ -325,6 +326,7 @@ export function reatomFieldArray<Param, Node extends FieldsAtomizeInitState>(
       prevState: FieldArrayLLNode<Node>[],
     ) => !isShallowEqual(newState, prevState),
     name: optionsName,
+    validate,
     ...restOptions
   } = typeof optionsOrInitState === 'function'
     ? { create: optionsOrInitState }
@@ -388,6 +390,8 @@ export function reatomFieldArray<Param, Node extends FieldsAtomizeInitState>(
       getValue: (): FieldArrayLLNode<Node>[] => fieldArrayAtom.array(),
       isDirty,
       ...restOptions,
+      // Track item reads in the validation effect, just like a returned schema.
+      validate: isStandardSchema(validate) ? () => validate : validate,
     }),
   )
 
