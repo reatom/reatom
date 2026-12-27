@@ -90,7 +90,7 @@ jobs:
       - name: Build core package
         run: pnpm --filter @reatom/core run build
 
-      # Not here yet: solid-js (needs #1240) and eslint-plugin (needs #1437).
+      # This job excludes solid-js and eslint-plugin.
       # `-C` fails when a package or its script is missing, `--filter` does not.
       - name: Run adapter tests
         run: |
