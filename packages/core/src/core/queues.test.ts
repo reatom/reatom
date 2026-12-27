@@ -1,6 +1,7 @@
 import { expect, test, vi } from 'test'
 
-import { _enqueue, atom, context, notify } from './'
+import { effect } from '../methods'
+import { _enqueue, action, atom, context, notify } from './'
 
 test('a nested notify does not repeat the running subscriber', () => {
   const first = atom(0, 'first')
@@ -22,6 +23,30 @@ test('a nested notify does not repeat the running subscriber', () => {
   first.set(1)
   notify()
   expect(seen).toEqual(['first', 'second', 'returned'])
+})
+
+test('a nested notify delivers the final selection once and last', () => {
+  const refresh = atom(false, 'refresh')
+  const select = action((id: number) => id, 'select')
+  const seen: number[] = []
+  const active = effect(() => {
+    if (refresh()) select(2)
+  })
+  select.subscribe((id) => {
+    if (id === 2) select(3)
+  })
+  select.subscribe((id) => {
+    seen.push(id)
+    if (seen.length === 1) notify()
+  })
+
+  select(1)
+  refresh.set(true)
+  notify()
+  active.unsubscribe()
+
+  expect(seen.at(-1)).toBe(3)
+  expect(seen.filter((id) => id === 3)).toHaveLength(1)
 })
 
 test('nested notify drains remaining work in priority order, even after an error', () => {
