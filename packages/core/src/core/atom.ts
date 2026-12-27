@@ -1,8 +1,8 @@
 import type { AbortExt } from '../extensions'
 import type { ReatomAbortController } from '../methods'
 import { type Fn, isAbort, type Rec, type Unsubscribe } from '../utils'
-import type { Action, Ext } from './'
-import { _enqueue, type Extend, extend, notify } from './'
+import type { Action, ActionState, Ext } from './'
+import { _enqueue, type Extend, extend, isAction, notify } from './'
 import { _createGlobal, ensureReatomGlobal, VERSION } from './globalStore'
 
 /*
@@ -697,7 +697,7 @@ export let _trackAction = (target: Action, parentFrame: Frame): Frame => {
 }
 
 function subscribe(this: AtomLike, userCb?: Fn, errorCb?: Fn) {
-  let isActionSubscription = !this.__reatom.reactive
+  let isActionSubscription = isAction(this)
 
   let parentFrame = top()
 
@@ -725,13 +725,7 @@ function subscribe(this: AtomLike, userCb?: Fn, errorCb?: Fn) {
   let errored = initError !== undefined
 
   let active = true
-  // all calls before the cleanup of the history are one batch
-  let batch: { frame?: Frame; next: number } = {
-    next: isActionSubscription && frame.state.length,
-  }
-
   let listener = () => {
-    // an unsubscribed listener still updates the atom for the other subscribers
     if (frame.subs.length === 0) return
 
     try {
@@ -739,32 +733,20 @@ function subscribe(this: AtomLike, userCb?: Fn, errorCb?: Fn) {
       let changed = isActionSubscription || !Object.is(frame.state, this())
       if ((changed || errored) && userCb) {
         errored = false
-        // cleanup empties the previous frame at the end of each batch
-        if (isActionSubscription && !frame.state.length) {
-          batch = { next: 0 }
-        }
         let frameSnapshot = (frame = _getFrame(this, parentFrame.root)!)
         let state = frame.state
 
-        if (isActionSubscription) {
-          let current = batch
-          current.frame = frame
-          _enqueue(() => {
-            // Only the newest frame of the batch delivers it. Each call queues
-            // an effect, so the next one continues if a callback throws.
-            while (
-              current.frame === frameSnapshot &&
-              current.next < state.length
-            ) {
-              let { payload, params } = state[current.next++]
-              if (active) frame.run(userCb, payload, params)
+        _enqueue(() => {
+          if (active && frameSnapshot === frame) {
+            if (isActionSubscription) {
+              ;(state as ActionState).forEach(({ payload, params }) =>
+                active && frame.run(userCb, payload, params),
+              )
+            } else {
+              frame.run(userCb, state)
             }
-          }, 'effect')
-        } else {
-          _enqueue(() => {
-            if (active && frameSnapshot === frame) frame.run(userCb, state)
-          }, 'effect')
-        }
+          }
+        }, 'effect')
       }
     } catch (error) {
       if (!errorCb) throw error
@@ -782,7 +764,7 @@ function subscribe(this: AtomLike, userCb?: Fn, errorCb?: Fn) {
     if (frame!.atom.__reatom.onConnect !== undefined) {
       _enqueue(frame!.atom.__reatom.onConnect, 'effect')
     }
-    link(frame)
+    relink(frame!, [null])
   }
 
   if (initError !== undefined) {
@@ -794,9 +776,7 @@ function subscribe(this: AtomLike, userCb?: Fn, errorCb?: Fn) {
   // One closure that runs in the root frame itself, instead of a closure
   // wrapped by `bind`.
   return () => {
-    // cancels the updates that are already queued
     active = false
-
     let idx = frame.subs.lastIndexOf(listener)
 
     if (idx === -1) return

@@ -49,16 +49,15 @@ So far, this looks like a typical action pattern. But here's where Reatom's uniq
 
 ```javascript
 // Subscribe to action calls
-increment.subscribe((payload, params) => {
-  console.log('Increment call:', payload, params)
+increment.subscribe((calls) => {
+  console.log('Counter calls:', ...calls)
 })
 
 // Call the action like a normal function
 increment()
 increment(5)
 // To the next tick:
-// Increment call: 11 []
-// Increment call: 16 [5]
+// Counter calls: { params: [], payload: 11 }, { params: [5], payload: 16 }
 ```
 
 This dual nature of actions as both callable functions and observable events creates a foundation for powerful patterns that are difficult to implement in other libraries.

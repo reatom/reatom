@@ -1,10 +1,6 @@
-import { setFlagsFromString } from 'node:v8'
-import { runInNewContext } from 'node:vm'
-
 import { catalog, expect, subscribe, test, vi } from 'test'
 
 import { withComputed } from '../extensions'
-import { wrap } from '../methods'
 import { identity } from '../utils'
 import {
   _read,
@@ -208,62 +204,6 @@ test('unsubscribe during delivery cancels a pending error callback', () => {
   notify()
   expect(liveError).toHaveBeenCalledTimes(1)
   expect(removedError).not.toHaveBeenCalled()
-})
-
-test('a subscriber added during a computation in another context stays live', () => {
-  const count = atom(0, 'count')
-  let job: undefined | (() => void)
-  const view = computed(() => {
-    job?.()
-    return count()
-  }, 'view')
-  const seen: number[] = []
-  const unsubscribe = view.subscribe()
-  notify()
-  const replaceSubscriber = wrap(() => {
-    job = undefined
-    view.subscribe((value) => seen.push(value))
-    unsubscribe()
-  })
-
-  count.set(1)
-  context.start(() => {
-    job = replaceSubscriber
-    view()
-  })
-  notify()
-  count.set(2)
-  notify()
-  count.set(3)
-  notify()
-
-  expect(seen).toEqual([0, 2, 3])
-})
-
-test('a subscriber does not keep the first state', async () => {
-  setFlagsFromString('--expose-gc')
-  const gc: () => void = runInNewContext('gc')
-  const state = atom<null | object>(null, 'state')
-  const init = () => {
-    const value = {}
-    state.set(value)
-    return new WeakRef(value)
-  }
-
-  const ref = init()
-  const unsubscribe = state.subscribe(() => {})
-  state.set(null)
-  notify()
-
-  for (let i = 0; i < 5; i++) {
-    await new Promise((resolve) => setTimeout(resolve))
-    gc()
-  }
-  const retained = ref.deref()
-
-  // the subscription must be alive during the check
-  unsubscribe()
-  expect(retained).toBe(undefined)
 })
 
 test('conditional deps duplication', () => {

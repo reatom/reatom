@@ -119,6 +119,9 @@ export function withPreact<Target extends Atom>(): Ext<
       },
       unwatched() {
         subscription()
+        // Invalidate derived signals even if we just cancelled a queued update.
+        // The next read gets the real value from the atom in its own context.
+        descriptor.set!.call(preact, Symbol())
       },
       name: target.name,
     })
