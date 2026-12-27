@@ -61,20 +61,40 @@ test(`fields type inference from create factory`, () => {
 })
 
 test(`create accepts the items of nested field arrays`, () => {
-  const contacts = reatomFieldArray([
-    {
-      name: '',
-      phones: reatomFieldArray(new Array<{ number: string }>(), {
-        create: ({ number }) => ({ number, verified: false }),
-      }),
-    },
-  ])
-
-  contacts.create({ name: 'Ann', phones: [] })
-  contacts.create({ name: 'Ann', phones: [{ number: '1' }] })
+  const contacts = reatomFieldArray([{ phones: reatomFieldArray(['']) }])
+  contacts.create({ phones: ['1'] })
+  contacts.reset([{ phones: ['1'] }])
+  contacts.initState.set([{ phones: ['1'] }])
   // @ts-expect-error a phone number is a string
-  contacts.create({ name: 'Ann', phones: [{ number: 1 }] })
-  contacts.reset([{ name: 'Ann', phones: [{ number: '1' }] }])
+  contacts.create({ phones: [1] })
+})
+
+test(`plain items cannot skip a nested factory`, () => {
+  const phones = reatomFieldArray(({ number }: { number: string }) => ({
+    number,
+    verified: false,
+  }))
+  const contacts = reatomFieldArray([{ phones }])
+  // @ts-expect-error a plain array would not create the verified field
+  contacts.create({ phones: [{ number: '1' }] })
+  // @ts-expect-error reset must also preserve the factory
+  contacts.reset([{ phones: [{ number: '1' }] }])
+  // @ts-expect-error the initial state needs the same factory
+  contacts.initState.set([{ phones: [{ number: '1' }] }])
+  const row = contacts.create({ phones })
+  row.phones.create({ number: '1' })
+  expectTypeOf(row.phones.array()[0]!.verified()).toBeBoolean()
+})
+
+test(`an outer factory receives its declared input`, () => {
+  const phones = reatomFieldArray([''])
+  const contacts = reatomFieldArray((input: { phones: typeof phones }) => ({
+    count: input.phones.array().length,
+  }))
+  contacts.create({ phones })
+  expectTypeOf(contacts.create)
+    .parameter(0)
+    .toEqualTypeOf<{ phones: typeof phones }>()
 })
 
 test(`create accepts the items of deeply nested field arrays`, () => {
