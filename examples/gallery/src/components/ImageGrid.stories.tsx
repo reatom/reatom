@@ -1,7 +1,14 @@
 import type { Meta, StoryObj } from '@storybook/html'
 
-import { buildFixtureFolderTree } from '../__fixtures__/fixtureLoader'
-import { mockEmptyFolder } from '../__fixtures__/mockData'
+import {
+  buildFixtureFolderTree,
+  createFixtureFileHandle,
+} from '../__fixtures__/fixtureLoader'
+import {
+  createMockImage,
+  mockEmptyFolder,
+  mockFolderTree,
+} from '../__fixtures__/mockData'
 import { App } from '../App'
 import { Button } from '../design-system'
 import { bindBackgroundPreviewLoader, gridColumns } from '../model'
@@ -69,6 +76,49 @@ export const SelectionCheckbox: StoryObj = {
     await I.seeSelectionCount(1)
     await I.seeUnselectedPhoto('Landscape_1.jpg')
     await I.seeNoPreview()
+  },
+}
+
+export const SpacesInFileNames: StoryObj = {
+  render: () => {
+    const fileHandle = createFixtureFileHandle('tier-a', 'png/basn2c08.png')
+    // The caption splits before "calm.jpg" and before " low.jpg".
+    const images = ['coast calm.jpg', 'mist low.jpg'].map((name) =>
+      createMockImage({ name, fileHandle }),
+    )
+    loadGalleryState({
+      tree: { ...mockFolderTree, images, children: [], imageCount: 2 },
+    })
+    return <App />
+  },
+  play: async (context) => {
+    const I = createGridActor(context)
+    await I.seeCaption('coast calm.jpg')
+    await I.seeCaption('mist low.jpg')
+  },
+}
+
+export const PhotoButton: StoryObj = {
+  name: 'The photo button opens the preview and contains no other controls',
+  play: async (context) => {
+    const I = createGridActor(context)
+    const file = 'Landscape_1.jpg'
+    for (const view of ['grid', 'list'] as const) {
+      if (view === 'list') await I.switchToList()
+      await I.seeSeparateControls(file)
+      for (const open of [
+        () => I.pressPhotoButton(file),
+        () => I.focusPhoto(file).then(I.pressEnter),
+        () => I.focusPhoto(file).then(I.pressSpace),
+        () => I.openPhoto(file),
+      ]) {
+        await open()
+        await I.seePreviewOf(file)
+        await I.closePreview(file)
+        await I.seeNoPreview()
+        await I.seeUnselectedPhoto(file)
+      }
+    }
   },
 }
 

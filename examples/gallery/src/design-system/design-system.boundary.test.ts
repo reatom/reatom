@@ -11,6 +11,8 @@ const allowedButtonFiles = new Set([
   'design-system/controls/ChoiceButton.tsx',
   'design-system/controls/Switch.tsx',
   'components/FolderTree.tsx',
+  // Paints nothing. The card shows its focus and hover states.
+  'components/ImageOpenButton.tsx',
 ])
 
 const collectFiles = async (dir: string, suffix: string): Promise<string[]> => {
