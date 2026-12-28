@@ -88,9 +88,13 @@ export const pasteEdits = action(async () => {
   const session = pasteSession()
   if (!look || !images.length) return
 
+  const looks = images.map(lookOf)
   const editable = await wrap(Promise.all(images.map(isEditable)))
   if (pasteSession() !== session) return
-  const targeted = images.filter((_, index) => editable[index])
+  // Reading the files takes time. A photo that was edited meanwhile keeps it.
+  const targeted = images.filter(
+    (image, index) => editable[index] && sameLook(lookOf(image), looks[index]!),
+  )
   const before = new Map<GalleryImageModel, Look>()
   for (const image of targeted) {
     const previous = lookOf(image)

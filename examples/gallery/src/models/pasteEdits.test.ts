@@ -143,3 +143,17 @@ test('another folder ends a paste and its undo', () =>
     expect(b!.edits()).toBe(null)
     expect(canUndoPaste()).toBe(false)
   }))
+
+test('a paste does not replace an edit that was made while it read the files', () =>
+  context.start(async () => {
+    const [a, b, c] = openFolder('a.jpg', 'b.jpg', 'c.jpg')
+    edit(a!, { exposure: 20 })
+    copyFrom(a!)
+    for (const photo of [b!, c!]) selectImage(photo)
+    const pasting = pasteEdits()
+    edit(b!, { exposure: 100 })
+    await wrap(pasting)
+    expect(b!.edits()?.exposure).toBe(100)
+    expect(c!.edits()?.exposure).toBe(20)
+    expect(pasteStatus()).toBe('Pasted to 1, skipped 1')
+  }))
