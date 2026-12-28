@@ -529,3 +529,17 @@ describe('a record that another tab changed', () => {
     })
   })
 })
+
+test('a value that the app stored before without a record gives no error', () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const key = uniqueKey('old-value')
+  localStorage.setItem(key, JSON.stringify('dark'))
+
+  const theme = atom('light', key).extend(withLocalStorage(key))
+
+  expect(theme()).toBe('light')
+  theme.set('dark')
+  notify()
+  expect(JSON.parse(localStorage.getItem(key)!).data).toBe('dark')
+  expect(warn).not.toHaveBeenCalled()
+})

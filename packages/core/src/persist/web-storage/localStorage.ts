@@ -87,7 +87,7 @@ export const reatomPersistWebStorage = (
           return null
         }
 
-        texts.set(rec, dataStr)
+        if (isPersistRecord(rec)) texts.set(rec, dataStr)
         return rec
       }
       return null
