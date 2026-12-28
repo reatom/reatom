@@ -45,7 +45,8 @@ export function createEditingActor(context: StoryContext) {
   const thumbnailPixels = (file: string) => {
     const image = root
       .getByRole('button', { name: `Open ${file}` })
-      .querySelector('img')
+      .closest('[data-selected]')
+      ?.querySelector('img')
     if (!image?.complete || !image.naturalWidth)
       throw new Error(`No thumbnail of ${file}`)
     return readPixels(image)

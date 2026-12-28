@@ -17,7 +17,7 @@ export async function readEditSource(
   options?: { allowPreviewFallback?: boolean },
 ): Promise<{ blob: Blob; meta: ImageMeta | null }> {
   const [blob, meta] = await wrap(
-    Promise.all([image.media.file(), image.media.meta()]),
+    Promise.all([image.media.file(), image.media.details().meta()]),
   )
   if (!meta || !isRawImageFormat(meta.format)) return { blob, meta }
 
@@ -52,7 +52,7 @@ export async function exportEditedImage(
   if (!edits) return null
   const ignoreOrientation = image.media.ignoreOrientation()
   const [file, meta] = await wrap(
-    Promise.all([image.media.file(), image.media.meta()]),
+    Promise.all([image.media.file(), image.media.details().meta()]),
   )
   if (!(await wrap(canEditFile(file, meta)))) return null
 
