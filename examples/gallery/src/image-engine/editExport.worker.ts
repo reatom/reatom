@@ -3,13 +3,16 @@
 import { longEdge } from './decodePolicy'
 import type { EditExportRequest, EditExportResponse } from './editExport.types'
 import { createEditRenderer } from './editRenderer'
+import { editedSize } from './geometry'
+import { parseImagePreviewMeta } from './header'
 import { resolveDisplayDimensions } from './orientation'
 import { decodeOrientedBitmap } from './resizeBitmap'
 
 async function exportEdited(request: EditExportRequest) {
-  const { blob, meta, ignoreExifOrientation, edits, type, maxLongEdge } =
-    request
-  let target
+  const { blob, ignoreExifOrientation, edits, type, maxLongEdge } = request
+  const meta =
+    request.meta ?? (maxLongEdge ? await parseImagePreviewMeta(blob) : null)
+  let target, sourceSize
   if (meta && maxLongEdge) {
     const size = resolveDisplayDimensions(
       meta.width,
@@ -17,7 +20,8 @@ async function exportEdited(request: EditExportRequest) {
       meta.exif,
       ignoreExifOrientation,
     )
-    const scale = maxLongEdge / longEdge(size)
+    const scale = maxLongEdge / longEdge(editedSize(edits, size))
+    sourceSize = size
     if (scale < 1)
       target = {
         width: Math.max(1, Math.round(size.width * scale)),
@@ -30,7 +34,11 @@ async function exportEdited(request: EditExportRequest) {
   })
   const renderer = createEditRenderer()
   renderer.load(bitmap)
-  const canvas = renderer.draw(edits, { opaque: type === 'image/jpeg' })
+  const canvas = renderer.draw(edits, {
+    opaque: type === 'image/jpeg',
+    sourceSize,
+    maxLongEdge,
+  })
   return canvas.convertToBlob({ type, quality: 0.95 })
 }
 

@@ -16,6 +16,7 @@ import { downloadPreparedGalleryImage } from '../download'
 import { visibleImages } from './collection'
 import type { GalleryImageModel } from './contracts'
 import { navigateLightbox } from './lightboxNavigation'
+import { lightboxResultSize } from './lightboxPicture'
 import {
   lightboxSession,
   lightboxShowControlsFromPointer,
@@ -131,7 +132,8 @@ const copySizes = {
 export const lightboxCopySizes = computed(() => {
   const image = lightboxImage()
   if (!image) return copySizes.none
-  const sum = image.media.width() + image.media.height()
+  const { width, height } = lightboxResultSize()
+  const sum = width + height
   if (sum > 8000) return copySizes.both
   if (sum > 5000) return copySizes.fullHD
   return copySizes.none

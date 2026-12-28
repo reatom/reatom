@@ -6,8 +6,8 @@ file on disk never changes. The gallery only has read access to it.
 ## The recipe
 
 `image.edits` is an atom on the photo handle. It holds `null` for a photo
-without edits, or one immutable `Edits` object, a list of numbers. It is created
-on demand and saved per photo, like `image.favorite`. Whoever holds the photo can
+without edits, or one immutable `Edits` object. The gallery creates it
+on demand and saves it per photo, like `image.favorite`. Whoever holds the photo can
 read and change its edits. There is no list of edited ids to keep in sync.
 
 The storage key contains the root folder. `folderKey` compares the folder handles,
@@ -17,15 +17,40 @@ A file can be replaced by one that cannot be edited, for example an animated one
 Then the recipe stays saved, but the viewer, the thumbnail and the export ignore it.
 
 `image.editHistory` is created by the first change. It keeps undo steps in
-memory while the folder is open. A drag of a slider is one step. A change from
-another tab clears the steps, because undo would erase it.
+memory while the folder is open. One drag of a slider or crop handle is one step.
+A change from another tab clears the steps, because undo would erase it.
+
+## Crop and straighten
+
+The [geometry functions](../src/image-engine/geometry.ts) start with the photo
+as displayed. They apply clockwise quarter turns, a horizontal flip, and then
+the straighten angle about the centre. The crop uses fractions of the turned
+frame. A turn or flip also moves the crop so it keeps the same part of the photo.
+
+The recipe keeps the requested crop. If a corner lies outside the straightened
+photo, the renderer scales the rectangle towards the centre until all four
+corners fit. Returning the angle to zero restores the requested crop. A drag
+starts from the visible rectangle. A ratio lock on the full frame changes no
+pixels, so it lasts only while the editor is open.
+
+`lightboxPictureSize` is the size of what the preview shows: the whole frame in
+the crop tab, the result everywhere else. It sizes the frame on screen and the
+decode, so a tight crop is decoded with more pixels.
+
+The [crop story](../src/components/CropOverlay.stories.tsx) shares one crop model
+between the controls and the overlay. It draws with `{ wholeFrame: true }`.
+Use `frameSize` for that view and `editedSize` for the result. The
+[pixel checks](../src/image-engine/geometry.stories.tsx) compare the preview
+with the export and exercise all eight EXIF orientations.
 
 ## One renderer
 
 `createEditRenderer` draws a decoded photo with a recipe in one WebGL2 shader.
 The viewer, the thumbnails and the export all call it, so they show the same
 picture. The pixels come in with the EXIF orientation applied, or not, as the
-"Ignore EXIF Orientation" setting says. The recipe does not know about EXIF.
+"Ignore EXIF Orientation" setting says. A recipe with a crop, a turn, a flip or
+an angle keeps the setting that it was made with, so a later change of the setting
+cannot put the crop on other content. Light and colour follow the setting.
 
 | Place     | Pixels                          | Where                                 |
 | --------- | ------------------------------- | ------------------------------------- |
@@ -47,6 +72,12 @@ keeps its old pipeline.
 | RAW                       | starts from the developed photo, or its own preview | JPEG     |
 | GIF, animated files, SVG  | not offered: there is no single picture to edit     |          |
 | longer than 16,384 pixels | not offered: a browser canvas cannot hold it        |          |
+
+The thumbnail of a RAW photo comes from the camera's preview. If that preview has
+another shape than the developed photo, a crop in the thumbnail is approximate. The
+viewer and the file are exact.
+
+A download that has started also finishes after the preview is closed.
 
 The result has sRGB colours and no EXIF data. Copy gives a JPEG on white, as for
 a photo without edits.

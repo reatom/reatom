@@ -12,6 +12,7 @@ import {
 } from '@reatom/core'
 
 import { resolveImageOrientationStyle } from '../image-engine/orientation'
+import { lightboxPictureSize } from './lightboxPicture'
 import {
   editorOpen,
   keepLightboxView,
@@ -69,9 +70,7 @@ export const lightboxControlsVisible = computed(
 )
 
 export const lightboxImageFrameSize = computed(() => {
-  const model = lightboxImage()
-  const width = model?.media.width() ?? 0
-  const height = model?.media.height() ?? 0
+  const { width, height } = lightboxPictureSize()
 
   if (width <= 0 || height <= 0) {
     return { width: '100cqw', height: '100cqh' }

@@ -97,6 +97,50 @@ export const DownloadMatches: StoryObj = {
   },
 }
 
+export const CropAndTurn: StoryObj = {
+  name: 'A crop and a turn reach the grid and the file',
+  play: async (context) => {
+    const I = createEditingActor(context)
+    await I.openPhoto('Landscape_6.jpg')
+    await I.openEditor('Landscape_6.jpg')
+    await I.click(button('Crop'))
+    await I.click(button('1:1'))
+    await I.drag('Straighten', 10)
+    await I.click(button('Rotate right'))
+    await I.click(button('Light'))
+    await I.seePictureRatio(1)
+    await I.seeThumbnailLikePicture('Landscape_6.jpg')
+    const { blob } = await I.download()
+    const { width, height } = await createImageBitmap(blob)
+    await expect(width).toBe(height)
+    await expect(width).toBeGreaterThan(900)
+    await I.seeFileLikePicture(blob)
+
+    await I.click(button('Undo'))
+    await I.click(button('Undo'))
+    await I.click(button('Undo'))
+    await I.seePictureRatio(1800 / 1200)
+  },
+}
+
+export const CropWithKeyboard: StoryObj = {
+  name: 'The crop frame keeps the focus while the thumbnail updates',
+  play: async (context) => {
+    const I = createEditingActor(context)
+    await I.openPhoto('Landscape_6.jpg')
+    await I.openEditor('Landscape_6.jpg')
+    await I.click(button('Crop'))
+    if (!import.meta.env.TEST) return
+    await I.focusCropFrame()
+    await I.pressKeys('{Shift>}{ArrowLeft}{ArrowLeft}{/Shift}')
+    // The thumbnail follows after 200 ms and a decode.
+    await new Promise((resolve) => setTimeout(resolve, 600))
+    await I.pressKeys('{ArrowRight}')
+    await I.seePreviewOf('Landscape_6.jpg')
+    await I.seeCropFrameFocused()
+  },
+}
+
 export const KeepsTransparency: StoryObj = {
   name: 'An edited PNG stays transparent',
   render: renderFolder('png'),

@@ -23,6 +23,7 @@ const photo = (edits: Edits) =>
     media: {
       file: () => Promise.resolve(new Blob()),
       meta: () => Promise.resolve({ width: 10, height: 10, format: 'jpeg' }),
+      ignoreOrientation: ignoreExifOrientation,
     },
   }) as unknown as GalleryImageModel
 
