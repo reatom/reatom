@@ -744,6 +744,7 @@ function subscribe(this: AtomLike, userCb?: Fn, errorCb?: Fn) {
   // after an error delivery an equal recovered state must not be skipped
   let errored = initError !== undefined
 
+  let active = true
   let listener = () => {
     if (frame.subs.length === 0) return
 
@@ -756,10 +757,11 @@ function subscribe(this: AtomLike, userCb?: Fn, errorCb?: Fn) {
         let state = frame.state
 
         _enqueue(() => {
-          if (frameSnapshot === frame) {
+          if (active && frameSnapshot === frame) {
             if (isActionSubscription) {
-              ;(state as ActionState).forEach(({ payload, params }) =>
-                frame.run(userCb, payload, params),
+              ;(state as ActionState).forEach(
+                ({ payload, params }) =>
+                  active && frame.run(userCb, payload, params),
               )
             } else {
               frame.run(userCb, state)
@@ -772,7 +774,7 @@ function subscribe(this: AtomLike, userCb?: Fn, errorCb?: Fn) {
       errored = true
       let frameSnapshot = (frame = _getFrame(this, parentFrame.root)!)
       _enqueue(() => {
-        if (frameSnapshot === frame) {
+        if (active && frameSnapshot === frame) {
           frame.run(errorCb, error)
         }
       }, 'effect')
@@ -795,6 +797,7 @@ function subscribe(this: AtomLike, userCb?: Fn, errorCb?: Fn) {
   // One closure that runs in the root frame itself, instead of a closure
   // wrapped by `bind`.
   return () => {
+    active = false
     let idx = frame.subs.lastIndexOf(listener)
 
     if (idx === -1) return

@@ -62,6 +62,21 @@ test('no args', () => {
   ])
 })
 
+test('unsubscribe in a callback cancels the rest of the batch', () => {
+  const act = action((n: number) => n, 'act')
+  const seen: number[] = []
+  const unsubscribe = act.subscribe((n) => {
+    seen.push(n)
+    unsubscribe()
+  })
+
+  act(1)
+  act(2)
+  notify()
+
+  expect(seen).toEqual([1])
+})
+
 test('subscribe', () => {
   const sub = subscribe(catalog.page.go)
   expect(sub).toHaveBeenCalledTimes(0)
