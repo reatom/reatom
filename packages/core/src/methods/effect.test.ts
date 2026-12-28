@@ -228,3 +228,22 @@ test('effect concurrent disposal', () => {
   notify()
   expect(effectRuns).toBe(1)
 })
+
+test('extra subscriptions do not rerun an effect or replace its dependencies', async () => {
+  const value = atom(0)
+  const seen: number[] = []
+  const target = effect(() => {
+    seen.push(value())
+  })
+  const stop = target.subscribe()
+  await wrap(sleep())
+  expect(seen).toEqual([0])
+  value.set(1)
+  await wrap(sleep())
+  expect(seen).toEqual([0, 1])
+  stop()
+  target.unsubscribe()
+  value.set(2)
+  await wrap(sleep())
+  expect(seen).toEqual([0, 1])
+})
