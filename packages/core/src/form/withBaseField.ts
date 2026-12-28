@@ -4,6 +4,7 @@ import {
   _isPubsChanged,
   _read,
   type AbortExt,
+  abortVar,
   type Action,
   action,
   type ArrayAtom,
@@ -28,6 +29,7 @@ import {
   reatomRecord,
   type Rec,
   type RecordAtom,
+  STACK,
   top,
   withAbort,
   withActions,
@@ -39,7 +41,7 @@ import {
   withMiddleware,
   wrap,
 } from '../'
-import { toError } from './utils'
+import { abortedChecks, toError } from './utils'
 
 /**
  * Represents the focus-related state of a form field. Tracks whether the field
@@ -399,8 +401,35 @@ export const fieldInitValidationLess: FieldValidation = {
   validating: undefined,
 }
 
+const validators = new WeakMap<Frame, Frame>()
 // Frame copies in one context share the same list of subscribers.
 const asyncChecks = new WeakMap<Frame['subs'], AtomLike | undefined>()
+
+// Skip only the updates caused by this write. A pending change to another
+// dependency still needs its own check.
+const writeChecked = <T>(checks: Set<AtomLike>, write: () => T) => {
+  for (const atom of checks) {
+    const frame = _read(atom)!
+    if (peek(_isPubsChanged, { ...frame, pubs: [null] }, frame.pubs, 1))
+      checks.delete(atom)
+  }
+
+  const result = write()
+  // Refresh snapshots without removing subscriptions.
+  for (const reader of checks) {
+    const frame = _read(reader)!
+    frame.pubs = frame.pubs.map((pub, i) => {
+      if (!i || !pub?.atom.__reatom.reactive) return pub
+      try {
+        peek(pub.atom)
+      } catch {
+        // The frame holds the error.
+      }
+      return _read(pub.atom)!
+    }) as Frame['pubs']
+  }
+  return result
+}
 
 const runValidation = <State, Value = State>({
   validationState: validation,
@@ -410,7 +439,9 @@ const runValidation = <State, Value = State>({
   keepErrorDuringValidating,
   validateFn,
   validationAtom,
+  caller,
 }: {
+  caller: Frame
   validationAtom: RecordAtom<FieldValidation> & Pick<ValidationAtom, 'errors'>
   validationState: FieldValidation
   state: State
@@ -513,51 +544,44 @@ const runValidation = <State, Value = State>({
       }
     }
 
-    // Leave checks that already have a pending update alone.
-    for (const atom of checks) {
-      const frame = _read(atom)!
-      if (peek(_isPubsChanged, { ...frame, pubs: [null] }, frame.pubs, 1))
-        checks.delete(atom)
-    }
+    return writeChecked(checks, () => {
+      // A write during the check can ask the kernel to run it again.
+      const { processing } = check.__reatom
+      if (!isDeepEqual(peek(validationAtom.errors), errors))
+        validationAtom.errors.set(errors)
+      const error = errors[0]?.message
+      const result = validationAtom.merge({ error, triggered, validating })
+      check.__reatom.processing = processing
 
-    // A write during the check can ask the kernel to run it again.
-    const { processing } = check.__reatom
-    if (!isDeepEqual(peek(validationAtom.errors), errors))
-      validationAtom.errors.set(errors)
-    const error = errors[0]?.message
-    const result = validationAtom.merge({ error, triggered, validating })
-    check.__reatom.processing = processing
-
-    // Refresh snapshots without removing subscriptions.
-    for (const reader of checks) {
-      const frame = _read(reader)!
-      frame.pubs = frame.pubs.map((pub, i) => {
-        if (!i || !pub?.atom.__reatom.reactive) return pub
-        try {
-          peek(pub.atom)
-        } catch {
-          // The frame holds the error.
-        }
-        return _read(pub.atom)!
-      }) as Frame['pubs']
-    }
-    return result
+      return result
+    })
   }
 
   if (promise instanceof Promise) {
-    const validationPromise = (async () => {
+    const validationPromise: FieldValidation['validating'] = (async () => {
       let errors: FieldError[]
       try {
         errors = await wrap(promise)
       } catch (error) {
         if (isAbort(error)) {
-          commit(undefined, undefined, validationAtom().triggered)
+          // A newer check keeps its own state.
+          if (validationAtom().validating === validationPromise) {
+            const cancelled = abortVar.find(
+              (controller) => controller?.signal.aborted || undefined,
+              caller,
+            )
+            const result = commit(undefined, undefined, false)
+            if (!cancelled) abortedChecks.add(result)
+          }
           return { errors: validationAtom.errors() }
         }
 
         errors = [{ source: 'validation', message: toError(error) }]
       }
-      commit(errors)
+      // A computed field can change without a call to set.
+      const current = peek(validationAtom)
+      if (current.validating === validationPromise)
+        commit(errors, undefined, current.triggered)
       return { errors }
     })()
 
@@ -617,6 +641,9 @@ export const withBaseField =
     } = options
 
     const name = target.name
+
+    // The updates of the field that were checked.
+    const checked = new WeakSet<Frame>()
 
     const fieldOptions = reatomRecord(
       {
@@ -683,17 +710,49 @@ export const withBaseField =
       withInit(() =>
         initStateAtom.__reatom.processing ? top().state : initStateAtom(),
       ),
+      withMiddleware(
+        () =>
+          (next, ...args) => {
+            if (!args.length) return next(...args)
+            // The validator checks its own normalized value. Record this exact
+            // update before a user edit can replace it in the same tick.
+            const check = STACK.findLast((frame) => validators.has(frame))
+            if (!check || validators.get(check)!.atom !== target)
+              return next(...args)
+            if (validators.get(check) !== top()) return top().state
+            return writeChecked(new Set([check.atom]), () => {
+              const value = next(...args)
+              validators.set(check, top())
+              checked.add(top())
+              validation.merge({ triggered: true })
+              return value
+            })
+          },
+        'read',
+      ),
       withChangeHook(() => {
         if (isCausedBy(reset, 1)) return
 
         focus.merge({ touched: true })
+
+        // The hook is delayed: this tick could already check this update,
+        // for example by a submit or by another change.
+        const { triggered, validating } = validation()
+        if (triggered && checked.has(_read(target)!)) return
+
         validation.trigger.abort('change')
 
-        const { keepErrorOnChange, validateOnChange } = fieldOptions.value()
+        const { keepErrorOnChange, validateOnChange, shouldValidate } =
+          fieldOptions.value()
 
         if (!keepErrorOnChange) validation.errors.set([])
 
-        validation.merge({ validating: undefined })
+        // The result is gone, also for a checked value that came back in this tick.
+        if (validating || !keepErrorOnChange)
+          validation.merge({
+            triggered: !shouldValidate,
+            validating: undefined,
+          })
 
         if (!disabled() && validateOnChange) validation.trigger()
       }),
@@ -759,8 +818,11 @@ export const withBaseField =
       .extend((validationTarget) => ({
         trigger: action(() => {
           const validationState = validationTarget()
+          const caller = top().pubs[0]!
 
-          if (validationState.triggered) return validationState
+          // This call has aborted a running check, so it starts again.
+          if (validationState.triggered && !validationState.validating)
+            return validationState
 
           const { shouldValidate, keepErrorDuringValidating } =
             fieldOptions.value()
@@ -772,8 +834,10 @@ export const withBaseField =
             isStandardSchema(validateFn)
           ) {
             const state = target()
+            checked.add(_read(target)!)
             return runValidation({
               validateFn,
+              caller,
               validationAtom: validationTarget,
               validationState,
               focus: focus(),
@@ -794,8 +858,11 @@ export const withBaseField =
                 }
               })
 
+              validators.set(top(), _read(target)!)
+              checked.add(_read(target)!)
               return runValidation({
                 validateFn,
+                caller,
                 validationAtom: validationTarget,
                 validationState,
                 ...validationArgs,
@@ -825,6 +892,7 @@ export const withBaseField =
       )
       focus.set(fieldInitFocus)
 
+      validation.errors.set([])
       validation.set(fieldInitValidation)
       validation.trigger.abort('reset')
     }, `${name}._reset`)
