@@ -5,7 +5,9 @@ A browser-only chat shell on [`@reatom/jsx`](../../packages/jsx), [`@reatom/core
 ## Run
 
 ```sh
-pnpm install
+pnpm install # from the repository root
+cd examples/chat
+pnpm --filter "{.}^..." build # local Reatom packages
 pnpm exec vite --host 127.0.0.1 --port 5180 --strictPort
 ```
 

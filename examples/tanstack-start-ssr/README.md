@@ -11,7 +11,9 @@ It mirrors the cache hydration flow from `packages/core/src/extensions/withCache
 5. The root route restores that snapshot before rendering the page.
 
 ```bash
-pnpm install
+pnpm install # from the repository root
+cd examples/tanstack-start-ssr
+pnpm --filter "{.}^..." build # local Reatom packages
 pnpm dev
 ```
 
