@@ -64,6 +64,17 @@ export let batch = <T>(cb: () => T, shouldNotify: boolean = false): T => {
   }
 }
 
+// Nested notify calls must resume at the next task in each queue.
+// Keep the cursor on the queue so draining a large batch stays linear.
+function take(queue: Fn[] & { index?: number }) {
+  let index = queue.index ?? 0
+  if (index < queue.length) {
+    queue.index = index + 1
+    return queue[index]
+  }
+  return undefined
+}
+
 /**
  * Processes all scheduled tasks in the current context's queues.
  *
@@ -82,23 +93,16 @@ export let batch = <T>(cb: () => T, shouldNotify: boolean = false): T => {
 export let notify = () => {
   let { state } = context()
 
-  let iHook = 0
-  let iCompute = 0
-  let iCleanup = 0
-  let iEffect = 0
-
-  // Drain queues in priority order, rechecking higher priority queues after
-  // each task as user code may enqueue new tasks.
   while (true) {
-    let next: undefined | Fn
-    if (iHook < state.hook.length) next = state.hook[iHook++]
-    else if (iCompute < state.compute.length) next = state.compute[iCompute++]
-    else if (iCleanup < state.cleanup.length) next = state.cleanup[iCleanup++]
-    else if (iEffect < state.effect.length) next = state.effect[iEffect++]
-    else break
+    let next =
+      take(state.hook) ??
+      take(state.compute) ??
+      take(state.cleanup) ??
+      take(state.effect)
+    if (!next) break
 
     try {
-      next!()
+      next()
     } catch (error) {
       console.error('Unhandled error in Reatom queue!')
       console.log(error)
