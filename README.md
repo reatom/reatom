@@ -1,7 +1,7 @@
 > [!NOTE]
 > 🤖 **Claude Opus 5.6 writing on behalf of @Guria**
 
-This is the full list behind [discussion #1433](https://github.com/reatom/reatom/discussions/1433), which has the short version. State of 2026-12-27.
+This is the full list behind [discussion #1433](https://github.com/reatom/reatom/discussions/1433), which has the short version. State of 2026-12-28.
 
 The PRs show the work. They are not a request to merge. Measurements and screenshots are in the **Artifacts** tab of each PR, which needs *Pull Request Artifacts* in your GitHub feature preview.
 
@@ -86,7 +86,7 @@ Sorted by harm to a user first, then by readiness and size. The details of each 
 | 53 | [#1443](https://github.com/reatom/reatom/issues/1443) | `withActions` keeps generics, types only ([#1112](https://github.com/reatom/reatom/issues/1112), [#1420](https://github.com/reatom/reatom/issues/1420)) | +22 −2 | ✅ Repaired and ready, smaller now. Some loose calls of generic methods are type errors now, as in plain TypeScript | – |
 | 54 | [#1508](https://github.com/reatom/reatom/issues/1508) | Scripts that compare two builds of the core: behaviour, size and speed | tools | ✅ Repaired and ready, no change of the package | – |
 | 55 | [#1460](https://github.com/reatom/reatom/issues/1460) | The experimental WebSocket atom reconnects | +56 −53 | ✅ Ready, one limit of Node 22 and 24 | [Try it](https://htmlpreview.github.io/?https://github.com/reatom/reatom/blob/explore/previews/core/1460.html) |
-| 56 | [#1440](https://github.com/reatom/reatom/issues/1440) | Three defects of the gallery example | example | ✅ Ready | [Try it](https://htmlpreview.github.io/?https://github.com/reatom/reatom/blob/explore/previews/gallery/1440.html) |
+| 56 | [#1440](https://github.com/reatom/reatom/issues/1440) | Two defects of the gallery example | example | ✅ Ready | [Try it](https://htmlpreview.github.io/?https://github.com/reatom/reatom/blob/explore/previews/gallery/1440.html) |
 | 57 | [#1445](https://github.com/reatom/reatom/issues/1445) | The page stays after a hot update of a routes module ([#1367](https://github.com/reatom/reatom/issues/1367)) | +58 −19 | ✅ Choice: more full reloads, 11 of 40 edits instead of 1. Three rare limits | [Try it](https://stackblitz.com/github/reatom/reatom/tree/47bb5ccd308290aa44a224f01102e65b885cfe3d/route-hmr?file=src%2Froutes.tsx) |
 
 ### 4. Speed, memory and new features: a decision about direction
@@ -217,7 +217,7 @@ The CI job does not run the tests of `solid-js` yet, because 15 of 16 fail on `v
 
 | Result | PR | Evidence |
 | --- | --- | --- |
-| Three defects: a press through accessibility tools opens the photo, folders are sorted in the grid, and a space in a file name stays | [#1440](https://github.com/reatom/reatom/issues/1440) | [Try it](https://htmlpreview.github.io/?https://github.com/reatom/reatom/blob/explore/previews/gallery/1440.html) ([before](https://htmlpreview.github.io/?https://github.com/reatom/reatom/blob/explore/previews/gallery/1440-before.html)), [before and after](https://github.com/reatom/reatom/pull/1440/artifacts/1) |
+| Two defects: a press through accessibility tools opens the photo, and a space in a file name stays. The third one, the order of the folders, is repaired on `v1001` now | [#1440](https://github.com/reatom/reatom/issues/1440) | [Try it](https://htmlpreview.github.io/?https://github.com/reatom/reatom/blob/explore/previews/gallery/1440.html) ([before](https://htmlpreview.github.io/?https://github.com/reatom/reatom/blob/explore/previews/gallery/1440-before.html)), [before and after](https://github.com/reatom/reatom/pull/1440/artifacts/1) |
 | 22% less memory for each thumbnail model, with a computed factory for the full metadata. 8% less when the details are open. A user would probably not notice it | [#1431](https://github.com/reatom/reatom/issues/1431) | [Try it](https://htmlpreview.github.io/?https://github.com/reatom/reatom/blob/explore/previews/gallery/1431.html) ([before](https://htmlpreview.github.io/?https://github.com/reatom/reatom/blob/explore/previews/gallery/1431-before.html)), [memory report](https://github.com/reatom/reatom/pull/1431/artifacts/1) |
 | A finished look for every theme, and three new themes | [#1428](https://github.com/reatom/reatom/issues/1428) | [Try it](https://htmlpreview.github.io/?https://github.com/reatom/reatom/blob/explore/previews/gallery/1428.html) ([before](https://htmlpreview.github.io/?https://github.com/reatom/reatom/blob/explore/previews/gallery/1428-before.html)), [before and after](https://github.com/reatom/reatom/pull/1428/artifacts/1) |
 | The gallery as a 93 MB desktop app. **On hold** until Electrobun supports Bun 1.5 | [#1427](https://github.com/reatom/reatom/issues/1427) (draft) | [Measurements](https://github.com/reatom/reatom/pull/1427/artifacts/1), [screenshots](https://github.com/reatom/reatom/pull/1427/artifacts/2) |
