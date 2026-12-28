@@ -1,9 +1,18 @@
 import { expect, type Mock, test, vi } from 'test'
 
-import { _read, action, atom, type AtomLike, computed, notify } from '../core'
+import { withAsync } from '../async/withAsync'
+import {
+  _read,
+  action,
+  atom,
+  type AtomLike,
+  computed,
+  notify,
+  withMiddleware,
+} from '../core'
 import type { ReatomAbortController } from '../methods'
 import { abortVar, effect, getCalls, memoKey, race, wrap } from '../methods'
-import { type Fn, noop, sleep } from '../utils'
+import { type Fn, noop, sleep, withResolvers } from '../utils'
 import { withAbort } from './withAbort'
 
 const getActiveControllers = (target: AtomLike) =>
@@ -170,6 +179,48 @@ test('manual: abort affects all running calls', async () => {
 
   expect(results).toEqual([])
 })
+
+test.each(['manual', 'finally'] as const)(
+  '%s: reading an unchanged computed preserves the tracked promise',
+  async (strategy) => {
+    const { promise, resolve } = withResolvers<number>()
+    const source = atom(promise)
+    const resource = computed(() => source()).extend(
+      withAbort(strategy),
+      withAsync(),
+    )
+
+    const request = resource()
+    expect(resource()).toBe(request)
+    expect(resource.pending()).toBe(1)
+
+    resolve(42)
+    expect(await wrap(request)).toBe(42)
+    expect(resource.pending()).toBe(0)
+  },
+)
+
+test.each(['manual', 'finally'] as const)(
+  '%s: one read of an async computed without subscribers settles',
+  async (strategy) => {
+    let reads = 0
+    const source = atom(1)
+    const resource = computed(async () => source()).extend(
+      withAbort(strategy),
+      withAsync(),
+      withMiddleware(() => (next, ...params) => {
+        // it was an endless loop of microtasks, which would hang the test run
+        if (++reads > 1000) throw new Error('endless loop')
+        return next(...params)
+      }),
+    )
+
+    expect(await wrap(resource())).toBe(1)
+    await wrap(sleep())
+    expect(resource.pending()).toBe(0)
+    expect(reads).toBeLessThan(10)
+  },
+)
 
 test('last-in-win: abort computed propagation', async () => {
   const name = 'abortComputedPropagation'
