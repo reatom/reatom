@@ -45,7 +45,18 @@ export function reatomCrop(
     const { ignoreExif } = hasGeometry(edits())
       ? edits()
       : { ignoreExif: ignoreExifOrientation() }
-    image.editHistory.change({ ...next, ignoreExif })
+    // Only the geometry. The light in `next` can be older than a change that
+    // came from another tab during a drag.
+    const { turns, flip, angle, crop, aspect, swapped } = next
+    image.editHistory.change({
+      turns,
+      flip,
+      angle,
+      crop,
+      aspect,
+      swapped,
+      ignoreExif,
+    })
   }, name + '._change')
   const apply = action((next: Edits) => {
     change(next)
