@@ -119,19 +119,26 @@ test.each(['after reset', 'during retry'])(
   },
 )
 
-test('a nested notify after retry keeps the new subscription', () => {
+test('a nested notify after retry keeps the new subscription', async () => {
   const id = atom(1, 'id')
-  const item = computed(() => ({ id: id() }), 'item')
-  let calls = 0
-  const unsubscribe = item.subscribe(() => {
-    if (++calls === 2) notify()
-  })
+  const flush = atom(false, 'flush')
+  const gate = computed(() => {
+    if (flush()) notify()
+    return 0
+  }, 'gate')
+  const item = computed(() => gate() + id(), 'item')
+  const stop = item.subscribe()
 
   retryComputed(item)
-  notify()
+  const start = atom(false, 'start')
+  const off = start.subscribe((value) => flush.set(value))
+  start.set(true)
+  await wrap(sleep())
+
   id.set(2)
-  expect(item().id).toBe(2)
-  unsubscribe()
+  expect(item()).toBe(2)
+  off()
+  stop()
 })
 
 test('retry releases a dropped dependency that also retried', () => {

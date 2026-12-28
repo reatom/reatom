@@ -23,7 +23,10 @@ export const reset = <T extends AtomLike>(target: T) => {
       _mark(targetFrame)
       // Recompute first to keep shared resources open. A reader may have
       // left in the meantime, so keep one link per current read.
-      _enqueue(() => {
+      _enqueue(function cleanup() {
+        // A nested notify() can reach cleanup before all reads are known.
+        if (target.__reatom.processing)
+          return queueMicrotask(() => targetFrame.root.frame.run(cleanup))
         let frame = _read(target)
         if (frame?.root !== targetFrame.root) return
         let used = frame.subs.length ? frame.pubs.slice(1) : []
