@@ -194,10 +194,6 @@ export const onEvent: {
   )
   target.addEventListener(type, listener, listenerOptions)
 
-  listenerController.signal.addEventListener('abort', () => {
-    target.removeEventListener(type, listener, options)
-  })
-
   return unsubscribe
 }
 
