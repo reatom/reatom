@@ -1146,8 +1146,9 @@ function atomToString(this: AtomLike): string {
   return `[Atom ${this.name}]`
 }
 
+// JSON leaves actions out, like plain functions: reading one would run it.
 function atomToJSON(this: AtomLike): unknown {
-  return this()
+  return this.__reatom.reactive ? this() : undefined
 }
 
 // Methods that do not need the atom in a closure are shared. `set` and

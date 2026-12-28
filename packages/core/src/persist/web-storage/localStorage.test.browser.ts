@@ -1,6 +1,6 @@
 import { afterEach, expect, expectTypeOf, test, vi, viTest } from 'test'
 
-import { atom, context, notify } from '../../core'
+import { action, atom, context, notify } from '../../core'
 import { MAX_SAFE_TIMEOUT } from '../../utils'
 import type { PersistRecord } from '../index'
 import {
@@ -151,6 +151,27 @@ test('fromSnapshot and toSnapshot', () => {
 
   const persistedValue = localStorage.getItem(key)
   expect(JSON.parse(persistedValue!).data).toEqual([['c', 3]])
+})
+
+test('saving a list does not run the actions of its items', () => {
+  const key = uniqueKey('models')
+  const remove = vi.fn()
+  const makeTodo = (id: number) => ({
+    id,
+    remove: action(() => remove(id), `todo#${id}.remove`),
+  })
+  const todos = atom<ReturnType<typeof makeTodo>[]>([], 'savedTodos').extend(
+    withLocalStorage(key),
+  )
+
+  todos.set([makeTodo(1), makeTodo(2)])
+  notify()
+
+  expect(JSON.parse(localStorage.getItem(key)!).data).toEqual([
+    { id: 1 },
+    { id: 2 },
+  ])
+  expect(remove).toHaveBeenCalledTimes(0)
 })
 
 test('localStorage deletion events invalidate subscribers', () => {

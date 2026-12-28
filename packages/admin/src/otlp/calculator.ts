@@ -593,7 +593,7 @@ function serializeUnknown(value: unknown): string {
   if (typeof value === 'number' || typeof value === 'boolean')
     return String(value)
   try {
-    return JSON.stringify(value)
+    return JSON.stringify(value) ?? String(value)
   } catch {
     return String(value)
   }

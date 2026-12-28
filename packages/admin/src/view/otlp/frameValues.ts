@@ -191,7 +191,7 @@ function formatEventAttribute(key: string, value: unknown): string {
   if (value === null) return 'null'
   if (value === undefined) return 'undefined'
   try {
-    return stringifyJson(value)!
+    return stringifyJson(value) ?? String(value)
   } catch {
     return Object.prototype.toString.call(value)
   }
