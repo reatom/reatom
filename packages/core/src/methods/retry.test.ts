@@ -1,10 +1,10 @@
 import { expect, test } from 'test'
 
 import { withAsync, withAsyncData } from '../async'
-import { action, atom, computed, isConnected } from '../core'
+import { action, atom, computed, isConnected, notify } from '../core'
 import { withConnectHook } from '../extensions'
-import { retryComputed } from './retry'
 import { sleep } from '../utils'
+import { reset, retryComputed } from './retry'
 import { wrap } from './wrap'
 
 test('action retry disabled by default', async () => {
@@ -88,4 +88,36 @@ test('a called action disconnects with the last subscriber of ready', async () =
   await wrap(sleep())
 
   expect(isConnected(save)).toBe(false)
+})
+
+test('a new reader keeps the connection after reset', () => {
+  const id = atom(1, 'id')
+  const item = computed(() => id(), 'item')
+  const stop = computed(() => item(), 'firstView').subscribe()
+
+  reset(item)
+  stop()
+  const view = computed(() => item(), 'nextView')
+  const unsubscribe = view.subscribe()
+  notify()
+
+  id.set(2)
+  expect(view()).toBe(2)
+  unsubscribe()
+  expect(isConnected(id)).toBe(false)
+})
+
+test('a nested notify after retry keeps the new subscription', () => {
+  const id = atom(1, 'id')
+  const item = computed(() => ({ id: id() }), 'item')
+  let calls = 0
+  const unsubscribe = item.subscribe(() => {
+    if (++calls === 2) notify()
+  })
+
+  retryComputed(item)
+  notify()
+  id.set(2)
+  expect(item().id).toBe(2)
+  unsubscribe()
 })

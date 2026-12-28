@@ -18,12 +18,15 @@ export const reset = <T extends AtomLike>(target: T) => {
 
   let targetFrame = _read(target)
   if (targetFrame) {
-    // FIXME: `splice` only new frame, do not brake immutability!
-    _copy(targetFrame).pubs.splice(1)
+    _copy(targetFrame).pubs = [null]
     if (targetFrame.subs.length > 0) {
       _mark(targetFrame)
-      // After the recompute, so a dependency that stays never disconnects.
-      _enqueue(() => _unlink(target, targetFrame.pubs), 'cleanup')
+      // Link new dependencies first so a shared resource stays open.
+      _enqueue(() => {
+        if (!targetFrame) return
+        _unlink(target, targetFrame.pubs)
+        targetFrame = undefined // A nested notify() can replay cleanup.
+      }, 'cleanup')
     }
   }
 }
