@@ -20,10 +20,13 @@ const entries = {
   'solid-js': `export { useAtom, reatomContext } from './dist/index.js'
     export { createComponent } from 'solid-js'
     export { render, insert } from 'solid-js/web'`,
-  lit: `export { watch } from './dist/index.js'
+  lit: `export { watch, withReatomElement } from './dist/index.js'
+    export { LitElement } from 'lit'
     export { html, render as renderLit } from 'lit/html.js'`,
   preact: `export { useWrap, reatomContext } from './dist/index.js'
-    export { h, render as renderPreact } from 'preact'`,
+    export { h, render, render as renderPreact } from 'preact'
+    export { toPreact } from './dist/signal.js'
+    import '@preact/signals'`,
 }
 if (!/^[0-9a-f]{40}$/.test(commit) || !Object.hasOwn(entries, adapter)) throw Error('Invalid arguments')
 

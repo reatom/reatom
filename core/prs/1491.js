@@ -1,5 +1,6 @@
-import { guestEdit } from '../form-review.js'
-import { compare, tick } from '../revisit.js'
+import { disableDuringSubmit, guestEdit } from '../form-review.js'
+import { compareD157 } from '../embedded.js'
+import { tick } from '../revisit.js'
 import { element } from '../demo.js'
 
 /** Guests of a booking. Each guest needs a name, and the form checks a field on blur. */
@@ -45,11 +46,11 @@ const check = (index) => async (core) => {
 export default {
   title: 'A field that is added later is not checked on blur',
   summary:
-    'A booking form with “validateOnBlur: true”. Press the buttons from left to right. Or press “Add a guest”, click into the empty name, and leave it. “Before” shows no error there.',
+    'A booking form with “validateOnBlur: true”. Press the buttons from left to right. Or press “Add a guest”, click into the empty name, and leave it. v1001 shows no error there.',
   artifact: 'https://github.com/reatom/reatom/pull/1491/artifacts/1',
-  builds: compare('fix/form-options-new-items',
-    '73187745d11b248bd107856e3c23ea0a11ffb5dd',
-    'a5aaa15fb25f0a5bc29f9fe9682961077d0180f05484a9073d87e6014a623306'),
+  builds: compareD157('fix/form-options-new-items',
+    '758bcfc57de676e5371e9afb2b3aaf35f05ed447',
+    '93255b3dd8e771eeb37842872842320b2d7c75aec91a28605b756107bbd6ff75'),
   demoHeight: '19rem',
   demoOrder: ['Add a guest', 'Leave guest 2 empty'],
   demo(core, _, root) {
@@ -117,6 +118,7 @@ export default {
     }
   },
   scenarios: [
+    disableDuringSubmit,
     { name: 'Leave the new guest name empty', check: check(1) },
     { name: 'Leave the first guest name empty', check: check(0) },
     ...['new', 'nested', 'explicit'].map((mode) => ({

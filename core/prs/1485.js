@@ -1,5 +1,6 @@
-import { server, trim } from '../form-review.js'
-import { compare, tick } from '../revisit.js'
+import { disableDuringSubmit, server, trim } from '../form-review.js'
+import { compareD157 } from '../embedded.js'
+import { tick } from '../revisit.js'
 import { element } from '../demo.js'
 
 /** A form with “Password” and “Repeat password”. The second one reads the first one. */
@@ -157,11 +158,11 @@ function draw(core, root, title, start) {
 export default {
   title: '“Repeat password” is not checked again after two submits',
   summary:
-    'Each form has a password and its repetition. Each button saves a form twice, changes the password, and saves again. 1: “Before” sends two different passwords. 2: “Before” says “mismatch” for two equal passwords, and never sends them. You can also type in the forms.',
+    'Each form has a password and its repetition. Each button saves a form twice, changes the password, and saves again. 1: v1001 sends two different passwords. 2: v1001 says “mismatch” for two equal passwords, and never sends them. You can also type in the forms.',
   artifact: 'https://github.com/reatom/reatom/pull/1485/artifacts/1',
-  builds: compare('fix/form-validation-after-resubmit',
-    '3023083fe50a73f20bc5b941ac2ec78aa239a495',
-    '5a697ce89221674321033f3df29405629f5540fad250268b6c2dcaa06a742b3c'),
+  builds: compareD157('fix/form-validation-after-resubmit',
+    '0fa97fc65c6216687b2e7a9f0c540b2728a067cd',
+    '6f147a048da378368766b16294a9fa9563fe33d99dcdf41845b90ddd42947360'),
   demoHeight: '22rem',
   demoOrder: ['1: passwords become different', '2: passwords become equal'],
   demo(core, _, root) {
@@ -177,6 +178,7 @@ export default {
     }
   },
   scenarios: [
+    disableDuringSubmit,
     ...both('Two submits', actions.submitTwice),
     ...both('The field is left twice, with “validateOnBlur”', actions.leaveTwice),
     ...both('One submit and submit.abort()', actions.abort),
@@ -188,7 +190,7 @@ export default {
       group: { area: 'Known limit · inherited from #1482', expanded: true } },
   ],
   notes: [
-    'This PR is stacked on #1482, so “This PR” contains #1494, #1482 and this one. “Before” is v1001.',
+    'This PR is stacked on #1482, so “This PR” contains #1494, #1482 and this one. The base is v1001.',
     'The forms send nothing: the “server” is a list inside of the page. The fields show the text, so do not type a real password.',
   ],
 }

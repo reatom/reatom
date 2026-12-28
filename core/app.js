@@ -322,7 +322,7 @@ async function start() {
 
   let lastGroup
   const rows = config.scenarios.map(({ name, group, time }) => {
-    if (group?.area && !areas.has(group.area)) areas.set(group.area, addArea(group))
+    if (!compareAll && group?.area && !areas.has(group.area)) areas.set(group.area, addArea(group))
     const area = areas.get(group?.area)
     const target = area?.body ?? results
     if (group?.number && group.number !== lastGroup) {
@@ -343,6 +343,23 @@ async function start() {
     }
     return cells
   })
+
+  // Some scenarios depend on execution order. Move only the finished rows.
+  function orderResults() {
+    if (!compareAll || control) return
+    const repaired = [], preserved = [], limits = []
+    for (const cells of rows) {
+      const row = cells[0].parentNode
+      if (cells[1].className === 'wrong') limits.push(row)
+      else if (cells[0].className === 'wrong') repaired.push(row)
+      else preserved.push(row)
+    }
+    results.replaceChildren(...repaired, ...preserved)
+    if (limits.length) {
+      const label = h('th', { colSpan: 4, className: 'group' }, 'Known limits')
+      results.append(h('tr', { className: 'area' }, label), ...limits)
+    }
+  }
 
   async function runTime(index, cells) {
     // Each build gets its own batch size, because the timer of a browser is coarse.
@@ -387,8 +404,16 @@ async function start() {
   async function runCheck(index, cells) {
     for (const [i, { window }] of frames.entries()) {
       const { value, ok, text = ok ? 'right' : 'wrong' } = await window.runCheck(index)
+      const repaired = i === 2 && compareAll && ok && cells[1].className === 'wrong'
       const diverged = i === 2 && compareAll && ok === false && cells[1].className === 'right'
-      const reason = diverged
+      const otherFix = {
+        1441: '#1468 keeps the error in sync with the cached page.',
+        1468: '#1476 ignores the late refresh after the page changes.',
+        1473: '#1476 keeps the late failure on its original page.',
+        1489: '#1517 disconnects the ID after retry.',
+        1512: '#1507 prevents JSON serialization from running the command.',
+      }
+      const reason = repaired && otherFix[pr] ? otherFix[pr] : diverged
         ? config.scenarios[index].combinedReason ?? (text === 'wrong'
           ? 'Expected the PR result “' + cells[1].querySelector('strong').textContent + '”.'
           : text)
@@ -419,6 +444,7 @@ async function start() {
       check && rows[i].some(({ className }) => className) ? [rows[i]] : [],
     )
     showTotals()
+    orderResults()
     if (checks.length) scores.forEach((score, i) => {
       const count = checks.filter((cells) => cells[i].className === 'right').length
       score.textContent = `${count}/${checks.length} right`

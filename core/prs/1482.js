@@ -1,6 +1,7 @@
-import { compare, tick, example } from '../revisit.js'
+import { compareD157 } from '../embedded.js'
+import { tick, example } from '../revisit.js'
 
-import { dates, server, submit, trim } from '../form-review.js'
+import { disableDuringSubmit, dates, server, submit, trim } from '../form-review.js'
 
 const signup = (mode) => async ({ reatomForm, reatomField, wrap }) => {
   const gate = Promise.withResolvers()
@@ -112,11 +113,12 @@ export default {
   title: 'Does a double click send a taken e-mail?',
   summary: 'Submit twice before the server replies. The form must show the error and send nothing.',
   artifact: 'https://github.com/reatom/reatom/pull/1482/artifacts/1',
-  builds: compare('fix/form-submit-aborted-validation',
-    '8d13664b294d33e5e827d41a86fbb7378d656147',
-    'ab1993e5ad018a969c990b19d720e9fc0aeea5bc0ff1fde6c6204ec151cb5e1d'),
+  builds: compareD157('fix/form-submit-aborted-validation',
+    '6e4a751cbd6054cf941b00c53ccafae2f1f50136',
+    '39af1a02bd9fa08b55b1c2e2a8b8c3224d031cc12454918f0b349ba8fd6abe15'),
   ...example('Double-click Submit', 'ann@taken.io', signup('double')),
   scenarios: [
+    disableDuringSubmit,
     { name: 'Double click with a taken e-mail', check: signup('double') },
     { name: 'Edit to another taken e-mail during validation', check: signup('edit') },
     { name: 'One click with a taken e-mail', check: signup('single') },
@@ -127,7 +129,7 @@ export default {
     { name: 'Change the date and submit in one tick', check: checkWrongDate(false) },
     { name: 'Change the date and submit in the next turn', check: checkWrongDate(true) },
     ...dates.filter((_, i) => i === 0 || i === 5),
-    { group, name: 'Disable the field during the e-mail check', check: signup('disabled') },
+    { name: 'Disable the field directly during the e-mail check', check: signup('disabled') },
     { group, name: 'Correct the name after a server error', check: server },
     {
       group, name: 'Double click during payment',

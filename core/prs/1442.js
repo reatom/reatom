@@ -1,5 +1,6 @@
-import { guestEdit, server } from '../form-review.js'
-import { compare, tick } from '../revisit.js'
+import { disableDuringSubmit, guestEdit, server } from '../form-review.js'
+import { compareD157 } from '../embedded.js'
+import { tick } from '../revisit.js'
 
 /** A form with a title and tags. It needs at least one tag, and no empty one. */
 function app({ reatomField, reatomFieldArray, reatomForm }) {
@@ -108,11 +109,11 @@ const group = { area: 'Known limits of #1442', expanded: true }
 export default {
   title: 'A form submits with an invalid field array',
   summary:
-    'The form needs at least one tag, and no empty tag. Press “Remove all tags” and “Submit”: “Before” sends the form. You can also type in each form.',
+    'The form needs at least one tag, and no empty tag. Press “Remove all tags” and “Submit”: v1001 sends the form. You can also type in each form.',
   artifact: 'https://github.com/reatom/reatom/pull/1442/artifacts/1',
-  builds: compare('fix/form-field-array-aggregates',
-    '8d992d24e680a55865520a03aa903ae853da71df',
-    '9dd2f83a1c8b2c03f2715d1376a02f251aef3b15eaffa075f795504246e99d32'),
+  builds: compareD157('fix/form-field-array-aggregates',
+    '39452606b0ac0b94c28421b5eac0fa19fba0b05b',
+    'ed15901d364c9e1a2bf857c910e3cb683218a97119bb10b5deac5b6a1828ba8c'),
   demoHeight: '19rem',
   demoOrder: ['Remove all tags', 'Submit'],
   demo(core, _, root) {
@@ -175,6 +176,7 @@ export default {
     return { steps, stop() {} }
   },
   scenarios: [
+    disableDuringSubmit,
     {
       name: 'Remove all tags and submit',
       async check(core) {
@@ -249,8 +251,8 @@ export default {
     },
   ],
   notes: [
-    'A limit: if another field stops the submit, an old message of the schema on the tags disappears until the schema runs again. “Before” keeps it.',
-    'This PR is stacked on #1485, so “This PR” contains #1494, #1482, #1485 and this one. “Before” is v1001.',
+    'A limit: if another field stops the submit, an old message of the schema on the tags disappears until the schema runs again. v1001 keeps it.',
+    'This PR is stacked on #1485, so “This PR” contains #1494, #1482, #1485 and this one. The base is v1001.',
     'Your tab is safe: this page stops an endless check after 50 times.',
   ],
 }

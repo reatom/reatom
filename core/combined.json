@@ -1,1 +1,13 @@
-{ "commit": null, "packages": {} }
+{
+  "commit": "f8ee334e674397c2b8954b07fd0b6e602ee0b558",
+  "packages": {
+    "core": "fd924781b683d9560ecd56c9e44acd1c86f0ef8f54eeca21ddfccc5d2d9629ae",
+    "react": "cfb306adb8af3a1def95fc40b8cf10237ed5b99508965e8a34b90ef07c558fd0",
+    "jsx": "3339f1f081ee7db7d7fc418c071c975b3799cb3a356e810aece7f80371393035",
+    "preact": "28c967270d9b02056ae3e1d40d6013dbb00bd65b4d0b5ba351921d625e6848f0",
+    "solid-js": "cd6b27fdaff5735d14e28eeca5733114137bcd81adcc2f6a4dbac3254b91c621",
+    "lit": "7a9a7e5a9ad2b5629b3b5d586c545cb8b32ffa43cdd5165072e4e41cd173b7f5",
+    "opentelemetry": "9f88a2577418abcef78dfdae8631bfa2e753f8a193c627ef02ebcc8dc9692091",
+    "vue": "423203747c23f2c70fe3ef351a82669e9989e5b2465566ef943fcd317d82d295"
+  }
+}

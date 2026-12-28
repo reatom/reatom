@@ -112,3 +112,42 @@ export const guestEdit = (schema) => async ({ reatomFieldArray, reatomForm, wrap
   const value = await pending
   return { value, ok: calls > 0 && calls <= 30 && !sent && value === 'duplicate', text: 'expected duplicate' }
 }
+
+// A single click locks the field while the server checks the e-mail.
+export const disableDuringSubmit = {
+  name: 'One click. Disable the fields during submit. The e-mail is taken.',
+  async check({ effect, reatomField, reatomForm, wrap }) {
+    const reply = Promise.withResolvers()
+    const sent = []
+    const email = reatomField('ann@taken.io', {
+      name: 'signup.email',
+      async validate({ state }) {
+        await wrap(reply.promise)
+        if (state.includes('taken')) return 'taken'
+      },
+    })
+    const form = reatomForm({ email }, { name: 'signup', onSubmit: ({ email }) => void sent.push(email) })
+    const stop = form.submit.ready.subscribe()
+    const lock = effect(() => { email.disabled.set(!form.submit.ready()) }, 'lock')
+    let timer
+    try {
+      await tick()
+      const answer = submit(form)
+      await tick()
+      const locked = email.disabled()
+      reply.resolve()
+      const result = await Promise.race([
+        answer, new Promise((resolve) => { timer = setTimeout(() => resolve('pending'), 1500) }),
+      ])
+      return {
+        value: sent.length ? 'Sent ' + sent.join(', ') : result === 'pending' ? 'Still waiting' : 'Not sent · ' + result,
+        ok: locked && !sent.length && result !== 'pending' && result !== 'sent',
+        text: locked ? 'The rejected e-mail must not be sent' : 'The field did not lock',
+      }
+    } finally {
+      clearTimeout(timer)
+      lock.unsubscribe()
+      stop()
+    }
+  },
+}
