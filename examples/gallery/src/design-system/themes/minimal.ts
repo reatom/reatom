@@ -77,19 +77,19 @@ const viewer = {
 const overlay = {
   rest: {
     foreground: 'var(--text-primary)',
-    background: 'transparent',
+    background: 'color-mix(in srgb, var(--bg-primary) 88%, transparent)',
     border: 'transparent',
     shadow: 'none',
   },
   hover: {
     foreground: 'var(--text-primary)',
-    background: 'var(--hover-bg)',
+    background: 'var(--bg-primary)',
     border: 'transparent',
     shadow: 'none',
   },
   press: {
     foreground: 'var(--text-primary)',
-    background: 'var(--active-bg)',
+    background: 'var(--bg-tertiary)',
     border: 'transparent',
     shadow: 'none',
   },

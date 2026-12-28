@@ -4,6 +4,7 @@ Gallery controls go through `src/design-system`. A new theme is a typed registry
 
 - Feature components supply actions, selected/checked values, labels, size, and layout. They do not set hover, press, selected-hover, or focus colors.
 - Theme decoration CSS may style paper, frames, halftone, glass materials, and other noninteractive chrome. It must not restyle `[data-ui]` control paint in any state, including rest. Layout (`width`, `height`, `padding`, position) may stay on the consumer `css` prop; the recipe uses `:where()` so those rules win.
+- Themes change how the interface looks, never what it says. Decoration CSS adds no words, numbers or slogans, and the app name stays the same in every pack.
 - Isolated stories wrap in `StoryWrapper`, which uses the same `ThemeRoot` as the app. Pass `pack` and `mode` for specimens so they do not mutate saved preferences.
 - Add control checks to the registry matrix rather than copying state CSS into a feature story.
 

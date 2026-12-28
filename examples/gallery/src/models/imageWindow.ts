@@ -50,7 +50,6 @@ export function reatomImageWindow(table = false) {
       items: computed(() => rendered().view.items, 'imageWindow.items'),
     }),
   )
-  const offset = () => rows().offset
   const padding = () => rendered().padding
   const stickyInset = () => rendered().inset
 
@@ -114,5 +113,5 @@ export function reatomImageWindow(table = false) {
     }
   }
 
-  return { rows, offset, padding, stickyInset, bind }
+  return { rows, padding, stickyInset, bind }
 }
