@@ -47,7 +47,7 @@ import {
   shouldUpgradeSizedImage,
 } from './models/lightboxDisplayTarget'
 import { acquireThumbnailSlot } from './models/thumbnailConcurrency'
-import type { ImageFileInfo } from './types'
+import { imageExtension, type ImageFileInfo } from './types'
 
 export type DisplayTargetSize = {
   width: number
@@ -576,12 +576,19 @@ function reatomImageViewer(
     if (!developRawEnabled()) return null
     const ignoreOrientation = ignoreExifOrientation()
     const [blob, details] = await wrap(Promise.all([file(), meta()]))
-    if (!isRawImageMeta(details)) return null
+    if (
+      !isRawImageFormat(
+        details?.format ?? imageExtension(options?.filename ?? ''),
+      )
+    )
+      return null
     return wrap(
       developRawToJpegBlob(blob, {
-        exif: details.exif,
+        exif: details?.exif,
         ignoreOrientation,
-        sourceLongEdge: Math.max(details.width, details.height),
+        sourceLongEdge: details
+          ? Math.max(details.width, details.height)
+          : undefined,
         signal: abortVar.require().signal,
       }),
     )

@@ -3,6 +3,7 @@ import { action, atom, type Computed, computed, peek } from '@reatom/core'
 import type { FolderNode, ImageFile } from '../types'
 import type { GalleryImageModel } from './contracts'
 import {
+  filterExtension,
   filterSizeMax,
   filterSizeMin,
   filterTypes,
@@ -227,9 +228,7 @@ export const galleryView = computed(() => {
     return all.filter(({ source: { name } }) => {
       if (query && !name.toLowerCase().includes(query)) return false
       if (!types.size) return true
-      const dot = name.lastIndexOf('.')
-      const ext = dot < 0 ? '' : name.slice(dot + 1).toLowerCase()
-      return types.has(ext === 'jpeg' ? 'jpg' : ext)
+      return types.has(filterExtension(name))
     })
   }, `${name}.matchingNames`)
 

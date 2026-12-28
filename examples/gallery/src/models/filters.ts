@@ -1,20 +1,13 @@
 import { action, atom, computed, reatomBoolean, reatomEnum } from '@reatom/core'
 
-export const IMAGE_TYPE_OPTIONS = [
-  { ext: 'jpg', label: 'JPG' },
-  { ext: 'png', label: 'PNG' },
-  { ext: 'gif', label: 'GIF' },
-  { ext: 'webp', label: 'WebP' },
-  { ext: 'svg', label: 'SVG' },
-  { ext: 'avif', label: 'AVIF' },
-  { ext: 'bmp', label: 'BMP' },
-  { ext: 'dng', label: 'DNG' },
-  { ext: 'arw', label: 'ARW' },
-  { ext: 'cr2', label: 'CR2' },
-  { ext: 'nef', label: 'NEF' },
-  { ext: 'orf', label: 'ORF' },
-  { ext: 'sr2', label: 'SR2' },
-] as const
+import { imageExtension } from '../types'
+
+export function filterExtension(name: string) {
+  const ext = imageExtension(name)
+  if (ext === 'jpeg') return 'jpg'
+  if (ext === 'tif') return 'tiff'
+  return ext
+}
 
 export const sortField = reatomEnum(
   ['name', 'size', 'date', 'type', 'dimensions'],

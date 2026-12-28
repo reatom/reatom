@@ -5,7 +5,7 @@ import {
   filterSizeMaxKb,
   filterSizeMinKb,
   filterTypes,
-  IMAGE_TYPE_OPTIONS,
+  imageTypeOptions,
   includeSubfolders,
   searchQuery,
   setFilterSizeMaxKb,
@@ -64,15 +64,17 @@ export const FilterPanel = () => (
         onClick={clearFilterTypes}
         css="grid-column: 1 / -1;"
       />
-      {IMAGE_TYPE_OPTIONS.map((option) => (
-        <ChoiceButton
-          label={option.label}
-          selection="checked"
-          selected={() => filterTypes().has(option.ext)}
-          onClick={() => toggleFilterType(option.ext)}
-          css="min-width: 0; padding-inline: 6px;"
-        />
-      ))}
+      {() =>
+        imageTypeOptions().map((option) => (
+          <ChoiceButton
+            label={option.label}
+            selection="checked"
+            selected={() => filterTypes().has(option.ext)}
+            onClick={() => toggleFilterType(option.ext)}
+            css="min-width: 0; padding-inline: 6px;"
+          />
+        ))
+      }
     </div>
 
     <h3

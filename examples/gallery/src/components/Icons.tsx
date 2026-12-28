@@ -375,7 +375,7 @@ export const DownloadIcon = () => (
   </svg:svg>
 )
 
-export const CopyJpegIcon = () => (
+export const CopyImageIcon = () => (
   <svg:svg
     viewBox="0 0 24 24"
     css={iconSizeCss}

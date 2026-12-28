@@ -2,6 +2,7 @@ export { setViewMode } from './appActions'
 export {
   clearSelection,
   currentImages,
+  imageTypeOptions,
   favoriteImages,
   favoritesCount,
   resetGallerySession,
@@ -22,7 +23,6 @@ export {
   filterSizeMinKb,
   filterTypes,
   groupByFolder,
-  IMAGE_TYPE_OPTIONS,
   includeSubfolders,
   searchQuery,
   setFilterSizeMaxKb,
@@ -86,6 +86,7 @@ export {
   lightboxCopy,
   lightboxCopySizes,
   lightboxCopyState,
+  lightboxJpegCopyUnavailable,
   lightboxCounter,
   lightboxImage,
   lightboxNavigationDirection,

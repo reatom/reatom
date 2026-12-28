@@ -1,10 +1,43 @@
 export const RAW_IMAGE_FORMATS = [
-  'dng',
+  '3fr',
+  'ari',
   'arw',
+  'bay',
+  'cap',
   'cr2',
+  'cr3',
+  'crw',
+  'dcr',
+  'dcs',
+  'dng',
+  'drf',
+  'eip',
+  'erf',
+  'fff',
+  'gpr',
+  'iiq',
+  'k25',
+  'kdc',
+  'mdc',
+  'mef',
+  'mos',
+  'mrw',
   'nef',
+  'nrw',
   'orf',
+  'ori',
+  'pef',
+  'ptx',
+  'pxn',
+  'raf',
+  'raw',
+  'rw2',
+  'rwl',
+  'rwz',
   'sr2',
+  'srf',
+  'srw',
+  'x3f',
 ] as const
 
 export type RawImageFormat = (typeof RAW_IMAGE_FORMATS)[number]
@@ -20,20 +53,12 @@ export type ImageFormat =
   | RawImageFormat
   | 'unknown'
 
+const rawFormats = new Set<string>(RAW_IMAGE_FORMATS)
+
 export function isRawImageFormat(
-  format: ImageFormat | null | undefined,
+  format: string | null | undefined,
 ): format is RawImageFormat {
-  switch (format) {
-    case 'dng':
-    case 'arw':
-    case 'cr2':
-    case 'nef':
-    case 'orf':
-    case 'sr2':
-      return true
-    default:
-      return false
-  }
+  return !!format && rawFormats.has(format)
 }
 
 export type ExifData = Record<string, string>

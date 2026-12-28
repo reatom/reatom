@@ -1,3 +1,4 @@
+import { imageExtension } from '../types'
 import { parseAvifMeta } from './formats/bmff'
 import { parseBmpMeta } from './formats/bmp'
 import {
@@ -21,7 +22,11 @@ import {
 import { parseSvgMeta } from './formats/svg'
 import { parseWebpMeta } from './formats/webp'
 import type { ImageFormat, ImageMeta } from './types'
-import { HEADER_READ_BYTES, resolveExifReadBytes } from './types'
+import {
+  isRawImageFormat,
+  HEADER_READ_BYTES,
+  resolveExifReadBytes,
+} from './types'
 
 const FULL_SIZE_RAW_PREVIEW_LONG_EDGE_RATIO = 0.9
 
@@ -33,18 +38,8 @@ export type ParseImageMetaOptions = {
 function preferredRawFormatFromFilename(
   filename: string | undefined,
 ): RawFormat | undefined {
-  if (!filename) return undefined
-  const extension = filename.toLowerCase().split('.').pop()
-  switch (extension) {
-    case 'dng':
-    case 'arw':
-    case 'cr2':
-    case 'nef':
-    case 'orf':
-    case 'sr2':
-      return extension
-  }
-  return undefined
+  const ext = imageExtension(filename ?? '')
+  return isRawImageFormat(ext) ? ext : undefined
 }
 
 function expectedFormatFromFilename(
@@ -68,15 +63,8 @@ function expectedFormatFromFilename(
       return 'svg'
     case 'avif':
       return 'avif'
-    case 'dng':
-    case 'arw':
-    case 'cr2':
-    case 'nef':
-    case 'orf':
-    case 'sr2':
-      return extension
     default:
-      return undefined
+      return preferredRawFormatFromFilename(filename)
   }
 }
 
@@ -136,6 +124,27 @@ function isSvgBlob(blob: Blob): boolean {
 
 function exifFromOrientation(orientation: string | null): ImageMeta['exif'] {
   return orientation ? { Orientation: orientation } : undefined
+}
+
+// CR3, RAF and other non-TIFF containers may still embed a JPEG.
+async function rawContainerMeta(
+  source: Blob,
+  options?: ParseImageMetaOptions,
+): Promise<ImageMeta | null> {
+  const format = preferredRawFormatFromFilename(options?.filename)
+  if (!format) return null
+  const preview = await extractRawPreviewData(source, format, {
+    signal: options?.signal,
+  })
+  if (!preview) return null
+  return {
+    format,
+    width: preview.width,
+    height: preview.height,
+    isProgressive: false,
+    hasExifThumbnail: true,
+    embeddedPreview: preview,
+  }
 }
 
 export async function parseImagePreviewMeta(
@@ -314,7 +323,7 @@ export async function parseImagePreviewMeta(
     }
   }
 
-  return null
+  return rawContainerMeta(source, options)
 }
 
 export async function parseImageMeta(
@@ -508,7 +517,7 @@ export async function parseImageMeta(
     }
   }
 
-  return null
+  return rawContainerMeta(source, options)
 }
 
 const SVG_TAG_BYTES = new Uint8Array([0x3c, 0x73, 0x76, 0x67])
