@@ -2,13 +2,17 @@ import { describe, expect, test, vi } from 'test'
 import { z } from 'zod'
 
 import {
+  abortVar,
+  atom,
   computed,
   isConnected,
   noop,
   notify,
   reatomBoolean,
   sleep,
+  throwAbort,
   withCallHook,
+  withComputed,
   wrap,
 } from '../'
 import {
@@ -242,6 +246,44 @@ test('validation and focus states with disabled fields', async () => {
     triggered: true,
   })
   expect(form.focus()).toMatchObject({ touched: true, dirty: true })
+})
+
+test('fields that are disabled during the submit keep their errors', async () => {
+  const onSubmit = vi.fn()
+  const email = reatomField('', {
+    name: 'signup.email',
+    validateOnChange: true,
+    validate: ({ state }) => (state ? undefined : 'email required'),
+  })
+  const handle = reatomField('taken', {
+    name: 'signup.handle',
+    validateOnChange: true,
+    validate: async ({ state }) => {
+      await wrap(sleep(5))
+      return state === 'taken' ? 'handle taken' : undefined
+    },
+  })
+  const form = reatomForm({ email, handle }, { name: 'signup', onSubmit })
+  const submit = () => {
+    const promise = form.submit()
+    email.disabled.set(true)
+    handle.disabled.set(true)
+    return promise.finally(
+      wrap(() => {
+        email.disabled.set(false)
+        handle.disabled.set(false)
+      }),
+    )
+  }
+
+  await wrap(expect(submit()).rejects.toThrow('email required'))
+  email.set('ann@free.io')
+  await wrap(expect(submit()).rejects.toThrow('handle taken'))
+  expect(onSubmit).not.toHaveBeenCalled()
+
+  handle.set('ann')
+  await wrap(submit())
+  expect(onSubmit).toHaveBeenCalledTimes(1)
 })
 
 test('validation states with disabled fields and defined schema', async () => {
@@ -786,6 +828,493 @@ test('submit with params and return type', async () => {
   })
 })
 
+describe('submit during an async validation', () => {
+  const setup = (options: { validateOnChange?: boolean } = {}) => {
+    const sent: Array<string> = []
+    // A held check ends only when the test calls `open`, not after some time.
+    let gate: undefined | PromiseWithResolvers<void>
+    const hold = () => (gate = Promise.withResolvers<void>()).resolve
+    const validate = vi.fn(async ({ state }: { state: string }) => {
+      await wrap(gate ? gate.promise : sleep(5))
+      return state.startsWith('taken') ? 'taken' : undefined
+    })
+    const form = reatomForm(
+      { email: reatomField('taken', { name: 'signUp.email', validate }) },
+      {
+        name: 'signUp',
+        onSubmit: async ({ email }) => void sent.push(email),
+        ...options,
+      },
+    )
+    return { form, sent, validate, hold, email: form.fields.email }
+  }
+
+  test('a double click does not send an invalid value', async () => {
+    const { form, sent, email } = setup()
+    form.submit().catch(noop)
+    await wrap(sleep())
+    await wrap(expect(form.submit()).rejects.toThrow('taken'))
+    expect(sent).toEqual([])
+    expect(form.submitted()).toBe(false)
+    expect(email.validation().error).toBe('taken')
+  })
+
+  test('an edit is validated before it is sent', async () => {
+    const { form, sent, email, hold } = setup()
+    let open = hold()
+    email.change('free')
+    const promise = form.submit()
+    await wrap(sleep())
+    email.change('taken too')
+    open()
+    await wrap(expect(promise).rejects.toThrow('taken'))
+    expect(sent).toEqual([])
+
+    open = hold()
+    const second = form.submit().catch(noop)
+    await wrap(sleep())
+    email.change('free')
+    open()
+    await wrap(second)
+    await wrap(form.submit())
+    expect(sent.every((value) => value === 'free')).toBe(true)
+    expect(form.submitted()).toBe(true)
+  })
+
+  for (const deferred of [false, true])
+    test.each(['submit', 'blur', 'change'])(
+      `trim a name on %s, async: ${deferred}`,
+      async (when) => {
+        const trim = (state: string) => {
+          if (state !== state.trim()) name.set(state.trim())
+        }
+        const name: FieldAtom<string> = reatomField(' Ann ', {
+          validate: ({ state }) =>
+            deferred
+              ? Promise.resolve().then(wrap(() => trim(state)))
+              : trim(state),
+        })
+        const sent: string[] = []
+        const form = reatomForm(
+          { name },
+          {
+            validateOnChange: when === 'change',
+            validateOnBlur: when === 'blur',
+            onSubmit: (data) => void sent.push(data.name),
+          },
+        )
+        if (when === 'change') name.change('  Ann ')
+        if (when === 'blur') name.focus.out()
+        notify()
+        if (name.validation().validating)
+          await wrap(name.validation().validating)
+        await wrap(form.submit())
+        await wrap(form.submit())
+        expect(sent).toEqual(['Ann', 'Ann'])
+      },
+    )
+
+  test.each(['state', 'field', 'form'])(
+    'a validator replaces an address once using %s',
+    async (read) => {
+      let calls = 0
+      const address: FieldAtom<{ country: string }> = reatomField(
+        { country: 'us' },
+        {
+          async validate({ state }) {
+            if (++calls > 5) return
+            const value =
+              read === 'state'
+                ? state
+                : read === 'field'
+                  ? address()
+                  : form().address
+            await wrap(Promise.resolve())
+            const country = value.country.toUpperCase()
+            if (read === 'field') address.change({ country })
+            else address.set({ country })
+          },
+        },
+      )
+      const onSubmit = vi.fn()
+      const form = reatomForm({ address }, { onSubmit, validateOnChange: true })
+      await wrap(form.submit())
+      expect(onSubmit).toHaveBeenCalledWith({ address: { country: 'US' } })
+      expect(calls).toBe(1)
+    },
+  )
+
+  test('a validator changes another field that already passed', async () => {
+    const email = reatomField('free', {
+      validate: ({ state }) => (state === 'free' ? undefined : 'taken'),
+    })
+    const user = reatomField('Ann', {
+      validate: () => void email.set('taken'),
+    })
+    const onSubmit = vi.fn()
+    const form = reatomForm({ email, user }, { onSubmit })
+    await wrap(expect(form.submit()).rejects.toThrow('taken'))
+    expect(onSubmit).toHaveBeenCalledTimes(0)
+  })
+
+  test.each([false, true])(
+    'user edit after normalization, same tick: %s',
+    async (sameTick) => {
+      const gate = Promise.withResolvers<void>()
+      const seen: string[] = []
+      const name: FieldAtom<string> = reatomField(' Ann ', {
+        async validate({ state }) {
+          seen.push(state)
+          if (state === 'taken') return 'taken'
+          name.set(state.trim())
+          await wrap(gate.promise)
+          return undefined
+        },
+      })
+      const onSubmit = vi.fn()
+      const form = reatomForm({ name }, { onSubmit })
+      const submit = form.submit()
+      if (!sameTick) notify()
+      name.change('taken')
+      gate.resolve()
+      await wrap(expect(submit).rejects.toThrow('taken'))
+      expect(seen).toEqual([' Ann ', 'taken'])
+      expect(onSubmit).toHaveBeenCalledTimes(0)
+    },
+  )
+
+  test.each([false, true])(
+    'user edit while normalization resolves, late: %s',
+    async (late) => {
+      const gate = Promise.withResolvers<void>()
+      const name: FieldAtom<string> = reatomField(' Ann ', {
+        validate: ({ state }) =>
+          state === 'taken'
+            ? 'taken'
+            : gate.promise.then(wrap(() => void name.set(state.trim()))),
+      })
+      const onSubmit = vi.fn()
+      const form = reatomForm({ name }, { onSubmit, validateOnChange: true })
+      const submit = form.submit()
+      gate.resolve()
+      if (late) await wrap(Promise.resolve())
+      name.change('taken')
+      await wrap(expect(submit).rejects.toThrow('taken'))
+      expect(name()).toBe('taken')
+      expect(onSubmit).toHaveBeenCalledTimes(0)
+    },
+  )
+
+  test('a computed field changes during its check', async () => {
+    const source = atom('free', 'source')
+    const gate = Promise.withResolvers<void>()
+    const email = atom('free', 'email').extend(
+      withComputed(() => source()),
+      withField({
+        async validate({ state }) {
+          await wrap(gate.promise)
+          return state === 'taken' ? 'taken' : undefined
+        },
+      }),
+    )
+    const onSubmit = vi.fn()
+    const form = reatomForm({ email }, { onSubmit })
+    const submit = form.submit()
+    source.set('taken')
+    gate.resolve()
+    await wrap(expect(submit).rejects.toThrow('taken'))
+    expect(onSubmit).toHaveBeenCalledTimes(0)
+  })
+
+  test('a reset of a field does not let its value through', async () => {
+    const { form, sent, email, hold } = setup()
+    const open = hold()
+    const promise = form.submit()
+    await wrap(sleep())
+    email.reset()
+    open()
+    await wrap(expect(promise).rejects.toThrow('taken'))
+    expect(sent).toEqual([])
+  })
+
+  test('the last of two changes in one tick is validated', async () => {
+    const { form, sent, email } = setup({ validateOnChange: true })
+    email.change('free')
+    email.change('taken too')
+    await wrap(sleep(10))
+    expect(email.validation().error).toBe('taken')
+    await wrap(expect(form.submit()).rejects.toThrow('taken'))
+    expect(sent).toEqual([])
+  })
+
+  test('a second trigger does not lose the result of a running check', async () => {
+    const { email } = setup()
+    email.validation.trigger()
+    await wrap(sleep())
+    email.validation.trigger()
+    await wrap(sleep(10))
+    expect(email.validation()).toMatchObject({
+      error: 'taken',
+      triggered: true,
+    })
+  })
+
+  test('a corrected field passes the schema again', async () => {
+    const isEqual = z
+      .object({ password: z.string(), repeat: z.string() })
+      .refine(({ password, repeat }) => password === repeat, {
+        path: ['repeat'],
+        message: 'different',
+      })
+    const onSubmit = vi.fn()
+    const form = reatomForm(
+      {
+        password: reatomField('one', {
+          name: 'passwords.password',
+          validate: async () => void (await wrap(sleep())),
+        }),
+        repeat: 'two',
+      },
+      { name: 'passwords', schema: isEqual, onSubmit },
+    )
+    await wrap(expect(form.submit()).rejects.toThrow('different'))
+    form.fields.password.change('two')
+    await wrap(form.submit())
+    expect(onSubmit).toHaveBeenCalledTimes(1)
+  })
+
+  test('changes of one tick and a submit share one check', async () => {
+    const { form, sent, validate, email } = setup({ validateOnChange: true })
+    email.change('a')
+    email.change('b')
+    email.change('free')
+    await wrap(form.submit())
+    expect(validate.mock.calls.map(([{ state }]) => state)).toEqual(['free'])
+    expect(sent).toEqual(['free'])
+  })
+
+  test('a change and a submit in one tick keep a later server error', async () => {
+    const onSubmit = vi.fn(async () => {
+      name.validation.errors.set([{ source: 'server', message: 'declined' }])
+      throw new Error('declined')
+    })
+    const name = reatomField('', {
+      name: 'server.name',
+      validate: ({ state }) => (state ? undefined : 'empty'),
+    })
+    const form = reatomForm({ name }, { name: 'server', onSubmit })
+    name.change('a')
+    await wrap(expect(form.submit()).rejects.toThrow('declined'))
+    await wrap(expect(form.submit()).rejects.toThrow('declined'))
+    expect(onSubmit).toHaveBeenCalledTimes(1)
+  })
+
+  test('a reset form is not stopped by an old server error', async () => {
+    const name = reatomField('free', 'resetError.name')
+    const onSubmit = vi.fn(async (state: { name: string }) => {
+      if (state.name !== 'taken') return
+      name.validation.errors.set([{ source: 'server', message: 'taken' }])
+      throw new Error('taken')
+    })
+    const form = reatomForm(
+      {
+        name,
+        email: reatomField('ok', {
+          name: 'resetError.email',
+          validate: async () => void (await wrap(sleep())),
+        }),
+      },
+      { name: 'resetError', onSubmit },
+    )
+    name.change('taken')
+    await wrap(sleep())
+    await wrap(expect(form.submit()).rejects.toThrow('taken'))
+
+    form.reset()
+    await wrap(sleep())
+    expect(name.validation.errors()).toEqual([])
+    await wrap(form.submit())
+    await wrap(form.submit())
+    expect(onSubmit).toHaveBeenCalledTimes(3)
+  })
+
+  describe('two changes in one tick that end with the checked value', () => {
+    const create = (
+      isAsync: boolean,
+      options: {
+        validateOnChange?: boolean
+        validateOnBlur?: boolean
+        keepErrorOnChange?: boolean
+      },
+    ) => {
+      const sent: Array<string> = []
+      const getError = (state: string) =>
+        state.includes('@') ? undefined : 'not an email'
+      const email = reatomField('', {
+        name: 'twice.email',
+        validate: ({ state }) =>
+          isAsync ? wrap(sleep()).then(() => getError(state)) : getError(state),
+      })
+      const form = reatomForm(
+        { email },
+        {
+          name: 'twice',
+          onSubmit: ({ email }) => void sent.push(email),
+          ...options,
+        },
+      )
+      const settle = async () => {
+        await wrap(sleep(5))
+        const { validating } = email.validation()
+        if (validating) await wrap(validating)
+      }
+      const blur = () => {
+        email.focus.out()
+        return settle()
+      }
+      const input = async (text: string) => {
+        email.change(text)
+        email.change(text.trim())
+        await wrap(settle())
+      }
+      return { form, email, sent, input, blur }
+    }
+
+    test.each([
+      [false, { validateOnChange: true }],
+      [true, { validateOnChange: true }],
+      [false, { validateOnChange: true, keepErrorOnChange: true }],
+      [false, { validateOnBlur: true }],
+      [false, { validateOnBlur: true, keepErrorOnChange: false }],
+      [true, { validateOnBlur: true, keepErrorOnChange: false }],
+      [false, { keepErrorOnChange: false }],
+    ])('keep an invalid value (async: %s, %o)', async (isAsync, options) => {
+      const { form, email, sent, input, blur } = create(isAsync, options)
+      await wrap(input('ann'))
+      await wrap(blur())
+      await wrap(form.submit().catch(noop))
+      expect(email.validation().error).toBe('not an email')
+
+      await wrap(input('ann '))
+      if (options.validateOnChange)
+        expect(email.validation().error).toBe('not an email')
+      await wrap(blur())
+      if (options.validateOnBlur)
+        expect(email.validation().error).toBe('not an email')
+      await wrap(expect(form.submit()).rejects.toThrow('not an email'))
+      expect(sent).toEqual([])
+
+      await wrap(input('ann@site '))
+      await wrap(form.submit())
+      await wrap(input('ann@site  '))
+      await wrap(form.submit())
+      expect(sent).toEqual(['ann@site', 'ann@site'])
+    })
+
+    test.each([true, false])(
+      'follow `keepErrorOnChange: %s` for a server error',
+      async (keepErrorOnChange) => {
+        const { form, email, sent } = create(false, { keepErrorOnChange })
+        email.change('ann@site')
+        email.validation.trigger()
+        await wrap(sleep())
+        email.validation.errors.set([{ source: 'server', message: 'declined' }])
+
+        email.change('bob@site')
+        email.change('ann@site')
+        await wrap(sleep())
+        await wrap(form.submit().catch(noop))
+        expect(sent).toEqual(keepErrorOnChange ? [] : ['ann@site'])
+      },
+    )
+
+    test('keep the errors of a schema and of a validator without a field', async () => {
+      const validateBeforeSubmit = vi.fn(({ email }: { email: string }) => {
+        if (email === 'ann@blocked') throw new Error('blocked')
+      })
+      const onSubmit = vi.fn()
+      const form = reatomForm(
+        { email: '' },
+        {
+          name: 'twiceSchema',
+          schema: z.object({ email: z.string().includes('@') }),
+          validateOnChange: true,
+          validateBeforeSubmit,
+          onSubmit,
+        },
+      )
+      const { email } = form.fields
+      for (const [first, second] of [
+        ['ann', 'ann'],
+        ['ann ', 'ann'],
+      ] as const) {
+        email.change(first)
+        email.change(second)
+        await wrap(sleep(5))
+        expect(email.validation().error).toBeTruthy()
+        await wrap(expect(form.submit()).rejects.toThrow())
+      }
+      email.change('ann@blocked')
+      await wrap(expect(form.submit()).rejects.toThrow('blocked'))
+      email.change('ann@blocked ')
+      email.change('ann@blocked')
+      await wrap(sleep(5))
+      await wrap(expect(form.submit()).rejects.toThrow('blocked'))
+      expect(validateBeforeSubmit).toHaveBeenCalledTimes(2)
+      expect(onSubmit).not.toHaveBeenCalled()
+    })
+  })
+
+  test('a value that comes back clears a server error', async () => {
+    const name = reatomField('a', { name: 'back.name', validate: () => {} })
+    const onSubmit = vi.fn()
+    const form = reatomForm(
+      { name },
+      { name: 'back', onSubmit, keepErrorOnChange: false },
+    )
+    name.validation.trigger()
+    name.validation.errors.set([{ source: 'server', message: 'declined' }])
+    await wrap(sleep())
+    name.change('b')
+    name.change('a')
+    await wrap(sleep())
+    await wrap(form.submit())
+    expect(onSubmit).toHaveBeenCalledTimes(1)
+  })
+
+  test('an own error with the source "schema" stops a form without a schema', async () => {
+    const name = reatomField('a', { name: 'own.name', validate: () => {} })
+    const form = reatomForm({ name }, { name: 'own' })
+    name.validation.trigger()
+    name.validation.errors.set([{ source: 'schema', message: 'declined' }])
+    await wrap(expect(form.submit()).rejects.toThrow('declined'))
+  })
+
+  test('a function as a value is not called by a check', () => {
+    const callback = vi.fn()
+    const field = atom(() => callback, 'callback').extend(
+      withField({ validate: () => undefined }),
+    )
+    field.validation.trigger()
+    expect(callback).not.toHaveBeenCalled()
+  })
+
+  test.each([
+    ['throwAbort', () => throwAbort('not now')],
+    ['its controller', () => abortVar.require().abort('timeout')],
+  ])('a check that aborts itself with %s runs once', async (_, abort) => {
+    const validate = vi.fn(async () => {
+      await wrap(Promise.resolve())
+      abort()
+    })
+    const form = reatomForm({
+      email: reatomField('', { name: 'selfAbort.email', validate }),
+    })
+    await wrap(expect(form.submit()).rejects.toThrow())
+    expect(validate).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('a validator that reads a validation', () => {
   const LIMIT = 20 // a check that repeats without an end must fail, not hang
   const reads = {
@@ -901,11 +1430,11 @@ describe('a validator that reads a validation', () => {
 
   test.each([
     ['the form, sync', false, 3, (form: any) => form.validation()],
-    ['the form, async', true, 5, (form: any) => form.validation()],
+    ['the form, async', true, 4, (form: any) => form.validation()],
     [
       'each other, async',
       true,
-      5,
+      4,
       (form: any, other: string) => form.fields[other].validation(),
     ],
   ])('two fields that read %s', async (_, isAsync, count, read) => {
@@ -949,7 +1478,7 @@ describe('a validator that reads a validation', () => {
     )
     form.submit().catch(noop)
     await wrap(sleep(10))
-    expect(checks).toBe(8)
+    expect(checks).toBe(6)
     expect(form.validation().errors).toHaveLength(3)
   })
 
@@ -1152,6 +1681,24 @@ describe('a validator that reads a validation', () => {
     },
   )
 
+  test('a change in the same tick as a dependent check', async () => {
+    const end: FieldAtom<number> = reatomField(1, {
+      validate: async ({ state }) =>
+        !start.validation().validating && state < start() ? 'late' : undefined,
+    })
+    const ready = computed(() => end.validation().triggered, 'ready')
+    const start = reatomField(0, {
+      validate: async () => (ready() ? undefined : 'end first'),
+    })
+    const onSubmit = vi.fn()
+    const form = reatomForm({ end, start }, { onSubmit })
+    await wrap(end.validation.trigger().validating!)
+    start.change(2)
+    await wrap(start.validation.trigger().validating!)
+    await wrap(expect(form.submit()).rejects.toThrow('late'))
+    expect(onSubmit).toHaveBeenCalledTimes(0)
+  })
+
   test('follows the validation of another field through a computed', async () => {
     const first: FieldAtom<string> = reatomField('', {
       name: 'first',
@@ -1206,4 +1753,54 @@ describe('a validator that reads a validation', () => {
     for (const each of [limit, start, end.validation])
       expect(isConnected(each)).toBe(false)
   })
+})
+
+test('a double click with a validator that reads the form keeps the error', async () => {
+  let checks = 0
+  const onSubmit = vi.fn(async () => {})
+  const form: any = reatomForm(
+    {
+      email: reatomField('taken', {
+        name: 'email',
+        validate: async () => {
+          if (++checks <= 20) form.validation()
+          await wrap(sleep())
+          return 'taken'
+        },
+      }),
+    },
+    { name: 'form', onSubmit },
+  )
+  form.validation.subscribe(() => {})
+  const first = form.submit().catch(noop)
+  const second = form.submit().catch(noop)
+  await wrap(Promise.all([first, second]))
+  expect(onSubmit).not.toHaveBeenCalled()
+  expect(form.fields.email.validation().error).toBe('taken')
+  expect(checks).toBe(2)
+})
+
+test('a check that starts again keeps the finished checks of other fields', async () => {
+  const start = reatomField(1, 'start')
+  const end = reatomField(2, {
+    name: 'end',
+    validate: ({ state }) => (state >= start() ? undefined : 'late'),
+  })
+  const other = reatomField('a', {
+    name: 'other',
+    validate: ({ state }): any =>
+      state === 'a' ? wrap(sleep(10)).then(() => undefined) : undefined,
+  })
+  const onSubmit = vi.fn(async () => {})
+  const form = reatomForm({ start, end, other }, { name: 'form', onSubmit })
+
+  const validation = form.validation.trigger()
+  await wrap(sleep(3))
+  other.change('b')
+  await wrap(validation)
+  start.change(3)
+  await wrap(sleep(1))
+  expect(end.validation().error).toBe('late')
+  await wrap(expect(form.submit()).rejects.toThrow('late'))
+  expect(onSubmit).toBeCalledTimes(0)
 })

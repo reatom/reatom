@@ -19,6 +19,7 @@ import {
   isFieldAtom,
   isRec,
   named,
+  throwAbort,
   withAbort,
   withAsync,
   withAsyncData,
@@ -29,12 +30,14 @@ import {
 import { type FieldAtom } from './reatomField'
 import type { FieldsAtomize } from './reatomFieldsAtomize'
 import type {
+  FieldSetFieldError,
   FieldSetInitState,
   FieldSetState,
   FieldSetValidation,
   ValidationlessFieldSetAtom,
 } from './reatomFieldSet'
 import { reatomFieldSet } from './reatomFieldSet'
+import { abortedChecks } from './utils'
 
 /**
  * Type for the form's submit action with async data extensions.
@@ -629,12 +632,37 @@ export function reatomForm<
 
   const origTriggerValidation = fieldSet.validation.trigger
   const triggerValidation = action(async () => {
-    const status = origTriggerValidation()
-    const validationResult = status.validating
-      ? await wrap(status.validating)
-      : status
-    const { errors } = validationResult
-    if (errors.length) throw new Error(errors[0]!.message)
+    // The app can disable the fields while it submits, their errors still count.
+    const enabled = new Set(
+      fieldSet.fieldsList().filter((field) => !field.disabled()),
+    )
+    const failed: FieldSetFieldError[] = []
+    let status = origTriggerValidation()
+    while (status.validating || !status.triggered) {
+      if (status.validating)
+        failed.push(...(await wrap(status.validating)).errors)
+      // An edit, a reset or another submit can abort a check, then it starts again.
+      // A new call of the whole trigger would stop the checks that are finished.
+      for (const field of fieldSet.fieldsList()) {
+        if (!field.disabled() && !field.validation().triggered) {
+          if (abortedChecks.has(field.validation()))
+            throwAbort('Validation aborted')
+          field.validation.trigger()
+        }
+      }
+      status = fieldSet.validation()
+    }
+    // The schema runs again below, its old errors must not stop it.
+    const error = fieldSet
+      .fieldsList()
+      .filter((field) => enabled.has(field) || !field.disabled())
+      .flatMap((field) => [
+        ...field.validation.errors(),
+        // A disabled field does not store the result of its check.
+        ...failed.filter((error) => error.field === field && field.disabled()),
+      ])
+      .find(({ source }) => !schema || source !== 'schema')
+    if (error) throw new Error(error.message)
 
     let state: any
 
