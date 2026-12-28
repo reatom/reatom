@@ -1545,8 +1545,8 @@ Transactions support optimistic updates with rollback.
 
 - **withRollback** on atoms tracks state changes.
 - **withTransaction** on actions triggers rollback on errors.
-- **action.rollback()** rolls back only the last call of that action.
-- **action.stop()** commits the last call and clears rollback queue.
+- **action.rollback()** inside a call of that action rolls back this call, also after `await wrap(...)`. From outside it rolls back the last call.
+- **action.stop()** commits the same call and clears its rollback queue.
 - Abort does not trigger rollback.
 
 Example
