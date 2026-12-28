@@ -57,10 +57,11 @@ export const withObservable =
               state = lastState = frame.state = producer.initState
             }
 
+            let pulled = lastState
             if (producer.getState) {
               state = producer.getState()
               if (!Object.is(lastState, state)) {
-                state = next(() => state)
+                pulled = state = next(() => state)
                 top().pubs[0] = _read(producerAtom)!
 
                 if (
@@ -76,7 +77,12 @@ export const withObservable =
               state = next(...params)
             }
 
-            if (producer.next && !Object.is(lastState, state)) {
+            // A value that a read takes from the source is not sent back.
+            if (
+              producer.next &&
+              (!Object.is(pulled, state) ||
+                (params.length > 0 && !Object.is(lastState, state)))
+            ) {
               _enqueue(() => producer.next!(state), 'effect')
             }
 
@@ -87,7 +93,7 @@ export const withObservable =
       withConnectHook(() =>
         producerAtom().subscribe?.(
           bind((value) => {
-            target.set(value)
+            if (!Object.is(target(), value)) target.set(value)
           }, context()),
         ),
       ),
