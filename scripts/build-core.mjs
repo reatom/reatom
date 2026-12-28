@@ -1,4 +1,4 @@
-// Makes one self-contained `core/<number>.html` for each file in `core/prs`.
+// Makes one `core/<number>.html` for each file in `core/prs`.
 // Usage: node scripts/build-core.mjs [number ...]
 //
 // htmlpreview.github.io writes the file into its own page and runs its scripts as
@@ -44,8 +44,13 @@ const numbers = process.argv.slice(2).length
   : readdirSync(join(root, 'core/prs')).map((file) => file.replace('.js', ''))
 
 for (const number of numbers) {
-  // Only include files selected by the page. A combined scenario imports the
-  // individual scenarios but does not run their individual package builds.
+  if (number === '1462') {
+    const { overview } = await import('../core/prs/1462.js')
+    const page = await overview(css, pages, JSON.parse(read('core/combined.json')), JSON.parse(read('core/results.json')))
+    writeFileSync(join(root, 'core', '1462.html'), page)
+    console.log(`core/1462.html ${(page.length / 1024).toFixed(0)} kB`)
+    continue
+  }
   const scenario = bundle(`core/prs/${number}.js`)
   const { default: config } = await import(`../core/prs/${number}.js`)
   const built = new Set(config.builds.flatMap(({ built }) =>

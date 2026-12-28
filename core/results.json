@@ -1,0 +1,203 @@
+{
+  "base": "d157da45f1f3f94a42cbf1d0df1fb9178b3c4587",
+  "commit": "f8ee334e674397c2b8954b07fd0b6e602ee0b558",
+  "groups": {
+    "Kernel, actions and rollback": [1438, 1447, 1448, 1450, 1451, 1456, 1458, 1488, 1507, 1509, 1512, 1517],
+    "Async and Suspense": [1441, 1452, 1468, 1473, 1475, 1476, 1486, 1489, 1490, 1493],
+    "Forms and types": [1442, 1443, 1457, 1482, 1485, 1491, 1494, 1495],
+    "Routes, storage, lists and web APIs": [1347, 1397, 1398, 1401, 1436, 1460, 1478, 1479, 1480, 1483, 1496, 1497, 1498, 1501],
+    "Adapters, tests and Vite": [1399, 1434, 1445, 1469, 1470, 1471, 1472, 1484, 1499, 1500, 1511],
+    "Logging, async context and telemetry": [1454, 1463, 1504, 1510]
+  },
+  "results": {
+    "1434": {
+      "head": "bcfc0660698c427755a28dc890567698b3f5034e",
+      "scores": [3, 4, 4, 5]
+    },
+    "1436": {
+      "head": "2179c2cb95f9bd9778b5e202b914a9d022b1a940",
+      "scores": [0, 4, 4, 5]
+    },
+    "1438": {
+      "head": "a4a0625ae0a1eb066fe9cb13e262c68000bd4036",
+      "scores": [1, 3, 3, 3]
+    },
+    "1441": {
+      "head": "89409e7281313345908dd57d44f4b9aff84d4fd3",
+      "scores": [3, 4, 5, 5],
+      "reason": "#1468 keeps the error in sync with the cached page."
+    },
+    "1442": {
+      "head": "39452606b0ac0b94c28421b5eac0fa19fba0b05b",
+      "scores": [7, 10, 10, 13]
+    },
+    "1447": {
+      "head": "92d60ee1b534d71b6849db3d4151c78ccc3336f4",
+      "scores": [0, 4, 4, 4]
+    },
+    "1448": {
+      "head": "3735fc36f9541a3cbd718faad2ebdecfd42b2a7f",
+      "scores": [2, 4, 4, 5]
+    },
+    "1450": {
+      "head": "1cfe6e6ff7ab64320736077e7471fcd303ce2452",
+      "scores": [1, 4, 4, 4]
+    },
+    "1451": {
+      "head": "6a99c1a103bf46f7e735a16382b651e46c961894",
+      "scores": [1, 4, 4, 5]
+    },
+    "1452": {
+      "head": "f415b741bcf4119070483a20796cb8a41b4a5b7c",
+      "scores": [2, 3, 3, 3]
+    },
+    "1454": {
+      "head": "036b2449fa2926190876066e9fc5b9f5f66fcdb3",
+      "scores": [0, 4, 4, 6]
+    },
+    "1458": {
+      "head": "9ea81574e0a80e8a1892511071371329ce9cf2d2",
+      "scores": [3, 4, 4, 4]
+    },
+    "1460": {
+      "head": "701fbd2010fe56062c29897ec32714eb71727a29",
+      "scores": [1, 4, 4, 4]
+    },
+    "1463": {
+      "head": "a13e585f0f787a6d7599ab2e976ce663101ce14b",
+      "scores": [1, 3, 3, 3]
+    },
+    "1468": {
+      "head": "cbeabce9091b17ec6f5229d5da379c7ff682627b",
+      "scores": [3, 13, 14, 18],
+      "reason": "#1476 ignores the late refresh after the page changes."
+    },
+    "1469": {
+      "head": "63d79238cc1ccc0bcc5032cd165d5c06f4043236",
+      "scores": [1, 2, 2, 2]
+    },
+    "1470": {
+      "head": "378db1761d34d375089b38d6a862f13e954da612",
+      "scores": [2, 3, 3, 3]
+    },
+    "1472": {
+      "head": "cce600c678a004a86ecf8344da7f3e85a6b3fd0c",
+      "scores": [2, 7, 7, 7]
+    },
+    "1473": {
+      "head": "5b228f64ae3cd38879ca815e8267b9041adca9b9",
+      "scores": [8, 10, 11, 12],
+      "reason": "#1476 keeps the late failure on its original page."
+    },
+    "1475": {
+      "head": "2fc10ce6e14b4f6b399d794798e6a5a89260e3d3",
+      "scores": [1, 4, 4, 4]
+    },
+    "1476": {
+      "head": "a9139cfbe22db35689700419ca4a9722c44546f1",
+      "scores": [3, 6, 6, 8]
+    },
+    "1478": {
+      "head": "350efd7f092910290fe9a725d0bfa6d923532452",
+      "scores": [1, 2, 2, 2]
+    },
+    "1479": {
+      "head": "ec5050cfdae64198cb05f186a010b7246b1af22d",
+      "scores": [3, 3, 3, 5]
+    },
+    "1480": {
+      "head": "3ba187af5825b87743bada4376d9d1da1a4b4513",
+      "scores": [2, 4, 4, 5]
+    },
+    "1482": {
+      "head": "6e4a751cbd6054cf941b00c53ccafae2f1f50136",
+      "scores": [9, 13, 13, 15]
+    },
+    "1483": {
+      "head": "8d1fb8d8abd5f6909dca3f6b20fb1e06f62445aa",
+      "scores": [3, 5, 5, 5]
+    },
+    "1484": {
+      "head": "6fd8f48ee13321b0039fff86086bdbf539d80c6f",
+      "scores": [1, 6, 6, 6]
+    },
+    "1485": {
+      "head": "0fa97fc65c6216687b2e7a9f0c540b2728a067cd",
+      "scores": [5, 12, 12, 13]
+    },
+    "1488": {
+      "head": "93f1c10778da7182f67f0bf2598bea9e916ce769",
+      "scores": [3, 4, 4, 4]
+    },
+    "1489": {
+      "head": "26858cbbe412873a793a17ebb8586c36e4bbdf23",
+      "scores": [1, 6, 7, 7],
+      "reason": "#1517 disconnects the ID after retry."
+    },
+    "1490": {
+      "head": "73d47c9fff63d421704f4485b59d6e811e412ffd",
+      "scores": [1, 4, 4, 4]
+    },
+    "1491": {
+      "head": "758bcfc57de676e5371e9afb2b3aaf35f05ed447",
+      "scores": [2, 7, 7, 7]
+    },
+    "1493": {
+      "head": "2c73a56210447253b26095bb17540af8568dd9f3",
+      "scores": [2, 3, 3, 3]
+    },
+    "1494": {
+      "head": "7ae47968b7de698df330099dd3dd08a617e576cc",
+      "scores": [7, 12, 12, 13]
+    },
+    "1495": {
+      "head": "b5fcb7ba3f536c0621213b35bf333d8eb5105e12",
+      "scores": [4, 5, 5, 8]
+    },
+    "1496": {
+      "head": "25f9e888f75568fb3597183cb73cc874ddf5e5b1",
+      "scores": [3, 7, 7, 8]
+    },
+    "1497": {
+      "head": "c84212781c5f48eedb680c5955317fcf6fe8206e",
+      "scores": [2, 3, 3, 3]
+    },
+    "1498": {
+      "head": "f9463c93ca1474e36ee82f6802b7a399ab76f69f",
+      "scores": [2, 3, 3, 3]
+    },
+    "1499": {
+      "head": "36e5a5fdb71d6bf7c7a00d4a65ace9ac4f973c0c",
+      "scores": [0, 4, 4, 4]
+    },
+    "1500": {
+      "head": "81f38d87d1e0bd8c7840ff84fbcfdda7108e092d",
+      "scores": [1, 5, 5, 5]
+    },
+    "1501": {
+      "head": "2144b57cc1a12c85315d16b790e30dd56fb88837",
+      "scores": [5, 3, 3, 8]
+    },
+    "1504": {
+      "head": "7d99ee015ebb941c9ce5fd54f974d02f77d9ef8d",
+      "scores": [1, 6, 6, 6]
+    },
+    "1507": {
+      "head": "ede461b16e116fee62cbb224516c2a62e64320eb",
+      "scores": [3, 8, 8, 10]
+    },
+    "1510": {
+      "head": "b2d27e600142f13a072ac5240e5ea19510349ab1",
+      "scores": [0, 5, 5, 6]
+    },
+    "1512": {
+      "head": "8a75cd3d2a2959b9e4342ec0bebeadfe4cc2d5cc",
+      "scores": [1, 3, 4, 4],
+      "reason": "#1507 prevents JSON serialization from running the command."
+    },
+    "1517": {
+      "head": "7b82aed88d1e0c82602195ea4a2cf7b455278fd2",
+      "scores": [2, 7, 7, 7]
+    }
+  }
+}

@@ -5,7 +5,7 @@ is not meant to be merged. All results here are explorations.
 
 ## Addresses
 
-Each preview is one self-contained file. Its public address is
+Each preview has one HTML entry point. Its public address is
 
     https://htmlpreview.github.io/?https://github.com/reatom/reatom/blob/explore/previews/core/<number>.html
     https://htmlpreview.github.io/?https://github.com/reatom/reatom/blob/explore/previews/gallery/<number>.html
@@ -26,7 +26,7 @@ this form for new links: that host shows a page of its own first.
 ## Before / after page for `@reatom/core`
 
 `core/<number>.html` runs the same scenarios on a base build and on the
-build of the pull request. Each build runs in its own iframe, because copies of
+build of the pull request. Runtime checks also run against the shared build of #1462. Each build runs in its own iframe, because copies of
 `@reatom/core` 1001.x on one page share `globalThis.__REATOM`. An iframe downloads
 the package that CI published for a commit, checks the SHA-256 of `dist/index.js`,
 and imports exactly these bytes. A link on the page runs the first build on every side
@@ -56,16 +56,18 @@ the pull requests.
 
 `core/demo.js` has `draw()` for live examples that are only text.
 
-`core/prs/1462.js` runs the scenarios of several pull requests against one build.
-Add the number to an entry in `areas`. Each group loads the adapters that its own
-checks use. Rebuild the combined page when one of the included scenarios changes.
+The first two builds of each runtime comparison travel with the page. The third
+uses `core/combined.json`. This file pins the commit and the SHA-256 of each
+uncompressed package. The browser requests only the files that the page needs.
 
-For each new combined commit, run `npx tsdown` in core, JSX, React, Solid, Lit
-and Preact with the locked dependencies. Save the core and JSX files as
-`packages/<package>/<full commit>/index.js.gz` with the compression command below.
-Then run `scripts/bundle-adapter.mjs` for the other four packages. Pin the hashes
-of the uncompressed files in `core/prs/1462.js`. Only the two selected sets of
-files go into the combined page.
+For a new combined build, prepare core, JSX and the adapters with locked dependencies
+as described below. Run `node scripts/pin-combined.mjs <full commit>` once.
+Check each runtime page at both widths. In `core/results.json`, record the base
+and combined commits, included PRs, and each PR commit with its four counts
+(v1001, PR, combined, total). Give a reason for each difference between PR and
+combined. Run `node scripts/build-core.mjs 1462` to build the overview.
+It checks the commits and scenario counts against the source and links to the
+runnable pages. It embeds no package code.
 
 If a scenario can freeze its thread, run it in a worker and stop the worker after a time
 limit. `libs.coreUrl` is the address of the verified build of the side. See

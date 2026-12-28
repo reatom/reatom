@@ -7,6 +7,7 @@ import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { gunzipSync } from 'node:zlib'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
@@ -17,6 +18,8 @@ const playwright = createRequire(resolve(process.env.PLAYWRIGHT, 'package.json')
 const engine = process.env.BROWSER ?? 'chromium'
 const root = join(import.meta.dirname, '..')
 const branch = 'explore/previews'
+const snapshot = JSON.parse(readFileSync(join(root, 'core/results.json'), 'utf8'))
+const combined = JSON.parse(readFileSync(join(root, 'core/combined.json'), 'utf8'))
 const address = (name) => {
   const [path, hash] = name.split('#')
   return `https://htmlpreview.github.io/?https://github.com/reatom/reatom/blob/${branch}/${path}.html${hash ? `#${hash}` : ''}`
@@ -38,7 +41,22 @@ const sha256 = (data) => createHash('sha256').update(data).digest('hex')
  * packages, downloaded here once more. The page itself is not asked.
  */
 async function verifyBuilds(page, pr, control) {
-  const { builds } = (await import(join(root, 'core/prs', `${pr}.js`))).default
+  const { builds: original } = (await import(join(root, 'core/prs', `${pr}.js`))).default
+  const builds = [...original]
+  if (!control && snapshot.results[pr] && combined.commit) {
+    const built = {}
+    const reference = builds[1]
+    for (const name of new Set([...Object.keys(reference.packages), ...Object.keys(reference.built ?? {})])) {
+      if (!name.startsWith('@reatom/')) {
+        built[name] = reference.built[name]
+        continue
+      }
+      const pkg = name.slice('@reatom/'.length)
+      const entry = ['core', 'jsx'].includes(pkg) ? 'index' : 'browser'
+      built[name] = { file: `packages/${pkg}/${combined.commit}/${entry}.js.gz`, sha256: combined.packages[pkg] }
+    }
+    builds.push({ commit: combined.commit, packages: {}, built })
+  }
   const session = await page.context().newCDPSession(page)
   const frameOf = new Map()
   const parsed = new Map()
@@ -68,8 +86,11 @@ async function verifyBuilds(page, pr, control) {
       return sha256(execFileSync('tar', ['xzO', '-f', '-', 'package/dist/index.js'], { input: tar, maxBuffer: 1e8 }))
     })
     // Built from the source: compare with the file on this branch.
-    for (const { file } of Object.values(build.built ?? {})) {
-      published.push(sha256(readFileSync(join(root, file))))
+    for (const { file, sha256: pinned } of Object.values(build.built ?? {})) {
+      const bytes = readFileSync(join(root, file))
+      const digest = sha256(file.endsWith('.gz') ? gunzipSync(bytes) : bytes)
+      if (digest !== pinned) throw new Error(`Wrong digest for ${file}`)
+      published.push(digest)
     }
     const same = running.toSorted().join() === published.toSorted().join()
     if (!same) throw new Error(`Side ${i + 1} runs ${running}, but ${published} is expected`)
@@ -81,6 +102,22 @@ async function verifyBuilds(page, pr, control) {
 }
 
 async function checkCore(page, pr, control) {
+  if (pr === '1462') {
+    await page.locator('#results tr[data-pr]').first().waitFor()
+    const rows = await page.locator('tr[data-pr]').evaluateAll((list) => list.map((row) => ({
+      number: row.dataset.pr,
+      url: row.querySelector('a').href,
+      counts: Array.from(row.querySelectorAll('td'), (cell) => cell.textContent),
+    })))
+    if (new Set(rows.map(r => r.number)).size !== Object.keys(snapshot.results).length ||
+        rows.length !== Object.keys(snapshot.results).length) throw Error('Wrong set of preview pages')
+    for (const { number, url, counts } of rows) {
+      const { scores } = snapshot.results[number]
+      const expected = scores.slice(0, 3).map(n => `${n}/${scores[3]}`)
+      if (url !== address('core/' + number) || counts.join() !== expected.join()) throw Error('Check #' + number)
+    }
+    return { rows: [`${rows.length} preview links and scores checked`], ok: true }
+  }
   const done = page.getByRole('status').filter({ hasText: /^Done/ })
   await done.or(page.getByRole('alert')).waitFor({ timeout: 90_000 })
   const rows = [await text(page.getByRole('status'))]
@@ -103,6 +140,8 @@ async function checkCore(page, pr, control) {
   )
   const steps = page.locator('#steps')
   if (await steps.count()) {
+    const collapsed = page.locator('details.demo:not([open]) > summary')
+    if (await collapsed.count()) await collapsed.click()
     const screens = async () =>
       (await Promise.all(frames.map((frame) => text(frame.locator('#root'))))).join(' | ')
     const order = JSON.parse(await steps.getAttribute('data-order'))
