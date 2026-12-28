@@ -11,9 +11,34 @@ import {
 } from '../core'
 import type { AbortExt } from '../extensions'
 import { withAbort, withInitHook } from '../extensions'
+import { peek } from '../methods/peek'
 import type { RouteAtom } from '../routing'
 import type { Rec } from '../utils'
 import { onEvent } from './onEvent'
+
+/** Options for writing a new URL to `urlAtom` and browser history. */
+export interface UrlWrite {
+  replace?: boolean
+  state?: unknown
+}
+
+const parseUrlWrite = (
+  write?: boolean | UrlWrite,
+): { replace: boolean; hasState: boolean; state: unknown } => {
+  if (typeof write === 'object' && write !== null) {
+    const hasState = 'state' in write && write.state !== undefined
+    return {
+      replace: Boolean(write.replace),
+      hasState,
+      state: hasState ? write.state : undefined,
+    }
+  }
+  return {
+    replace: Boolean(write),
+    hasState: false,
+    state: undefined,
+  }
+}
 
 /** URL atom interface that extends the base Atom type. */
 export interface UrlAtom extends Atom<URL> {
@@ -21,25 +46,34 @@ export interface UrlAtom extends Atom<URL> {
    * Update the URL atom with a new URL.
    *
    * @param url New URL to set
-   * @param replace Whether to replace the current history entry
+   * @param write Whether to replace the current history entry, or write options
+   *   including `replace` and `state`
    */
-  set(url: URL, replace?: boolean): URL
+  set(url: URL, write?: boolean | UrlWrite): URL
 
   /**
    * Update the URL with a function that receives the current URL.
    *
    * @param update Function that takes current URL and returns new URL
-   * @param replace Whether to replace the current history entry
+   * @param write Whether to replace the current history entry, or write options
+   *   including `replace` and `state`
    */
-  set(update: (url: URL) => URL, replace?: boolean): URL
+  set(update: (url: URL) => URL, write?: boolean | UrlWrite): URL
 
   /**
    * Navigate to a new path.
    *
    * @param path The path to navigate to
-   * @param replace Whether to replace the current history entry
+   * @param write Whether to replace the current history entry, or write options
+   *   including `replace` and `state`
    */
-  go: (path: string, replace?: boolean) => URL
+  go: (path: string, write?: boolean | UrlWrite) => URL
+
+  /**
+   * State of the current history entry: what the last write passed, or what
+   * `init` / `popstate` restored.
+   */
+  state: Atom<unknown>
 
   /**
    * Whether to intercept link clicks for SPA navigation.
@@ -60,7 +94,7 @@ export interface UrlAtom extends Atom<URL> {
    * Synchronization callback to push URL state updates to the `history`.
    * Replace with `noop` to disable syncing.
    */
-  sync: Atom<(url: URL, replace?: boolean) => void>
+  sync: Atom<(url: URL, replace?: boolean, state?: unknown) => void>
 
   /**
    * For integrations use: put the new URL from the the source of truth to
@@ -68,8 +102,9 @@ export interface UrlAtom extends Atom<URL> {
    *
    * @param url The URL from the source
    * @param replace Whether to replace the current history entry
+   * @param state The history entry state from the source
    */
-  syncFromSource: Action<[url: URL, replace?: boolean], URL>
+  syncFromSource: Action<[url: URL, replace?: boolean, state?: unknown], URL>
 
   routes: Rec<RouteAtom>
 
@@ -95,34 +130,65 @@ const initUrlAtom = (): UrlAtom =>
         }
       }, 'effect'),
 
-      withParams((update: URL | ((state: URL) => URL), replace = false) => {
-        let frame = top()
+      withParams(
+        (update: URL | ((state: URL) => URL), write?: boolean | UrlWrite) => {
+          let frame = top()
+          let { replace, hasState, state } = parseUrlWrite(write)
 
-        let url = frame.state as null | URL
-        let newUrl =
-          typeof update === 'function' ? update(url ?? urlAtom.init()) : update
+          let url = frame.state as null | URL
+          let newUrl =
+            typeof update === 'function'
+              ? update(url ?? urlAtom.init())
+              : update
 
-        if (newUrl.href === url?.href) {
-          return url
-        }
-
-        // TODO check `href`, instead of instance?
-        if (url !== newUrl) {
-          // invalidate
-          _enqueue(() => {
-            for (const [, routeAtom] of Object.entries(urlAtom.routes)) {
-              routeAtom.loader()
-            }
-          }, 'compute')
-          if (STACK[STACK.length - 2]?.atom !== urlAtom.syncFromSource) {
-            urlAtom.sync()(newUrl, replace)
+          let sameHref = newUrl.href === url?.href
+          if (sameHref && !hasState) {
+            return url!
           }
-        }
 
-        return newUrl
-      }),
+          let fromSource =
+            STACK[STACK.length - 2]?.atom === urlAtom.syncFromSource
+
+          let nextState: unknown
+          if (hasState) {
+            nextState = state
+            urlAtom.state.set(nextState)
+          } else if (!replace) {
+            nextState = null
+            urlAtom.state.set(null)
+          } else {
+            nextState = peek(urlAtom.state)
+          }
+
+          if (url !== newUrl || hasState) {
+            if (!sameHref) {
+              // invalidate
+              _enqueue(() => {
+                for (const [, routeAtom] of Object.entries(urlAtom.routes)) {
+                  routeAtom.loader()
+                }
+              }, 'compute')
+            }
+            if (!fromSource) {
+              urlAtom.sync()(
+                newUrl,
+                replace,
+                hasState
+                  ? nextState
+                  : !replace
+                    ? null
+                    : (nextState ?? undefined),
+              )
+            }
+          }
+
+          return newUrl
+        },
+      ),
 
       () => ({
+        state: atom<unknown>(null, 'urlAtom.state'),
+
         catchLinks: atom(true, 'urlAtom.catchLinks'),
 
         init: action((): URL => {
@@ -132,8 +198,14 @@ const initUrlAtom = (): UrlAtom =>
             )
             return new URL(nodeDefaultUrl)
           }
+          urlAtom.state.set(window.history.state)
+
           onEvent(window, 'popstate', () =>
-            urlAtom.syncFromSource(new URL(window.location.href), true),
+            urlAtom.syncFromSource(
+              new URL(window.location.href),
+              true,
+              window.history.state,
+            ),
           )
 
           onEvent(window.document.body, 'click', (event) => {
@@ -158,8 +230,12 @@ const initUrlAtom = (): UrlAtom =>
               event.preventDefault()
 
               let previousHash = window.location.hash
-              let { hash, href } = urlAtom.syncFromSource(new URL(link.href))
-              history.pushState({}, '', href)
+              let { hash, href } = urlAtom.syncFromSource(
+                new URL(link.href),
+                false,
+                null,
+              )
+              history.pushState(null, '', href)
 
               if (previousHash !== hash) {
                 _enqueue(() => {
@@ -173,13 +249,17 @@ const initUrlAtom = (): UrlAtom =>
         }, 'urlAtom.init').extend(withAbort()),
 
         sync: atom(
-          () => (url: URL, replace?: boolean) => {
+          () => (url: URL, replace?: boolean, state?: unknown) => {
             // TODO why `setTimeout`?
             setTimeout(() => {
               if (replace) {
-                history.replaceState({}, '', url.href)
+                history.replaceState(
+                  state === undefined ? history.state : state,
+                  '',
+                  url.href,
+                )
               } else {
-                history.pushState({}, '', url.href)
+                history.pushState(state ?? null, '', url.href)
               }
             }, 0)
           },
@@ -194,12 +274,17 @@ const initUrlAtom = (): UrlAtom =>
 
     .extend(
       withActions((target) => ({
-        go(path: string, replace?: boolean) {
-          return target.set((url) => new URL(path, url), replace)
+        go(path: string, write?: boolean | UrlWrite) {
+          return target.set((url) => new URL(path, url), write)
         },
 
-        syncFromSource(url: URL, replace?: boolean) {
-          return urlAtom.set(url, replace)
+        syncFromSource(url: URL, replace?: boolean, state?: unknown) {
+          return urlAtom.set(
+            url,
+            arguments.length >= 3
+              ? { replace, state: state === undefined ? null : state }
+              : replace,
+          )
         },
       })),
     )
