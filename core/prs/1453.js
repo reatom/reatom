@@ -1,4 +1,4 @@
-import { v1001 } from '../builds.js'
+import { compareD157 } from '../embedded.js'
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -39,23 +39,67 @@ const check = (first, pages, expected) => async (core) => {
   }
 }
 
+// The failing build can keep scheduling work. Stop after 20 attempts even
+// when the worker never yields to its own timers.
+async function backup(_, { coreUrl }) {
+  const script = `
+    import { atom, computed, withAsync } from ${JSON.stringify(coreUrl)}
+    const page = atom(0)
+    const hasError = computed(() => Boolean(load.error()))
+    let sequence = ''
+    const load = computed(async () => {
+      if (sequence.length >= 20) {
+        postMessage({ sequence, stopped: true })
+        return new Promise(() => {})
+      }
+      if (page() && hasError()) {
+        sequence += 'B'
+        return 'ok'
+      }
+      sequence += 'M'
+      throw Error('offline')
+    }).extend(withAsync())
+    for (let i = 0; i < 3; i++) {
+      page.set(i)
+      load.error()
+      await load().catch(() => {})
+      await new Promise(resolve => setTimeout(resolve, 0))
+      hasError()
+    }
+    postMessage({ sequence, stopped: false })
+  `
+  const url = URL.createObjectURL(new Blob([script], { type: 'text/javascript' }))
+  const worker = new Worker(url, { type: 'module' })
+  let timer
+  try {
+    const { sequence, stopped } = await new Promise((resolve, reject) => {
+      worker.onmessage = ({ data }) => resolve(data)
+      worker.onerror = (event) => reject(new Error(event.message))
+      timer = setTimeout(() => reject(new Error('Backup check timed out')), 5000)
+    })
+    return {
+      value: sequence === 'MB'.repeat(10) ? 'MB × 10' : sequence,
+      ok: sequence === 'MBB' && !stopped,
+      text: stopped ? 'Stopped after 20 attempts' : 'Expected MBB',
+    }
+  } finally {
+    clearTimeout(timer)
+    worker.terminate()
+    URL.revokeObjectURL(url)
+  }
+}
+
 export default {
   title: 'An error banner that stays after the next page loads',
   summary:
     'The page renders its error banner before the data. Press “Go to page 2”, which fails, then “Go to page 3”, which loads. “Before” still shows the error of page 2.',
-  state: 'Not recommended: see the PR text for what it breaks.',
+  state: 'Not recommended. After the main service fails (M), the next two pages should use the backup (B). This build alternates between them. The demo stops after 20 attempts.',
   artifact: 'https://github.com/reatom/reatom/pull/1453/artifacts/1',
-  builds: [
-    { label: 'Before', ...v1001['4d324083'] },
-    {
-      label: 'This PR',
-      branch: 'fix/error-read-first',
-      commit: '06e2825d0109990d848e9f31ccf4f3807495a1fb',
-      packages: {
-        '@reatom/core': 'b048c0f1278c9c54fa88f789bb325a8eb982773030e5a6c833f66e7618512f04',
-      },
-    },
-  ],
+  builds: compareD157(
+    'fix/error-read-first',
+    'b0e1e4fc6e762a718b882af8f762a1d01ae508fb',
+    'b048c0f1278c9c54fa88f789bb325a8eb982773030e5a6c833f66e7618512f04',
+  ),
   demoHeight: '10rem',
   demoOrder: ['Go to page 2 (fails)', 'Go to page 3'],
   demo(core, _, root) {
@@ -90,6 +134,7 @@ export default {
     }
   },
   scenarios: [
+    { name: 'Three pages with a backup after the main service fails', check: backup },
     { name: 'The banner renders first: page 2 fails, page 3 loads', check: check('banner', [2, 3], undefined) },
     { name: 'The data renders first: the same pages', check: check('data', [2, 3], undefined) },
     { name: 'The banner renders first: page 2 fails', check: check('banner', [2], 'could not load page 2') },

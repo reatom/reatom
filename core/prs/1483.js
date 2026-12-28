@@ -1,4 +1,4 @@
-import { v1001 } from '../builds.js'
+import { compareD157 } from '../embedded.js'
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -81,22 +81,61 @@ async function checkNewerFormat(core) {
   }
 }
 
+// Advance time only inside this side. No browser storage or real wait is needed.
+const legacy = (raw) => async ({ atom, reatomPersistWebStorage }) => {
+  const now = Date.now
+  let time = now(), text = null
+  const storage = {
+    getItem: () => text,
+    setItem: (_, value) => { text = value },
+    removeItem: () => { text = null },
+  }
+  const warn = console.warn
+  const warnings = []
+  try {
+    Date.now = () => time
+    console.warn = (...args) => warnings.push(args.join(' '))
+    const cart = atom([]).extend(reatomPersistWebStorage('legacy', storage)({
+      key: 'cart', version: 1, time: 60000,
+      fromSnapshot(items) {
+        if (!Array.isArray(items)) throw Error('Unknown cart format')
+        return items
+      },
+    }))
+    const add = async (item) => {
+      cart.set((items) => [...items, item])
+      await pause(0)
+    }
+    await add('milk')
+    time += 10
+    await add('bread')
+    time += 61000
+    text = JSON.stringify(raw)
+    await pause(0)
+    time += 10
+    await add('eggs')
+    const saved = JSON.parse(text)?.data?.join(', ')
+    return {
+      value: saved || 'No cart saved',
+      ok: saved === 'milk, bread, eggs' && warnings.length === 0,
+      text: warnings.length ? warnings[0] : 'Expected all three items without a warning',
+    }
+  } finally {
+    Date.now = now
+    console.warn = warn
+  }
+}
+
 export default {
   title: 'One tab deletes what another tab saved',
   summary:
-    'A shop is open in two tabs with one storage. Press the three buttons from left to right. Tab A is a product page: it has “Add” buttons, but it does not show the cart. Its last click deletes the bread that tab B saved.',
+    'A shop is open in two tabs with one storage. Press the three buttons from left to right. Tab A is a product page: it has “Add” buttons, but it does not show the cart. On the base, its last click deletes the bread that tab B saved.',
   artifact: 'https://github.com/reatom/reatom/pull/1483/artifacts/1',
-  builds: [
-    { label: 'Before', ...v1001['4d324083'] },
-    {
-      label: 'This PR',
-      branch: 'fix/persist-stale-tab',
-      commit: '22fee34b8ec0d684d5ee9fd37786a7c046bb7c43',
-      packages: {
-        '@reatom/core': 'a34d0966d4f50f527586acca655c127939b5769669e9912005ad34ecc8cd71d0',
-      },
-    },
-  ],
+  builds: compareD157(
+    'fix/persist-stale-tab',
+    '8d1fb8d8abd5f6909dca3f6b20fb1e06f62445aa',
+    'a12f7b850b4436e1d2111eb8b2f7548c77b289b9e15edb1d07da9cb62a9d2d91',
+  ),
   demoHeight: '17rem',
   demoOrder: ['Tab A: add milk', 'Tab B: add bread', 'Tab A: add eggs'],
   demo(core, _, root) {
@@ -146,12 +185,14 @@ export default {
     }
   },
   scenarios: [
+    { name: 'After expiry, an older app writes a JSON string. Add eggs.', check: legacy('milk') },
+    { name: 'After expiry, an older app writes a JSON number. Add eggs.', check: legacy(42) },
     { name: 'Tab A does not show the cart', check: check(false) },
     { name: 'Tab A shows the cart', check: check(true) },
     { name: 'Tab B has a newer app and saves a format that tab A cannot read. Tab A adds eggs', check: checkNewerFormat },
   ],
   notes: [
-    'After such a newer record, the changes of tab A stay only in this tab, and a reload loses them.',
+    'After a newer, unreadable cart record, the changes of tab A stay only in this tab, and a reload loses them.',
     'The two tabs and their storage are fake ones inside of each side. The page does not use the real storage of your browser.',
   ],
 }

@@ -97,6 +97,6 @@ export default {
   ],
   notes: [
     'Each check imports a fresh module so a failure in one declaration cannot hide the next one. The control loads all five declarations together.',
-    'This page checks module loading. Delivery through flush() after clearStack() needs #1454.',
+    'This page checks module loading. Delivery through flush() after clearStack() is covered by #1510.',
   ],
 }

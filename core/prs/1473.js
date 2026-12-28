@@ -1,4 +1,5 @@
-import { compare, tick } from '../revisit.js'
+import { compareD157 } from '../embedded.js'
+import { tick } from '../revisit.js'
 import { checkReader, drawReader, late } from '../cache-scenarios.js'
 
 /** The server loads the profile and saves its cache. The browser restores the cache. */
@@ -101,12 +102,46 @@ const reset = (reject) => async ({ action, withAsync, withAbort }) => {
   }
 }
 
+// Dismissing an error should survive a retry that never gets a response.
+const dismiss = (resetStatus) => async ({ action, withAsync, withAbort, wrap }) => {
+  const requests = []
+  const save = action(() => {
+    const request = Promise.withResolvers()
+    requests.push(request)
+    return wrap(request.promise)
+  }, 'save').extend(withAsync({ status: true }), withAbort())
+  const stop = save.status.subscribe()
+  try {
+    save().catch(() => {})
+    requests[0].reject(Error('offline'))
+    await tick()
+    const first = save.status().error?.message
+    save.error.set(undefined)
+    if (resetStatus) save.status.reset()
+    await tick()
+    const cleared = save.status().error
+    save().catch(() => {})
+    await tick()
+    save.abort()
+    requests[1].resolve()
+    await tick()
+    const status = save.status().error?.message, error = save.error()?.message
+    return {
+      value: `status().error = ${status ?? 'empty'} · error() = ${error ?? 'empty'}`,
+      ok: first === 'offline' && !cleared && !status && !error,
+      text: 'Both should stay empty after dismissal',
+    }
+  } finally {
+    stop()
+  }
+}
+
 export default {
   title: 'A spinner that never stops',
   summary:
     'The reader shows page 0. Press “Open page 1 and go back”: page 1 prefetches page 2 while the user returns to the cached page 0. All requests end, but “Before” shows “loading…” for ever.',
   artifact: 'https://github.com/reatom/reatom/pull/1473/artifacts/1',
-  builds: compare('fix/derived-async-status',
+  builds: compareD157('fix/derived-async-status',
     '5b228f64ae3cd38879ca815e8267b9041adca9b9',
     'f178ae65bbe535f83ca027c0d2e001de6d6bb10c175cf009e2191c309e64e1a9'),
   demoHeight: '9rem',
@@ -117,6 +152,8 @@ export default {
     return { steps: { 'Open page 1 and go back': goBack }, stop }
   },
   scenarios: [
+    { name: 'Dismiss offline with error.set(undefined), retry and cancel', check: dismiss(false) },
+    { name: 'Dismiss offline, also call status.reset(), retry and cancel', check: dismiss(true) },
     { name: 'Go back to a cached page while another page prefetches', check: checkReader(false) },
     { name: 'The same, and something reads the status between the two calls', check: checkReader(true) },
     { name: 'A call fails, and the next one is aborted', check: checkAbortAfterFailure },

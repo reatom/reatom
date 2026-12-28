@@ -1,4 +1,4 @@
-import { v1001, withReact } from '../builds.js'
+import { compareD157 } from '../embedded.js'
 
 const pause = () => new Promise((resolve) => setTimeout(resolve, 100))
 
@@ -58,32 +58,84 @@ const change = 'Change atom A'
 const open = 'Open tab B (stays pending)'
 const back = 'Go back to tab A'
 
+// The status badge reads the effect. The autosave itself belongs to the editor.
+const autosave = (hide) => async (
+  { atom, context, effect, notify },
+  { React, createRoot, reatomReact: { reatomComponent, reatomContext } },
+) => {
+  const frame = context.start()
+  const draft = atom('A', 'draft')
+  const saved = []
+  const save = frame.run(() => effect(() => {
+    const value = draft()
+    saved.push(value)
+    return value
+  }, 'saveDraft'))
+  const h = React.createElement
+  const Badge = reatomComponent(({ visible }) => h('b', null, visible ? save() : 'hidden'))
+  const element = document.createElement('div')
+  const root = createRoot(element)
+  const render = async (visible) => {
+    root.render(h(reatomContext.Provider, { value: frame }, h(Badge, { visible })))
+    await pause()
+  }
+  const edit = async (letter) => {
+    frame.run(() => {
+      draft.set(letter)
+      notify()
+    })
+    await pause()
+  }
+  try {
+    await render(true)
+    await edit('B')
+    if (hide) {
+      await render(false)
+      if (element.textContent !== 'hidden') throw Error('Status is still visible')
+    }
+    await edit('C')
+    await edit('D')
+    const value = saved.join('')
+    return { value: 'Saved ' + value, ok: value === 'ABCD', text: 'Expected ABCD' }
+  } finally {
+    root.unmount()
+    frame.run(() => save.unsubscribe())
+  }
+}
+
 export default {
   title: 'React: the visible component keeps its updates during a transition',
   summary:
     'The buttons control both sides. Press “Change atom A”, “Open tab B”, and “Change atom A” again: “Before” keeps the old value.',
   artifact: 'https://github.com/reatom/reatom/pull/1434/artifacts/1',
-  builds: [
-    { label: 'Before', ...withReact(v1001['4d324083']) },
-    {
-      label: 'This PR',
-      branch: 't3/verify-react-tla-stateful-hook',
-      commit: '11a8ecded4d49941feb081eff012ae51655ba539',
-      packages: {
-        '@reatom/core': '0b849957415c6eef6dc4608da03d4003d3f7eb9149bf51456bd10264fddc947c',
-        '@reatom/react': 'f13ea603a32d1d0da77f3b0ff696aad7026bb5e51cb9c4219cdaf3057903b4df',
+  builds: compareD157(
+    't3/verify-react-tla-stateful-hook',
+    'bcfc0660698c427755a28dc890567698b3f5034e',
+    '0b849957415c6eef6dc4608da03d4003d3f7eb9149bf51456bd10264fddc947c',
+  ).map((side, i) => ({
+    ...side,
+    built: {
+      ...side.built,
+      '@reatom/react': {
+        file: `packages/react/${side.commit}/browser.js.gz`,
+        sha256: i === 0
+          ? 'a72bf8c8f5cf04c967084db6709de17a8ac27c10e994815fa5e289eb720562c4'
+          : 'cfb306adb8af3a1def95fc40b8cf10237ed5b99508965e8a34b90ef07c558fd0',
       },
     },
-  ],
+  })),
+  libs: ['@reatom/react'],
   demoOrder: [change, open, change, back, change],
   demo: app,
   scenarios: [
+    { name: 'Hide the autosave status after B, then type C and D', check: autosave(true) },
+    { name: 'Keep the autosave status visible through D', check: autosave(false) },
     { name: 'No transition: change A', check: press([change], 'A1') },
     { name: 'Tab B is pending: change A', check: press([change, open, change], 'A2') },
     { name: 'Tab B was abandoned: change A', check: press([change, open, change, back, change], 'A3') },
   ],
   notes: [
     'Both sides use react and react-dom 19.3.1 with scheduler 0.28.0.',
-    'The fix is only in @reatom/react. So @reatom/core has the same hash on both sides.',
+    'The autosave effect keeps a local log of edits. Hiding the status badge should let the editor continue saving C and D.',
   ],
 }
