@@ -90,22 +90,34 @@ test('a called action disconnects with the last subscriber of ready', async () =
   expect(isConnected(save)).toBe(false)
 })
 
-test('a new reader keeps the connection after reset', () => {
-  const id = atom(1, 'id')
-  const item = computed(() => id(), 'item')
-  const stop = computed(() => item(), 'firstView').subscribe()
+test.each(['after reset', 'during retry'])(
+  'a new reader keeps the connection when the first leaves %s',
+  (when) => {
+    const id = atom(1, 'id')
+    let closing = false
+    const item = computed(() => {
+      if (closing) stop()
+      return id()
+    }, 'item')
+    const stop = computed((): number => item(), 'firstView').subscribe()
 
-  reset(item)
-  stop()
-  const view = computed(() => item(), 'nextView')
-  const unsubscribe = view.subscribe()
-  notify()
+    if (when === 'after reset') {
+      reset(item)
+      stop()
+    } else {
+      closing = true
+      retryComputed(item)
+    }
+    const view = computed(() => item(), 'nextView')
+    const unsubscribe = view.subscribe()
+    notify()
 
-  id.set(2)
-  expect(view()).toBe(2)
-  unsubscribe()
-  expect(isConnected(id)).toBe(false)
-})
+    id.set(2)
+    expect(view()).toBe(2)
+    unsubscribe()
+    expect(isConnected(id)).toBe(false)
+  },
+)
 
 test('a nested notify after retry keeps the new subscription', () => {
   const id = atom(1, 'id')
@@ -120,4 +132,24 @@ test('a nested notify after retry keeps the new subscription', () => {
   id.set(2)
   expect(item().id).toBe(2)
   unsubscribe()
+})
+
+test('retry releases a dropped dependency that also retried', () => {
+  const inbox = atom(1, 'inbox')
+  const archive = atom(2, 'archive')
+  let folder = inbox
+  let visible = true
+  const count = computed(() => folder(), 'count')
+  const view = computed(() => visible && count(), 'view')
+  const stop = view.subscribe()
+
+  visible = false
+  retryComputed(view)
+  folder = archive
+  retryComputed(count)
+  notify()
+
+  expect(isConnected(inbox)).toBe(false)
+  expect(isConnected(archive)).toBe(false)
+  stop()
 })

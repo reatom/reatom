@@ -16,16 +16,24 @@ export const reset = <T extends AtomLike>(target: T) => {
     throw new ReatomError('Only reactive atoms can be reset')
   }
 
-  let targetFrame = _read(target)
+  const targetFrame = _read(target)
   if (targetFrame) {
     _copy(targetFrame).pubs = [null]
     if (targetFrame.subs.length > 0) {
       _mark(targetFrame)
-      // Link new dependencies first so a shared resource stays open.
+      // Recompute first to keep shared resources open. A reader may have
+      // left in the meantime, so keep one link per current read.
       _enqueue(() => {
-        if (!targetFrame) return
-        _unlink(target, targetFrame.pubs)
-        targetFrame = undefined // A nested notify() can replay cleanup.
+        let frame = _read(target)
+        if (frame?.root !== targetFrame.root) return
+        let used = frame.subs.length ? frame.pubs.slice(1) : []
+        for (let i = 1; i < targetFrame.pubs.length; i++) {
+          let pub = _read(targetFrame.pubs[i]!.atom)!
+          let extra = 0
+          for (let sub of pub.subs) if (sub === target) extra++
+          for (let dep of used) if (dep?.atom === pub.atom) extra--
+          if (extra > 0) _unlink(target, [null, pub])
+        }
       }, 'cleanup')
     }
   }
