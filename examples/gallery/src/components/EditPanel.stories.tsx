@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/html'
-import { button } from 'kahraman'
+import { button, role, text } from 'kahraman'
 import { expect } from 'storybook/test'
 
 import { buildFixtureFolderTree } from '../__fixtures__/fixtureLoader'
@@ -138,6 +138,27 @@ export const CropWithKeyboard: StoryObj = {
     await I.pressKeys('{ArrowRight}')
     await I.seePreviewOf('Landscape_6.jpg')
     await I.seeCropFrameFocused()
+  },
+}
+
+export const PasteToSelected: StoryObj = {
+  name: 'Edits of one photo go to all selected photos',
+  play: async (context) => {
+    const I = createEditingActor(context)
+    await I.openPhoto('Landscape_1.jpg')
+    await I.openEditor('Landscape_1.jpg')
+    await I.drag('Saturation', -100)
+    await I.drag('Exposure', -40)
+    await I.click(button('Copy edits').within(role('dialog', 'Edit photo')))
+    await I.closePreview('Landscape_1.jpg')
+    await I.rememberThumbnail('Landscape_2.jpg')
+    await I.selectPhoto('Landscape_2.jpg')
+    await I.selectPhoto('Landscape_3.jpg')
+    await I.click(button('Paste edits'))
+    await I.see(text('Pasted to 2').wait())
+    await I.seeThumbnailChanged('Landscape_2.jpg')
+    await I.click(button('Undo paste'))
+    await I.seeThumbnailAsRemembered('Landscape_2.jpg')
   },
 }
 

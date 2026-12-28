@@ -13,6 +13,7 @@ import { lightboxSession } from './lightboxSession'
 import { editorOpen } from './lightboxState'
 import { hideLoupe, loupeOpen } from './loupe'
 import { filterPanelOpen, settingsPanelOpen } from './panels'
+import { canUndoPaste, copyEdits, pasteEdits, undoPaste } from './pasteEdits'
 import { cycleThemePack, toggleResolvedThemeMode } from './preferences'
 import {
   cycleGridColumnPreset,
@@ -73,6 +74,15 @@ export const handleKeyboardShortcut = action((event: KeyboardEvent) => {
       toggleEditor()
       return
     }
+    // The focus can be on a slider, which is an input too.
+    if (event.key === 'c' || event.key === 'C') {
+      copyEdits()
+      return
+    }
+    if (event.key === 'v' || event.key === 'V') {
+      pasteEdits().catch(() => {})
+      return
+    }
   }
 
   // Arrow keys inside a slider move the slider.
@@ -100,6 +110,17 @@ export const handleKeyboardShortcut = action((event: KeyboardEvent) => {
 
   if (event.key === 'Delete' || event.key === 'Backspace') {
     clearSelection()
+    return
+  }
+
+  if (
+    (event.ctrlKey || event.metaKey) &&
+    event.key === 'z' &&
+    !lightboxOpen() &&
+    canUndoPaste()
+  ) {
+    event.preventDefault()
+    undoPaste()
     return
   }
 
@@ -138,6 +159,16 @@ export const handleKeyboardShortcut = action((event: KeyboardEvent) => {
 
   if (event.key === 'g' || event.key === 'G') {
     cycleGridColumnPreset()
+    return
+  }
+
+  if (event.key === 'c' || event.key === 'C') {
+    copyEdits()
+    return
+  }
+
+  if (event.key === 'v' || event.key === 'V') {
+    pasteEdits().catch(() => {})
     return
   }
 

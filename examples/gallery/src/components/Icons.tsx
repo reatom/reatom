@@ -637,3 +637,37 @@ export const SwapSidesIcon = () => (
     <svg:path d="M15 4h2a3 3 0 0 1 3 3v1" />
   </svg:svg>
 )
+
+export const CopyEditsIcon = () => (
+  <svg:svg
+    viewBox="0 0 24 24"
+    css={iconSizeCss}
+    fill="none"
+    stroke="currentColor"
+    attr:stroke-width="1.8"
+    attr:stroke-linecap="round"
+    attr:stroke-linejoin="round"
+    attr:aria-hidden="true"
+  >
+    <svg:path d="M16 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h1" />
+    <svg:rect x="8" y="8" width="13" height="13" rx="1.5" />
+    <svg:path d="M11 12.500h7M11 16.500h7M13 11v3M16 15v3" />
+  </svg:svg>
+)
+
+export const PasteEditsIcon = () => (
+  <svg:svg
+    viewBox="0 0 24 24"
+    css={iconSizeCss}
+    fill="none"
+    stroke="currentColor"
+    attr:stroke-width="1.8"
+    attr:stroke-linecap="round"
+    attr:stroke-linejoin="round"
+    attr:aria-hidden="true"
+  >
+    <svg:path d="M8 5H6a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1h-2" />
+    <svg:rect x="8" y="3" width="8" height="4" rx="1" />
+    <svg:path d="M8.500 12h7M8.500 16.500h7M10.500 10.500v3M13.500 15v3" />
+  </svg:svg>
+)
