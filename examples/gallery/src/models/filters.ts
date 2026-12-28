@@ -21,6 +21,7 @@ export const sortField = reatomEnum(
   'sortField',
 )
 
+export const groupByFolder = reatomBoolean(true, 'groupByFolder')
 export const sortOrder = reatomEnum(['asc', 'desc'], 'sortOrder')
 
 export const filterTypes = atom(new Set<string>(), 'filterTypes')

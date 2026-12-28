@@ -8,10 +8,9 @@ import {
   withMemo,
 } from '@reatom/core'
 
-import { compareFolders } from '../filesystem'
 import { formatImageCount } from '../imageFormat'
 import type { FolderNode } from '../types'
-import { currentFolder, folderTree } from './folder'
+import { compareFolders, currentFolder, folderTree } from './folder'
 import { discoverFolderChildren, selectFolder } from './folderRoute'
 import { galleryRootGeneration } from './galleryScope'
 

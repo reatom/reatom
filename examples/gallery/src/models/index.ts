@@ -21,6 +21,7 @@ export {
   filterSizeMin,
   filterSizeMinKb,
   filterTypes,
+  groupByFolder,
   IMAGE_TYPE_OPTIONS,
   includeSubfolders,
   searchQuery,

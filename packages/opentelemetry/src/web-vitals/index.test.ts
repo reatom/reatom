@@ -255,3 +255,17 @@ test('Web Vitals replay keeps the application-time document snapshot across disa
   })
   expect(callbacks).toHaveLength(5)
 })
+
+test('BFCache clears document metrics before Web Vitals reports for the restored page', () => {
+  const { otel, log } = setup()
+  const view = new EventTarget()
+  vi.stubGlobal('window', view)
+  const control = applyVitals(otel)
+  callbacks[0]!(metric)
+  control.setFalse()
+  view.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }))
+  control.setTrue()
+  expect(log).toHaveBeenCalledTimes(1)
+  callbacks[0]!({ ...metric, navigationType: 'back-forward-cache', id: 'new' })
+  expect(log.mock.calls[1]![0].attributes['web_vital.id']).toBe('new')
+})

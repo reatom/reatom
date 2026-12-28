@@ -36,10 +36,6 @@ afterEach(() => {
   }
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
-  Reflect.deleteProperty(
-    globalThis,
-    Symbol.for('reatom.opentelemetry.analytics.pageViews'),
-  )
 })
 
 const remember = <T extends { dispose?: { (): void } | (() => void) }>(
@@ -1212,3 +1208,37 @@ test.each([2, 3, 4, 5, 6, 7])(
     })
   },
 )
+
+test('withdrawal and regrant in one transaction remove only earlier analytics from delivery', async () => {
+  installConsentPage()
+  const bodies: string[] = []
+  const fixture = context.start(() => {
+    const consent = atom(true, 'trackConsent')
+    const connected = remember(
+      createAnalytics({
+        ...CONSENT_OPTIONS,
+        consent,
+        endpoint: 'https://collector.test',
+        fetch: async (_, init) => {
+          bodies.push(String(init?.body))
+          return new Response(null)
+        },
+      }),
+    )
+    connected.analytics.track('beforeWithdrawal')
+    connected.otel.log('publicEvent')
+    action(() => {
+      consent.set(false)
+      connected.analytics.track('duringWithdrawal')
+      consent.set(true)
+    }, 'regrant')()
+    connected.analytics.track('afterGrant')
+    return connected
+  })
+  await fixture.otel.flush()
+  const body = bodies.join('')
+  expect(body).toContain('publicEvent')
+  expect(body).toContain('afterGrant')
+  expect(body).not.toContain('beforeWithdrawal')
+  expect(body).not.toContain('duringWithdrawal')
+})

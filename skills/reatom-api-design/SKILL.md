@@ -205,6 +205,7 @@ When the choice turns on how to read a constraint, present the evidence and both
 9. **Add sugar on demand, as an exact desugaring.** `withDisconnectHook(cb)` is exactly `withConnectHook(() => () => cb())`. Add sugar only when real call sites repeat the long form.
 10. **Stay deletable.** A helper that fills a platform gap should mirror the platform signature, so the native call can replace it by a rename: a `withResolvers()` helper returns `{ promise, resolve, reject }`, like `Promise.withResolvers()`.
 11. **Follow Reatom naming.** Use `reatom*` when the product is a model of atoms and actions (`reatomClassName` returns a computed, `reatomHotkey` an action), `with*` for extensions, and a plain name when the product is a value (`css` returns a string). Group related methods on the returned object, as `reatomBoolean` and `reatomRoute` do, instead of exporting siblings.
+12. **Accept the object callers already hold.** When call sites hold an item reference (row, node, field), accept it directly instead of indices, order numbers, or lookup maps. See [Object-as-handle](#object-as-handle-identity-based-apis).
 
 ### Worked example: autosave
 
@@ -236,6 +237,26 @@ Hold the write of A open, edit to B, then acknowledge A. Expect `dirty()` to sta
 
 Now allow concurrent saves. If B commits before A, what is the server's final value? Ignoring an old response can protect the UI while leaving stale data on the server. Decide whether to serialize writes or use revision checks. Only then factor out recurring scheduling, flush and cancellation behavior. Keep the product's definition of a successful save explicit.
 
+## Object-as-handle (identity-based APIs)
+
+**The object is its own handle.** Trace what the caller already holds. A drag handler has both rows; a "move up" button has one. Instead of recovering indices with `swapAt(rows.indexOf(a), rows.indexOf(b))`, accept the references directly:
+
+```ts
+list.swap(a, b)
+
+const prev = getListPrev(list, row)
+if (prev) list.swap(prev, row)
+```
+
+One object serves as domain value, identity, and structural handle via two techniques:
+
+- **Stable handles:** the reference stays valid across reorders until removed from the list.
+- **Intrusive links:** hidden symbol-keyed links make known-node `swap`/`move`/`remove` O(1) without scans or a parallel index map.
+
+Match where the operation starts: arrays give direct index access; URL or payload IDs still need a scan or `key` + `list.map()`.
+
+Related: [Atomization](../../docs/src/content/docs/handbook/atomization.md) keeps mutable fields on the same row (`row.name.set(name)` + `list.swap(a, b)`). A [computed factory](../../docs/src/content/docs/handbook/computed-factory.md) bounds handle lifetime: read through the factory when scope changes and guard async work (`withAbort()`) from landing in a new generation.
+
 ## Migration and delivery
 
 - Migrate the requested call sites, rerun the usage audit and verify the affected behavior in the host app or package. Explain remaining uses and any unverified paths.
@@ -257,6 +278,7 @@ Now allow concurrent saves. If B commits before A, what is the server's final va
 | A module configures behavior for state it does not own                  | Ownership problem                                        |
 | Workarounds remain that the tool cannot remove                          | The real problem is elsewhere                            |
 | `let done = false` in a closure, or a module-level cache                | Breaks with a second context, document, or package copy  |
+| Callers scan or maintain an index map to swap two known rows            | The API discards identity the caller already has         |
 | A rejected option returns under a new name                              | The log lacks rejection reasons                          |
 
 ## Design log

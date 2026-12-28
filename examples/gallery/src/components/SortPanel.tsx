@@ -1,5 +1,5 @@
 import { ChoiceButton, IconButton } from '../design-system'
-import { sortField, sortOrder, toggleSortOrder } from '../model'
+import { groupByFolder, sortField, sortOrder, toggleSortOrder } from '../model'
 import type { SortField } from '../types'
 import { SortAscIcon, SortDescIcon } from './Icons'
 
@@ -47,5 +47,11 @@ export const SortPanel = () => (
     >
       {() => (sortOrder() === 'asc' ? <SortAscIcon /> : <SortDescIcon />)}
     </IconButton>
+    <ChoiceButton
+      label="Group"
+      title="Group images by folder"
+      selected={groupByFolder}
+      onClick={groupByFolder.toggle}
+    />
   </div>
 )
