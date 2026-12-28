@@ -1,10 +1,20 @@
+import { getEventListeners } from 'node:events'
+import { setFlagsFromString } from 'node:v8'
+import { runInNewContext } from 'node:vm'
+
 import { expect, test, vi } from 'test'
 
 import { atom } from '../core'
 import { withConnectHook } from '../extensions'
 import { wrap } from '../methods'
 import { sleep } from '../utils'
-import { onEvent, urlAtom } from './'
+import { onEvent, reatomMediaQuery, urlAtom } from './'
+
+const collectGarbage = async () => {
+  setFlagsFromString('--expose-gc')
+  await sleep()
+  runInNewContext('gc')()
+}
 
 test('urlAtom work inside node.js', () => {
   expect(() => urlAtom()).not.toThrow()
@@ -63,4 +73,45 @@ test('onEvent unsubscribe and external abort only remove their own listeners', (
   expect(manual).toHaveBeenCalledTimes(1)
   expect(linked).toHaveBeenCalledTimes(1)
   expect(sibling).toHaveBeenCalledTimes(2)
+})
+
+test('onEvent unsubscribe works after a garbage collection', async () => {
+  const target = new EventTarget()
+  const cb = vi.fn()
+  const unsubscribe = onEvent(target, 'ping', cb)
+  onEvent(target, 'pong', () => {})
+
+  await wrap(collectGarbage())
+  unsubscribe()
+  target.dispatchEvent(new Event('ping'))
+
+  expect(cb).toBeCalledTimes(0)
+})
+
+test('onEvent does not leave listeners on a shared signal', async () => {
+  const { signal } = new AbortController()
+  const subscribe = () =>
+    onEvent(new EventTarget(), 'ping', () => {}, { signal })
+  const unsubscribes = [subscribe(), subscribe(), subscribe()]
+
+  await wrap(collectGarbage())
+  unsubscribes.forEach((unsubscribe) => unsubscribe())
+
+  expect(getEventListeners(signal, 'abort')).toHaveLength(0)
+})
+
+test('reatomMediaQuery unsubscribes from a stub with addEventListener only', async () => {
+  const target = new EventTarget()
+  const isWide = reatomMediaQuery('(min-width: 1px)')
+  isWide.mediaQueryList.set({
+    matches: true,
+    addEventListener: target.addEventListener.bind(target),
+  })
+
+  const unsubscribe = isWide.subscribe()
+  await wrap(sleep())
+  expect(getEventListeners(target, 'change')).toHaveLength(1)
+  unsubscribe()
+  await wrap(sleep())
+  expect(getEventListeners(target, 'change')).toHaveLength(0)
 })
