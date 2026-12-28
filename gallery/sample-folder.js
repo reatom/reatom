@@ -74,6 +74,9 @@
         await stream.close()
       }
     }
+    // The gallery may restore a previous folder on startup. A new scan
+    // needs its own totals, even when the user opens the same folder again.
+    images = new Map()
     return folder
   }
 
@@ -88,18 +91,19 @@
         })
 
   // Reatom reads its global extensions from here when it starts.
-  const images = new Map()
+  // The standalone demo starts counting only after Open supplies its sample.
+  let images = own || window !== parent ? new Map() : null
   let scheduled = false
   globalThis.__REATOM = [
     (target) => {
       const image = /^image#(.+?\.[a-z0-9]+)(?:\.|$)/i.exec(target.name)?.[1]
-      if (image) {
+      if (images && image) {
         images.set(image, (images.get(image) ?? 0) + 1)
         if (!scheduled) {
           scheduled = true
           setTimeout(() => {
             scheduled = false
-            parent.postMessage({ atomsPerImage: [...images.values()] }, location.origin)
+            if (images.size) parent.postMessage({ atomsPerImage: [...images.values()] }, location.origin)
           }, 300)
         }
       }

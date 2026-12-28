@@ -71,7 +71,7 @@ const readFact = settings.fact
     const counts = source === window && data.atomsPerImage
     if (!counts) return
     const total = counts.reduce((a, b) => a + b, 0)
-    line.textContent = counts.length + ' images created ' + total + ' atoms and actions: ' + Math.round(total / counts.length) + ' for each image'
+    line.textContent = counts.length + ' photos · ' + total + ' atoms and actions · ' + Math.round(total / counts.length) + ' per photo'
   })`
     : ''
 const fact = readFact && `{
@@ -88,7 +88,7 @@ const compared = before || existsSync(join(folder, `${other}.html`))
 const single = settings.builds?.length === 1 && settings.builds[0].label.toLowerCase()
 const note = `<p id="preview-note"><a href="${repo}/pull/${pr}">#${pr}</a> ${single || (before ? 'before' : 'after')}, <a href="${repo}/commit/${commit}">${commit.slice(0, 8)}</a>${
   compared ? ` · <a rel="external" href="${live(other)}">Show ${before ? 'after' : 'before'}</a>` : ''
-}${settings.note ? `<br>${settings.note}` : ''}${fact ? '<br><span id="preview-fact">Press “Open folder” to count</span>' : ''}</p>`
+}${settings.note ? `<br>${settings.note}` : ''}${fact ? '<br><span id="preview-fact">Press “Open” for the sample photos</span>' : ''}</p>`
 
 const file = join(folder, `${name}.html`)
 writeFileSync(file, `<!DOCTYPE html>
@@ -101,7 +101,7 @@ writeFileSync(file, `<!DOCTYPE html>
 <style>${css}</style>
 <style>
 #preview-note { position: fixed; left: 8px; bottom: 8px; z-index: 2147483647; margin: 0; padding: 4px 8px;
-  border-radius: 6px; background: #111d; color: #fff; font: 12px/1.4 system-ui, sans-serif; }
+  max-width: calc(100vw - 32px); border-radius: 6px; background: #111d; color: #fff; font: 12px/1.4 system-ui, sans-serif; }
 #preview-note a { color: inherit; }
 </style>
 </head>
