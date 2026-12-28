@@ -25,7 +25,6 @@ import {
 } from './image-engine'
 import { longEdge, megapixels } from './image-engine/decodePolicy'
 import { extractRawPreview } from './image-engine/formats/raw'
-import type { RawDevelopResult } from './image-engine/formats/rawDevelop'
 import { developRawToJpegBlob } from './image-engine/formats/rawDevelop'
 import { resolveImageOrientationStyle } from './image-engine/orientation'
 import {
@@ -79,7 +78,6 @@ export type ReatomImageOptions = {
   readSizedImageActive?: () => boolean
   readBitmapDecodePriority?: () => BitmapDecodePriority
   readPreloadCount?: () => number
-  readDevelopMaxDimension?: () => number | undefined
   readHeicDecodeSupported?: () => boolean | null
 }
 
@@ -166,50 +164,6 @@ async function decodeImageFromUrl(
     image.style.imageOrientation = orientationStyle
   }
   return image
-}
-
-function previewLongEdge(meta: ImageMeta | null): number {
-  if (!meta?.embeddedPreview) return 0
-  const previewWidth = meta.embeddedPreview.width ?? 0
-  const previewHeight = meta.embeddedPreview.height ?? 0
-  return Math.max(previewWidth, previewHeight)
-}
-
-async function resolveSizedImageSourceBlob(
-  fileBlob: Blob,
-  metaState: ImageMeta,
-  developRawEnabled: boolean,
-  developMaxDimension: number | undefined,
-  targetLongEdge: number,
-  ignoreOrientation: boolean,
-  signal: AbortSignal,
-): Promise<Blob> {
-  if (!isRawImageMeta(metaState)) return fileBlob
-
-  const embeddedPreview =
-    metaState.embeddedPreview?.blob ??
-    (await extractRawPreview(fileBlob, metaState.format, { signal }).catch(
-      () => null,
-    ))
-  if (!embeddedPreview) return fileBlob
-
-  const embeddedLongEdge = previewLongEdge(metaState)
-  const needsDevelopedSource =
-    developRawEnabled &&
-    developMaxDimension !== undefined &&
-    (embeddedLongEdge <= 0 || targetLongEdge > embeddedLongEdge * 1.1)
-
-  if (!needsDevelopedSource) return embeddedPreview
-
-  const developed = await developRawToJpegBlob(fileBlob, {
-    exif: metaState.exif,
-    ignoreOrientation,
-    maxDimension: developMaxDimension,
-    sourceLongEdge: Math.max(metaState.width, metaState.height),
-    signal,
-  })
-
-  return developed?.blob ?? embeddedPreview
 }
 
 type Query = { abort(): void; reset(): void }
@@ -628,39 +582,26 @@ function reatomImageViewer(
     )
   }, `${name}.rawEmbeddedPreviewImage`)
 
-  async function develop(
-    ignoreOrientation: boolean,
-    maxDimension?: number,
-  ): Promise<RawDevelopResult | null> {
+  const rawDevelopedFullSize = reatomDisplayQuery(async () => {
+    if (!developRawEnabled()) return null
+    const ignoreOrientation = ignoreExifOrientation()
     const [blob, details] = await wrap(Promise.all([file(), meta()]))
     if (!isRawImageMeta(details)) return null
     return wrap(
       developRawToJpegBlob(blob, {
         exif: details.exif,
         ignoreOrientation,
-        maxDimension,
         sourceLongEdge: Math.max(details.width, details.height),
         signal: abortVar.require().signal,
       }),
     )
-  }
-
-  const rawDevelopedFullSize = reatomDisplayQuery(async () => {
-    if (!developRawEnabled()) return null
-    return develop(ignoreExifOrientation())
   }, `${name}.rawDevelopedFullSize`)
 
   const rawDevelopedImage = reatomDisplayQuery(async () => {
     if (!developRawEnabled()) return null
-    const ignoreOrientation = ignoreExifOrientation()
     const preview = await wrap(thumbnailMeta())
     if (!isRawImageMeta(preview)) return null
-    const developed = await wrap(
-      develop(
-        ignoreOrientation,
-        peek(() => options?.readDevelopMaxDimension?.()),
-      ),
-    )
+    const developed = await wrap(rawDevelopedFullSize())
     if (!developed) return null
     return decodeImageFromUrl(
       createTrackedObjectUrl(developed.blob),
@@ -704,17 +645,19 @@ function reatomImageViewer(
     const fileInfoState = fileInfo()
     const heicSupported = options.readHeicDecodeSupported?.() ?? null
     const ignoreOrientation = ignoreExifOrientation()
-    const developRaw = developRawEnabled()
-    const developMaxDimension = options.readDevelopMaxDimension?.()
     const preloadCount = options.readPreloadCount?.() ?? 0
     const priority = peek(
       () => options.readBitmapDecodePriority?.() ?? 'current',
     )
-    const sourceKey = `${ignoreOrientation}:${developRaw}`
+    const sourceKey = String(ignoreOrientation)
 
     const metaState = await wrap(thumbnailMeta())
     // Native image decoding can support files our header parser cannot size.
     if (!metaState) return wrap(fullImage())
+
+    // RAW has its own preview and full-size layers. A sized canvas would
+    // cover the developed image and may upscale the embedded JPEG on zoom.
+    if (isRawImageMeta(metaState)) return null
 
     if (
       fileInfoState &&
@@ -771,27 +714,10 @@ function reatomImageViewer(
 
     try {
       const fileBlob = await wrap(file())
-      const sourceBlob = await wrap(
-        resolveSizedImageSourceBlob(
-          fileBlob,
-          metaState,
-          developRaw,
-          developMaxDimension,
-          nextLongEdge,
-          ignoreOrientation,
-          signal,
-        ),
-      )
-
-      const sourceMeta =
-        isRawImageMeta(metaState) && sourceBlob !== fileBlob
-          ? await wrap(parseImagePreviewMeta(sourceBlob))
-          : metaState
-
       const canvasPromise = decodeBlobToCanvas(
-        sourceBlob,
+        fileBlob,
         decodeTarget,
-        sourceMeta,
+        metaState,
         ignoreOrientation,
         signal,
       )

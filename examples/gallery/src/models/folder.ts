@@ -2,6 +2,15 @@ import { action, atom, withIndexedDb } from '@reatom/core'
 
 import type { FolderNode } from '../types'
 
+const names = new Intl.Collator(undefined, {
+  numeric: true,
+  sensitivity: 'base',
+})
+
+export function compareFolders(a: FolderNode, b: FolderNode) {
+  return names.compare(a.name, b.name)
+}
+
 // A persisted handle is not usable until the permission workflow authorizes it.
 export const authorizedFolderHandle = atom<FileSystemDirectoryHandle | null>(
   null,

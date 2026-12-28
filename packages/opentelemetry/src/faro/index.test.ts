@@ -607,7 +607,11 @@ test('captured record users split every Faro signal even with identical app, ses
     spanId: 'span',
     startTimeUnixNano: '1000000',
     endTimeUnixNano: '2000000',
-    attributes: toOtlpAttributes(user),
+    attributes: toOtlpAttributes({
+      ...user,
+      'action.id': 'parent',
+      'action.name': 'save',
+    }),
   }))
   const tracesPayload = {
     resourceSpans: [
@@ -638,6 +642,14 @@ test('captured record users split every Faro signal even with identical app, ses
       values: [{ stringValue: 'admin' }, { stringValue: 'operator' }],
     },
   })
+  expect(
+    envelopes[0].traces.resourceSpans[0].scopeSpans[0].spans[0].attributes,
+  ).toEqual(
+    expect.arrayContaining([
+      { key: 'faro.action.user.parentId', value: { stringValue: 'parent' } },
+      { key: 'faro.action.user.name', value: { stringValue: 'save' } },
+    ]),
+  )
   expect(JSON.stringify(tracesPayload)).toBe(before)
 })
 
@@ -1099,6 +1111,10 @@ test('captured actions correlate every Faro payload kind with native completion 
       parentId: 'captured-action',
       name: 'checkout',
     })
+  expect(bodies[2].events[0].attributes).toMatchObject({
+    'faro.action.user.parentId': 'captured-action',
+    'faro.action.user.name': 'checkout',
+  })
   expect(bodies[4].measurements[0].action).toBeUndefined()
   expect(bodies[5].events[0]).toMatchObject({
     name: 'faro.user.action',

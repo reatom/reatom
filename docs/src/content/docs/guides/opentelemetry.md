@@ -10,6 +10,8 @@ tableOfContents:
 
 _Follow application actions and state changes from the browser to your backend, then inspect the same records locally._
 
+[Explore Watch](/watch/) to follow a page view, a form submission or a request across the interactive Reatom architecture map.
+
 This guide shows how to connect Reatom activity to OpenTelemetry, add consented page/session analytics, and attach optional network, console, Web Vitals and performance collectors. It includes eighteen scenarios for routing, widgets, consent, SSR, offline behavior and debugging.
 
 Choose `reatomOpentelemetry` for automatic Reatom tracing or

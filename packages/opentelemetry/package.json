@@ -41,6 +41,7 @@
     "test:bundles": "pnpm run build && pnpm run check:bundles",
     "check:bundles": "node tools/check-browser-bundles.mjs",
     "test:pack": "node tools/check-packed-package.mjs",
+    "size:analytics": "node tools/measure-analytics-profiles.mjs",
     "size:example": "node tools/measure-example.mjs"
   },
   "tsdown": {

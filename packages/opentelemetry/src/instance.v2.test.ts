@@ -600,6 +600,7 @@ const linkReasonOf = (record: LocalRecord) =>
   record.links?.[0]?.attributes?.['reatom.link.reason']
 
 test('a computed pulled by a traced reader joins that reader trace', async () => {
+  const base = atom(1, 'probe.base')
   const { otel } = start({
     name: 'probe-reader',
     endpoint: null,
@@ -608,10 +609,11 @@ test('a computed pulled by a traced reader joins that reader trace', async () =>
   })
 
   context.start(() => {
-    const base = atom(1, 'probe.base')
     const doubled = computed(() => base() * 2, 'probe.doubled')
+    expect(doubled()).toBe(2)
+    base.set(2)
     const reader = action(() => doubled(), 'probe.reader')
-    expect(reader()).toBe(2)
+    expect(reader()).toBe(4)
   })
   await otel.flush()
 
@@ -642,7 +644,8 @@ test('an effect created inside an action stays on that action trace', async () =
 
   context.start(() => {
     const run = action(() => {
-      effect(() => flag(), 'probe.effect')
+      const report = action(() => flag(), 'probe.report')
+      effect(() => report(), 'probe.effect')
     }, 'probe.effectRun')
     run()
   })
@@ -650,15 +653,13 @@ test('an effect created inside an action stays on that action trace', async () =
 
   const records = localRecords(otel)
   const runSpan = spanNamed(records, 'probe.effectRun')
-  const effectUpdate = updateNamed(
-    records,
-    'reatom.computed.update',
-    'probe.effect',
-  )
-  expect(effectUpdate).toMatchObject({
+  expect(spanNamed(records, 'probe.report')).toMatchObject({
     traceId: runSpan!.traceId,
-    spanId: runSpan!.spanId,
+    parentSpanId: runSpan!.spanId,
   })
+  expect(
+    updateNamed(records, 'reatom.computed.update', 'probe.effect'),
+  ).toBeUndefined()
 })
 
 test('nested actions record call and a manual trace records explicit', async () => {
@@ -712,8 +713,11 @@ test('a computed outside any reader records session', async () => {
   })
 
   context.start(() => {
-    const orphan = computed(() => 1, 'probe.orphan')
+    const base = atom(1, 'probe.orphan.base')
+    const orphan = computed(() => base(), 'probe.orphan')
     expect(orphan()).toBe(1)
+    base.set(2)
+    expect(orphan()).toBe(2)
   })
   await otel.flush()
 

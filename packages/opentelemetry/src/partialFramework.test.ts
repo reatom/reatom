@@ -16,10 +16,6 @@ afterEach(() => {
   }
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
-  Reflect.deleteProperty(
-    globalThis,
-    Symbol.for('reatom.opentelemetry.analytics.pageViews'),
-  )
 })
 
 const installHostWindow = () => {

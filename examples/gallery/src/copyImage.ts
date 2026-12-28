@@ -91,7 +91,9 @@ async function jpegBlobForClipboard(
 
   if (isRawImageMeta(meta)) {
     const rawExportBlob = await wrap(
-      resolveRawExportBlob(image, fileBlob, meta),
+      resolveRawExportBlob(image, fileBlob, meta, {
+        allowPreviewFallback: maxLongEdge !== undefined,
+      }),
     )
     if (rawExportBlob) {
       return maxLongEdge

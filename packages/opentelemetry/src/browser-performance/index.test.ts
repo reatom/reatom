@@ -1,3 +1,5 @@
+import { analyticsLifecycle } from '../analyticsLifecycle.ts'
+import { withUrlSanitization } from '../urlPolicy.ts'
 import { context } from '@reatom/core'
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest'
 
@@ -352,3 +354,75 @@ test('buffered navigation keeps application snapshot across toggles while resour
     'new-login-page',
   )
 })
+
+test('only allowlisted original origins contribute valid Server-Timing trace IDs', () => {
+  const { otel, log, deliver } = setup()
+  otel.extend(withUrlSanitization({ query: ['utm_source'] }))
+  applyPerformance(otel, {
+    resources: true,
+    navigation: false,
+    serverTimingOrigins: ['https://site.test'],
+  })
+  const traceId = 'a'.repeat(32)
+  const spanId = 'b'.repeat(16)
+  const valid = '00-' + traceId + '-' + spanId + '-01'
+  for (const [origin, description] of [
+    ['site.test', valid],
+    ['other.test', valid],
+    ['site.test', valid.replace(traceId, '0'.repeat(32))],
+  ] as const) {
+    deliver({
+      ...entry,
+      name: 'https://' + origin + '/file?secret=x&utm_source=y#z',
+      serverTiming: [
+        { name: 'traceparent', description, duration: 0, toJSON: () => ({}) },
+      ],
+    })
+  }
+  expect(log.mock.calls[0]![0].attributes).toMatchObject({
+    'url.full': 'https://site.test/file?utm_source=y',
+    'performance.server_trace_id': traceId,
+    'performance.server_span_id': spanId,
+  })
+  expect(log.mock.calls).toHaveLength(3)
+  expect(JSON.stringify(log.mock.calls.slice(1)).includes(spanId)).toBe(false)
+  expect(JSON.stringify(log.mock.calls).includes('secret')).toBe(false)
+})
+
+test.each([true, false])(
+  'delayed navigation uses only the first matching document view (same path %s)',
+  (samePath) => {
+    const { otel, log, deliver } = setup()
+    const location = { pathname: '/initial' }
+    vi.stubGlobal('location', location)
+    let id: string | undefined
+    const capture = browserCaptureOf(otel)!
+    const base = capture.snapshot
+    capture.snapshot = () => {
+      const current = base()
+      if (id)
+        Object.assign(current.attributes, {
+          'view.id': id,
+          'page.path': location.pathname,
+        })
+      return current
+    }
+    applyPerformance(otel)
+    const lifecycle = analyticsLifecycle(otel)
+    const view = (value?: string) => {
+      id = lifecycle.id = value
+      for (const hooks of lifecycle) hooks.view?.(value)
+    }
+    if (!samePath) location.pathname = '/other'
+    view('first')
+    location.pathname = '/another'
+    view('later')
+    deliver({ ...entry, entryType: 'navigation' })
+    expect(log.mock.calls[0]![0].snapshot.attributes['view.id']).toBe(
+      samePath ? 'first' : undefined,
+    )
+    view()
+    deliver({ ...entry, entryType: 'navigation' })
+    expect(log.mock.calls[1]![0].snapshot.attributes['view.id']).toBeUndefined()
+  },
+)

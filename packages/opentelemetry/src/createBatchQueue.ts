@@ -1,4 +1,4 @@
-import type { QueueOptions } from './queueOptions.ts'
+import type { QueueOptions, QueuePriority } from './queueOptions.ts'
 
 export type DropReason =
   | 'capacity'
@@ -16,6 +16,8 @@ export interface BatchOutcome {
 }
 
 export interface TelemetryStats {
+  /** UTF-8 JSON bytes attempted via built-in HTTP and beacon, including retries. */
+  readonly attemptedBytes?: number
   readonly active: number
   readonly queued: number
   readonly inFlight: number
@@ -37,13 +39,17 @@ export interface Reservation<T> {
   release(): void
 }
 
+interface QueueReservation<T> extends Reservation<T> {
+  commit(record: T): boolean
+}
+
 export interface BatchLease<T> {
   readonly items: readonly T[]
   /** The first valid terminal outcome wins. */
   release(outcome: BatchOutcome): void
 }
 
-export interface BatchQueueInput<T> extends QueueOptions {
+export interface BatchQueueInput<T> extends QueueOptions, QueuePriority<T> {
   send(lease: BatchLease<T>): void
   onChange?: () => void
   onError?: (error: unknown, items: readonly T[]) => void
@@ -54,7 +60,7 @@ export interface BatchQueueInput<T> extends QueueOptions {
 }
 
 export interface BatchQueue<T> {
-  reserve(): Reservation<T> | undefined
+  reserve(): QueueReservation<T> | undefined
   flush(): Promise<void>
   takeForUnload(): BatchLease<T> | undefined
   /** Drop queued records. In-flight leases stay with their transport. */
@@ -91,6 +97,7 @@ export const createBatchQueue = <T>(
   interface Entry {
     state: 'active' | 'queued' | 'inFlight' | 'released'
     record?: T
+    priority: number
   }
   interface Waiter {
     pending: Set<Entry>
@@ -220,21 +227,51 @@ export const createBatchQueue = <T>(
   const result: BatchQueue<T> = {
     reserve() {
       if (disposed) return
-      if (entries.size >= input.maxQueueSize) {
+      // An unknown outcome may compete for a queued slot, never a lease.
+      // Bound speculative work even if none of the reservations complete.
+      if (
+        active + inFlight + (input.priority ? 0 : queued.length) >=
+        input.maxQueueSize
+      ) {
         droppedByReason.capacity++
         return
       }
-      const entry: Entry = { state: 'active' }
+      const entry: Entry = { state: 'active', priority: 0 }
       entries.add(entry)
       active++
       return {
         commit(record) {
-          if (entry.state !== 'active') return
+          if (entry.state !== 'active') return false
+          if (input.priority) {
+            report(() => {
+              const score = input.priority!(record)
+              if (Number.isFinite(score)) entry.priority = score
+            })
+            if (entry.state !== 'active') return false
+          }
           active--
+          if (queued.length + inFlight >= input.maxQueueSize) {
+            // Evict the newest minimum so earlier equal scores retain their place.
+            let victim = -1
+            let minimum = entry.priority
+            for (let i = queued.length - 1; i >= 0; i--) {
+              if (queued[i]!.priority < minimum) {
+                victim = i
+                minimum = queued[i]!.priority
+              }
+            }
+            droppedByReason.capacity++
+            if (victim < 0) {
+              settle(entry)
+              return false
+            }
+            settle(queued.splice(victim, 1)[0]!)
+          }
           entry.record = record
           entry.state = 'queued'
           queued.push(entry)
           pump()
+          return true
         },
         cancel(reason) {
           if (entry.state !== 'active') return
@@ -300,9 +337,25 @@ export const createBatchQueue = <T>(
     },
     takeForUnload() {
       if (disposed || slot || !queued.length) return
-      const lease = take(
-        queued.splice(Math.max(0, queued.length - input.maxBatchSize)),
-      )
+      // The byte selector reads from the end. Sort a copy so leftovers
+      // retain their original FIFO order if the page resumes.
+      let selected: Entry[]
+      if (input.priority) {
+        selected = queued
+          .slice()
+          .sort((a, b) => a.priority - b.priority)
+          .slice(-input.maxBatchSize)
+        const taken = new Set(selected)
+        let kept = 0
+        for (const entry of queued)
+          if (!taken.has(entry)) queued[kept++] = entry
+        queued.length = kept
+      } else {
+        selected = queued.splice(
+          Math.max(0, queued.length - input.maxBatchSize),
+        )
+      }
+      const lease = take(selected)
       if (!queued.length) {
         draining = false
         clearTimer()

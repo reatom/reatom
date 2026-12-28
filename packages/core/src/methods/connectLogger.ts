@@ -299,13 +299,7 @@ export let connectLogger = ({
                   typeof matchResult === 'string' ? matchResult : undefined
 
                 if (target.__reatom.reactive) {
-                  if (Object.is(prevState, state)) return
-
-                  let inits = frame.root.inits
-                  if (!inits.has(initKey)) {
-                    inits.set(initKey, null)
-                    if (params.length === 0) return
-                  }
+                  if (initial || Object.is(prevState, state)) return
 
                   logStack(
                     state,
@@ -365,11 +359,19 @@ export let connectLogger = ({
             let prevState = top().state
             let state: typeof prevState
             let error: any
+            let initial = false
             let returned = false
             let deferred = false
 
             try {
               state = next(...params)
+              if (target.__reatom.reactive) {
+                let inits = top().root.inits
+                if (!inits.has(initKey)) {
+                  inits.set(initKey, null)
+                  initial = params.length === 0
+                }
+              }
             } catch (e) {
               error = e ?? new Error('unknown error')
               throw e
