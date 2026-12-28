@@ -1,4 +1,5 @@
-import { compare, tick } from '../revisit.js'
+import { compareD157 } from '../embedded.js'
+import { tick } from '../revisit.js'
 
 /** A counter that uses `reatomRef` and `useAction` as the README shows. */
 function counter(
@@ -65,15 +66,20 @@ const check = (step, right, own) => async (core, libs) => {
 export default {
   title: 'A Vue app with its own Reatom context does not update',
   summary:
-    'The app uses createReatomVue(context.start()), as the README shows. Press “Click the counters”, or click a counter itself: the atom changes on all sides, but the button of “Before” stays at 1. “Render two requests” renders two pages for two users on the server, with the states 11 and 22. An earlier version of this PR showed 0 to both.',
+    'The app uses createReatomVue(context.start()), as the README shows. Press “Click the counters”, or click a counter itself: the atom changes on all sides, but the button of v1001 stays at 1. “Render two requests” renders two pages for two users on the server, with the states 11 and 22. An earlier version of this PR showed 0 to both.',
   artifact: 'https://github.com/reatom/reatom/pull/1472/artifacts/1',
   libs: ['@reatom/vue'],
-  builds: compare('fix/vue-provided-context',
+  builds: compareD157(
+    'fix/vue-provided-context',
     'cce600c678a004a86ecf8344da7f3e85a6b3fd0c',
-    '0b849957415c6eef6dc4608da03d4003d3f7eb9149bf51456bd10264fddc947c', [
-    { '@reatom/vue': { file: 'packages/vue/19a477b2074d7e1ebf98dd142d0d0b429a39c948/browser.js.gz', sha256: '6a7badc6b01154d014597d012131519bb5c66eecd4a99d2e7dbd434260fa8268' } },
-    { '@reatom/vue': { file: 'packages/vue/cce600c678a004a86ecf8344da7f3e85a6b3fd0c/browser.js.gz', sha256: '423203747c23f2c70fe3ef351a82669e9989e5b2465566ef943fcd317d82d295' } },
-  ]),
+    '0b849957415c6eef6dc4608da03d4003d3f7eb9149bf51456bd10264fddc947c',
+    {
+      'vue': [
+        '6a7badc6b01154d014597d012131519bb5c66eecd4a99d2e7dbd434260fa8268',
+        '423203747c23f2c70fe3ef351a82669e9989e5b2465566ef943fcd317d82d295',
+      ],
+    },
+  ),
   demoHeight: '12rem',
   demoOrder: ['Click the counters', 'Load 10', 'Render two requests'],
   demo(core, libs, root) {

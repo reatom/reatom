@@ -1,4 +1,5 @@
-import { compare, tick } from '../revisit.js'
+import { compareD157 } from '../embedded.js'
+import { tick } from '../revisit.js'
 import { element } from '../demo.js'
 
 const items = ['Buy milk', 'Return library books']
@@ -55,9 +56,11 @@ export default {
   title: 'Does saving a todo list remove its items?',
   summary: 'Press Save. Each todo has an ID and a remove action. Saving should keep both items and write only their IDs.',
   artifact: 'https://github.com/reatom/reatom/pull/1507/artifacts/1',
-  builds: compare('fix/action-json',
+  builds: compareD157(
+    'fix/action-json',
     'ede461b16e116fee62cbb224516c2a62e64320eb',
-    'e6aa62cb0329de1f31e3d201b13d9ee1e3c687cecb4565fa8dff45d1f607c0c4'),
+    'e6aa62cb0329de1f31e3d201b13d9ee1e3c687cecb4565fa8dff45d1f607c0c4',
+  ),
   demoHeight: '16rem',
   demoOrder: ['Save'],
   demo(core, _, root) {

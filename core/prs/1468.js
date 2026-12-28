@@ -134,9 +134,11 @@ export default {
   title: 'Can the header and sidebar load the same profile?',
   summary: 'Both ask for Ann at once. They should share one request and show her name. A background poll and a manual refresh can still leave the list showing old data. See the two retries below.',
   artifact: 'https://github.com/reatom/reatom/pull/1468/artifacts/1',
-  builds: compareD157('fix/cache-join-aborted',
+  builds: compareD157(
+    'fix/cache-join-aborted',
     'cbeabce9091b17ec6f5229d5da379c7ff682627b',
-    '8b2cdbba67fe0d2bcefc201edaeeb8270981d4c077e3d0dc609243917bf4c79d'),
+    '8b2cdbba67fe0d2bcefc201edaeeb8270981d4c077e3d0dc609243917bf4c79d',
+  ),
   ...example('Open the page', 'Header and sidebar closed', check({ calls: 2, expected: 'hello, Ann' })),
   scenarios: [
     { ...overlappingRetries, group: { area: 'Regression · two retries', expanded: true } },
@@ -211,6 +213,6 @@ export default {
   notes: [
     'The poll and Refresh both call retry() with swr: true, ignoreAbort: false and withSuspense(). The request uses wrap(). The list starts at “old”. On #1441 (89409e72), all three reads also return “new2”, as on v1001.',
     'Know this before you choose: calls for the same data share one request. If a refresh already runs, load() after a save waits for it and can return the data from before the save. After a save, use cacheAtom.invalidate().',
-    'This pull request is stacked on #1452, #1473 and #1441, so “This PR” contains all four. “Before” is v1001.',
+    'This pull request is stacked on #1452, #1473 and #1441, so “This PR” contains all four. The base is v1001.',
   ],
 }

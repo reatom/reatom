@@ -1,5 +1,6 @@
+import { compareD157 } from '../embedded.js'
 import { element } from '../demo.js'
-import { oneAtATime, telemetryBuilds } from '../telemetry.js'
+import { oneAtATime } from '../telemetry.js'
 
 const declarations = {
   atom: "atom(2, 'quantity')",
@@ -58,10 +59,16 @@ export default {
   title: 'Can the ticket page open with telemetry on?',
   summary: 'Press Open tickets. The app calls clearStack() and starts telemetry in its root. The ticket module loads only when you open it.',
   artifact: 'https://github.com/reatom/reatom/pull/1504/artifacts/1',
-  builds: telemetryBuilds(
-    'fix/otel-lazy-module', '7d99ee015ebb941c9ce5fd54f974d02f77d9ef8d',
+  builds: compareD157(
+    'fix/otel-lazy-module',
+    '7d99ee015ebb941c9ce5fd54f974d02f77d9ef8d',
     'c144e1f65180e7d9b054238dfbd546c248c11642ad67f6cd95e2e525773cd5e7',
-    '9cb8c9968c5e8ef654f2cf3cb296204bb60d23c9e77866073360547324e09430',
+    {
+      'opentelemetry': [
+        '6eaebd920a3853cce31f92e5711cf1ad65de96c8112bab9cc7d7de2296d4eb54',
+        '9cb8c9968c5e8ef654f2cf3cb296204bb60d23c9e77866073360547324e09430',
+      ],
+    },
   ),
   libs: ['@reatom/opentelemetry'],
   demoHeight: '12rem',

@@ -1,4 +1,4 @@
-import { v1001 } from '../builds.js'
+import { compareD157 } from '../embedded.js'
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -32,19 +32,13 @@ const check = (pages) => async (core) => {
 export default {
   title: 'A loading indicator that stays on after all requests',
   summary:
-    'Press “Open the page”. The list and the header ask for page 1, and a prefetch asks for page 2. All requests end after half a second. “Before” still shows “Loading…”, and “Open page 3” does not help.',
+    'Press “Open the page”. The list and the header ask for page 1, and a prefetch asks for page 2. All requests end after half a second. v1001 still shows “Loading…”, and “Open page 3” does not help.',
   artifact: 'https://github.com/reatom/reatom/pull/1452/artifacts/1',
-  builds: [
-    { label: 'Before', ...v1001['4d324083'] },
-    {
-      label: 'This PR',
-      branch: 'fix/joined-call-pending',
-      commit: '8c03dfe9539a3b322258e94a69b04d8cf9444768',
-      packages: {
-        '@reatom/core': 'a1565567fcd9a71b5ac83deb1cfd5571d1befd90513aebf0e925ae56462ed26f',
-      },
-    },
-  ],
+  builds: compareD157(
+    'fix/joined-call-pending',
+    'f415b741bcf4119070483a20796cb8a41b4a5b7c',
+    'a1565567fcd9a71b5ac83deb1cfd5571d1befd90513aebf0e925ae56462ed26f',
+  ),
   demoHeight: '10rem',
   demoOrder: ['Open the page', 'Open page 3'],
   demo(core, _, root) {

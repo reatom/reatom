@@ -1,5 +1,6 @@
+import { compareD157 } from '../embedded.js'
 import { oneAtATime } from '../telemetry.js'
-import { compare, example, tick } from '../revisit.js'
+import { example, tick } from '../revisit.js'
 
 const requestPrice = (mode) => async ({ STACK, action, atom, clearStack, context, notify, take, wrap, withAbort }) => {
   const frames = STACK.slice()
@@ -51,9 +52,11 @@ export default {
   title: 'Does the cart get its total after clearStack()?',
   summary: 'The price arrives after the request starts. The map function in take reads the quantity from the app.',
   artifact: 'https://github.com/reatom/reatom/pull/1454/artifacts/1',
-  builds: compare('t3/unwrapped-awaits-that-lose-the-context',
+  builds: compareD157(
+    't3/unwrapped-awaits-that-lose-the-context',
     '036b2449fa2926190876066e9fc5b9f5f66fcdb3',
-    '9f4a8cc0cd31fb3491fe085a6b3f001a1695068dc73098f14c3b27baa272462e'),
+    '9f4a8cc0cd31fb3491fe085a6b3f001a1695068dc73098f14c3b27baa272462e',
+  ),
   ...example('Load the price', 'Three items · no price yet', load('normal')),
   scenarios: [
     { name: 'Read the quantity after the price arrives', check: load('normal') },

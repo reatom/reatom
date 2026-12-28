@@ -31,12 +31,21 @@ export function compareAdapters(branch, before, after) {
 }
 
 // Comparisons checked against v1001 after the gallery update.
-export function compareD157(branch, commit, sha256) {
+export function compareD157(branch, commit, sha256, adapters = {}) {
   return [
     side('Before', 'v1001', {
       file: 'packages/core/d157da45f1f3f94a42cbf1d0df1fb9178b3c4587/index.js.gz',
       sha256: 'c144e1f65180e7d9b054238dfbd546c248c11642ad67f6cd95e2e525773cd5e7',
     }),
     side('This PR', branch, { file: `packages/core/${commit}/index.js.gz`, sha256 }),
-  ]
+  ].map((build, index) => {
+    for (const [name, hashes] of Object.entries(adapters)) {
+      const file = name === 'jsx' ? 'index' : 'browser'
+      build.built['@reatom/' + name] = {
+        file: `packages/${name}/${build.commit}/${file}.js.gz`,
+        sha256: hashes[index],
+      }
+    }
+    return build
+  })
 }

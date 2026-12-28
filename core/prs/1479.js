@@ -86,7 +86,7 @@ export default {
     },
   })),
   libs: ['zod'],
-  notes: ['Both sides use Zod 4.6.7. The parent converts the user ID with z.string().transform(Number). Change the post by passing the state from child() back to the route. Relative navigation only needs the post ID.'],
+  notes: ['All three builds use Zod 4.6.7. The parent converts the user ID with z.string().transform(Number). Change the post by passing the state from child() back to the route. Relative navigation only needs the post ID.'],
   demoHeight: '12rem',
   demoOrder: ['Open /users/42/posts', 'Open /users/42'],
   demo(core, _, root) {
@@ -114,10 +114,10 @@ export default {
     }
   },
   scenarios: [
+    { name: 'The nested page /users/42/posts', check: check('/users/42/posts') },
     { name: 'Link to post 2 with child.path(next)', check: post('link') },
     { name: 'Open post 2 with child.go(next)', check: post('go') },
     { name: 'Open post 2 with child.go.relative({ postId: “2” })', check: post('relative') },
-    { name: 'The nested page /users/42/posts', check: check('/users/42/posts') },
     { name: 'The parent page /users/42', check: check('/users/42') },
   ],
 }

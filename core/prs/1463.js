@@ -1,4 +1,4 @@
-import { compare } from '../revisit.js'
+import { compareD157 } from '../embedded.js'
 
 /** Builds the widget `times` times. Returns what one click writes to the console. */
 function clickAfter({ action, connectLogger, log, notify }, times, options) {
@@ -62,11 +62,11 @@ export default {
   summary:
     'A widget calls connectLogger() each time it is built. The numbers show how often one click on “Save” is in the console.',
   artifact: 'https://github.com/reatom/reatom/pull/1463/artifacts/1',
-  builds: compare('fix/connect-logger-once',
+  builds: compareD157(
+    'fix/connect-logger-once',
     'a13e585f0f787a6d7599ab2e976ce663101ce14b',
-    '0f380481504a5e7c515447e1b784e828b2c22fedc20aa8a0f18144ca5a75fe53'),
-  // The logger stays connected in a side. So the order of the scenarios matters, and
-  // a second run needs a fresh page.
+    '0f380481504a5e7c515447e1b784e828b2c22fedc20aa8a0f18144ca5a75fe53',
+  ),
   reloadToRepeat: true,
   scenarios: [
     {

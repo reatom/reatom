@@ -1,4 +1,4 @@
-import { v1001 } from '../builds.js'
+import { compareD157 } from '../embedded.js'
 import { draw, pause } from '../demo.js'
 
 /** The signed-in user. `/me` is asked on the first read. */
@@ -60,17 +60,11 @@ export default {
   summary:
     'The page asks the server who is signed in. The user signs in before this answer comes. Press the buttons from left to right.',
   artifact: 'https://github.com/reatom/reatom/pull/1490/artifacts/1',
-  builds: [
-    { label: 'Before', ...v1001['4d324083'] },
-    {
-      label: 'This PR',
-      branch: 'fix/suspense-init-late-answer',
-      commit: '73d47c9fff63d421704f4485b59d6e811e412ffd',
-      packages: {
-        '@reatom/core': 'cf7143db4803ff2ff2636301998ae0e3f7fd8367ee035e6143ababa0c58b9697',
-      },
-    },
-  ],
+  builds: compareD157(
+    'fix/suspense-init-late-answer',
+    '73d47c9fff63d421704f4485b59d6e811e412ffd',
+    'cf7143db4803ff2ff2636301998ae0e3f7fd8367ee035e6143ababa0c58b9697',
+  ),
   demoHeight: '10rem',
   demoOrder: ['Sign in as Ann', 'Late answer of /me: nobody'],
   demo: (core, _, root) => {

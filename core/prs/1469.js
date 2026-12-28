@@ -1,6 +1,5 @@
-import { sameCore, v1001 } from '../builds.js'
+import { compareD157 } from '../embedded.js'
 
-const base = v1001['4d324083']
 const pause = () => new Promise((resolve) => setTimeout(resolve, 30))
 let id = 0
 
@@ -66,33 +65,20 @@ const check = (leaves) => async (core, libs) => {
 export default {
   title: 'A Lit element does not follow the atoms that it reads',
   summary:
-    'A counter element reads an atom in render(). Press “Add one”: the atom changes, but the element of “Before” stays at 1. “Move the element” removes it from the page and adds it again. After that, “Before” works.',
+    'A counter element reads an atom in render(). Press “Add one”: the atom changes, but the element of v1001 stays at 1. “Move the element” removes it from the page and adds it again. After that, v1001 works.',
   artifact: 'https://github.com/reatom/reatom/pull/1469/artifacts/1',
-  libs: ['@reatom/lit', 'lit'],
-  builds: [
+  libs: ['@reatom/lit'],
+  builds: compareD157(
+    'fix/lit-first-render',
+    '63d79238cc1ccc0bcc5032cd165d5c06f4043236',
+    '0b849957415c6eef6dc4608da03d4003d3f7eb9149bf51456bd10264fddc947c',
     {
-      label: 'Before',
-      ...base,
-      built: {
-        '@reatom/lit': {
-          file: 'packages/lit/4d32408397d8c219f8b9357d0972f1a9790a6cd6/index.js',
-          sha256: '71beb0ca7fd1cfd937e2d5590de4c9fddd9218a9328e6e969ed2bfb2f0ffd082',
-        },
-      },
+      'lit': [
+        '7b5d16222d31be6add47ed80635c56a5ae9315d54d53082be6fbf3577d7003e9',
+        '354c019ef14ba3403cc39230081da1dd0a4c5d91667e89d69ce026d2e3334578',
+      ],
     },
-    {
-      label: 'This PR',
-      branch: 'fix/lit-first-render',
-      commit: 'f68a866da9012963d2f7e88c4018fb047c113281',
-      ...sameCore(base),
-      built: {
-        '@reatom/lit': {
-          file: 'packages/lit/f68a866da9012963d2f7e88c4018fb047c113281/index.js',
-          sha256: 'a5380e2213f4688340e72303a0ac0b1c739354ea4eb273e9ffa2fa635a3dc813',
-        },
-      },
-    },
-  ],
+  ),
   demoHeight: '12rem',
   demoOrder: ['Add one', 'Move the element', 'Add one'],
   demo(core, libs, root) {
@@ -127,5 +113,5 @@ export default {
     { name: 'The atom changes', check: check(false) },
     { name: 'The element leaves the page and comes back, then the atom changes', check: check(true) },
   ],
-  notes: ['Both sides use lit 2.8.0.'],
+  notes: ['All three builds use lit 2.8.0.'],
 }

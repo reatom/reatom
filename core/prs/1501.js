@@ -1,4 +1,5 @@
-import { compare, tick } from '../revisit.js'
+import { compareD157 } from '../embedded.js'
+import { tick } from '../revisit.js'
 import { element } from '../demo.js'
 
 const limit = 20
@@ -89,9 +90,11 @@ export default {
   title: 'One write can keep a connected store busy forever',
   summary: 'Press Write 1. The store reports each write to its listeners. One write should call next once.',
   artifact: 'https://github.com/reatom/reatom/pull/1501/artifacts/1',
-  builds: compare('fix/observable-loop',
+  builds: compareD157(
+    'fix/observable-loop',
     '2144b57cc1a12c85315d16b790e30dd56fb88837',
-    'bf5a76a4cefdbe099618ffedda4aec5b17162f8b3883b37f92509717b13ff0ca'),
+    'bf5a76a4cefdbe099618ffedda4aec5b17162f8b3883b37f92509717b13ff0ca',
+  ),
   demoHeight: '11rem',
   demoOrder: ['Write 1'],
   demo(core, _, root) {
@@ -161,7 +164,7 @@ export default {
     },
   ],
   notes: [
-    'The last row shows a regression. This store reports outside changes only. The outside change happens before the queued write runs. With this PR the store goes back to 1 while the subscriber still shows 2. A later network or tab event comes after the write.',
+    'The outside write check shows a regression. This store reports outside changes only. The outside change happens before the queued write runs. With this PR the store goes back to 1 while the subscriber still shows 2. A later network or tab event comes after the write.',
     'Press Write 1 to try the first check. On v1001, the observable sends each value back to the store. The demo stops the loop by ignoring calls to next after the first 20. The table shows the store value at that point.',
   ],
 }

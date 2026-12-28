@@ -1,5 +1,6 @@
+import { compareD157 } from '../embedded.js'
 import { errorFirst } from '../cache-scenarios.js'
-import { compare, tick } from '../revisit.js'
+import { tick } from '../revisit.js'
 
 /** Day B always fails. `withCache` keeps the days that were loaded. */
 function app({ action, withAsyncData, withCache, wrap }) {
@@ -59,11 +60,13 @@ async function checkRetries({ action, withAsyncData, withCache, wrap }) {
 export default {
   title: 'Cached data next to the error of another call',
   summary:
-    'Open day A, then day B, which fails, then day A again. The cache answers the last one. “Before” still shows the error of day B.',
+    'Open day A, then day B, which fails, then day A again. The cache answers the last one. v1001 still shows the error of day B.',
   artifact: 'https://github.com/reatom/reatom/pull/1441/artifacts/1',
-  builds: compare('fix/cache-hit-resets-error',
+  builds: compareD157(
+    'fix/cache-hit-resets-error',
     '89409e7281313345908dd57d44f4b9aff84d4fd3',
-    'd21159d7b190cae9d3dc0392f2f43e7a74b72c000bf7cec5a59e866453c7a3fd'),
+    'd21159d7b190cae9d3dc0392f2f43e7a74b72c000bf7cec5a59e866453c7a3fd',
+  ),
   demoOrder: ['Open day A', 'Open day B (fails)', 'Open day A'],
   demo(core, _, root) {
     const { fetchDay, load, stop } = app(core)
@@ -94,5 +97,5 @@ export default {
     { name: 'Read the error banner first, then load C', check: errorFirst,
       group: { area: 'Known limit · needs #1468', expanded: true } },
   ],
-  notes: ['This pull request is stacked on #1452 and #1473, so “This PR” contains all three. “Before” is v1001.'],
+  notes: ['This pull request is stacked on #1452 and #1473, so “This PR” contains all three. The base is v1001.'],
 }

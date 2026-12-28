@@ -1,4 +1,4 @@
-import { v1001 } from '../builds.js'
+import { compareD157 } from '../embedded.js'
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -117,19 +117,13 @@ const scenarios = [
 export default {
   title: 'The WebSocket atom reconnects after a lost connection',
   summary:
-    'Press “Connect”, “Stop the server” and “Start the server”. Automatic reconnect is on by default, but “Before” stays closed. The server is a small fake inside each side, so nothing leaves this page.',
+    'Press “Connect”, “Stop the server” and “Start the server”. Automatic reconnect is on by default, but v1001 stays closed. The server is a small fake inside each side, so nothing leaves this page.',
   artifact: 'https://github.com/reatom/reatom/pull/1460/artifacts/1',
-  builds: [
-    { label: 'Before', ...v1001['4d324083'] },
-    {
-      label: 'This PR',
-      branch: 't3/websocket-reconnects',
-      commit: '701fbd2010fe56062c29897ec32714eb71727a29',
-      packages: {
-        '@reatom/core': 'cca695a12468e5cc9ceacffe949073180eaeb4bf968b1fcef75fcdf1f891ed70',
-      },
-    },
-  ],
+  builds: compareD157(
+    't3/websocket-reconnects',
+    '701fbd2010fe56062c29897ec32714eb71727a29',
+    'cca695a12468e5cc9ceacffe949073180eaeb4bf968b1fcef75fcdf1f891ed70',
+  ),
   demoHeight: '10rem',
   demoOrder: ['Connect', 'Stop the server', 'Start the server', 'Disconnect'],
   demo(core, _, root) {

@@ -1,4 +1,4 @@
-import { compare } from '../embedded.js'
+import { compareD157 } from '../embedded.js'
 import { element } from '../demo.js'
 
 // Advance only this iframe's clock. Restore it before the event loop can
@@ -28,11 +28,11 @@ function countdown({ reatomTimer, notify }, read) {
 export default {
   title: 'Does the countdown gain time when it resumes?',
   summary:
-    'Press Pause, wait a second, then press Resume. The buttons control both timers. The last reading stays visible after the next tick. Start again resets both timers to 30 seconds. No release includes reatomTimer yet.',
+    'Press Pause, wait a second, then press Resume. The buttons control all timers. The last reading stays visible after the next tick. Start again resets all timers to 30 seconds. No release includes reatomTimer yet.',
   artifact: 'https://github.com/reatom/reatom/pull/1497/artifacts/1',
-  builds: compare(
+  builds: compareD157(
     'fix/timer-resume',
-    'packages/core/c84212781c5f48eedb680c5955317fcf6fe8206e/index.js.gz',
+    'c84212781c5f48eedb680c5955317fcf6fe8206e',
     'aa492f86c1d3244392e964fbec55c4cb0f0e54b652188d9345bc49bfbe7c8727',
   ),
   demoHeight: '10rem',
@@ -93,6 +93,6 @@ export default {
     },
   ],
   notes: [
-    'The table uses a controlled clock for the same pause on both sides. The live countdown above uses the real clock. Its jump depends on the pause length and the time of the last tick.',
+    'The table uses a controlled clock for the same pause on each side. The live countdown above uses the real clock. Its jump depends on the pause length and the time of the last tick.',
   ],
 }

@@ -139,11 +139,13 @@ const dismiss = (resetStatus) => async ({ action, withAsync, withAbort, wrap }) 
 export default {
   title: 'A spinner that never stops',
   summary:
-    'The reader shows page 0. Press “Open page 1 and go back”: page 1 prefetches page 2 while the user returns to the cached page 0. All requests end, but “Before” shows “loading…” for ever.',
+    'The reader shows page 0. Press “Open page 1 and go back”: page 1 prefetches page 2 while the user returns to the cached page 0. All requests end, but v1001 shows “loading…” for ever.',
   artifact: 'https://github.com/reatom/reatom/pull/1473/artifacts/1',
-  builds: compareD157('fix/derived-async-status',
+  builds: compareD157(
+    'fix/derived-async-status',
     '5b228f64ae3cd38879ca815e8267b9041adca9b9',
-    'f178ae65bbe535f83ca027c0d2e001de6d6bb10c175cf009e2191c309e64e1a9'),
+    'f178ae65bbe535f83ca027c0d2e001de6d6bb10c175cf009e2191c309e64e1a9',
+  ),
   demoHeight: '9rem',
   demoOrder: ['Open page 1 and go back'],
   demo(core, _, root) {
@@ -176,7 +178,7 @@ export default {
       group: { area: 'Known limit · late computed refresh', expanded: true } },
   ],
   notes: [
-    'This pull request is stacked on #1452, so “This PR” contains both. “Before” is v1001.',
+    'This pull request is stacked on #1452, so “This PR” contains both. The base is v1001.',
     'The row with the aborted call is a choice for the maintainer: the status keeps the old error after an abort, and error() is empty.',
   ],
 }

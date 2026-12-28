@@ -6,9 +6,11 @@ export default {
   title: 'Does a late refresh replace the page you opened?',
   summary: 'Open B, return to cached A and go back to B. The last reply belongs to A. B should keep its text and ready status. If a background poll and Refresh both retry the same list, the view can still show old data.',
   artifact: 'https://github.com/reatom/reatom/pull/1476/artifacts/1',
-  builds: compareD157('fix/computed-late-refresh',
+  builds: compareD157(
+    'fix/computed-late-refresh',
     'a9139cfbe22db35689700419ca4a9722c44546f1',
-    '99abf5435162dcaed7bd9603d6f5334ca16ad3ccc488d9e2ffda942a6c1a6b05'),
+    '99abf5435162dcaed7bd9603d6f5334ca16ad3ccc488d9e2ffda942a6c1a6b05',
+  ),
   ...example('Return to B and finish A', 'Page A', late()),
   scenarios: [
     { ...overlappingRetries, group: { area: 'Regression · two retries', expanded: true } },

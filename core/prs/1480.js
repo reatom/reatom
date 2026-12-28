@@ -92,7 +92,7 @@ async function checkRollback({
 export default {
   title: 'A button opens a dialog on a tab, and the write is lost',
   summary:
-    'Press “Go to /settings” and “Open the dialog on billing”. The dialog is closed at that moment, so no component reads the tab. “Before” does not write the tab to the address, so a reload or a shared link loses it. Also check what happens when the server rejects a filter change. This PR leaves the rejected value in the URL and the filter.',
+    'Press “Go to /settings” and “Open the dialog on billing”. The dialog is closed at that moment, so no component reads the tab. v1001 does not write the tab to the address, so a reload or a shared link loses it. Also check what happens when the server rejects a filter change. This PR leaves the rejected value in the URL and the filter.',
   artifact: 'https://github.com/reatom/reatom/pull/1480/artifacts/1',
   builds: compareD157(
     'fix/search-params-unread-write',

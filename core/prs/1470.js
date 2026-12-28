@@ -1,6 +1,5 @@
-import { sameCore, v1001 } from '../builds.js'
+import { compareD157 } from '../embedded.js'
 
-const base = v1001['4d324083']
 const pause = () => new Promise((resolve) => setTimeout(resolve, 50))
 
 let defaultFrames
@@ -71,33 +70,20 @@ const check = (step, read, right, own = true) => async (core, libs) => {
 export default {
   title: 'A Preact input does not follow its atom in a context of its own',
   summary:
-    'The input is bound with toPreact(name), and the app has its own context. It removed the default one with clearStack(). Press “Load the profile”: the atom becomes Maria, but the input of “Before” still shows Ann, and its update throws an error. You can also type in each input.',
+    'The input is bound with toPreact(name), and the app has its own context. It removed the default one with clearStack(). Press “Load the profile”: the atom becomes Maria, but the input of v1001 still shows Ann, and its update throws an error. You can also type in each input.',
   artifact: 'https://github.com/reatom/reatom/pull/1470/artifacts/1',
-  libs: ['@reatom/preact/signal', '@preact/signals', 'preact'],
-  builds: [
+  libs: ['@reatom/preact'],
+  builds: compareD157(
+    'fix/preact-signal-context',
+    '378db1761d34d375089b38d6a862f13e954da612',
+    '0b849957415c6eef6dc4608da03d4003d3f7eb9149bf51456bd10264fddc947c',
     {
-      label: 'Before',
-      ...base,
-      built: {
-        '@reatom/preact/signal': {
-          file: 'packages/preact/4d32408397d8c219f8b9357d0972f1a9790a6cd6/signal.js',
-          sha256: 'c555403f3c4c33107fda20b3d70b3ff42276b206d4f33e3abff3fecbcc9dcc4c',
-        },
-      },
+      'preact': [
+        '3385358aa03f91f9b1705120b139a99fbd57bb100df1718f4c19c8ef14e2cea7',
+        'cd6ba7d0e9ed986aa2f287d27b2b5b4d177946610d4a07dbf67bc50bc8b354c8',
+      ],
     },
-    {
-      label: 'This PR',
-      branch: 'fix/preact-signal-context',
-      commit: '378db1761d34d375089b38d6a862f13e954da612',
-      ...sameCore(base),
-      built: {
-        '@reatom/preact/signal': {
-          file: 'packages/preact/378db1761d34d375089b38d6a862f13e954da612/signal.js',
-          sha256: '6f6e619b8abed303ab2939085e2601c90923888becb7a07c00b69aa9fc981f84',
-        },
-      },
-    },
-  ],
+  ),
   demoHeight: '10rem',
   demoOrder: ['Load the profile'],
   demo(core, libs, root) {
@@ -136,8 +122,8 @@ export default {
     { name: 'The atom changes in the default context', check: check('load', 'shown', 'Maria', false) },
   ],
   notes: [
-    'Limit: without clearStack(), an app with its own context is not repaired. Its input still shows Ann on both sides.',
+    'Limit: without clearStack(), an app with its own context is not repaired. Its input still shows Ann on each side.',
     'Limit: two live parts of a page with different contexts do not work with one signal, as before.',
-    'Both sides use preact 10.29.8, @preact/signals 2.12.0 and @preact/signals-core 1.15.0.',
+    'All three builds use preact 10.29.8, @preact/signals 2.12.0 and @preact/signals-core 1.15.0.',
   ],
 }

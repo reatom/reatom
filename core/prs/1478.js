@@ -1,4 +1,4 @@
-import { v1001 } from '../builds.js'
+import { compareD157 } from '../embedded.js'
 
 const LIMIT = 6
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -44,19 +44,13 @@ const check = (leaves) => async (core) => {
 export default {
   title: 'A filtered list freezes the page when it is shown again',
   summary:
-    'Press “Open Settings” and then “Open Todos”. “Before” builds an endless chain of rows, and a page that renders it freezes. Your tab is safe: this page stops on purpose after six rows.',
+    'Press “Open Settings” and then “Open Todos”. v1001 builds an endless chain of rows, and a page that renders it freezes. Your tab is safe: this page stops on purpose after six rows.',
   artifact: 'https://github.com/reatom/reatom/pull/1478/artifacts/1',
-  builds: [
-    { label: 'Before', ...v1001['4d324083'] },
-    {
-      label: 'This PR',
-      branch: 'fix/list-filter-remount',
-      commit: '4d1a4909d281850c2d863356d623154798d456d8',
-      packages: {
-        '@reatom/core': '327b6ebfe008bcba990fedf622827fa2d2315694256be0acedf4acd50f357807',
-      },
-    },
-  ],
+  builds: compareD157(
+    'fix/list-filter-remount',
+    '350efd7f092910290fe9a725d0bfa6d923532452',
+    '327b6ebfe008bcba990fedf622827fa2d2315694256be0acedf4acd50f357807',
+  ),
   demoHeight: '17rem',
   demoOrder: ['Open Settings', 'Open Todos'],
   demo(core, _, root) {

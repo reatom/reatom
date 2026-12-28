@@ -1,4 +1,5 @@
-import { compare, tick } from '../revisit.js'
+import { compareD157 } from '../embedded.js'
+import { tick } from '../revisit.js'
 
 const DAY = 24 * 60 * 60 * 1000
 const record = () => ({
@@ -42,9 +43,11 @@ export default {
   summary:
     'A stored value expires in one day, and the atom reads it once. The storage has no subscribe. A read must not write, and must not move the expiry date.',
   artifact: 'https://github.com/reatom/reatom/pull/1436/artifacts/1',
-  builds: compare('t3/persist-bugs-write-back-and-cross-tab',
+  builds: compareD157(
+    't3/persist-bugs-write-back-and-cross-tab',
     '2179c2cb95f9bd9778b5e202b914a9d022b1a940',
-    'b9a6ef02ae7992e86e6bbe53b1390409baa76f947523f583a0ca57aef821a674'),
+    'b9a6ef02ae7992e86e6bbe53b1390409baa76f947523f583a0ca57aef821a674',
+  ),
   scenarios: [
     { name: 'One read from an async storage', check: read(true) },
     { name: 'One read from a sync storage', check: read(false) },

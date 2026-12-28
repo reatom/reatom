@@ -86,6 +86,6 @@ export default {
   ],
   notes: [
     'For text/plain, send the text as it is. For application/json, this PR requires the caller to encode a string value with JSON.stringify(theme). A string that already contains JSON must keep its original bytes.',
-    'Quotes and backslashes in the body cells are part of the text that the server receives. The last row uses the default JSON response parser.',
+    'Quotes and backslashes in the body cells are part of the text that the server receives. The response check uses the default JSON parser.',
   ],
 }

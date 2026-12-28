@@ -1,4 +1,4 @@
-import { v1001 } from '../builds.js'
+import { compareD157 } from '../embedded.js'
 import { draw, pause } from '../demo.js'
 
 /** Everything that an error monitor of the page gets while `act` runs. */
@@ -62,17 +62,11 @@ export default {
   summary:
     'A page reads the profile with suspense(). The user signs out while it loads, and the app calls context.reset(). Press the buttons from left to right. In a browser, the error monitor gets an error. A Node process stops with code 1.',
   artifact: 'https://github.com/reatom/reatom/pull/1493/artifacts/1',
-  builds: [
-    { label: 'Before', ...v1001['4d324083'] },
-    {
-      label: 'This PR',
-      branch: 'fix/reset-unhandled-abort',
-      commit: '2c73a56210447253b26095bb17540af8568dd9f3',
-      packages: {
-        '@reatom/core': 'da5f198858e98aab6beeb5dd5dd6adfe90f0bc0ab446da392cefe459038619ad',
-      },
-    },
-  ],
+  builds: compareD157(
+    'fix/reset-unhandled-abort',
+    '2c73a56210447253b26095bb17540af8568dd9f3',
+    'da5f198858e98aab6beeb5dd5dd6adfe90f0bc0ab446da392cefe459038619ad',
+  ),
   demoHeight: '10rem',
   demoOrder: ['Open the profile', 'Log out', 'The late answer comes'],
   demo(core, _, root) {

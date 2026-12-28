@@ -1,4 +1,4 @@
-import { compare } from '../revisit.js'
+import { compareD157 } from '../embedded.js'
 
 /** Opening a dialog also stores its size. `flush` publishes the size at once. */
 function app({ atom, notify }, flush) {
@@ -54,9 +54,11 @@ export default {
   summary:
     'One change opens a dialog, and its subscriber publishes the size at once. The demo stops nested writes after ten runs to protect the page.',
   artifact: 'https://github.com/reatom/reatom/pull/1451/artifacts/1',
-  builds: compare('fix/nested-notify',
+  builds: compareD157(
+    'fix/nested-notify',
     '6a99c1a103bf46f7e735a16382b651e46c961894',
-    'd4506da7073d67b77430a241d92cfc75134743c2e8b4ca6996993bb476f072e7'),
+    'd4506da7073d67b77430a241d92cfc75134743c2e8b4ca6996993bb476f072e7',
+  ),
   demoOrder: ['Open the dialog'],
   demo(core, _, root) {
     const model = app(core, viaBatch(core))

@@ -1,4 +1,4 @@
-import { compare } from '../embedded.js'
+import { compareD157 } from '../embedded.js'
 import { element } from '../demo.js'
 
 // withCookie closes over this frame's document. Keep the cookie property local
@@ -50,9 +50,9 @@ export default {
   summary:
     'Press Save empty text, then Reload state. Each side creates a new atom and reads the saved cookie. The default text is “Welcome”. The demo gives withCookie a simulated document.cookie in memory. It never uses your browser cookies.',
   artifact: 'https://github.com/reatom/reatom/pull/1498/artifacts/1',
-  builds: compare(
+  builds: compareD157(
     'fix/cookie-empty',
-    'packages/core/f9463c93ca1474e36ee82f6802b7a399ab76f69f/index.js.gz',
+    'f9463c93ca1474e36ee82f6802b7a399ab76f69f',
     '62dceae8c46eba4fffc518f43d1dc56a77cc520d53a815153d57cdfed6a3bd91',
   ),
   demoHeight: '10rem',

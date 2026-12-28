@@ -1,4 +1,4 @@
-import { v1001 } from '../builds.js'
+import { compareD157 } from '../embedded.js'
 import { draw, pause } from '../demo.js'
 
 /** A title that is saved in the background. `answer` ends the oldest open request. */
@@ -53,17 +53,11 @@ export default {
   summary:
     'An optimistic edit: the page shows the new title at once, and a failed request brings the old one back. Press the buttons from left to right.',
   artifact: 'https://github.com/reatom/reatom/pull/1488/artifacts/1',
-  builds: [
-    { label: 'Before', ...v1001['4d324083'] },
-    {
-      label: 'This PR',
-      branch: 'fix/rollback-overlapping-failures',
-      commit: '93f1c10778da7182f67f0bf2598bea9e916ce769',
-      packages: {
-        '@reatom/core': '79a080fdc02813e8247d9e70d07d78c389743f21a896a64ee61585efbb3c5c0f',
-      },
-    },
-  ],
+  builds: compareD157(
+    'fix/rollback-overlapping-failures',
+    '93f1c10778da7182f67f0bf2598bea9e916ce769',
+    '79a080fdc02813e8247d9e70d07d78c389743f21a896a64ee61585efbb3c5c0f',
+  ),
   demoHeight: '10rem',
   demoOrder: [
     'Save “first edit”',

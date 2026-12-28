@@ -1,4 +1,5 @@
-import { compare, example, tick } from '../revisit.js'
+import { compareD157 } from '../embedded.js'
+import { example, tick } from '../revisit.js'
 
 const drafts = (mode) => async ({ action, atom, withAsync, withRollback, withTransaction, wrap }) => {
   const a = atom('visible').extend(withRollback())
@@ -27,9 +28,11 @@ export default {
   title: 'Does a failed deletion bring back the draft?',
   summary: 'Hide A and B. The server deletes A first, then refuses B. Only B should come back. This build includes #1488.',
   artifact: 'https://github.com/reatom/reatom/pull/1448/artifacts/1',
-  builds: compare('fix/transaction-own-call',
+  builds: compareD157(
+    'fix/transaction-own-call',
     '3735fc36f9541a3cbd718faad2ebdecfd42b2a7f',
-    '691fb8a94516625b508371ac69bfb2d0c8412b3c9ddd42d406f86a8015e10570'),
+    '691fb8a94516625b508371ac69bfb2d0c8412b3c9ddd42d406f86a8015e10570',
+  ),
   ...example('Hide both drafts', 'A visible · B visible', drafts('both')),
   scenarios: [
     { name: 'A succeeds, then B fails', check: drafts('both') },

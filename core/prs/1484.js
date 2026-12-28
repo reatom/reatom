@@ -1,4 +1,4 @@
-import { v1001 } from '../builds.js'
+import { compareD157 } from '../embedded.js'
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -86,28 +86,20 @@ const checkReopen = (isCleared) => async (core, { h, hf, mount }) => {
 export default {
   title: 'A list inside of a condition stays frozen',
   summary:
-    'The page shows a list, or the text “Nothing yet” if the list is empty. Press “Add milk” and “Add bread”. “Before” shows the milk and then never changes again.',
+    'The page shows a list, or the text “Nothing yet” if the list is empty. Press “Add milk” and “Add bread”. v1001 shows the milk and then never changes again.',
   artifact: 'https://github.com/reatom/reatom/pull/1484/artifacts/1',
   libs: ['@reatom/jsx'],
-  builds: [
+  builds: compareD157(
+    'fix/jsx-list-in-condition',
+    '6fd8f48ee13321b0039fff86086bdbf539d80c6f',
+    '0b849957415c6eef6dc4608da03d4003d3f7eb9149bf51456bd10264fddc947c',
     {
-      label: 'Before',
-      ...v1001['4d324083'],
-      packages: {
-        ...v1001['4d324083'].packages,
-        '@reatom/jsx': '7b4eee70b738083f4a8273138272278bbd714cc447b1b442669ea76c37e811f3',
-      },
+      'jsx': [
+        '7b4eee70b738083f4a8273138272278bbd714cc447b1b442669ea76c37e811f3',
+        '3339f1f081ee7db7d7fc418c071c975b3799cb3a356e810aece7f80371393035',
+      ],
     },
-    {
-      label: 'This PR',
-      branch: 'fix/jsx-list-in-condition',
-      commit: '6fd8f48ee13321b0039fff86086bdbf539d80c6f',
-      packages: {
-        ...v1001['4d324083'].packages, // this PR does not change core
-        '@reatom/jsx': '3339f1f081ee7db7d7fc418c071c975b3799cb3a356e810aece7f80371393035',
-      },
-    },
-  ],
+  ),
   demoHeight: '14rem',
   demoOrder: ['Add milk', 'Add bread'],
   demo(core, { h, mount }, root) {

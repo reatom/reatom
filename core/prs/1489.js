@@ -104,9 +104,11 @@ export default {
   summary:
     'Press the buttons from left to right. 1: the user goes from user 1 to user 2, and the answer for user 1 comes after the switch. 2: a search with “preserve: true” must keep the old results while the next ones load.',
   artifact: 'https://github.com/reatom/reatom/pull/1489/artifacts/1',
-  builds: compareD157('fix/suspense-old-answer',
+  builds: compareD157(
+    'fix/suspense-old-answer',
     '26858cbbe412873a793a17ebb8586c36e4bbdf23',
-    '341df8fe967fa45b366a36a49a30c0d700a726e699a640b888e10a5f9fc2166c'),
+    '341df8fe967fa45b366a36a49a30c0d700a726e699a640b888e10a5f9fc2166c',
+  ),
   demoHeight: '17rem',
   demoOrder: ['1: go to user 2', '1: answer for user 1', '2: answer for “cat”', '2: search “dog”'],
   demo(core, _, root) {
@@ -218,5 +220,5 @@ export default {
       },
     },
   ],
-  notes: ['After retryComputed and closing the profile, the user ID stays connected on v1001 (d157da45) and #1489 (26858cbb). Both #1517 (17d0c84a) and #1425 (6f38a4e3) disconnect the ID independently.'],
+  notes: ['After retryComputed and closing the profile, the user ID stays connected on v1001 (d157da45) and #1489 (26858cbb). Both #1517 (7b82aed8) and #1425 (6f38a4e3) disconnect the ID independently.'],
 }

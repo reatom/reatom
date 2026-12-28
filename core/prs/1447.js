@@ -1,4 +1,5 @@
-import { compare, example } from '../revisit.js'
+import { compareD157 } from '../embedded.js'
+import { example } from '../revisit.js'
 
 const close = (during, fails) => ({ atom, computed, notify }) => {
   const count = atom(0)
@@ -29,9 +30,11 @@ export default {
   title: 'Does a closed panel still save changes?',
   summary: 'Change the value and close one panel before delivery. Only the open panel should get the update.',
   artifact: 'https://github.com/reatom/reatom/pull/1447/artifacts/1',
-  builds: compare('t3/kernel-deliver-each-action-call-once',
+  builds: compareD157(
+    't3/kernel-deliver-each-action-call-once',
     '92d60ee1b534d71b6849db3d4151c78ccc3336f4',
-    'e54b78b33310131f7020837694c1cfc7b4bb93c14574ed4b29fa99f369a7db67'),
+    'e54b78b33310131f7020837694c1cfc7b4bb93c14574ed4b29fa99f369a7db67',
+  ),
   ...example('Change and close', 'Two panels are open', close(false)),
   scenarios: [
     { name: 'Close before delivery', check: close(false) },

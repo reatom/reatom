@@ -1,5 +1,6 @@
+import { compareD157 } from '../embedded.js'
 import { element } from '../demo.js'
-import { oneAtATime, telemetryBuilds } from '../telemetry.js'
+import { oneAtATime } from '../telemetry.js'
 
 const events = {
   error: 'Window error',
@@ -136,9 +137,17 @@ export default {
   summary: 'Run the browser events after clearStack(). The collector and the shop run in this page. No request leaves it.',
   evidenceLabel: 'the original telemetry report on #1454',
   artifact: 'https://github.com/reatom/reatom/pull/1454/artifacts/1',
-  builds: telemetryBuilds('fix/otel-clear-stack', 'b2d27e600142f13a072ac5240e5ea19510349ab1',
+  builds: compareD157(
+    'fix/otel-clear-stack',
+    'b2d27e600142f13a072ac5240e5ea19510349ab1',
     'c144e1f65180e7d9b054238dfbd546c248c11642ad67f6cd95e2e525773cd5e7',
-    '5cf3b6fb038a269740cc04168ff82d39b07899b132de014eb209aa9e16ebaf98'),
+    {
+      'opentelemetry': [
+        '6eaebd920a3853cce31f92e5711cf1ad65de96c8112bab9cc7d7de2296d4eb54',
+        '5cf3b6fb038a269740cc04168ff82d39b07899b132de014eb209aa9e16ebaf98',
+      ],
+    },
+  ),
   libs: ['@reatom/opentelemetry'],
   demoHeight: '15rem',
   demoOrder: ['Run browser events'],

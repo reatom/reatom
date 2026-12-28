@@ -1,4 +1,4 @@
-import { v1001, withReact } from '../builds.js'
+import { compareD157 } from '../embedded.js'
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -59,20 +59,20 @@ function reactApp({ atom, context, notify }, { React, createRoot, reatomReact },
 export default {
   title: 'A React page goes blank after a logout with context.reset()',
   summary:
-    'A small React page with a dashboard. Press “Log out”: the page resets the store and shows a login form. “Before” becomes empty, also without the title.',
+    'A small React page with a dashboard. Press “Log out”: the page resets the store and shows a login form. v1001 becomes empty, also without the title.',
   artifact: 'https://github.com/reatom/reatom/pull/1450/artifacts/1',
-  builds: [
-    { label: 'Before', ...withReact(v1001['4d324083']) },
+  builds: compareD157(
+    'fix/unsubscribe-after-reset',
+    '1cfe6e6ff7ab64320736077e7471fcd303ce2452',
+    '21486a2b8819218c0ba839a9ffa8dee68aeabc6a9725e54b0e9e6a3ae0d77a0b',
     {
-      label: 'This PR',
-      branch: 'fix/unsubscribe-after-reset',
-      commit: 'fc484a8c1a81bb8e48da969311f0741a469cdf45',
-      packages: {
-        '@reatom/core': '21486a2b8819218c0ba839a9ffa8dee68aeabc6a9725e54b0e9e6a3ae0d77a0b',
-        '@reatom/react': 'f0624174ba04cfcd972c687bf028e7e7a81d23c46e530e46649b488278f35996',
-      },
+      'react': [
+        'a72bf8c8f5cf04c967084db6709de17a8ac27c10e994815fa5e289eb720562c4',
+        'a72bf8c8f5cf04c967084db6709de17a8ac27c10e994815fa5e289eb720562c4',
+      ],
     },
-  ],
+  ),
+  libs: ['@reatom/react'],
   demoHeight: '14rem',
   demoOrder: ['Receive a message', 'Log out', 'Log in'],
   demo(core, libs, root) {
@@ -145,6 +145,6 @@ export default {
     },
   ],
   notes: [
-    'The first row and the live page use react and react-dom 19.3.1. The other rows use the core only. The fix is in @reatom/core, so @reatom/react has the same hash on both sides.',
+    'The first row and the live page use react and react-dom 19.3.1. The other rows use the core only. The base and this PR have the same React adapter.',
   ],
 }

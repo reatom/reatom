@@ -1,4 +1,4 @@
-import { compareAdapters } from '../embedded.js'
+import { compareD157 } from '../embedded.js'
 import { element } from '../demo.js'
 
 function accounts({ atom, context, notify }, { html, renderLit, watch, h, renderPreact, reatomContext, useWrap }, root) {
@@ -106,25 +106,21 @@ export default {
   summary:
     'Press Switch account to select Bob. Check the name that Lit shows. Then press Add one to run the Preact handler. Only Bob’s count should change. Both components stay mounted.',
   artifact: 'https://github.com/reatom/reatom/pull/1500/artifacts/1',
-  builds: compareAdapters('fix/adapters-follow-context', {
-    '@reatom/lit': {
-      file: 'packages/lit/9c358a144a2532f6cb6e10d5f80045bde9dfa246/browser.js.gz',
-      sha256: '6c1686c4cf08faa06c2d37934259f64191e0edd2b845d3ae4e7d3f7536642ef9',
+  builds: compareD157(
+    'fix/adapters-follow-context',
+    '81f38d87d1e0bd8c7840ff84fbcfdda7108e092d',
+    '0b849957415c6eef6dc4608da03d4003d3f7eb9149bf51456bd10264fddc947c',
+    {
+      'lit': [
+        '7b5d16222d31be6add47ed80635c56a5ae9315d54d53082be6fbf3577d7003e9',
+        '77cf71b1235b477d67ed93035ac91acff862da616c0de804b263397f14fcb6ff',
+      ],
+      'preact': [
+        '3385358aa03f91f9b1705120b139a99fbd57bb100df1718f4c19c8ef14e2cea7',
+        '811ee13f83d02310ffe856af6739c2dc433270d156cecadf25ed33a133fedc46',
+      ],
     },
-    '@reatom/preact': {
-      file: 'packages/preact/9c358a144a2532f6cb6e10d5f80045bde9dfa246/browser.js.gz',
-      sha256: '3ec9fda7546bbed589fa71894eafb86f5ccf2ca158dfa078cbcd2cfe2cf5c4fe',
-    },
-  }, {
-    '@reatom/lit': {
-      file: 'packages/lit/81f38d87d1e0bd8c7840ff84fbcfdda7108e092d/browser.js.gz',
-      sha256: '77cf71b1235b477d67ed93035ac91acff862da616c0de804b263397f14fcb6ff',
-    },
-    '@reatom/preact': {
-      file: 'packages/preact/81f38d87d1e0bd8c7840ff84fbcfdda7108e092d/browser.js.gz',
-      sha256: '811ee13f83d02310ffe856af6739c2dc433270d156cecadf25ed33a133fedc46',
-    },
-  }),
+  ),
   libs: ['@reatom/lit', '@reatom/preact'],
   demoHeight: '17rem',
   demoOrder: ['Switch account', 'Add one'],
@@ -159,8 +155,8 @@ export default {
     { name: 'Preact · new frame and props in the same store', check: sameStore },
   ],
   notes: [
-    'We built core and both adapters with npx tsdown at each commit. Both commits produced identical core files. Each iframe loads its own copy.',
-    'Both sides use Lit 2.8.0 and Preact 10.29.8. The last row keeps the first callback and changes the prop from “first” to “second”. The callback must keep its identity and read “second”.',
-    'The separate Lit element mount error and Preact signal input failure still occur on both revisions. These examples do not test them.',
+    'Each iframe loads its own core and adapters.',
+    'All three builds use Lit 2.8.0 and Preact 10.29.8. One check keeps the first callback and changes the prop from “first” to “second”. The callback must keep its identity and read “second”.',
+    'See #1469 for Lit element mounting and #1470 for the Preact signal input.',
   ],
 }

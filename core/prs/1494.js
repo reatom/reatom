@@ -1,5 +1,6 @@
+import { compareD157 } from '../embedded.js'
 import { dates, submit } from '../form-review.js'
-import { compare, tick, example } from '../revisit.js'
+import { tick, example } from '../revisit.js'
 
 const LIMIT = 5 // the check would repeat for ever and freeze this page
 
@@ -49,9 +50,11 @@ export default {
   summary:
     'The end date of a booking reads form.validation(), and a component shows this validation. The number is how many times one submit checks the end date. This page stops the check after five calls.',
   artifact: 'https://github.com/reatom/reatom/pull/1494/artifacts/1',
-  builds: compare('fix/form-validation-own-result',
+  builds: compareD157(
+    'fix/form-validation-own-result',
     '7ae47968b7de698df330099dd3dd08a617e576cc',
-    '8dc87777fe09492db364a522edd00c155be595c800b4e7bc4c4f135e1fd6dee9'),
+    '8dc87777fe09492db364a522edd00c155be595c800b4e7bc4c4f135e1fd6dee9',
+  ),
   ...example('Submit 3 → 2', 'Start 3 · end 2', check({ read: ofForm }, 2)),
   notes: [
     'The two date rules wait for the other field to be checked. Each pair stops at 30 checks. A reversed range should return “late”.',

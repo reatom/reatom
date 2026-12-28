@@ -1,4 +1,4 @@
-import { v1001 } from '../builds.js'
+import { compareD157 } from '../embedded.js'
 
 const LIMIT = 1500
 
@@ -70,19 +70,13 @@ const check = (strategy) => (_, { coreUrl }) =>
 export default {
   title: 'One read of an async computed freezes the page',
   summary:
-    'The clock and the computed run in a worker, so your tab is safe. Press “Read the computed once”. The worker of “Before” freezes: its clock stops, and no timer runs there any more. The page then stops this worker on purpose after 1.5 seconds. In a real app, this is the page itself.',
+    'The clock and the computed run in a worker, so your tab is safe. Press “Read the computed once”. The worker of v1001 freezes: its clock stops, and no timer runs there any more. The page then stops this worker on purpose after 1.5 seconds. In a real app, this is the page itself.',
   artifact: 'https://github.com/reatom/reatom/pull/1475/artifacts/1',
-  builds: [
-    { label: 'Before', ...v1001['4d324083'] },
-    {
-      label: 'This PR',
-      branch: 'fix/abort-strategy-freeze',
-      commit: '0fc7115773d2863e5fcf3d1fdb3797fb2d618242',
-      packages: {
-        '@reatom/core': 'd7286f18f87eeda11ad6895a4149a676840cf3cd8aa344e233159995c37ed7e2',
-      },
-    },
-  ],
+  builds: compareD157(
+    'fix/abort-strategy-freeze',
+    '2fc10ce6e14b4f6b399d794798e6a5a89260e3d3',
+    'd7286f18f87eeda11ad6895a4149a676840cf3cd8aa344e233159995c37ed7e2',
+  ),
   demoHeight: '12rem',
   demoOrder: ['Read the computed once', 'Read the computed once'],
   demo(_, { coreUrl }, root) {

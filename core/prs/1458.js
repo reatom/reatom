@@ -1,4 +1,4 @@
-import { v1001 } from '../builds.js'
+import { compareD157 } from '../embedded.js'
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -76,23 +76,13 @@ async function checkReset({ atom, computed, withAsyncData, withConnectHook }) {
 export default {
   title: 'A folder that polls after its panel is closed',
   summary:
-    'One click closes the mail panel, opens the archive and reads the number of letters. “Before” polls the archive for ever, although nobody shows it. The last row of the table is a query that is reset and unmounted in one tick: an earlier version of this PR did not close its connection.',
+    'One click closes the mail panel, opens the archive and reads the number of letters. v1001 polls the archive for ever, although nobody shows it. Another check uses a query that is reset and unmounted in one tick: an earlier version of this PR did not close its connection.',
   artifact: 'https://github.com/reatom/reatom/pull/1458/artifacts/1',
-  builds: [
-    { label: 'Before', ...v1001['4d324083'] },
-    {
-      label: 'Earlier version',
-      branch: 'fix/disconnect-switched-dependency',
-      commit: '4756d5e86cde1e57f6ba0db1b5333623fafb0e75',
-      packages: { '@reatom/core': 'd5b5222d3c5c9c461d2e31eda0a534bf43eb642eeaf6daa708f471e8fcf23bb4' },
-    },
-    {
-      label: 'This PR',
-      branch: 'fix/disconnect-switched-dependency',
-      commit: '9ea81574e0a80e8a1892511071371329ce9cf2d2',
-      packages: { '@reatom/core': '2aa418ba9fe8645d888ac9d32669df885f1638bc4f39dde244046f3649027f8d' },
-    },
-  ],
+  builds: compareD157(
+    'fix/disconnect-switched-dependency',
+    '9ea81574e0a80e8a1892511071371329ce9cf2d2',
+    '2aa418ba9fe8645d888ac9d32669df885f1638bc4f39dde244046f3649027f8d',
+  ),
   demoHeight: '15rem',
   demoOrder: ['Close the panel and open the archive'],
   demo(core, _, root) {
@@ -138,7 +128,6 @@ export default {
     { name: 'Reset a query and unmount its component in the same tick', check: checkReset },
   ],
   notes: [
-    'The last row was wrong in the first version of this pull request. So the page shows that version too.',
-    'This pull request is stacked on #1450, so “This PR” contains both. “Before” is v1001.',
+    'This pull request is stacked on #1450, so “This PR” contains both. The base is v1001.',
   ],
 }

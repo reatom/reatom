@@ -1,4 +1,4 @@
-import { compareAdapters } from '../embedded.js'
+import { compareD157 } from '../embedded.js'
 import { element } from '../demo.js'
 
 const limit = 20
@@ -101,17 +101,17 @@ export default {
   summary:
     'Press Add one, then Read on click. Each side has two counters that start at 0. One renders its value. The other reads it only on a click. The demo limits each render step to 20 reads.',
   artifact: 'https://github.com/reatom/reatom/pull/1499/artifacts/1',
-  builds: compareAdapters('fix/solid-accessor', {
-    '@reatom/solid-js': {
-      file: 'packages/solid-js/9c358a144a2532f6cb6e10d5f80045bde9dfa246/browser.js.gz',
-      sha256: '19875c5d4adf66d7ff2ac22a141d1ed40d6b3a8d783f97385028468969f6e242',
+  builds: compareD157(
+    'fix/solid-accessor',
+    '36e5a5fdb71d6bf7c7a00d4a65ace9ac4f973c0c',
+    '0b849957415c6eef6dc4608da03d4003d3f7eb9149bf51456bd10264fddc947c',
+    {
+      'solid-js': [
+        '19875c5d4adf66d7ff2ac22a141d1ed40d6b3a8d783f97385028468969f6e242',
+        'cd6b27fdaff5735d14e28eeca5733114137bcd81adcc2f6a4dbac3254b91c621',
+      ],
     },
-  }, {
-    '@reatom/solid-js': {
-      file: 'packages/solid-js/36e5a5fdb71d6bf7c7a00d4a65ace9ac4f973c0c/browser.js.gz',
-      sha256: 'cd6b27fdaff5735d14e28eeca5733114137bcd81adcc2f6a4dbac3254b91c621',
-    },
-  }),
+  ),
   libs: ['@reatom/solid-js'],
   demoHeight: '17rem',
   demoOrder: ['Add one', 'Read on click'],
@@ -127,6 +127,6 @@ export default {
   ],
   notes: [
     'We built core and the Solid adapter with npx tsdown at each commit. Both commits produced identical core files. Each iframe loads its own copy.',
-    'Both sides use Solid 1.9.21. The Reatom adapter for Solid has no release yet. Reading outside a tracked computation can run a stale computed atom again.',
+    'All three builds use Solid 1.9.21. The Reatom adapter for Solid has no release yet. Reading outside a tracked computation can run a stale computed atom again.',
   ],
 }

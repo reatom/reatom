@@ -1,4 +1,4 @@
-import { v1001 } from '../builds.js'
+import { compareD157 } from '../embedded.js'
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -48,19 +48,13 @@ const check = (late, changes) => async (core) => {
 export default {
   title: 'A loading indicator that stays on forever',
   summary:
-    'Press “Change the source and open the page”. The request ends after half a second. “Before” still shows “Loading…”, and later changes do not help.',
+    'Press “Change the source and open the page”. The request ends after half a second. v1001 still shows “Loading…”, and later changes do not help.',
   artifact: 'https://github.com/reatom/reatom/pull/1438/artifacts/1',
-  builds: [
-    { label: 'Before', ...v1001['4d324083'] },
-    {
-      label: 'This PR',
-      branch: 't3/async-state-bugs-stale-pending-cached',
-      commit: 'de05a7ee9a51dc2e36bb6ce95eb75ddb852db469',
-      packages: {
-        '@reatom/core': 'ec1e2e1b23c5c40436dc87b732e1f050066ef4be35582914174b557f39f297c0',
-      },
-    },
-  ],
+  builds: compareD157(
+    't3/async-state-bugs-stale-pending-cached',
+    'a4a0625ae0a1eb066fe9cb13e262c68000bd4036',
+    'ec1e2e1b23c5c40436dc87b732e1f050066ef4be35582914174b557f39f297c0',
+  ),
   demoOrder: ['Change the source and open the page', 'Change the source'],
   demo(core, _, root) {
     const { source, resource, header, page } = app(core, 500)
