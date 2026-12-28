@@ -1,7 +1,7 @@
 import { expect, expectTypeOf, subscribe, test, vi } from 'test'
 
 import { withAsyncData } from '../async/withAsyncData'
-import { action, atom, computed, context, top } from '../core'
+import { action, atom, computed, context, top, notify } from '../core'
 import { abortVar, schedule, wrap } from '../methods'
 import { createMemStorage, type PersistRecord, reatomPersist } from '../persist'
 import {
@@ -58,6 +58,165 @@ test('a call that joins a running request does not stay in `pending`', async () 
   await wrap(Promise.allSettled(calls))
   expect(load.pending()).toBe(0)
   expect(load.ready()).toBe(true)
+})
+
+test('status is fulfilled when a user returns to a cached page during a prefetch', async () => {
+  const loadPage = action(async (page: number) => {
+    await wrap(sleep())
+    return page
+  }, 'withCache.returnToCached.loadPage').extend(
+    withAsyncData({ status: true }),
+    withCache(),
+  )
+  loadPage.status.subscribe()
+  await wrap(loadPage(0))
+
+  loadPage(1).catch(noop)
+  notify()
+  expect(loadPage.status().isPending).toBe(true)
+
+  // both calls are in one batch, and only the last one is cached
+  loadPage(2).catch(noop)
+  await wrap(loadPage(0))
+  await wrap(sleep())
+
+  expect(loadPage.pending()).toBe(0)
+  expect(loadPage.status()).toMatchObject({
+    isPending: false,
+    isFulfilled: true,
+    data: 0,
+  })
+})
+
+test('status is fulfilled by a first answer from a restored cache', async () => {
+  const name = 'withCache.restoredStatus'
+  const storage = createMemStorage({ name, subscribe: false })
+  const request = vi.fn(async () => 'Ann')
+  const loadProfile = action(request, `${name}.loadProfile`).extend(
+    withAsyncData({ status: true }),
+    withCache({ swr: false, withPersist: reatomPersist(storage) }),
+  )
+
+  const snapshot = await wrap(
+    context.start(async () => {
+      await wrap(loadProfile())
+      await wrap(sleep())
+      return storage.snapshotAtom()
+    }),
+  )
+
+  await wrap(
+    context.start(async () => {
+      storage.snapshotAtom.set(snapshot)
+      loadProfile.status.subscribe()
+      await wrap(loadProfile())
+
+      expect(request).toHaveBeenCalledTimes(1)
+      expect(loadProfile.status()).toMatchObject({
+        isPending: false,
+        isFulfilled: true,
+        isSettled: true,
+        data: 'Ann',
+      })
+    }),
+  )
+})
+
+test('status is fulfilled by a cached page while the first page still loads', async () => {
+  const loadPage = action(async (page: number) => {
+    await wrap(sleep())
+    return page
+  }, 'withCache.cachedDuringFirst.loadPage').extend(
+    withAsyncData({ status: true }),
+    withCache(),
+  )
+  loadPage.cacheAtom.setWithParams([0], 0)
+  loadPage.status.subscribe()
+
+  loadPage(1).catch(noop)
+  notify()
+  await wrap(loadPage(0))
+  await wrap(sleep())
+
+  expect(loadPage.status()).toMatchObject({
+    isPending: false,
+    isFulfilled: true,
+    data: 0,
+  })
+})
+
+test('two calls for a cached page do not show a loading state', async () => {
+  const loadPage = action(
+    async (page: number) => page,
+    'withCache.cachedTwice.loadPage',
+  ).extend(withAsyncData({ status: true }), withCache())
+  await wrap(loadPage(0))
+  const track = subscribe(loadPage.status)
+
+  loadPage(0).catch(noop)
+  await wrap(loadPage(0))
+  await wrap(sleep())
+
+  expect(track.mock.calls.some(([status]) => status.isPending)).toBe(false)
+  expect(loadPage.status().isFulfilled).toBe(true)
+})
+
+test('status is not the first pending after a cached answer in the same tick', async () => {
+  const loadPage = action(async (page: number) => {
+    await wrap(sleep())
+    return page
+  }, 'withCache.notFirstPending.loadPage').extend(
+    withAsyncData({ status: true }),
+    withCache(),
+  )
+  loadPage.cacheAtom.setWithParams([1], 1)
+
+  loadPage(1).catch(noop)
+  const promise = loadPage(0)
+  expect(loadPage.status()).toMatchObject({
+    isPending: true,
+    isFirstPending: false,
+    isEverSettled: true,
+    data: 1,
+  })
+  await wrap(promise)
+})
+
+test('status shows a cached answer after a reset during pending', async () => {
+  const loadPage = action(async (page: number) => {
+    await wrap(sleep())
+    return page
+  }, 'withCache.cachedAfterReset.loadPage').extend(
+    withAsyncData({ status: true }),
+    withCache(),
+  )
+  loadPage.cacheAtom.setWithParams([1], 1)
+
+  loadPage(0).catch(noop)
+  loadPage.status.reset()
+  await wrap(loadPage(1))
+  await wrap(sleep())
+  expect(loadPage.status()).toMatchObject({
+    isPending: false,
+    isFulfilled: true,
+    data: 1,
+  })
+})
+
+test('status shows the data of a call that ends after a reset', async () => {
+  const load = action(async () => {
+    await wrap(sleep())
+    return 'data'
+  }, 'withCache.dataAfterReset.load').extend(withAsyncData({ status: true }))
+  load.status.subscribe()
+
+  const promise = load()
+  load.status.reset()
+  await wrap(promise)
+  await wrap(sleep())
+  expect(load.data()).toBe('data')
+  // only the flags are reset
+  expect(load.status()).toMatchObject({ isEverPending: false, data: 'data' })
 })
 
 test('withCache dataAtom mapper', async () => {
