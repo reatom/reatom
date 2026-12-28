@@ -38,7 +38,7 @@ import type {
   ValidationlessFieldSetAtom,
 } from './reatomFieldSet'
 import { reatomFieldSet } from './reatomFieldSet'
-import { abortedChecks } from './utils'
+import { _repeatArrayCheck, abortedChecks } from './utils'
 
 /**
  * Type for the form's submit action with async data extensions.
@@ -98,7 +98,7 @@ export interface FormAtom<
 > extends ValidationlessFieldSetAtom<InitState> {
   /**
    * Atom with validation state of the form, computed from all the fields in
-   * `fieldsList`
+   * `allFieldsList`
    */
   validation: Computed<FieldSetValidation> & {
     /** Action to trigger form validation. */
@@ -123,7 +123,7 @@ export interface FormAtom<
 
   /**
    * Submit async handler. It checks the validation of all the fields in
-   * `fieldsList`, calls the form's `validate` options handler, and then the
+   * `allFieldsList`, calls the form's `validate` options handler, and then the
    * `onSubmit` options handler.
    *
    * @see {@link https://reatom.dev/handbook/async/#basic-async-actions|Async actions documentation}
@@ -534,7 +534,13 @@ export function reatomForm<
     if (schema) {
       field.validation.trigger.extend(
         withCallHook(() => {
-          if (!isCausedBy(submit)) triggerSchemaValidation()
+          // The form validation runs the schema itself. A repeated check of an
+          // unchanged array must not abort and repeat that run.
+          const isOwnRun = isFieldArrayAtom(field)
+            ? isCausedBy(triggerValidation) ||
+              (isCausedBy(_repeatArrayCheck) && triggerValidation.pending() > 0)
+            : isCausedBy(submit)
+          if (!isOwnRun) triggerSchemaValidation()
         }),
       )
     }
@@ -610,10 +616,7 @@ export function reatomForm<
         }
       }
 
-      for (const field of [
-        ...fieldSet.fieldsList(),
-        ...fieldSet.fieldArraysList(),
-      ]) {
+      for (const field of fieldSet.allFieldsList()) {
         const placedErrors = touched.get(field)
         if (!placedErrors) {
           if (field.validation.errors().find((e) => e.source == 'schema'))
@@ -635,7 +638,7 @@ export function reatomForm<
   const triggerValidation = action(async () => {
     // The app can disable the fields while it submits, their errors still count.
     const enabled = new Set(
-      fieldSet.fieldsList().filter((field) => !field.disabled()),
+      fieldSet.allFieldsList().filter((field) => !field.disabled()),
     )
     const failed: FieldSetFieldError[] = []
     let status = origTriggerValidation()
@@ -647,7 +650,7 @@ export function reatomForm<
       const seen = new Set<Frame>()
       // An edit, a reset, another submit or a later check can make a result
       // outdated. A new call of the whole trigger would stop the finished checks.
-      for (const field of fieldSet.fieldsList()) {
+      for (const field of fieldSet.allFieldsList()) {
         if (
           !field.disabled() &&
           (!field.validation().triggered || field.validation.isOutdated(seen))
@@ -663,7 +666,7 @@ export function reatomForm<
     } while (isRepeated || status.validating)
     // The schema runs again below, its old errors must not stop it.
     const error = fieldSet
-      .fieldsList()
+      .allFieldsList()
       .filter((field) => enabled.has(field) || !field.disabled())
       .flatMap((field) => [
         ...field.validation.errors(),

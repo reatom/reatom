@@ -116,7 +116,7 @@ An aggregate of all `focus` atoms of all fields in the field set. If at least on
 
 ```ts
 export interface FieldSetFieldError extends FieldError {
-  field: FieldAtom
+  field: FieldAtom | FieldArrayAtom
 }
 
 export interface FieldSetValidation {
@@ -131,19 +131,19 @@ The behavior of the `validation` atom of a field set is slightly more complex du
 1. **A field set is considered `triggered` if ALL fields in it have been `triggered`**. Therefore, you need to be careful if you tie the disabling of a form's submit button to the `triggered` state of the field set: the button may be disabled even if all required fields in the form have already been filled, because some optional field may remain untouched, and therefore validation for such a field will not be `triggered`
    > Some experts consider disabling submit buttons an <a href="https://gomakethings.com/dont-disable-buttons/" target="_blank">anti-pattern</a>
 2. In the `errors` state, as expected, all errors from all fields are accumulated, but with a reference to the field in which the error occurred
-3. If at least one field of the field set is in the process of asynchronous validation, **then `validating` will store a `Promise`** that will wait for the completion of all asynchronous validations. The result will return a list of all errors as in the `errors` state
+3. If at least one field of the field set is in the process of asynchronous validation, **then `validating` will store a `Promise`** that will wait for the completion of all asynchronous validations. The result has only the errors of these asynchronous validations. Read the `errors` state for the full list
 
-Just like with a regular field, this atom has a `trigger` action assigned to it, which sequentially calls `trigger` on all fields in the field set
+Just like with a regular field, this atom has a `trigger` action assigned to it, which sequentially calls `trigger` on all fields in the field set. It validates a `reatomFieldArray` every time, because its items can change without the array itself. An error of an array that has another source, such as a server response, is dropped at that moment
 
 ### Behavior with disabled fields
 
 When fields are disabled, they no longer automatically trigger their own validation. In field sets, these disabled fields are excluded from the `validation` and `focus` computations, meaning they are not considered in the validation process according to the schema/etc. This ensures that disabled fields do not affect the validation status of the form or field set they belong to.
 
-### `fieldsList` and `fieldArraysList`
+### `fieldsList`, `fieldArraysList` and `allFieldsList`
 
-These computed atoms contain a flat list of all `reatomField` and `reatomFieldArray` instances in the field set. Their size can change if dynamic field lists (`reatomFieldArray`) change their number of fields.
+These computed atoms contain a flat list of `reatomField` instances, of `reatomFieldArray` instances, and of both in the order of the fields tree. Their size can change if dynamic field lists (`reatomFieldArray`) change their number of fields.
 
-They serve as the foundation for the `validation` and `focus` atoms described above, and can be the basis for your own aggregates, or if you want to implement the [auto focus on error pattern](/handbook/forms/recipes/focus-management/)
+`allFieldsList` serves as the foundation for the `validation` and `focus` atoms described above, and can be the basis for your own aggregates, or if you want to implement the [auto focus on error pattern](/handbook/forms/recipes/focus-management/)
 
 ### `init` action
 
