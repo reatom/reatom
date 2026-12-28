@@ -262,6 +262,66 @@ test('validation and focus states with disabled fields', async () => {
   expect(form.focus()).toMatchObject({ touched: true, dirty: true })
 })
 
+test('fields that are disabled during the submit keep their errors', async () => {
+  const onSubmit = vi.fn()
+  const email = reatomField('', {
+    name: 'signup.email',
+    validateOnChange: true,
+    validate: ({ state }) => (state ? undefined : 'email required'),
+  })
+  const handle = reatomField('taken', {
+    name: 'signup.handle',
+    validateOnChange: true,
+    validate: async ({ state }) => {
+      await wrap(sleep(5))
+      return state === 'taken' ? 'handle taken' : undefined
+    },
+  })
+  const form = reatomForm({ email, handle }, { name: 'signup', onSubmit })
+  const submit = () => {
+    const promise = form.submit()
+    email.disabled.set(true)
+    handle.disabled.set(true)
+    return promise.finally(
+      wrap(() => {
+        email.disabled.set(false)
+        handle.disabled.set(false)
+      }),
+    )
+  }
+
+  await wrap(expect(submit()).rejects.toThrow('email required'))
+  email.set('ann@free.io')
+  await wrap(expect(submit()).rejects.toThrow('handle taken'))
+  expect(onSubmit).not.toHaveBeenCalled()
+
+  handle.set('ann')
+  await wrap(submit())
+  expect(onSubmit).toHaveBeenCalledTimes(1)
+})
+
+test('a field array that is disabled during the submit keeps its error', async () => {
+  const onSubmit = vi.fn()
+  const form = reatomForm(
+    {
+      guests: reatomFieldArray([] as string[], {
+        name: 'party.guests',
+        validate: async ({ state }) => {
+          await wrap(sleep(5))
+          return state.length ? undefined : 'Guest required'
+        },
+      }),
+    },
+    { name: 'party', onSubmit },
+  )
+
+  const submit = form.submit()
+  form.fields.guests.disabled.set(true)
+
+  await wrap(expect(submit).rejects.toThrow('Guest required'))
+  expect(onSubmit).not.toHaveBeenCalled()
+})
+
 test('validation states with disabled fields and defined schema', async () => {
   const formWithSchema = reatomForm(
     {

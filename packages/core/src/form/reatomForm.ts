@@ -31,6 +31,7 @@ import {
 import { type FieldAtom } from './reatomField'
 import type { FieldsAtomize } from './reatomFieldsAtomize'
 import type {
+  FieldSetFieldError,
   FieldSetInitState,
   FieldSetState,
   FieldSetValidation,
@@ -635,10 +636,16 @@ export function reatomForm<
 
   const origTriggerValidation = fieldSet.validation.trigger
   const triggerValidation = action(async () => {
+    // The app can disable the fields while it submits, their errors still count.
+    const enabled = new Set(
+      fieldSet.allFieldsList().filter((field) => !field.disabled()),
+    )
+    const failed: FieldSetFieldError[] = []
     let status = origTriggerValidation()
     let isRepeated: boolean
     do {
-      if (status.validating) await wrap(status.validating)
+      if (status.validating)
+        failed.push(...(await wrap(status.validating)).errors)
       isRepeated = false
       const seen = new Set<Frame>()
       // An edit, a reset, another submit or a later check can make a result
@@ -658,9 +665,15 @@ export function reatomForm<
       status = fieldSet.validation()
     } while (isRepeated || status.validating)
     // The schema runs again below, its old errors must not stop it.
-    const error = status.errors.find(
-      ({ source }) => !schema || source !== 'schema',
-    )
+    const error = fieldSet
+      .allFieldsList()
+      .filter((field) => enabled.has(field) || !field.disabled())
+      .flatMap((field) => [
+        ...field.validation.errors(),
+        // A disabled field does not store the result of its check.
+        ...failed.filter((error) => error.field === field && field.disabled()),
+      ])
+      .find(({ source }) => !schema || source !== 'schema')
     if (error) throw new Error(error.message)
 
     let state: any
