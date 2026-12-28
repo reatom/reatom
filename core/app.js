@@ -45,6 +45,44 @@ function formatChange(before, after) {
   return percent === 0 ? 'same' : `${percent > 0 ? '+' : '−'}${Math.abs(percent)}% time`
 }
 
+// The first two builds travel with the page. A single manifest pins the third
+// for every comparison. Download only the packages needed by this scenario.
+const source = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(location.origin)
+  ? location.origin
+  : 'https://raw.githubusercontent.com/reatom/reatom/explore/previews'
+
+async function combinedBuild(reference) {
+  const read = async (path) => {
+    const response = await fetch(source + '/' + path, { signal: AbortSignal.timeout(15000) })
+    if (!response.ok) throw Error(`${path} returned ${response.status}`)
+    return response
+  }
+  const { commit, packages } = await (await read('core/combined.json')).json()
+  if (commit === null) return null
+  if (!/^[0-9a-f]{40}$/.test(commit)) throw Error('Invalid combined commit')
+  const built = {}
+  const names = new Set([...Object.keys(reference.packages), ...Object.keys(reference.built ?? {})])
+  await Promise.all([...names].map(async (name) => {
+    if (!name.startsWith('@reatom/')) {
+      built[name] = reference.built[name]
+      return
+    }
+    const pkg = name.slice('@reatom/'.length)
+    const sha256 = packages[pkg]
+    if (!/^[0-9a-f]{64}$/.test(sha256)) throw Error('No verified build for ' + name)
+    const entry = ['core', 'jsx'].includes(pkg) ? 'index' : 'browser'
+    const file = `packages/${pkg}/${commit}/${entry}.js.gz`
+    const bytes = new Uint8Array(await (await read(file)).arrayBuffer())
+    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))
+    const code = await new Response(stream).text()
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(code))
+    const hex = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
+    if (hex !== sha256) throw Error('File hash mismatch for ' + name)
+    built[name] = { file, sha256, code }
+  }))
+  return { label: 'All fixes', branch: 'explore/kernel-together', commit, packages: {}, built }
+}
+
 async function start() {
   if (!/^\d+$/.test(pr ?? '')) {
     page.replaceChildren(
@@ -61,6 +99,18 @@ async function start() {
 
   const scenarioUrl = embedded?.scenarioUrl ?? new URL(`prs/${pr}.js`, import.meta.url).href
   const { default: config } = await import(scenarioUrl)
+  const compareAll = embedded && pr !== '1462' && config.builds.length === 2
+  let pending = ''
+  if (compareAll && !control) {
+    config.builds = config.builds.map((build, i) => ({ ...build, label: i ? 'This PR' : 'v1001' }))
+    try {
+      const combined = await combinedBuild(config.builds[1])
+      if (combined) config.builds.push(combined)
+      else pending = 'Waiting for the new combined build.'
+    } catch (error) {
+      pending = 'Combined build unavailable. ' + error.message
+    }
+  }
   // The control runs the first build on every side: it shows the noise.
   const builds = control
     ? config.builds.map((_, i) => ({ ...config.builds[0], label: `Control ${i + 1}` }))
@@ -72,9 +122,19 @@ async function start() {
   const timed = config.scenarios.some(({ time }) => time)
   const builtNames = Object.keys(config.builds[0].built ?? {})
   const localCore = builtNames.includes('@reatom/core')
+  const scores = builds.map(() => h('small', { className: 'score' }))
   const proof = h('tbody')
   const results = h('tbody')
   const framesBox = h('div', { id: 'frames', className: config.demo ? 'visible' : '' })
+  const steps = h('div', { id: 'steps', className: 'bar' })
+  const phone = matchMedia('(max-width: 46rem)')
+  const demo = compareAll && config.demo
+    ? h('details', { open: !phone.matches, className: 'demo' },
+        h('summary', {}, 'Try the example'), steps, framesBox)
+    : config.demo ? h('div', {}, steps, framesBox) : framesBox
+  if (compareAll && config.demo) {
+    phone.addEventListener('change', () => { demo.open = !phone.matches })
+  }
   page.replaceChildren(...[
     h('h1', {}, config.title),
     h(
@@ -84,9 +144,9 @@ async function start() {
       '. ',
       config.summary,
     ),
+    pending ? h('p', { className: 'note' }, link(repo + '/pull/1462', 'All fixes · #1462'), ' · ', pending) : null,
     config.state ? h('p', { className: 'error' }, h('strong', {}, config.state)) : null,
-    config.demo ? h('div', { id: 'steps', className: 'bar' }) : null,
-    framesBox,
+    demo,
     h(
       'p',
       { className: 'note' },
@@ -109,7 +169,7 @@ async function start() {
       { className: 'scroll' },
       h(
         'table',
-        { id: 'results' },
+        { id: 'results', className: compareAll ? 'compare' : '' },
         h(
           'thead',
           {},
@@ -117,9 +177,10 @@ async function start() {
             'tr',
             {},
             h('th', {}, 'Scenario'),
-            ...builds.map((build) =>
-              h('th', {}, build.label, h('br'), link(`${repo}/commit/${build.commit}`, short(build.commit))),
+            ...builds.map((build, i) =>
+              h('th', {}, build.label, h('br'), link(`${repo}/commit/${build.commit}`, short(build.commit)), scores[i]),
             ),
+            pending ? h('th', {}, 'All fixes', h('small', {}, 'Pending')) : null,
           ),
         ),
         results,
@@ -129,7 +190,9 @@ async function start() {
     h(
       'p',
       {},
-      localCore
+      compareAll && !control
+        ? 'Each build runs in a separate frame. It verifies the SHA-256 digest and checks the imported module. All fixes uses the shared package files of #1462 when available.'
+        : localCore
         ? 'This page contains both builds. We ran npx tsdown in packages/core at each commit with its locked dependencies. Each iframe has separate global state. It checks the SHA-256 of its file and verifies that the scenarios use that exact module.'
         : 'Each side is an iframe with its own global state. It downloads the package that CI published for the commit, compares its SHA-256 with the pinned one, and imports exactly these bytes. Then it checks that the scenarios use the module made from these bytes. If a check fails, the page shows an error and no results.',
     ),
@@ -175,10 +238,10 @@ async function start() {
             sha256,
             url: packageUrl(name, published),
           })),
-          ...Object.entries(build.built ?? {}).map(([name, { file, sha256 }]) => ({
+          ...Object.entries(build.built ?? {}).map(([name, { file, sha256, code }]) => ({
             name,
             sha256,
-            code: embedded.files[file],
+            code: code ?? embedded.files[file],
           })),
         ],
         scenarioUrl,
@@ -211,7 +274,7 @@ async function start() {
           row(
             sha256,
             link(`${repo}/blob/explore/previews/${file}`, name),
-            h('small', {}, ` built from the source of ${short(build.commit)}`),
+            h('small', {}, name.startsWith('@reatom/') ? ` built from the source of ${short(build.commit)}` : ' shared dependency'),
           ),
         ),
       ]
@@ -241,7 +304,7 @@ async function start() {
       button.ariaExpanded = String(!body.hidden)
     }
     const totals = builds.map(() => h('td', { className: 'total' }, '…'))
-    const heading = h('tr', { className: 'area' }, h('th', {}, button), ...totals)
+    const heading = h('tr', { className: 'area' }, h('th', {}, button), ...totals, pending ? h('td', {}, '—') : null)
     document.querySelector('#results').append(h('tbody', {}, heading), body)
     return { body, totals, rows: [], timed: 0 }
   }
@@ -273,7 +336,7 @@ async function start() {
       target.append(h('tr', {}, heading))
     }
     const cells = builds.map(() => h('td', {}, '…'))
-    target.append(h('tr', {}, h('th', {}, name), ...cells))
+    target.append(h('tr', {}, h('th', {}, name), ...cells, pending ? h('td', { className: 'waiting' }, '—') : null))
     if (area) {
       area.rows.push(cells)
       if (time) area.timed++
@@ -324,10 +387,16 @@ async function start() {
   async function runCheck(index, cells) {
     for (const [i, { window }] of frames.entries()) {
       const { value, ok, text = ok ? 'right' : 'wrong' } = await window.runCheck(index)
+      const diverged = i === 2 && compareAll && ok === false && cells[1].className === 'right'
+      const reason = diverged
+        ? config.scenarios[index].combinedReason ?? (text === 'wrong'
+          ? 'Expected the PR result “' + cells[1].querySelector('strong').textContent + '”.'
+          : text)
+        : text
       cells[i].className = ok == null ? '' : ok ? 'right' : 'wrong'
       cells[i].replaceChildren(
         h('strong', {}, String(value)),
-        ok == null ? '' : h('small', {}, `${ok ? '✓' : '✗'} ${text}`),
+        ok == null ? '' : h('small', {}, `${ok ? '✓' : '✗'} ${reason}`),
       )
       await pause()
     }
@@ -335,6 +404,7 @@ async function start() {
 
   async function run() {
     again.disabled = true
+    scores.forEach((score) => { score.textContent = '' })
     document.querySelector('.error[role=alert]')?.remove()
     for (const cell of rows.flat()) {
       cell.className = ''
@@ -349,11 +419,15 @@ async function start() {
       check && rows[i].some(({ className }) => className) ? [rows[i]] : [],
     )
     showTotals()
+    if (checks.length) scores.forEach((score, i) => {
+      const count = checks.filter((cells) => cells[i].className === 'right').length
+      score.textContent = `${count}/${checks.length} right`
+    })
     const right = builds.map(
       ({ label }, i) => `${label} ${checks.filter((cells) => cells[i].className === 'right').length}`,
     )
     status.textContent = `Done. ${rows.length} scenarios on ${frames.length} builds.${
-      checks.length ? ` Right results of ${checks.length}: ${right.join(', ')}.` : ''
+      checks.length && !compareAll ? ` Right results of ${checks.length}: ${right.join(', ')}.` : ''
     }`
     again.disabled = false
   }

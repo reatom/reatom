@@ -136,7 +136,7 @@ export default {
     '8d1fb8d8abd5f6909dca3f6b20fb1e06f62445aa',
     'a12f7b850b4436e1d2111eb8b2f7548c77b289b9e15edb1d07da9cb62a9d2d91',
   ),
-  demoHeight: '17rem',
+  demoHeight: '24rem',
   demoOrder: ['Tab A: add milk', 'Tab B: add bread', 'Tab A: add eggs'],
   demo(core, _, root) {
     const element = (tag, props, ...children) => {
@@ -185,8 +185,10 @@ export default {
     }
   },
   scenarios: [
-    { name: 'After expiry, an older app writes a JSON string. Add eggs.', check: legacy('milk') },
-    { name: 'After expiry, an older app writes a JSON number. Add eggs.', check: legacy(42) },
+    { name: 'After expiry, an older app writes a JSON string. Add eggs.', check: legacy('milk'),
+      combinedReason: 'The old storage value prevents the cart from keeping all three items.' },
+    { name: 'After expiry, an older app writes a JSON number. Add eggs.', check: legacy(42),
+      combinedReason: 'The old storage value prevents the cart from keeping all three items.' },
     { name: 'Tab A does not show the cart', check: check(false) },
     { name: 'Tab A shows the cart', check: check(true) },
     { name: 'Tab B has a newer app and saves a format that tab A cannot read. Tab A adds eggs', check: checkNewerFormat },

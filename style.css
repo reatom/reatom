@@ -58,3 +58,29 @@ button.link { padding: 0; border: 0; background: none; color: var(--accent); tex
   }
   #results :is(th, td) { min-width: 0; padding: 0.5rem 0.25rem; }
 }
+
+#results.compare { table-layout: fixed; overflow-wrap: anywhere; }
+#results.compare :is(th, td) { min-width: 0; }
+#results.compare .score { opacity: 1; font-variant-numeric: tabular-nums; }
+#results.compare .waiting { opacity: .6; }
+@media (max-width: 46rem) {
+  #results.compare { display: block; font-size: .9rem; }
+  #results.compare :is(thead, tbody):not([hidden]) { display: block; }
+  #results.compare thead { position: sticky; top: 0; background: Canvas; z-index: 1; }
+  #results.compare tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  #results.compare tr:has(> :nth-child(3):last-child) { grid-template-columns: 1fr 1fr; }
+  #results.compare thead th:first-child { display: none; }
+  #results.compare tbody th { grid-column: 1 / -1; border: 0; font-weight: 600; }
+  #results.compare :is(th, td) { padding: .5rem .3rem; }
+  #results.compare small { line-height: 1.35; }
+  #results.compare .meter { max-width: 100%; }
+  .scroll:has(#results.compare) { overflow: visible; }
+}
+.demo > summary { cursor: pointer; color: var(--accent); font-weight: 600; }
+.demo #steps { margin: .75rem 0; }
+@media (max-width: 46rem) {
+  main:has(.compare) #proof thead { display: none; }
+  main:has(.compare) #proof tr { display: grid; grid-template-columns: 1fr 1.4fr; border-bottom: 1px solid var(--line); }
+  main:has(.compare) #proof :is(th,td) { min-width: 0; border: 0; padding: .3rem; overflow-wrap: anywhere; }
+  main:has(.compare) #proof code { font-size: .8rem; }
+}

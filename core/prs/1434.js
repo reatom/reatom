@@ -106,7 +106,7 @@ const autosave = (hide) => async (
 export default {
   title: 'React: the visible component keeps its updates during a transition',
   summary:
-    'The buttons control both sides. Press “Change atom A”, “Open tab B”, and “Change atom A” again: “Before” keeps the old value.',
+    'The buttons control every build. Press “Change atom A”, “Open tab B”, and “Change atom A” again: v1001 keeps the old value.',
   artifact: 'https://github.com/reatom/reatom/pull/1434/artifacts/1',
   builds: compareD157(
     't3/verify-react-tla-stateful-hook',
@@ -135,7 +135,7 @@ export default {
     { name: 'Tab B was abandoned: change A', check: press([change, open, change, back, change], 'A3') },
   ],
   notes: [
-    'Both sides use react and react-dom 19.3.1 with scheduler 0.28.0.',
+    'The base and PR use react and react-dom 19.3.1 with scheduler 0.28.0.',
     'The autosave effect keeps a local log of edits. Hiding the status badge should let the editor continue saving C and D.',
   ],
 }
