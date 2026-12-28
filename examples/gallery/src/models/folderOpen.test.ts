@@ -8,6 +8,7 @@ import type { FolderNode } from '../types'
 import { activeGalleryScope } from './galleryScope'
 import { currentImages } from './collection'
 import { currentFolder, folderTree, selectedFolderHandle } from './folder'
+import { galleryRoute } from './folderRoute'
 import {
   openFolder,
   pickAndOpenFolder,
@@ -59,6 +60,34 @@ test('cancelling the folder picker keeps a running scan alive', () =>
     await wrap(scan)
 
     expect(activeGalleryScope()?.source()).toBe(mockFolderTree)
+  }))
+
+test('a folder opens after an empty one while the gallery is on screen', () =>
+  context.start(async () => {
+    const empty = { ...mockFolderTree, images: [], children: [], imageCount: 0 }
+    filesystem.scanDirectoryRecursive.mockImplementation(
+      async (handle: FileSystemDirectoryHandle) => ({
+        tree: handle.name === 'empty' ? empty : mockFolderTree,
+      }),
+    )
+    // Reading the saved folder keys takes time in a browser.
+    vi.stubGlobal('navigator', {
+      locks: {
+        request: async (_name: string, run: () => Promise<unknown>) => {
+          await new Promise((resolve) => setTimeout(resolve, 10))
+          return run()
+        },
+      },
+    })
+    const stop = galleryRoute.loader.data.subscribe()
+    await wrap(openFolder(createMockDirHandle('empty')))
+    await wrap(sleep(5))
+    expect(currentImages()).toEqual([])
+    await wrap(openFolder(createMockDirHandle('full')))
+    await wrap(sleep(5))
+    expect(currentImages().length).toBeGreaterThan(0)
+    stop()
+    vi.unstubAllGlobals()
   }))
 
 test('opening a folder clears the previous gallery while scanning', () =>

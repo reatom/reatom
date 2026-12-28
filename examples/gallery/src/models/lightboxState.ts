@@ -10,6 +10,7 @@ export const lightboxOpen = computed(
   () => lightboxImage() !== null,
   'lightbox.open',
 )
+export const editorOpen = reatomBoolean(false, 'editor.open')
 export const lightboxNavigationDirection = atom<1 | -1>(
   1,
   'lightbox.navigationDirection',

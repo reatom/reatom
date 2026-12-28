@@ -18,6 +18,7 @@ import type { FolderNode } from '../types'
 import { includeSubfolders } from './filters'
 import {
   authorizedFolderHandle,
+  authorizedFolderKey,
   currentFolder,
   folderTree,
   preloadedFolderTree,
@@ -397,7 +398,7 @@ export const galleryRoute = reatomRoute({
         const result = await wrap(
           scanDirectoryRecursive(selected.handle, {
             path,
-            rootName: root.name,
+            rootName: authorizedFolderKey(),
             recursive,
             onBatch: publish,
             seed: reuse?.seed,

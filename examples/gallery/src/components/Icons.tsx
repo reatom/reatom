@@ -520,3 +520,52 @@ export const InstantCameraIcon = () => (
     <svg:path d="M14 31h12l1 4H13l1-4Z" fill="#88a49a" />
   </svg:svg>
 )
+
+export const EditIcon = () => (
+  <svg:svg
+    viewBox="0 0 24 24"
+    css={iconSizeCss}
+    fill="none"
+    stroke="currentColor"
+    attr:stroke-width="1.8"
+    attr:stroke-linecap="round"
+    attr:stroke-linejoin="round"
+    attr:aria-hidden="true"
+  >
+    <svg:path d="M4 7h9M19 7h1M4 17h1M11 17h9" />
+    <svg:circle cx="16" cy="7" r="2.6" />
+    <svg:circle cx="8" cy="17" r="2.6" />
+  </svg:svg>
+)
+
+export const UndoIcon = () => (
+  <svg:svg
+    viewBox="0 0 24 24"
+    css={iconSizeCss}
+    fill="none"
+    stroke="currentColor"
+    attr:stroke-width="1.8"
+    attr:stroke-linecap="round"
+    attr:stroke-linejoin="round"
+    attr:aria-hidden="true"
+  >
+    <svg:path d="M8 5L4 9l4 4" />
+    <svg:path d="M4 9h10a5 5 0 0 1 0 10h-4" />
+  </svg:svg>
+)
+
+export const RedoIcon = () => (
+  <svg:svg
+    viewBox="0 0 24 24"
+    css={iconSizeCss}
+    fill="none"
+    stroke="currentColor"
+    attr:stroke-width="1.8"
+    attr:stroke-linecap="round"
+    attr:stroke-linejoin="round"
+    attr:aria-hidden="true"
+  >
+    <svg:path d="M16 5l4 4-4 4" />
+    <svg:path d="M20 9H10a5 5 0 0 0 0 10h4" />
+  </svg:svg>
+)

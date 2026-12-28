@@ -3,6 +3,7 @@ import { expect, test, vi } from 'vitest'
 
 import type { ThumbnailResult } from './image-engine'
 import * as imageEngine from './image-engine'
+import { type Edits, noEdits } from './image-engine/edits'
 import * as orientation from './image-engine/orientation'
 import { reatomImage } from './reatomImage'
 
@@ -1152,5 +1153,35 @@ test('RAW zoom and export share the uncapped development without a covering canv
     expect(await wrap(viewer.rawDevelopedFullSize())).toBe(developed)
     expect(develop).toHaveBeenCalledOnce()
     expect(develop.mock.calls[0]![1]?.maxDimension).toBeUndefined()
+    image.dispose()
+  }))
+
+test('dragging a slider renders one thumbnail, for the last value', () =>
+  context.start(async () => {
+    vi.spyOn(imageEngine, 'parseImagePreviewMeta').mockResolvedValue(null)
+    vi.spyOn(imageEngine, 'revokeThumbnail').mockReturnValue()
+    const load = vi
+      .spyOn(imageEngine, 'loadThumbnailWithMeta')
+      .mockImplementation(async (_blob, _meta, options) => ({
+        url: `blob:exposure ${options?.edits?.exposure ?? 0}`,
+        width: 300,
+        height: 200,
+        source: 'generated',
+      }))
+    const edits = atom<Edits | null>(null, 'test.edits')
+    const image = reatomImage(makeJpegBlob(), 'edited-thumbnail', {
+      readEdits: edits,
+    })
+    const stop = image.thumbnail.data.subscribe()
+    expect((await wrap(image.thumbnail())).url).toBe('blob:exposure 0')
+    for (const exposure of [10, 20, 30, 40]) {
+      edits.set({ ...noEdits, exposure })
+      await wrap(sleep(5))
+    }
+    // The plain thumbnail stays on screen until the new one is ready.
+    expect(image.thumbnail.data()?.url).toBe('blob:exposure 0')
+    expect((await wrap(image.thumbnail())).url).toBe('blob:exposure 40')
+    expect(load).toHaveBeenCalledTimes(2)
+    stop()
     image.dispose()
   }))

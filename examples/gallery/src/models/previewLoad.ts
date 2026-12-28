@@ -69,6 +69,8 @@ export const bindBackgroundPreviewLoader = () => {
         ),
       )
 
+      // The grid may have claimed the photo while this loop was waiting.
+      if (candidate.previewLoadPriority() !== 'off') continue
       const { thumbnail } = candidate.media
       candidate.previewLoadPriority.set('background')
       try {

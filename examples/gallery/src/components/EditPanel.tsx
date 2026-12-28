@@ -1,0 +1,172 @@
+import { Button, ChoiceButton, IconButton, Slider } from '../design-system'
+import { type Adjustment, ADJUSTMENTS, noEdits } from '../image-engine/edits'
+import {
+  editedView,
+  editorOpen,
+  lightboxEditable,
+  lightboxImage,
+} from '../model'
+import { RedoIcon, UndoIcon } from './Icons'
+import { Panel } from './Panel'
+import {
+  detailsPanelWidth,
+  editSheetHeight,
+  editSheetMedia,
+} from './panelLayout'
+
+const LABELS: Record<Adjustment, string> = {
+  exposure: 'Exposure',
+  contrast: 'Contrast',
+  highlights: 'Highlights',
+  shadows: 'Shadows',
+  temperature: 'Temperature',
+  saturation: 'Saturation',
+}
+
+const CompareButton = () => {
+  const compare = (on: boolean) => editedView()?.comparing.set(on)
+  const holdKey = (event: KeyboardEvent, on: boolean) => {
+    if (event.key !== ' ' && event.key !== 'Enter') return
+    event.preventDefault()
+    compare(on)
+  }
+  return (
+    <span
+      css="display: contents;"
+      on:pointerdown={() => compare(true)}
+      on:pointerup={() => compare(false)}
+      on:pointerleave={() => compare(false)}
+      on:pointercancel={() => compare(false)}
+      on:contextmenu={(event: Event) => event.preventDefault()}
+      on:keydown={(event: KeyboardEvent) => holdKey(event, true)}
+      on:keyup={(event: KeyboardEvent) => holdKey(event, false)}
+      on:focusout={() => compare(false)}
+      on:click={(event: MouseEvent) => {
+        // Screen readers click without a pointer and cannot hold.
+        if (event.detail === 0) editedView()?.comparing.toggle()
+      }}
+    >
+      <ChoiceButton
+        label="Original"
+        size="md"
+        title="Hold to see the original"
+        selected={() => editedView()?.comparing() ?? false}
+        disabled={() => !lightboxImage()?.edits()}
+        onClick={() => {}}
+        css="touch-action: none; user-select: none;"
+      />
+    </span>
+  )
+}
+
+export const EditPanel = () => {
+  const history = () => lightboxImage()?.editHistory
+  const disabled = () => !lightboxEditable.data() || !!editedView()?.error()
+
+  return (
+    <Panel
+      label="Edit photo"
+      closeLabel="Close editor"
+      open={editorOpen}
+      onClose={editorOpen.setFalse}
+      width={detailsPanelWidth}
+      css={`
+        z-index: 1150;
+        padding: 20px 16px;
+        /* The photo stays above the controls, whatever frame a theme has.
+           The repeated & outweighs the rules of the themes. */
+        @media ${editSheetMedia} {
+          &&&& {
+            inset: auto 0 0 0;
+            border-radius: 0;
+            width: 100%;
+            max-width: none;
+            height: ${editSheetHeight};
+            padding: 12px 16px;
+            border-top: var(--border-width) var(--border-style) var(--border);
+            overflow-y: auto;
+          }
+          &&&&[data-open='false'] {
+            transform: translateY(100%);
+          }
+        }
+      `}
+    >
+      {() => {
+        if (!editorOpen()) return null
+        return (
+          <div
+            ref={(element) => {
+              let frame = 0
+              // A slider can take the focus once the file is known to be a
+              // still picture. Later photos keep the focus where it is.
+              const unsubscribe = lightboxEditable.data.subscribe(
+                (editable) => {
+                  if (!editable || frame) return
+                  frame = requestAnimationFrame(() =>
+                    element
+                      .querySelector('input')
+                      ?.focus({ preventScroll: true }),
+                  )
+                },
+              )
+              return () => {
+                unsubscribe()
+                cancelAnimationFrame(frame)
+                document.getElementById('gallery-lightbox')?.focus()
+              }
+            }}
+            css="display: grid; gap: 14px;"
+          >
+            <div css="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
+              <IconButton
+                label="Undo"
+                disabled={() => !history()?.canUndo()}
+                onClick={() => history()?.undo()}
+              >
+                <UndoIcon />
+              </IconButton>
+              <IconButton
+                label="Redo"
+                disabled={() => !history()?.canRedo()}
+                onClick={() => history()?.redo()}
+              >
+                <RedoIcon />
+              </IconButton>
+              <span css="flex: 1;" />
+              <CompareButton />
+              <Button
+                appearance="quiet"
+                label="Reset"
+                disabled={() => !lightboxImage()?.edits()}
+                onClick={() => {
+                  history()?.apply(noEdits)
+                }}
+              />
+            </div>
+            <p
+              role="status"
+              css="margin: 0; font-size: 12px; color: var(--text-secondary); &:empty { display: none; }"
+            >
+              {() => {
+                if (editedView()?.error()) return 'This photo cannot be opened.'
+                if (disabled() && !lightboxEditable.pending())
+                  return 'Animated, vector and very large files cannot be edited.'
+                return ''
+              }}
+            </p>
+            {ADJUSTMENTS.map((name) => (
+              <Slider
+                label={LABELS[name]}
+                value={() => lightboxImage()?.edits()?.[name] ?? 0}
+                disabled={disabled}
+                onInput={(amount) => history()?.change({ [name]: amount })}
+                onCommit={() => history()?.commit()}
+              />
+            ))}
+          </div>
+        )
+      }}
+    </Panel>
+  )
+}

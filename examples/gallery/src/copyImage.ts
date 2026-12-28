@@ -1,5 +1,6 @@
 import { wrap } from '@reatom/core'
 
+import { exportEditedImage } from './editExport'
 import {
   type ImageMeta,
   isRawImageFormat,
@@ -77,6 +78,12 @@ async function jpegBlobForClipboard(
   image: GalleryImageModel,
   maxLongEdge?: number,
 ): Promise<Blob> {
+  const edits = image.edits()
+  if (edits)
+    return await wrap(
+      exportEditedImage(image, edits, { type: JPEG_MIME, maxLongEdge }),
+    )
+
   const [fileBlob, meta] = await wrap(
     Promise.all([image.media.file(), image.media.meta()]),
   )
