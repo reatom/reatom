@@ -70,7 +70,8 @@
         const file = await directory.getFileHandle(fileName, { create: true })
         if ((await file.getFile()).size > 0) continue
         const stream = await file.createWritable()
-        await stream.write(await photo(hue, blobSeed))
+        const real = parent.samplePhotos?.[fileName]
+        await stream.write(real ? await (await fetch(real)).blob() : await photo(hue, blobSeed))
         await stream.close()
       }
     }

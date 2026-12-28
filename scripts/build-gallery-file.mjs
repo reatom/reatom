@@ -6,7 +6,7 @@
 //
 // htmlpreview runs scripts as classic ones and does not load modules, so the build is one IIFE.
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -25,9 +25,18 @@ const root = join(clone, 'examples/gallery')
 const load = (path) => import(pathToFileURL(path).href)
 const { build } = await load(join(root, 'node_modules/vite/dist/node/index.js'))
 const { default: config } = await load(join(root, 'vite.config.js'))
+// A worker file cannot be loaded from htmlpreview, so its code goes into the page.
+const inlineWorkers = {
+  name: 'inline-workers',
+  enforce: 'pre',
+  resolveId(id, importer) {
+    if (id.endsWith('?worker')) return this.resolve(`${id}&inline`, importer, { skipSelf: true })
+  },
+}
 const outDir = mkdtempSync(join(tmpdir(), 'gallery-file-'))
 const { output } = await build({
   ...config,
+  plugins: [inlineWorkers],
   configFile: false,
   root,
   base: './',
@@ -62,7 +71,15 @@ const script = (text) => `<script>${text.replace(/<(\/?script)/gi, '<\\$1')}</sc
 // reads it from the page, `showAtoms` counts the atoms and actions of each image.
 const settingsFile = join(folder, 'prs', `${pr}.js`)
 const settings = existsSync(settingsFile) ? (await load(settingsFile)).default : {}
-const photos = settings.sample ? `window.sampleFolder = ${JSON.stringify(settings.sample)}` : ''
+const photoFolder = join(folder, 'photos')
+const realPhotos = settings.realPhotos ? readdirSync(photoFolder).filter((file) => file.endsWith('.jpg')) : []
+const sample = settings.sample ?? (settings.realPhotos && { name: 'Photos', albums: { Photos: { files: realPhotos } } })
+const photos = [
+  sample && `window.sampleFolder = ${JSON.stringify(sample)}`,
+  realPhotos.length && `window.samplePhotos = ${JSON.stringify(Object.fromEntries(
+    realPhotos.map((file) => [file, `data:image/jpeg;base64,${readFileSync(join(photoFolder, file), 'base64')}`]),
+  ))}`,
+].filter(Boolean).join('\n')
 const readFact = settings.fact
   ? `const { fact } = { ${settings.fact} }
   setInterval(() => { line.textContent = fact(document) }, 500)`

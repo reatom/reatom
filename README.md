@@ -123,11 +123,14 @@ the commit. For a comparison, build the base commit first with the name
 `gallery/prs/<number>.js` can set:
 
 - `sample`: its own folder of photos;
+- `realPhotos: true`: the CC0 photos of `gallery/photos` go into the page instead of
+  generated ones. Use it when a pull request changes how photos look;
 - `fact`: one line that is read from the page, or `showAtoms`: the number of atoms and
   actions of each image;
 - `note`: a sentence for the corner.
 
-Links to a folder inside the gallery and developing RAW files do not work in these files.
+Workers are inlined into the page. Links to a folder inside the gallery and developing RAW
+files do not work in these files.
 Safari has no storage for the photos in private tabs.
 
 ## Check
