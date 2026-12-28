@@ -188,6 +188,13 @@ export interface ValidationAtom extends AtomLike<FieldValidation> {
   /** Full list of all errors related to the field */
   errors: ArrayAtom<FieldError>
 
+  /**
+   * Checks if an atom that `validate` has read changed after the last check.
+   *
+   * @internal
+   */
+  isOutdated: (seen?: Set<Frame>) => boolean
+
   /** Action to clear all errors by passed sources. */
   clearErrors: Action<[...sources: FieldErrorSource[]], FieldValidation>
 }
@@ -399,6 +406,37 @@ export const fieldInitValidationLess: FieldValidation = {
   error: undefined,
   triggered: true,
   validating: undefined,
+}
+
+/** Checks if an atom that a validator has read has another result now. */
+const isFrameOutdated = (frame: Frame, seen?: Set<Frame>): boolean => {
+  // Share a dependency walk until the next validator can change an input.
+  if (seen?.has(frame)) return false
+  seen?.add(frame)
+  // To read an action would call it.
+  if (!frame.atom.__reatom.reactive) return false
+
+  const isChanged = ({ atom, state, error }: Frame) => {
+    const last = _read(atom)!
+    return !Object.is(last.state, state) || !Object.is(last.error, error)
+  }
+  const frames = new Set([frame])
+  for (const each of frames) {
+    if (each.atom.__reatom.reactive)
+      for (const pub of each.pubs.slice(1)) frames.add(pub!)
+    else frames.delete(each)
+  }
+  // To run an async computed could start a request that the next check does not
+  // need. So the results that it was made of are compared, not the new result.
+  const isAsync = [...frames].some(({ state }) => state instanceof Promise)
+  if (isAsync) return [...frames].some(isChanged)
+
+  try {
+    peek(frame.atom)
+  } catch {
+    // the error is in the frame
+  }
+  return isChanged(frame)
 }
 
 const validators = new WeakMap<Frame, Frame>()
@@ -785,6 +823,12 @@ export const withBaseField =
       }),
     )
 
+    // The last check, and which of its dependencies `validate` has read.
+    const lastCheck = atom<null | { check: AtomLike; from: number }>(
+      null,
+      `${name}._lastCheck`,
+    )
+
     const validation = reatomRecord(
       fieldInitValidationLess,
       `${name}._validation`,
@@ -816,12 +860,27 @@ export const withBaseField =
         }),
       )
       .extend((validationTarget) => ({
+        // The effect of `trigger` stops with the submit that has called it, so
+        // it can miss a change.
+        isOutdated: (seen?: Set<Frame>) => {
+          const last = peek(lastCheck)
+          return (
+            !!last &&
+            _read(last.check)!
+              .pubs.slice(last.from)
+              .some((pub) => isFrameOutdated(pub!, seen))
+          )
+        },
         trigger: action(() => {
           const validationState = validationTarget()
           const caller = top().pubs[0]!
 
           // This call has aborted a running check, so it starts again.
-          if (validationState.triggered && !validationState.validating)
+          if (
+            validationState.triggered &&
+            !validationState.validating &&
+            !validation.isOutdated()
+          )
             return validationState
 
           const { shouldValidate, keepErrorDuringValidating } =
@@ -858,6 +917,8 @@ export const withBaseField =
                 }
               })
 
+              const { atom: check, pubs } = top()
+              lastCheck.set({ check, from: pubs.length })
               validators.set(top(), _read(target)!)
               checked.add(_read(target)!)
               return runValidation({
@@ -895,6 +956,7 @@ export const withBaseField =
       validation.errors.set([])
       validation.set(fieldInitValidation)
       validation.trigger.abort('reset')
+      lastCheck.set(null)
     }, `${name}._reset`)
 
     return Object.assign(target, {

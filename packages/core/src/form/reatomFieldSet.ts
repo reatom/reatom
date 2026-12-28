@@ -5,6 +5,7 @@ import type {
   Deatomize,
   FieldError,
   FieldFocus,
+  Frame,
   Rec,
 } from '../'
 import {
@@ -263,8 +264,15 @@ export const reatomFieldSet = <InitState extends FieldSetInitState>(
     return validation
   }, `${name}.validation`).extend(withMemo(), (target) => ({
     trigger: action(() => {
+      const seen = new Set<Frame>()
       for (const field of fieldsList()) {
-        if (!field.validation().triggered) field.validation.trigger()
+        if (
+          !field.validation().triggered ||
+          field.validation.isOutdated(seen)
+        ) {
+          field.validation.trigger()
+          seen.clear()
+        }
       }
 
       return target()

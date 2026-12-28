@@ -7,6 +7,7 @@ import type {
   Atom,
   FieldArrayAtom,
   FieldError,
+  Frame,
 } from '../'
 import {
   type Action,
@@ -638,20 +639,28 @@ export function reatomForm<
     )
     const failed: FieldSetFieldError[] = []
     let status = origTriggerValidation()
-    while (status.validating || !status.triggered) {
+    let isRepeated: boolean
+    do {
       if (status.validating)
         failed.push(...(await wrap(status.validating)).errors)
-      // An edit, a reset or another submit can abort a check, then it starts again.
-      // A new call of the whole trigger would stop the checks that are finished.
+      isRepeated = false
+      const seen = new Set<Frame>()
+      // An edit, a reset, another submit or a later check can make a result
+      // outdated. A new call of the whole trigger would stop the finished checks.
       for (const field of fieldSet.fieldsList()) {
-        if (!field.disabled() && !field.validation().triggered) {
+        if (
+          !field.disabled() &&
+          (!field.validation().triggered || field.validation.isOutdated(seen))
+        ) {
           if (abortedChecks.has(field.validation()))
             throwAbort('Validation aborted')
           field.validation.trigger()
+          seen.clear()
+          isRepeated = true
         }
       }
       status = fieldSet.validation()
-    }
+    } while (isRepeated || status.validating)
     // The schema runs again below, its old errors must not stop it.
     const error = fieldSet
       .fieldsList()
