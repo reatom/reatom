@@ -148,7 +148,9 @@ const LightboxImageFrame = ({
             // Subscribe to async data to keep the decode pipeline alive, but paint
             // from the artifact: disconnect wipes the canvas in place while
             // `.data()` can still hold that blank node until the next fulfill.
-            const plain = !edited || editorOpen()
+            const plain = edited
+              ? editorOpen()
+              : lightboxEditable() === false || !model.edits()
             const decodedImage = plain && viewer.sizedImage.data()
             const sizedCanvas = plain && viewer.sizedImageArtifact()
             if (
@@ -173,8 +175,9 @@ const LightboxImageFrame = ({
               return decodedImage
             }
 
-            const developed = viewer.rawDevelopedImage.data()
-            const preview = developed ?? viewer.rawEmbeddedPreviewImage.data()
+            const developed = plain && viewer.rawDevelopedImage.data()
+            const preview =
+              developed || (plain && viewer.rawEmbeddedPreviewImage.data())
             if (preview) {
               onImageElement(prepareImageElement(model, preview, !!developed))
               return preview
@@ -462,7 +465,7 @@ const LightboxContent = () => {
             {...lightboxActivation}
             label="Edit photo"
             expanded={editorOpen}
-            disabled={() => !editorOpen() && !lightboxEditable.data()}
+            disabled={() => !editorOpen() && !lightboxEditable()}
             onClick={toggleEditor}
           >
             <EditIcon />

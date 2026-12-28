@@ -111,7 +111,7 @@ class GalleryImage {
 
   get edits() {
     return (this.#edits ??= reatomEdits(
-      `gallery.edits.${this.source.rootName ?? ''}/${this.source.relativePath}`,
+      `gallery.edits.${this.source.rootKey ?? this.source.rootName ?? ''}/${this.source.relativePath}`,
       `${this.name}.edits`,
     ))
   }

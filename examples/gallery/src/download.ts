@@ -24,9 +24,8 @@ function fileStem(filename: string): string {
 async function prepareDownload(
   image: GalleryImageModel,
 ): Promise<{ blob: Blob; filename: string }> {
-  const edits = image.edits()
-  if (edits) {
-    const blob = await wrap(exportEditedImage(image, edits))
+  const blob = await wrap(exportEditedImage(image))
+  if (blob) {
     // A browser without a WebP encoder answers with a PNG.
     const extension = blob.type.replace('image/', '').replace('jpeg', 'jpg')
     return {

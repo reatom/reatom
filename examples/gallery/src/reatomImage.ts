@@ -32,6 +32,7 @@ import {
   clearCanvasElement,
   decodeBlobToCanvas,
 } from './image-engine/resizeBitmap'
+import { canEditFile } from './image-engine/still'
 import {
   DEFAULT_MAX_SIZE,
   type ImageMeta,
@@ -111,6 +112,8 @@ function isImageDecodeError(error: unknown): boolean {
   return error instanceof DOMException && error.name === 'EncodingError'
 }
 
+const CANCELLED_DECODE_MS = 1000
+
 function waitForImageLoad(image: HTMLImageElement): Promise<boolean> {
   if (image.complete) return Promise.resolve(image.naturalWidth > 0)
   return new Promise((resolve) => {
@@ -146,7 +149,12 @@ async function decodeImageFromUrl(
       image = candidate
     } catch (error) {
       if (signal.aborted) {
-        await decoding.catch(() => null)
+        // The slot stays taken while the browser finishes. But a decode that
+        // lost its source at once may never settle, so the wait has a limit.
+        await Promise.race([
+          decoding.catch(() => null),
+          new Promise((resolve) => setTimeout(resolve, CANCELLED_DECODE_MS)),
+        ])
         throwAbort('image decode aborted')
       }
       if (!isImageDecodeError(error)) throw error
@@ -386,11 +394,13 @@ export function reatomImage(
       // Monotonic decode size: never regenerate a smaller thumbnail than we
       // already produced; upgrades only go larger.
       const maxSize = Math.max(peek(thumbnailLongEdge), requestedMaxSize)
+      const editable =
+        edits !== null && (await wrap(canEditFile(fileState, metaState)))
       const thumbnailOptions = {
         ...options?.thumbnailOptions,
         maxSize,
         ignoreExifOrientation: ignoreOrientation,
-        edits,
+        edits: editable ? edits : null,
         signal,
         // bind lets an already-aborted producer dispose a late preview; wrap
         // would throw before the callback could release the transferred URL.

@@ -398,7 +398,8 @@ export const galleryRoute = reatomRoute({
         const result = await wrap(
           scanDirectoryRecursive(selected.handle, {
             path,
-            rootName: authorizedFolderKey(),
+            rootName: root.name,
+            rootKey: authorizedFolderKey(),
             recursive,
             onBatch: publish,
             seed: reuse?.seed,

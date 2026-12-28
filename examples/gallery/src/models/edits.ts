@@ -52,16 +52,16 @@ export function reatomEditHistory(
       past.set((steps) => [...steps, edits()])
       stepOpen.set(true)
     }
-    future.set([])
     write(next)
   }, `${name}._change`)
 
   const commit = action(() => {
     if (!stepOpen()) return
     stepOpen.set(false)
-    // The slider came back to where the drag began.
+    // A slider that came back to where the drag began leaves no step.
     if (sameEdits(past().at(-1)!, edits()))
       past.set((steps) => steps.slice(0, -1))
+    else future.set([])
   }, `${name}.commit`)
 
   /** One change that is a step of its own. */
@@ -72,7 +72,12 @@ export function reatomEditHistory(
   }, `${name}.apply`)
 
   const canUndo = computed(() => past().length > 0, `${name}.canUndo`)
-  const canRedo = computed(() => future().length > 0, `${name}.canRedo`)
+  const canRedo = computed(
+    () =>
+      future().length > 0 &&
+      (!stepOpen() || sameEdits(past().at(-1)!, edits())),
+    `${name}.canRedo`,
+  )
 
   const undo = action(() => {
     commit()

@@ -10,8 +10,11 @@ without edits, or one immutable `Edits` object, a list of numbers. It is created
 on demand and saved per photo, like `image.favorite`. Whoever holds the photo can
 read and change its edits. There is no list of edited ids to keep in sync.
 
-The key contains the root folder. `folderKey` compares the folder handles, so two
-folders with the same name do not share edits or favorites.
+The storage key contains the root folder. `folderKey` compares the folder handles,
+so two folders with the same name do not share edits.
+
+A file can be replaced by one that cannot be edited, for example an animated one.
+Then the recipe stays saved, but the viewer, the thumbnail and the export ignore it.
 
 `image.editHistory` is created by the first change. It keeps undo steps in
 memory while the folder is open. A drag of a slider is one step. A change from

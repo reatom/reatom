@@ -88,7 +88,7 @@ export const handleKeyboardShortcut = action((event: KeyboardEvent) => {
       return
     }
     if (event.key === ' ') {
-      if (event.defaultPrevented) return
+      if (event.defaultPrevented || editorOpen()) return
       if (isNativeActivationTarget(event.target)) return
       event.preventDefault()
       lightboxSession()?.playing.toggle()

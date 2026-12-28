@@ -1,3 +1,6 @@
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+
 import { atom, clearStack, context, peek, sleep, wrap } from '@reatom/core'
 import { expect, test, vi } from 'vitest'
 
@@ -97,6 +100,33 @@ test('full image decodes are serialized to avoid decoder cache pressure', async 
     expect(maxInFlightDecodes).toBe(1)
     expect(openedImage).not.toBeNull()
     expect(preloadedImage).not.toBeNull()
+  })
+})
+
+test('a cancelled decode that never settles does not block the next original', async () => {
+  let started = 0
+  vi.stubGlobal(
+    'Image',
+    class {
+      decoding = 'auto'
+      src = ''
+      naturalWidth = 100
+      naturalHeight = 100
+      style = { imageOrientation: '', removeProperty() {} }
+      decode = () =>
+        started++ ? Promise.resolve() : new Promise<void>(() => {})
+    },
+  )
+  await context.start(async () => {
+    const closed = reatomImage(makeJpegBlob(), 'closed-image')
+    const next = reatomImage(makeJpegBlob(), 'next-image')
+    closed
+      .viewer()!
+      .fullImage()
+      .catch(() => {})
+    await wrap(vi.waitFor(() => expect(started).toBe(1)))
+    closed.dispose()
+    await expect(next.viewer()!.fullImage()).resolves.toBeTruthy()
   })
 })
 
@@ -1156,9 +1186,41 @@ test('RAW zoom and export share the uncapped development without a covering canv
     image.dispose()
   }))
 
+test('a recipe does not change the thumbnail of an animated file', () =>
+  context.start(async () => {
+    const load = vi
+      .spyOn(imageEngine, 'loadThumbnailWithMeta')
+      .mockResolvedValue({
+        url: 'blob:thumbnail',
+        width: 100,
+        height: 100,
+        source: 'generated',
+      })
+    const file = new Blob([
+      await wrap(
+        readFile(
+          join(import.meta.dirname, '__fixtures__/images/tier-a/web/apng.png'),
+        ),
+      ),
+    ])
+    const image = reatomImage(file, 'replaced-file', {
+      readEdits: () => ({ ...noEdits, exposure: 40 }),
+    })
+    await wrap(image.thumbnail())
+    expect(load.mock.lastCall![1]?.format).toBe('png')
+    expect(load.mock.lastCall![2]?.edits).toBe(null)
+    image.dispose()
+  }))
+
 test('dragging a slider renders one thumbnail, for the last value', () =>
   context.start(async () => {
-    vi.spyOn(imageEngine, 'parseImagePreviewMeta').mockResolvedValue(null)
+    vi.spyOn(imageEngine, 'parseImagePreviewMeta').mockResolvedValue({
+      width: 300,
+      height: 200,
+      format: 'jpeg',
+      isProgressive: false,
+      hasExifThumbnail: false,
+    })
     vi.spyOn(imageEngine, 'revokeThumbnail').mockReturnValue()
     const load = vi
       .spyOn(imageEngine, 'loadThumbnailWithMeta')

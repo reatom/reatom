@@ -69,6 +69,19 @@ test('edits return with a new handle of the same file', () =>
     expect(open().editHistory.canUndo()).toBe(false)
   }))
 
+test('a slider that returns to its start keeps the steps to redo', () =>
+  context.start(() => {
+    const photo = open()
+    drag(photo, 30)
+    photo.editHistory.undo()
+    photo.editHistory.change({ contrast: 1 })
+    expect(photo.editHistory.canRedo()).toBe(false)
+    photo.editHistory.change({ contrast: 0 })
+    photo.editHistory.commit()
+    photo.editHistory.redo()
+    expect(photo.edits()?.exposure).toBe(30)
+  }))
+
 test('undo does not erase changes from another tab', () =>
   context.start(async () => {
     const photo = open()

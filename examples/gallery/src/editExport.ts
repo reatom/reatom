@@ -6,7 +6,7 @@ import type {
   EditExportResponse,
 } from './image-engine/editExport.types'
 import EditExportWorker from './image-engine/editExport.worker?worker'
-import type { Edits } from './image-engine/edits'
+import { canEditFile } from './image-engine/still'
 import { type ImageMeta, isRawImageFormat } from './image-engine/types'
 import type { GalleryImageModel } from './models/contracts'
 import { ignoreExifOrientation } from './models/preferences'
@@ -40,19 +40,30 @@ function exportType(meta: ImageMeta | null): EditExportRequest['type'] {
   return 'image/jpeg'
 }
 
-/** Renders the original file with its edits. Aborting stops the worker. */
+/**
+ * Renders the original file with its edits, or gives null if there is nothing
+ * to apply. Aborting stops the worker.
+ */
 export async function exportEditedImage(
   image: GalleryImageModel,
-  edits: Edits,
   options: { type?: EditExportRequest['type']; maxLongEdge?: number } = {},
-): Promise<Blob> {
+): Promise<Blob | null> {
+  // A change during the export belongs to the next one.
+  const edits = image.edits()
+  if (!edits) return null
+  const ignoreOrientation = ignoreExifOrientation()
+  const [file, meta] = await wrap(
+    Promise.all([image.media.file(), image.media.meta()]),
+  )
+  if (!(await wrap(canEditFile(file, meta)))) return null
+
   const source = await wrap(
     readEditSource(image, { allowPreviewFallback: false }),
   )
   const request: EditExportRequest = {
     ...source,
     edits,
-    ignoreExifOrientation: ignoreExifOrientation(),
+    ignoreExifOrientation: ignoreOrientation,
     type: options.type ?? exportType(source.meta),
     maxLongEdge: options.maxLongEdge,
   }

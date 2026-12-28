@@ -210,7 +210,8 @@ export const handleLightboxKeyDown = action((event: KeyboardEvent) => {
       lightboxZoomReset()
       break
     case ' ':
-      if (event.defaultPrevented) return
+      // The editor hides the controls of the slideshow.
+      if (event.defaultPrevented || editorOpen()) return
       if (isNativeActivationTarget(event.target)) return
       event.preventDefault()
       event.stopPropagation()

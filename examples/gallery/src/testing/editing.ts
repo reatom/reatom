@@ -127,6 +127,20 @@ export function createEditingActor(context: StoryContext) {
         { timeout: 5000 },
       )
     },
+    /** A canvas or a thumbnail would show only one frame of the file. */
+    async seeMovingPicture(file: string) {
+      const print =
+        context.canvasElement.querySelector<HTMLElement>('#lightbox-print')!
+      await waitFor(
+        async () => {
+          const picture = within(print).getByAltText<HTMLImageElement>(file)
+          const { type } = await (await fetch(picture.src)).blob()
+          expect(type).toBe('image/png')
+        },
+        { timeout: 5000 },
+      )
+      await expect(print.querySelector('canvas')).toBe(null)
+    },
     async download() {
       const click = HTMLAnchorElement.prototype.click
       const saved = Promise.withResolvers<{ name: string; blob: Blob }>()

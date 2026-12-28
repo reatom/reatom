@@ -61,7 +61,7 @@ const CompareButton = () => {
 
 export const EditPanel = () => {
   const history = () => lightboxImage()?.editHistory
-  const disabled = () => !lightboxEditable.data() || !!editedView()?.error()
+  const disabled = () => !lightboxEditable() || !!editedView()?.error()
 
   return (
     <Panel
@@ -100,16 +100,14 @@ export const EditPanel = () => {
               let frame = 0
               // A slider can take the focus once the file is known to be a
               // still picture. Later photos keep the focus where it is.
-              const unsubscribe = lightboxEditable.data.subscribe(
-                (editable) => {
-                  if (!editable || frame) return
-                  frame = requestAnimationFrame(() =>
-                    element
-                      .querySelector('input')
-                      ?.focus({ preventScroll: true }),
-                  )
-                },
-              )
+              const unsubscribe = lightboxEditable.subscribe((editable) => {
+                if (!editable || frame) return
+                frame = requestAnimationFrame(() =>
+                  element
+                    .querySelector('input')
+                    ?.focus({ preventScroll: true }),
+                )
+              })
               return () => {
                 unsubscribe()
                 cancelAnimationFrame(frame)
@@ -150,7 +148,7 @@ export const EditPanel = () => {
             >
               {() => {
                 if (editedView()?.error()) return 'This photo cannot be opened.'
-                if (disabled() && !lightboxEditable.pending())
+                if (lightboxEditable() === false)
                   return 'Animated, vector and very large files cannot be edited.'
                 return ''
               }}

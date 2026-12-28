@@ -35,7 +35,7 @@ import {
 import { lightboxSession } from './lightboxSession'
 import { editorOpen, lightboxImage } from './lightboxState'
 import { imageInfoPanelOpen } from './panels'
-import { ignoreExifOrientation } from './preferences'
+import { developRawFullSize, ignoreExifOrientation } from './preferences'
 
 export const toggleEditor = action(() => {
   if (!lightboxImage()) return
@@ -45,17 +45,24 @@ export const toggleEditor = action(() => {
   lightboxSession()?.playing.setFalse()
 }, 'editor.toggle')
 
-export const lightboxEditable = computed(async () => {
+const checkedFile = computed(async () => {
   const image = lightboxImage()
-  if (!image || !supportsEditing()) return false
+  if (!image || !supportsEditing()) return null
   const meta = await wrap(image.media.thumbnailMeta())
-  return canEditFile(await wrap(image.media.file()), meta)
-}, 'lightbox.editable').extend(withAsyncData({ initState: false }))
+  const file = await wrap(image.media.file())
+  return { image, editable: await wrap(canEditFile(file, meta)) }
+}, 'lightbox.checkedFile').extend(withAsyncData({ initState: null }))
+
+/** Undefined while the file of the open photo is being checked. */
+export const lightboxEditable = computed(() => {
+  if (!supportsEditing() || checkedFile.error()) return false
+  const checked = checkedFile.data()
+  return checked?.image === lightboxImage() ? checked?.editable : undefined
+}, 'lightbox.editable')
 
 const imageToRender = computed(() => {
   const image = lightboxImage()
-  if (!image || !supportsEditing()) return null
-  return (editorOpen() && lightboxEditable.data()) || image.edits()
+  return image && (editorOpen() || image.edits()) && lightboxEditable()
     ? image
     : null
 }, 'editor.image')
@@ -67,6 +74,8 @@ export const editedView = computed(() => {
   const image = imageToRender()
   if (!image) return null
   lostContexts()
+  // Another tab can switch how a RAW photo is developed.
+  developRawFullSize()
   const ignoreOrientation = ignoreExifOrientation()
   const name = `lightbox#${image.source.relativePath}.edited`
 

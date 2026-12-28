@@ -78,11 +78,10 @@ async function jpegBlobForClipboard(
   image: GalleryImageModel,
   maxLongEdge?: number,
 ): Promise<Blob> {
-  const edits = image.edits()
-  if (edits)
-    return await wrap(
-      exportEditedImage(image, edits, { type: JPEG_MIME, maxLongEdge }),
-    )
+  const edited = await wrap(
+    exportEditedImage(image, { type: JPEG_MIME, maxLongEdge }),
+  )
+  if (edited) return edited
 
   const [fileBlob, meta] = await wrap(
     Promise.all([image.media.file(), image.media.meta()]),

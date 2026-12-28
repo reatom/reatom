@@ -4,6 +4,8 @@ import { expect } from 'storybook/test'
 
 import { buildFixtureFolderTree } from '../__fixtures__/fixtureLoader'
 import { App } from '../App'
+import { noEdits } from '../image-engine/edits'
+import { currentImages } from '../model'
 import { loadGalleryState } from '../shared/testSetup'
 import { createEditingActor } from '../testing/editing'
 
@@ -113,6 +115,25 @@ export const KeepsTransparency: StoryObj = {
     const alpha = (x: number) => context2d.getImageData(x, 16, 1, 1).data[3]!
     await expect(alpha(1)).toBeLessThan(20)
     await expect(alpha(30)).toBeGreaterThan(235)
+  },
+}
+
+export const ReplacedFile: StoryObj = {
+  name: 'An animated file ignores the recipe of the file that it replaced',
+  render() {
+    loadGalleryState({ tree: buildFixtureFolderTree('tier-a', 'web') })
+    for (const photo of currentImages())
+      if (photo.source.name === 'apng.png')
+        photo.edits.set({ ...noEdits, exposure: 100 })
+    return <App />
+  },
+  play: async (context) => {
+    const I = createEditingActor(context)
+    await I.openPhoto('apng.png')
+    await I.seePreviewOf('apng.png')
+    await I.seeMovingPicture('apng.png')
+    const { name } = await I.download()
+    await expect(name).toBe('apng.png')
   },
 }
 

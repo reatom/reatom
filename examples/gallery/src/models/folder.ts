@@ -49,9 +49,8 @@ export async function hasPersistedSelectedFolderHandle(): Promise<boolean> {
 }
 
 /**
- * Two folders can have the same name. Favorites and edits are saved under this
- * key, so the photos of one must not get those of the other. The first folder
- * keeps its plain name.
+ * Two folders can have the same name, and their photos must not share edits.
+ * The first folder keeps its plain name.
  */
 export async function folderKey(handle: FileSystemDirectoryHandle) {
   type Known = { key: string; handle: FileSystemDirectoryHandle }
