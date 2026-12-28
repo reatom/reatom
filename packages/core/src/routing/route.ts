@@ -20,7 +20,7 @@ import {
   ReatomError,
   withMiddleware,
 } from '../core'
-import { type UrlAtom, urlAtom } from '../web/url'
+import { type UrlAtom, urlAtom, type UrlWrite } from '../web/url'
 import type {
   Codec,
   RouteAtom,
@@ -515,7 +515,7 @@ const createRouteFactory = (parent: RouteAtom | UrlAtom) => {
       `${name}.exact`,
     )
 
-    const go = action((params: any, replace = false) => {
+    const go = action((params: any, write: boolean | UrlWrite = false) => {
       // validate and encode outside the updater: a throw there leaves the error in urlAtom
       const path = getPath(params)
       return urlAtom.set((url) => {
@@ -524,11 +524,11 @@ const createRouteFactory = (parent: RouteAtom | UrlAtom) => {
           setAllParentCachedParams(parent, params, cachedParams)
         }
         return getUrl(url, path)
-      }, replace)
+      }, write)
     }, `${name}.go`).extend((target) => ({
-      relative: action((relParams: any, replace = false) => {
+      relative: action((relParams: any, write: boolean | UrlWrite = false) => {
         if (parent === urlAtom) {
-          return target(relParams, replace)
+          return target(relParams, write)
         }
         const parentRoute = parent as RouteAtom
         if (!parentRoute.match() || parentRoute() === null) {
@@ -543,7 +543,7 @@ const createRouteFactory = (parent: RouteAtom | UrlAtom) => {
             delete rel[key]
           }
         }
-        return target({ ...parentSnapshot, ...rel }, replace)
+        return target({ ...parentSnapshot, ...rel }, write)
       }, `${target.name}.relative`),
     })) as RouteGo
 

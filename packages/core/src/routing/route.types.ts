@@ -2,7 +2,7 @@ import type { StandardSchemaV1 } from '@standard-schema/spec'
 
 import type { AsyncDataExt, Plain, Rec } from '../'
 import type { Action, Atom, Computed } from '../core'
-import type { UrlAtom } from '../web/url'
+import type { UrlAtom, UrlWrite } from '../web/url'
 
 type MaybeVoid<T> = {} extends T ? T | void : T
 
@@ -685,7 +685,7 @@ export interface RouteGo<
   RelativeGoParams = GoParams,
   RelativeGoSearch = GoSearch,
 > extends Action<
-  [params: MaybeVoid<GoParams & GoSearch>, replace?: boolean],
+  [params: MaybeVoid<GoParams & GoSearch>, write?: boolean | UrlWrite],
   URL
 > {
   relative: RouteGoRelative<RelativeGoParams, RelativeGoSearch>
@@ -700,7 +700,10 @@ export interface RouteGoRelative<
   RelativeGoParams = {},
   RelativeGoSearch = {},
 > extends Action<
-  [params?: MaybeVoid<RelativeGoParams & RelativeGoSearch>, replace?: boolean],
+  [
+    params?: MaybeVoid<RelativeGoParams & RelativeGoSearch>,
+    write?: boolean | UrlWrite,
+  ],
   URL
 > {}
 
