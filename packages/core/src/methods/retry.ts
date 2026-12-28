@@ -1,6 +1,5 @@
 import type { Action, AtomLike } from '../core'
-import { _mark, _read, ReatomError } from '../core'
-import { _copy } from '../core'
+import { _copy, _enqueue, _mark, _read, _unlink, ReatomError } from '../core'
 
 /**
  * Removes all computed atom dependencies. Useful for resources / effects
@@ -17,12 +16,28 @@ export const reset = <T extends AtomLike>(target: T) => {
     throw new ReatomError('Only reactive atoms can be reset')
   }
 
-  let targetFrame = _read(target)
+  const targetFrame = _read(target)
   if (targetFrame) {
-    // FIXME: `splice` only new frame, do not brake immutability!
-    _copy(targetFrame).pubs.splice(1)
+    _copy(targetFrame).pubs = [null]
     if (targetFrame.subs.length > 0) {
       _mark(targetFrame)
+      // Recompute first to keep shared resources open. A reader may have
+      // left in the meantime, so keep one link per current read.
+      _enqueue(function cleanup() {
+        // A nested notify() can reach cleanup before all reads are known.
+        if (target.__reatom.processing)
+          return queueMicrotask(() => targetFrame.root.frame.run(cleanup))
+        let frame = _read(target)
+        if (frame?.root !== targetFrame.root) return
+        let used = frame.subs.length ? frame.pubs.slice(1) : []
+        for (let i = 1; i < targetFrame.pubs.length; i++) {
+          let pub = _read(targetFrame.pubs[i]!.atom)!
+          let extra = 0
+          for (let sub of pub.subs) if (sub === target) extra++
+          for (let dep of used) if (dep?.atom === pub.atom) extra--
+          if (extra > 0) _unlink(target, [null, pub])
+        }
+      }, 'cleanup')
     }
   }
 }
