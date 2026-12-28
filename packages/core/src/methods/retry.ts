@@ -1,6 +1,5 @@
 import type { Action, AtomLike } from '../core'
-import { _mark, _read, ReatomError } from '../core'
-import { _copy } from '../core'
+import { _copy, _enqueue, _mark, _read, _unlink, ReatomError } from '../core'
 
 /**
  * Removes all computed atom dependencies. Useful for resources / effects
@@ -23,6 +22,8 @@ export const reset = <T extends AtomLike>(target: T) => {
     _copy(targetFrame).pubs.splice(1)
     if (targetFrame.subs.length > 0) {
       _mark(targetFrame)
+      // After the recompute, so a dependency that stays never disconnects.
+      _enqueue(() => _unlink(target, targetFrame.pubs), 'cleanup')
     }
   }
 }

@@ -1,8 +1,10 @@
 import { expect, test } from 'test'
 
-import { withAsync } from '../async'
-import { action, computed } from '../core'
+import { withAsync, withAsyncData } from '../async'
+import { action, atom, computed, isConnected } from '../core'
+import { withConnectHook } from '../extensions'
 import { retryComputed } from './retry'
+import { sleep } from '../utils'
 import { wrap } from './wrap'
 
 test('action retry disabled by default', async () => {
@@ -48,4 +50,42 @@ test('retryComputed should recalculate dependent computeds', async () => {
   expect(valuesB.length).toBe(2) // This is the bug - computedB is not notified
   expect(newA).not.toBe(initialA) // Should be a new random value
   expect(newB).toBe(newA * 10) // computedB should have recalculated
+})
+
+test('retry closes the resources of a computed after unsubscribe', async () => {
+  const log: string[] = []
+  const socket = atom(0, 'socket').extend(
+    withConnectHook(() => {
+      log.push('open')
+      return () => {
+        log.push('close')
+      }
+    }),
+  )
+  const list = computed(async () => socket(), 'list').extend(
+    withAsyncData({ initState: 0 }),
+  )
+
+  const unsubscribe = list.data.subscribe()
+  await wrap(sleep())
+  list.retry()
+  await wrap(sleep())
+  expect(log).toEqual(['open'])
+
+  unsubscribe()
+  await wrap(sleep())
+  expect(isConnected(socket)).toBe(false)
+  expect(log).toEqual(['open', 'close'])
+})
+
+test('a called action disconnects with the last subscriber of ready', async () => {
+  const save = action(async () => true, 'save').extend(withAsync())
+
+  const unsubscribe = save.ready.subscribe()
+  await wrap(save())
+  await wrap(sleep())
+  unsubscribe()
+  await wrap(sleep())
+
+  expect(isConnected(save)).toBe(false)
 })
