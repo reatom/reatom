@@ -150,8 +150,10 @@ export const reatomTimer = (options: string | TimerOptions = {}): TimerAtom => {
       const pauseFromState = pauseFrom()
       if (!pauseFromState) return
 
+      const now = Date.now()
+      timer.set(now)
       target.set((prevTarget) =>
-        prevTarget > 0 ? prevTarget + (Date.now() - pauseFromState) : 0,
+        prevTarget > 0 ? prevTarget + (now - pauseFromState) : 0,
       )
       pauseFrom.set(0)
     }),
