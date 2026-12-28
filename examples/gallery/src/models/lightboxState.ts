@@ -1,4 +1,10 @@
-import { atom, computed, reatomBoolean, withLocalStorage } from '@reatom/core'
+import {
+  atom,
+  computed,
+  reatomBoolean,
+  reatomEnum,
+  withLocalStorage,
+} from '@reatom/core'
 
 import type { GalleryImageModel } from './contracts'
 
@@ -11,6 +17,8 @@ export const lightboxOpen = computed(
   'lightbox.open',
 )
 export const editorOpen = reatomBoolean(false, 'editor.open')
+export const editorTab = reatomEnum(['light', 'crop'], 'editor.tab')
+export const comparing = reatomBoolean(false, 'editor.comparing')
 export const lightboxNavigationDirection = atom<1 | -1>(
   1,
   'lightbox.navigationDirection',

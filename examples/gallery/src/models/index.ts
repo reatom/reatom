@@ -12,7 +12,8 @@ export {
   visibleImages,
 } from './collection'
 export type { GalleryImageModel } from './contracts'
-export { editedView, lightboxEditable, toggleEditor } from './editor'
+export { editedView, toggleEditor } from './editor'
+export { lightboxEditable } from './editSource'
 export {
   activeFilterCount,
   clearFilters,
@@ -107,7 +108,8 @@ export {
   wrapFolderNavigation,
 } from './lightbox'
 export { lightboxDisplayTarget } from './lightboxDisplayTarget'
-export { editorOpen } from './lightboxState'
+export { cropping } from './lightboxPicture'
+export { comparing, editorOpen, editorTab } from './lightboxState'
 export {
   endLightboxPan,
   lightboxControlsVisible,

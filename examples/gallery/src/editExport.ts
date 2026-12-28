@@ -9,7 +9,6 @@ import EditExportWorker from './image-engine/editExport.worker?worker'
 import { canEditFile } from './image-engine/still'
 import { type ImageMeta, isRawImageFormat } from './image-engine/types'
 import type { GalleryImageModel } from './models/contracts'
-import { ignoreExifOrientation } from './models/preferences'
 import { resolveRawExportBlob } from './rawExport'
 
 /** The picture that edits start from, the same for the screen and for a file. */
@@ -51,7 +50,7 @@ export async function exportEditedImage(
   // A change during the export belongs to the next one.
   const edits = image.edits()
   if (!edits) return null
-  const ignoreOrientation = ignoreExifOrientation()
+  const ignoreOrientation = image.media.ignoreOrientation()
   const [file, meta] = await wrap(
     Promise.all([image.media.file(), image.media.meta()]),
   )

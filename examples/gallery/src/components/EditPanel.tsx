@@ -1,11 +1,14 @@
 import { Button, ChoiceButton, IconButton, Slider } from '../design-system'
 import { type Adjustment, ADJUSTMENTS, noEdits } from '../image-engine/edits'
 import {
+  comparing,
   editedView,
   editorOpen,
+  editorTab,
   lightboxEditable,
   lightboxImage,
 } from '../model'
+import { CropControls } from './CropControls'
 import { RedoIcon, UndoIcon } from './Icons'
 import { Panel } from './Panel'
 import {
@@ -24,7 +27,7 @@ const LABELS: Record<Adjustment, string> = {
 }
 
 const CompareButton = () => {
-  const compare = (on: boolean) => editedView()?.comparing.set(on)
+  const compare = (on: boolean) => comparing.set(on)
   const holdKey = (event: KeyboardEvent, on: boolean) => {
     if (event.key !== ' ' && event.key !== 'Enter') return
     event.preventDefault()
@@ -43,19 +46,36 @@ const CompareButton = () => {
       on:focusout={() => compare(false)}
       on:click={(event: MouseEvent) => {
         // Screen readers click without a pointer and cannot hold.
-        if (event.detail === 0) editedView()?.comparing.toggle()
+        if (event.detail === 0) comparing.toggle()
       }}
     >
       <ChoiceButton
         label="Original"
         size="md"
         title="Hold to see the original"
-        selected={() => editedView()?.comparing() ?? false}
+        selected={comparing}
         disabled={() => !lightboxImage()?.edits()}
         onClick={() => {}}
         css="touch-action: none; user-select: none;"
       />
     </span>
+  )
+}
+
+const LightControls = () => {
+  const history = () => lightboxImage()?.editHistory
+  return (
+    <div css="display: grid; gap: 14px;">
+      {ADJUSTMENTS.map((name) => (
+        <Slider
+          label={LABELS[name]}
+          value={() => lightboxImage()?.edits()?.[name] ?? 0}
+          disabled={() => !lightboxEditable()}
+          onInput={(amount) => history()?.change({ [name]: amount })}
+          onCommit={() => history()?.commit()}
+        />
+      ))}
+    </div>
   )
 }
 
@@ -153,15 +173,28 @@ export const EditPanel = () => {
                 return ''
               }}
             </p>
-            {ADJUSTMENTS.map((name) => (
-              <Slider
-                label={LABELS[name]}
-                value={() => lightboxImage()?.edits()?.[name] ?? 0}
-                disabled={disabled}
-                onInput={(amount) => history()?.change({ [name]: amount })}
-                onCommit={() => history()?.commit()}
+            <div
+              role="group"
+              aria-label="Tools"
+              css="display: grid; grid-template-columns: 1fr 1fr; gap: 6px;"
+            >
+              <ChoiceButton
+                label="Light"
+                selected={() => editorTab() === 'light'}
+                onClick={editorTab.setLight}
               />
-            ))}
+              <ChoiceButton
+                label="Crop"
+                selected={() => editorTab() === 'crop'}
+                onClick={editorTab.setCrop}
+              />
+            </div>
+            {() => {
+              if (editorTab() === 'light') return <LightControls />
+              const view = editedView()
+              // A ratio needs the size of the finished picture.
+              return view?.ready() ? <CropControls crop={view.crop} /> : null
+            }}
           </div>
         )
       }}

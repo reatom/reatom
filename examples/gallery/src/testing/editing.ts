@@ -105,6 +105,24 @@ export function createEditingActor(context: StoryContext) {
     async rememberPicture() {
       remembered = await screenPixels()
     },
+    async focusCropFrame() {
+      const frame = await I.see(role('group', 'Crop frame').wait())
+      // A picture that has just appeared takes the focus in the next frame.
+      await new Promise(requestAnimationFrame)
+      await new Promise(requestAnimationFrame)
+      frame.focus()
+    },
+    async seeCropFrameFocused() {
+      await expect(await I.see(role('group', 'Crop frame'))).toHaveFocus()
+    },
+    async seePictureRatio(ratio: number) {
+      await waitFor(() => {
+        const canvas = context.canvasElement.querySelector<HTMLCanvasElement>(
+          '#lightbox-print canvas',
+        )!
+        expect(canvas.width / canvas.height).toBeCloseTo(ratio, 1)
+      })
+    },
     async seePictureChanged() {
       await waitFor(async () =>
         expect(
