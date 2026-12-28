@@ -1,5 +1,6 @@
-import { compare, tick, example } from '../revisit.js'
-import { checkReader, late, banner, errorFirst } from '../cache-scenarios.js'
+import { compareD157 } from '../embedded.js'
+import { tick, example } from '../revisit.js'
+import { checkReader, late, banner, errorFirst, overlappingRetries } from '../cache-scenarios.js'
 
 /** A cached request with the default options, and the text that a component shows. */
 function app({ action, computed, withAsyncData, withCache, wrap }, gate, { fails, onRequest } = {}) {
@@ -131,13 +132,14 @@ const check =
 const group = { area: 'Known limits of #1468', expanded: true }
 export default {
   title: 'Can the header and sidebar load the same profile?',
-  summary: 'Both ask for Ann at once. They should share one request and show her name.',
+  summary: 'Both ask for Ann at once. They should share one request and show her name. A background poll and a manual refresh can still leave the list showing old data. See the two retries below.',
   artifact: 'https://github.com/reatom/reatom/pull/1468/artifacts/1',
-  builds: compare('fix/cache-join-aborted',
+  builds: compareD157('fix/cache-join-aborted',
     'cbeabce9091b17ec6f5229d5da379c7ff682627b',
     '8b2cdbba67fe0d2bcefc201edaeeb8270981d4c077e3d0dc609243917bf4c79d'),
   ...example('Open the page', 'Header and sidebar closed', check({ calls: 2, expected: 'hello, Ann' })),
   scenarios: [
+    { ...overlappingRetries, group: { area: 'Regression · two retries', expanded: true } },
     { name: 'The header and the sidebar mount at once', check: check({ calls: 2, expected: 'hello, Ann' }) },
     { name: 'The same, and the request fails', check: check({ calls: 2, fails: true, expected: 'error: no connection' }) },
     { name: 'The sidebar mounts a moment later', check: check({ calls: 2, later: true, expected: 'hello, Ann' }) },
@@ -207,6 +209,7 @@ export default {
     { group, name: 'A computed refresh of A fails after B opens (#1476)', check: late(true) },
   ],
   notes: [
+    'The poll and Refresh both call retry() with swr: true, ignoreAbort: false and withSuspense(). The request uses wrap(). The list starts at “old”. On #1441 (89409e72), all three reads also return “new2”, as on v1001.',
     'Know this before you choose: calls for the same data share one request. If a refresh already runs, load() after a save waits for it and can return the data from before the save. After a save, use cacheAtom.invalidate().',
     'This pull request is stacked on #1452, #1473 and #1441, so “This PR” contains all four. “Before” is v1001.',
   ],

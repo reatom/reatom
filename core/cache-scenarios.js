@@ -147,3 +147,54 @@ export async function errorFirst({ atom, computed, withAsyncData, withCache, wra
   const error = list.error()?.message
   return { value: list.data() + ' · ' + (error || 'clear'), ok: list.data() === 'C' && !error }
 }
+
+// The background poll and the Refresh button both retry the same cached list.
+export const overlappingRetries = {
+  name: 'Two retry() calls. Refresh returns new2 before the poll returns new1.',
+  async check({ computed, withAsyncData, withCache, withSuspense, wrap }) {
+    const replies = []
+    const list = computed(() => {
+      const reply = Promise.withResolvers()
+      replies.push(reply)
+      return wrap(reply.promise)
+    }).extend(
+      withAsyncData({ status: true }),
+      withCache({ swr: true, ignoreAbort: false }),
+      withSuspense(),
+    )
+    const view = computed(() => {
+      try {
+        return list.suspended()
+      } catch (error) {
+        if (error instanceof Promise) return 'loading'
+        throw error
+      }
+    })
+    const stopData = list.data.subscribe()
+    const stopView = view.subscribe()
+    try {
+      replies[0].resolve('old')
+      await tick()
+      list.retry() // background poll
+      await tick()
+      list.retry() // Refresh
+      await tick()
+      if (replies.length !== 3) {
+        return { value: replies.length + ' requests', ok: false, text: 'expected 3 requests' }
+      }
+      replies[2].resolve('new2')
+      await tick()
+      replies[1].resolve('new1')
+      await tick()
+      const data = list.data(), shown = view(), result = await list()
+      return {
+        value: `data() = ${data} · suspended() = ${shown} · await list() = ${result}`,
+        ok: [data, shown, result].every((item) => item === 'new2'),
+        text: 'All three should return new2',
+      }
+    } finally {
+      stopView()
+      stopData()
+    }
+  },
+}

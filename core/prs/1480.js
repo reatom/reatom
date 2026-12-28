@@ -1,4 +1,4 @@
-import { v1001 } from '../builds.js'
+import { compareD157 } from '../embedded.js'
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -55,22 +55,50 @@ async function checkTwoParams({ atom, searchParamsAtom, urlAtom, withSearchParam
   }
 }
 
+// A closed filter was last read before the user went to page 2.
+async function checkRollback({
+  action, atom, notify, urlAtom, withAsync, withRollback, withSearchParams, withTransaction, wrap,
+}) {
+  urlAtom.sync.set(() => () => {})
+  urlAtom.set(new URL('https://example.invalid/catalog?q=old'))
+  notify()
+  const filter = atom([''], 'filter').extend(
+    withSearchParams('q', { parse: (s) => s.split(','), serialize: (items) => items.join(',') }),
+    withRollback(),
+  )
+  filter()
+  notify()
+  urlAtom.go('/catalog?q=old&page=2')
+  notify()
+  // Reading the filter here would change the case.
+  const refused = new Error('Server rejected the save')
+  const save = action(async () => {
+    filter.set(['coats'])
+    await wrap(Promise.resolve())
+    throw refused
+  }, 'save').extend(withAsync(), withTransaction())
+  const error = await wrap(save().catch((error) => error))
+  if (error !== refused) throw error ?? new Error('Expected the save to fail')
+  notify()
+  const filterValue = filter().join(',')
+  const { pathname, search, searchParams } = urlAtom()
+  return {
+    value: `Filter “${filterValue}” · ${pathname}${search}`,
+    ok: filterValue === 'old' && searchParams.get('q') === 'old' && searchParams.get('page') === '2',
+    text: 'Both should return to old on page 2',
+  }
+}
+
 export default {
   title: 'A button opens a dialog on a tab, and the write is lost',
   summary:
-    'Press “Go to /settings” and “Open the dialog on billing”. The dialog is closed at that moment, so no component reads the tab. “Before” does not write the tab to the address, so a reload or a shared link loses it.',
+    'Press “Go to /settings” and “Open the dialog on billing”. The dialog is closed at that moment, so no component reads the tab. “Before” does not write the tab to the address, so a reload or a shared link loses it. Also check what happens when the server rejects a filter change. This PR leaves the rejected value in the URL and the filter.',
   artifact: 'https://github.com/reatom/reatom/pull/1480/artifacts/1',
-  builds: [
-    { label: 'Before', ...v1001['4d324083'] },
-    {
-      label: 'This PR',
-      branch: 'fix/search-params-unread-write',
-      commit: '3ba187af5825b87743bada4376d9d1da1a4b4513',
-      packages: {
-        '@reatom/core': 'c9716870cd4bd67ca00cac533b7845e180e142d3abdf1ec6e99fe376abe6040b',
-      },
-    },
-  ],
+  builds: compareD157(
+    'fix/search-params-unread-write',
+    '3ba187af5825b87743bada4376d9d1da1a4b4513',
+    'c9716870cd4bd67ca00cac533b7845e180e142d3abdf1ec6e99fe376abe6040b',
+  ),
   demoHeight: '10rem',
   demoOrder: ['Go to /settings', 'Open the dialog on billing'],
   demo(core, _, root) {
@@ -112,6 +140,7 @@ export default {
     }
   },
   scenarios: [
+    { name: 'The server rejects “coats”. Roll back the closed catalog filter and URL.', check: checkRollback },
     { name: 'The dialog is closed', check: check({}) },
     {
       name: 'The dialog is closed, and the param belongs to /settings',
