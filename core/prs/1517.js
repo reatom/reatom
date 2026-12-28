@@ -67,8 +67,8 @@ export default {
   builds: [
     build('Before', 'v1001', 'd157da45f1f3f94a42cbf1d0df1fb9178b3c4587',
       'c144e1f65180e7d9b054238dfbd546c248c11642ad67f6cd95e2e525773cd5e7'),
-    build('This PR', 'fix/retry-subscriptions', '17d0c84acba9cbf6f8cd4bc7f673ea2136c6928d',
-      '6ada3c9ee2c0fe815020febd8bb1fc1fc24d6cb57b2aca9ef750486460eee047'),
+    build('This PR', 'fix/retry-subscriptions', '7b82aed88d1e0c82602195ea4a2cf7b455278fd2',
+      '1673218a44c3f9922fadf52f5c61c6a32a62a8e6360bc817a67ef8308f4e9d9b'),
   ],
   ...example('Retry and leave', 'Ready to open the list', socketCheck(1)),
   scenarios: [
