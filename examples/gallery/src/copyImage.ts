@@ -78,7 +78,7 @@ async function jpegBlobForClipboard(
   maxLongEdge?: number,
 ): Promise<Blob> {
   const [fileBlob, meta] = await wrap(
-    Promise.all([image.media.file(), image.media.meta()]),
+    Promise.all([image.media.file(), image.media.details().meta()]),
   )
 
   if (isOriginalJpegFile(image, fileBlob, meta)) {

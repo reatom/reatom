@@ -15,12 +15,12 @@ export const inspectedImage = computed(
 )
 
 export const inspectionCameraHudRows = computed(
-  () => buildCameraHudRows(inspectedImage()?.media.meta.data()?.exif),
+  () => buildCameraHudRows(inspectedImage()?.media.details().meta.data()?.exif),
   'inspection.cameraHudRows',
 )
 
 export const inspectionExifRows = computed((): [string, string][] => {
-  const exif = inspectedImage()?.media.meta.data()?.exif
+  const exif = inspectedImage()?.media.details().meta.data()?.exif
   if (!exif) return []
 
   return Object.entries(exif)

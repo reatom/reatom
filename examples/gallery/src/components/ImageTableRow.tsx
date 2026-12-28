@@ -118,16 +118,18 @@ export const ImageTableRow = ({
       <td css={tableCellCss}>{image.media.display.dimensionsLabel}</td>
       <td css={tableCellCss}>{image.media.display.lastModifiedLabel}</td>
       <td css={tableCellCss}>
-        {() => image.media.meta.data()?.format ?? 'unknown'}
+        {() => image.media.details().meta.data()?.format ?? 'unknown'}
       </td>
       <td css={tableCellCss}>
-        {() => (image.media.meta.data()?.hasExifThumbnail ? 'yes' : 'no')}
+        {() =>
+          image.media.details().meta.data()?.hasExifThumbnail ? 'yes' : 'no'
+        }
       </td>
       {reatomListMap(exifColumns, (columnName) => (
         <td css={tableCellCss}>
           <div css="max-height: var(--preview-height); overflow: auto;">
             {() => {
-              const exif = image.media.meta.data()?.exif
+              const exif = image.media.details().meta.data()?.exif
               if (!exif) return ''
               const raw = exif[columnName] ?? ''
               return formatExifDisplayValue(columnName, raw, exif)
