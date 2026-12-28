@@ -69,7 +69,7 @@ export type FieldArrayOptions<
   BaseFieldExtOptions<
     FieldArrayState<Node>,
     FieldArrayLLNode<Node>[],
-    [initState: FieldArrayInitState<Param>[]],
+    [initState: Param[]],
     FieldArrayLLNode<Node>[]
   >,
   'getValue' | 'getNormalizedState' | 'initStateAtom'
@@ -110,11 +110,15 @@ export type FieldArrayOptions<
   name?: string
 }
 
-type FieldArrayInitState<T> = {
-  [K in keyof T]: [T[K]] extends FieldArrayAtom<infer Param, infer _Node>
-    ? Param[]
-    : FieldArrayInitState<T[K]>
-}
+// Only overloads without a factory can accept plain nested arrays. Their
+// items must supply the whole node because no nested factory runs.
+type FieldArrayInitState<T> =
+  | T
+  | (T extends FieldArrayAtom<infer Param, infer Node>
+      ? [Param] extends [FieldArrayInitState<Node>]
+        ? Param[]
+        : never
+      : { [K in keyof T]: FieldArrayInitState<T[K]> })
 
 /**
  * Reactive atom for managing dynamic arrays of form fields. Combines
@@ -129,11 +133,8 @@ type FieldArrayInitState<T> = {
 export type FieldArrayAtom<
   Param = any,
   Node extends FieldsAtomizeInitState = FieldsAtomizeInitState,
-> = LinkedListAtom<[FieldArrayInitState<Param>], FieldsAtomize<Node>> &
-  BaseFieldExt<
-    FieldArrayState<Node>,
-    [initState: FieldArrayInitState<Param>[]]
-  > & {
+> = LinkedListAtom<[Param], FieldsAtomize<Node>> &
+  BaseFieldExt<FieldArrayState<Node>, [initState: Param[]]> & {
     experimental_onFieldCreated: OnFieldCreatedAction
   }
 
@@ -185,7 +186,7 @@ export const isFieldArrayAtom = (atom: any): atom is FieldArrayAtom => {
 export function reatomFieldArray<Params extends any[]>(
   initState: Params extends FieldsAtomizeInitState[] ? Params : never,
   name?: string,
-): FieldArrayAtom<Params[number], Params[number]>
+): FieldArrayAtom<FieldArrayInitState<Params[number]>, Params[number]>
 
 /**
  * Creates a {@link FieldArrayAtom} from an array of initial values with a
@@ -208,7 +209,7 @@ export function reatomFieldArray<Params extends any[]>(
 export function reatomFieldArray<Param extends FieldsAtomizeInitState>(
   initState: Param[],
   name?: string,
-): FieldArrayAtom<Param, Param>
+): FieldArrayAtom<FieldArrayInitState<Param>, Param>
 
 /**
  * Creates a {@link FieldArrayAtom} with a factory function for custom element
@@ -281,8 +282,10 @@ export function reatomFieldArray<
  */
 export function reatomFieldArray<Params extends any[]>(
   initState: Params extends FieldsAtomizeInitState[] ? Params : never,
-  options: FieldArrayOptions<Params[number], Params[number]>,
-): FieldArrayAtom<Params[number], Params[number]>
+  options: FieldArrayOptions<Params[number], Params[number]> & {
+    create?: never
+  },
+): FieldArrayAtom<FieldArrayInitState<Params[number]>, Params[number]>
 
 /**
  * Creates a {@link FieldArrayAtom} from uniform initial values with additional
@@ -350,7 +353,7 @@ export function reatomFieldArray<Param, Node extends FieldsAtomizeInitState>(
     () => fieldArrayAtom(),
     `${name}.initState`,
   ).extend(
-    withParams((initState: FieldArrayInitState<Param>[]) => {
+    withParams((initState: Param[]) => {
       return fieldArrayAtom.initiateFromSnapshot(initState.map((v) => [v]))
     }),
   )
@@ -367,9 +370,7 @@ export function reatomFieldArray<Param, Node extends FieldsAtomizeInitState>(
 
         return model.fields
       },
-      initSnapshot: initState.map(
-        (state) => [state] as [FieldArrayInitState<Param>],
-      ),
+      initSnapshot: initState.map((state) => [state] as [Param]),
     },
     name,
   ).extend(
