@@ -79,6 +79,11 @@ across asynchronous work. Parameters and results use bounded value snapshots
 with sensitive-key redaction. Read the [capture and privacy contract](https://www.reatom.dev/guides/opentelemetry/api/#values-capture)
 when recording application data.
 
+The exporter reads its endpoint in the context where you installed `withOTLP`,
+even if you never call `clearStack()`. If you installed it in `app.run(...)`,
+change the endpoint with `app.run(() => otel.otlp.set({ endpoint }))`.
+A change in the default context leaves this exporter on its previous endpoint.
+
 Value capture is on by default. The default serializer masks sensitive keys
 such as `apiKey`, `authorization` and `password`. Use `strictValueCapture` to
 scrub patterns inside strings or `captureValues: false` to omit automatic
