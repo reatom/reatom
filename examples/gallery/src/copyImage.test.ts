@@ -20,6 +20,7 @@ const meta: ImageMeta = {
 function fakeImage(file: Blob, imageMeta = meta) {
   return {
     source: { name: imageMeta.format === 'arw' ? 'photo.arw' : 'photo.jpg' },
+    edits: () => null,
     media: {
       file: () => Promise.resolve(file),
       details: () => ({ meta: () => Promise.resolve(imageMeta) }),

@@ -7,6 +7,7 @@ import {
   computed,
   peek,
   reset,
+  sleep,
   take,
   throwAbort,
   withAbort,
@@ -26,11 +27,13 @@ import {
 import { longEdge, megapixels } from './image-engine/decodePolicy'
 import { extractRawPreview } from './image-engine/formats/raw'
 import { developRawToJpegBlob } from './image-engine/formats/rawDevelop'
+import { type Edits, sameEdits } from './image-engine/edits'
 import { resolveImageOrientationStyle } from './image-engine/orientation'
 import {
   clearCanvasElement,
   decodeBlobToCanvas,
 } from './image-engine/resizeBitmap'
+import { canEditFile } from './image-engine/still'
 import {
   DEFAULT_MAX_SIZE,
   type ImageMeta,
@@ -60,6 +63,7 @@ export type CachedThumbnail = {
   artifact: ThumbnailResult
   longEdge: number
   ignoreOrientation: boolean
+  edits?: Edits | null
   meta: ImageMeta | null
   fileInfo: ImageFileInfo
 }
@@ -72,6 +76,7 @@ export type ReatomImageOptions = {
   onMetaChange?: (meta: ImageMeta | null | undefined) => void
   readIgnoreExifOrientation?: () => boolean
   readDevelopRaw?: () => boolean
+  readEdits?: () => Edits | null
   previewLoadPriority?: Atom<PreviewLoadPriority>
   thumbnailTargetSize?: Computed<number>
   readDisplayTarget?: () => DisplayTargetSize | null
@@ -109,6 +114,8 @@ function isImageDecodeError(error: unknown): boolean {
   return error instanceof DOMException && error.name === 'EncodingError'
 }
 
+const CANCELLED_DECODE_MS = 1000
+
 function waitForImageLoad(image: HTMLImageElement): Promise<boolean> {
   if (image.complete) return Promise.resolve(image.naturalWidth > 0)
   return new Promise((resolve) => {
@@ -144,7 +151,12 @@ async function decodeImageFromUrl(
       image = candidate
     } catch (error) {
       if (signal.aborted) {
-        await decoding.catch(() => null)
+        // The slot stays taken while the browser finishes. But a decode that
+        // lost its source at once may never settle, so the wait has a limit.
+        await Promise.race([
+          decoding.catch(() => null),
+          new Promise((resolve) => setTimeout(resolve, CANCELLED_DECODE_MS)),
+        ])
         throwAbort('image decode aborted')
       }
       if (!isImageDecodeError(error)) throw error
@@ -253,8 +265,9 @@ export function reatomImage(
     cached?.artifact ?? null,
     `${name}.thumbnail.artifact`,
   )
-  // Only the producer compares it, so it does not need to be reactive.
+  // Only the producer compares these values, so they do not need to be reactive.
   let thumbnailIgnoreOrientation = cached?.ignoreOrientation ?? false
+  let thumbnailEdits = cached?.edits ?? null
   // A virtual row can leave the working set without losing its preview. Transfer
   // the URL before disposal, without retaining the file or embedded JPEG.
   const takeThumbnail = action((): CachedThumbnail | undefined => {
@@ -268,6 +281,7 @@ export function reatomImage(
       artifact,
       longEdge: peek(thumbnailLongEdge),
       ignoreOrientation: thumbnailIgnoreOrientation,
+      edits: thumbnailEdits,
       meta: meta ? { ...meta, embeddedPreview: undefined } : null,
       fileInfo: info,
     }
@@ -279,18 +293,21 @@ export function reatomImage(
     thumbnailArtifact.set(null)
     thumbnailLongEdge.set(0)
     thumbnailIgnoreOrientation = false
+    thumbnailEdits = null
   }
 
   const readReusableThumbnail = (
     requestedMaxSize: number,
     ignoreOrientation: boolean,
+    edits: Edits | null,
   ) => {
     const existing = peek(thumbnailArtifact)
     if (
       existing !== null &&
       requestedMaxSize > 0 &&
       peek(thumbnailLongEdge) >= requestedMaxSize &&
-      thumbnailIgnoreOrientation === ignoreOrientation
+      thumbnailIgnoreOrientation === ignoreOrientation &&
+      sameEdits(thumbnailEdits, edits)
     ) {
       return existing
     }
@@ -306,14 +323,23 @@ export function reatomImage(
     const thumbnailTargetSize = options?.thumbnailTargetSize
     let requestedMaxSize = thumbnailTargetSize?.() ?? DEFAULT_MAX_SIZE
     const ignoreOrientation = ignoreExifOrientation()
+    const edits = options?.readEdits?.() ?? null
     const previewLoadPriority = options?.previewLoadPriority
 
     // Shrink / same-bucket resize: keep the already-decoded thumbnail.
     // Lifetime belongs to its cached folder scope, not the grid connection:
     // GridImage stops reading `.data()` when priority is off, which would
     // otherwise disconnect and wipe the cache.
-    const reusable = readReusableThumbnail(requestedMaxSize, ignoreOrientation)
+    const reusable = readReusableThumbnail(
+      requestedMaxSize,
+      ignoreOrientation,
+      edits,
+    )
     if (reusable) return reusable
+
+    // A moving slider needs one thumbnail, for the value where it stops.
+    if (peek(thumbnailArtifact) && !sameEdits(thumbnailEdits, edits))
+      await wrap(sleep(200))
 
     if (previewLoadPriority) {
       while (peek(previewLoadPriority) === 'off') {
@@ -340,6 +366,7 @@ export function reatomImage(
     const reusableAfterMeasure = readReusableThumbnail(
       requestedMaxSize,
       ignoreOrientation,
+      edits,
     )
     if (reusableAfterMeasure) return reusableAfterMeasure
 
@@ -376,10 +403,13 @@ export function reatomImage(
       // Monotonic decode size: never regenerate a smaller thumbnail than we
       // already produced; upgrades only go larger.
       const maxSize = Math.max(peek(thumbnailLongEdge), requestedMaxSize)
+      const editable =
+        edits !== null && (await wrap(canEditFile(fileState, metaState)))
       const thumbnailOptions = {
         ...options?.thumbnailOptions,
         maxSize,
         ignoreExifOrientation: ignoreOrientation,
+        edits: editable ? edits : null,
         signal,
         // bind lets an already-aborted producer dispose a late preview; wrap
         // would throw before the callback could release the transferred URL.
@@ -401,6 +431,7 @@ export function reatomImage(
           }
           thumbnailArtifact.set(preview)
           thumbnailIgnoreOrientation = ignoreOrientation
+          thumbnailEdits = edits
           thumbnailLongEdge.set(previewSize)
           thumbnail.data.set(preview)
           if (previous) revokeThumbnail(previous)
@@ -432,6 +463,7 @@ export function reatomImage(
       }
       thumbnailArtifact.set(thumbnailResult)
       thumbnailIgnoreOrientation = ignoreOrientation
+      thumbnailEdits = edits
       if (maxSize > peek(thumbnailLongEdge)) {
         thumbnailLongEdge.set(maxSize)
       }

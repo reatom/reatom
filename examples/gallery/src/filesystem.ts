@@ -39,6 +39,7 @@ export type ScanDirectoryOptions = {
   onBatch?: (result: FolderScanResult) => void
   path?: string
   rootName?: string
+  rootKey?: string
   recursive?: boolean
   /** Completed descendants connected by unscanned directory shells. */
   seed?: FolderNode
@@ -134,6 +135,7 @@ export async function scanDirectoryRecursive(
               ? `${currentPath}/${entry.name}`
               : entry.name,
             rootName: options?.rootName ?? rootHandle.name,
+            rootKey: options?.rootKey,
             fileHandle: entry,
           }
           folderNode.images.push(image)

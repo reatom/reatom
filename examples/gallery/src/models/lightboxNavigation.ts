@@ -10,8 +10,10 @@ export function bindLightboxPreload() {
   const preload = effect(() => {
     const current = lightboxImage()
     if (!current || current.media.viewer()?.sizedImage.pending()) return
-    const media = lightboxPreloadTarget()?.media
-    if (!media) return
+    const next = lightboxPreloadTarget()
+    // An edited photo is drawn from its own decode.
+    if (!next || next.edits()) return
+    const { media } = next
     const viewer = media.viewer()
     if (!viewer) return
     viewer.sizedImage.data()

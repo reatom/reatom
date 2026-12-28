@@ -1,5 +1,6 @@
 import { isAbort, wrap } from '@reatom/core'
 
+import { exportEditedImage } from './editExport'
 import { isRawImageFormat } from './image-engine/types'
 import type { GalleryImageModel } from './models/contracts'
 import { resolveRawExportBlob } from './rawExport'
@@ -15,15 +16,24 @@ function triggerBlobDownload(url: string, filename: string) {
   document.body.removeChild(anchor)
 }
 
-function withJpegExtension(filename: string): string {
+function fileStem(filename: string): string {
   const dotIndex = filename.lastIndexOf('.')
-  const stem = dotIndex > 0 ? filename.slice(0, dotIndex) : filename
-  return `${stem}.jpg`
+  return dotIndex > 0 ? filename.slice(0, dotIndex) : filename
 }
 
 async function prepareDownload(
   image: GalleryImageModel,
 ): Promise<{ blob: Blob; filename: string }> {
+  const blob = await wrap(exportEditedImage(image))
+  if (blob) {
+    // A browser without a WebP encoder answers with a PNG.
+    const extension = blob.type.replace('image/', '').replace('jpeg', 'jpg')
+    return {
+      blob,
+      filename: `${fileStem(image.source.name)}-edited.${extension}`,
+    }
+  }
+
   const [fileBlob, meta] = await wrap(
     Promise.all([image.media.file(), image.media.details().meta()]),
   )
@@ -35,7 +45,7 @@ async function prepareDownload(
     if (rawExportBlob) {
       return {
         blob: rawExportBlob,
-        filename: withJpegExtension(image.source.name),
+        filename: `${fileStem(image.source.name)}.jpg`,
       }
     }
   }

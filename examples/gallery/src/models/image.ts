@@ -20,6 +20,7 @@ import {
 } from '../reatomImage'
 import type { ImageFile } from '../types'
 import type { PreviewLoadPriority } from './contracts'
+import { reatomEditHistory, reatomEdits } from './edits'
 import { heicDecodeSupported } from './formatCapability'
 import { reatomImageMetadata } from './imageMetadata'
 import {
@@ -61,6 +62,8 @@ class GalleryImage {
   [visibleSlot] = -1
   #priority?: Atom<PreviewLoadPriority>
   #favorite?: BooleanAtom
+  #edits?: ReturnType<typeof reatomEdits>
+  #editHistory?: ReturnType<typeof reatomEditHistory>
   #exifKeys?: Atom<string[]>
   #pipeline?: ReturnType<typeof reatomGalleryMedia>
   #state: 'active' | 'inactive' | 'disposed' = 'active'
@@ -102,6 +105,20 @@ class GalleryImage {
       withLocalStorage(
         `gallery.favorite.${this.source.rootName ?? ''}/${this.source.relativePath}`,
       ),
+    ))
+  }
+
+  get edits() {
+    return (this.#edits ??= reatomEdits(
+      `gallery.edits.${this.source.rootKey ?? this.source.rootName ?? ''}/${this.source.relativePath}`,
+      `${this.name}.edits`,
+    ))
+  }
+
+  get editHistory() {
+    return (this.#editHistory ??= reatomEditHistory(
+      this.edits,
+      `${this.name}.editHistory`,
     ))
   }
 
@@ -229,6 +246,7 @@ function reatomGalleryMedia(
       if (meta?.exif) image.exifKeys.set(Object.keys(meta.exif))
     },
     readIgnoreExifOrientation: ignoreExifOrientation,
+    readEdits: () => image.edits(),
     readDevelopRaw: developRawFullSize,
     previewLoadPriority,
     thumbnailTargetSize: loupeThumbnailTargetSize,
