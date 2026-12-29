@@ -58,9 +58,12 @@ Let's enhance our extension system further. We have a few improvements to make:
 ```ts /withSearchParams\\(|withComputed\\(/ title="src/model.ts"
 import { atom, withSearchParams, withComputed, isInit, computed, withAsyncData } from '@reatom/core'
 
-const search = atom('', 'search').extend(withSearchParams('search'))
-const page = atom(1, 'page').extend(
-  withSearchParams('page'),
+export const search = atom('', 'search').extend(withSearchParams('search'))
+export const page = atom(1, 'page').extend(
+  withSearchParams('page', (value) => {
+    const n = Number(value)
+    return Number.isSafeInteger(n) && n > 0 ? n : 1
+  }),
   withComputed((state) => {
     search() // subscribe to the search changes
     // do NOT reset the persisted state on init
@@ -72,7 +75,7 @@ const page = atom(1, 'page').extend(
   })
 )
 
-const listResource = computed(async () => {
+export const listResource = computed(async () => {
   const response = await fetch(`/api/data?search=${search()}&page=${page()}`)
   return await response.json()
 }, 'listResource').extend(withAsyncData({ initState: [] }))
