@@ -114,6 +114,40 @@ export class AbortVariable extends Variable<
   }
 
   /**
+   * Give each setup call its own abort scope. The returned unsubscribe stops
+   * all abort-aware work started in that scope.
+   *
+   * @example
+   *   const query = atom('')
+   *   const bindSearch = abortVar.untilUnsubscribe(
+   *     (input: HTMLInputElement) => {
+   *       onEvent(input, 'input', () => query.set(input.value))
+   *       effect(() => {
+   *         input.value = query()
+   *       })
+   *     },
+   *   )
+   *
+   *   const stop = bindSearch(searchInput)
+   *   stop() // Removes the input listener and stops the effect.
+   */
+  untilUnsubscribe<Params extends any[]>(
+    setup: (...params: Params) => void,
+  ): (...params: Params) => Unsubscribe {
+    return (...params) =>
+      this.createAndRun(() => {
+        const controller = this.require()
+        try {
+          setup(...params)
+        } catch (error) {
+          controller.abort(error)
+          throw error
+        }
+        return () => controller.abort('unsubscribe')
+      })
+  }
+
+  /**
    * Subscribes to abortion events from parent context tree (including current
    * frame).
    *
