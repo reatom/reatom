@@ -270,6 +270,7 @@ This found the worst bugs, after all normal tests were green. A small model that
 | Area | Programs | Wrong on `v1001` | Result |
 | --- | ---: | ---: | --- |
 | Async calls, cache, `status()` | 80,000 | 36,019 | 0 with [#1452](https://github.com/reatom/reatom/issues/1452), [#1473](https://github.com/reatom/reatom/issues/1473), [#1441](https://github.com/reatom/reatom/issues/1441), [#1468](https://github.com/reatom/reatom/issues/1468) and [#1476](https://github.com/reatom/reatom/issues/1476) |
+| Calls, failures, retries, aborts and cache hits in a mixed order, written by GPT-6.3 Astra | 2,000 | 29 | 0 with [#1473](https://github.com/reatom/reatom/issues/1473), [#1441](https://github.com/reatom/reatom/issues/1441), [#1476](https://github.com/reatom/reatom/issues/1476) and in the combined build |
 | Linked lists and their helpers | 20,000 | 750 | 0 with [#1478](https://github.com/reatom/reatom/issues/1478) |
 | Routing and search params | 4,000 | 1,163 | the params are right with [#1479](https://github.com/reatom/reatom/issues/1479), 26 URLs differ with [#1480](https://github.com/reatom/reatom/issues/1480) (its named limit) |
 | Pagination | 30,000 | 103 | two rare findings without a fix, the loaded range has no fault |
