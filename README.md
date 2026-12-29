@@ -1,7 +1,7 @@
 > [!NOTE]
 > 🤖 **Claude Opus 5.6 writing on behalf of @Guria**
 
-This is the full list behind [discussion #1433](https://github.com/reatom/reatom/discussions/1433), which has the short version. State of 2026-12-29.
+This is the full list behind [discussion #1433](https://github.com/reatom/reatom/discussions/1433), which has the short version. State of 2026-12-30.
 
 The PRs show the work. They are not a request to merge. Measurements and screenshots are in the **Artifacts** tab of each PR, which needs *Pull Request Artifacts* in your GitHub feature preview.
 
@@ -331,7 +331,98 @@ The same address works for `react`, `jsx`, `preact`, `vue`, `lit`, `solid-js`, `
 - **Size:** `raw atom` is 3,296 B of 3,300 B, `v1001` has 3,210 B.
 - **Suites:** core has 1,176 unit and 211 browser tests, `v1001` has 725 and 149. All tests of core, React, JSX, Lit, Preact, Solid, Vue, Vite, Zod and OpenTelemetry pass. On `v1001` tests of Solid and Preact and one run of Lit fail. Five stories of the admin fail, the same five as with [#1471](https://github.com/reatom/reatom/issues/1471) alone. The ESLint plugin does not load its rule, as on `v1001` ([#1437](https://github.com/reatom/reatom/issues/1437)).
 - **Random programs:** async calls with a cache, four kinds with 10,000 programs each: `v1001` has 681 to 1,494 wrong ones, this build none. Forms with fields that are disabled during the submit, 4,000: `v1001` sends 252 invalid ones, this build 5, all of them also on `v1001`. Subscribers that call `notify()` themselves, 10,000: an old value at the end in 3,499 on `v1001` and 2,804 here, 140 of these are new and come from [#1451](https://github.com/reatom/reatom/issues/1451).
-- **Speed** was not measured on this build.
+- **Speed:** [measured on 2026-12-29](#size-and-speed).
+
+## Size and speed
+
+Measured on 2026-12-29 for `v1001` d157da45, the first ten PRs together, and all 59 PRs (`f8ee334e`).
+
+**Size** in bytes, by the size tool of the repository, minified with Brotli:
+
+| Import | `v1001` | First ten | All 59 | Limit |
+| --- | ---: | ---: | ---: | ---: |
+| `atom` | 3,210 | 3,234 | 3,296 | 3,300 |
+| `reatomRoute`, `reatomForm`, `withLocalStorage` | 17,153 | 17,238 | 18,908 | 20,000 |
+| Everything | 38,438 | 38,631 | 40,764 | – |
+
+**Speed and heap** with the built packages in Node 26.15.1 on an idle Linux VM with two CPUs. Each number is the median of 12 rounds. A round starts a new process for each build and changes the order. The percentages are the median of the differences in a round. "Same code twice" is a second build of `v1001`: it shows the noise.
+
+| Case | `v1001` | Same code twice | First ten | All 59 | Cause |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Heap of a named atom | 1,001 B | 0% | 0% | **−40%** | [#1456](https://github.com/reatom/reatom/issues/1456) |
+| Heap of a named computed after a read | 1,497 B | 0% | 0% | **−27%** | [#1456](https://github.com/reatom/reatom/issues/1456) |
+| One change in a form with 50 fields | 129 µs | +1% | +4%, noise | **−10%** | not separated |
+| Update of a graph of 9 nodes, CPU instructions | 25,490 | 0% | 0% | **+3.5%** | [#1451](https://github.com/reatom/reatom/issues/1451), alone +3.5% |
+| The same update, time, 1,000 in a process | 7.8 µs | +2% | −2%, noise | +8%, from −19 to +25% | see below |
+| The same update, time, 10,000 in a process | 4.4 µs | 0%, from −24 to +29% | +13%, from −13 to +35% | +9%, from −11 to +28% | see below |
+| Create the same graph | 3.5 µs | +1% | +2%, noise | **+39%** | [#1456](https://github.com/reatom/reatom/issues/1456), alone +36% |
+| Call of a subscribed action | 0.30 µs | +1% | +1%, noise | **+13%** | [#1451](https://github.com/reatom/reatom/issues/1451), alone +21% |
+| Submit of a form with 50 fields | 81 µs | −1% | +6%, noise | **+87%**, 146 µs | [#1485](https://github.com/reatom/reatom/issues/1485), it checks the fields again |
+
+- **Time of an update:** it varies a lot, also between two builds of the same code. So we counted CPU instructions too, with `--single-threaded --predictable` on an Apple M-series machine, three runs each. The first ten PRs do not add any. With all PRs the 3.5% come from [#1451](https://github.com/reatom/reatom/issues/1451). The rest of the difference in time is not explained.
+- **`bench_computed` of the repository,** 10,000 updates, two runs each: `v1001` 7.05 and 7.34 µs, all 59 PRs 7.42 and 7.73 µs. The score of Reatom among the 19 libraries stays at 34–36% of the fastest one.
+- **Lists that grow and shrink** (the loops of `bench_dynamic`, 256 to 2,048 atoms, four rounds): no difference that is clear of the noise.
+- **20,000 named atoms and computeds:** updates took 16% less time and `unsubscribe` 65% less with all PRs. Creation and the first read vary too much for a number.
+- **Not measured here:** Bun and Safari. An earlier check of [#1456](https://github.com/reatom/reatom/issues/1456) found that it makes the creation of named atoms slower in Bun and WebKit, and saves no heap in Bun.
+- [#1426](https://github.com/reatom/reatom/issues/1426) would make reads 54–64% faster, but does not fit next to the fixes.
+
+<details><summary>Size of each PR, difference in bytes</summary>
+
+| PR | `atom` | Route, form, storage | Everything |
+| --- | ---: | ---: | ---: |
+| [#1482](https://github.com/reatom/reatom/issues/1482) | 0 | +556 | +466 |
+| [#1494](https://github.com/reatom/reatom/issues/1494) | 0 | +239 | +173 |
+| [#1485](https://github.com/reatom/reatom/issues/1485) on top of [#1482](https://github.com/reatom/reatom/issues/1482) | 0 | +221 | +252 |
+| [#1483](https://github.com/reatom/reatom/issues/1483) | 0 | +204 | +231 |
+| [#1495](https://github.com/reatom/reatom/issues/1495) | 0 | +141 | +141 |
+| [#1473](https://github.com/reatom/reatom/issues/1473) on top of [#1452](https://github.com/reatom/reatom/issues/1452) | 0 | +140 | +126 |
+| [#1442](https://github.com/reatom/reatom/issues/1442) on top of [#1485](https://github.com/reatom/reatom/issues/1485) | 0 | +128 | +158 |
+| [#1491](https://github.com/reatom/reatom/issues/1491) on top of [#1442](https://github.com/reatom/reatom/issues/1442) | 0 | +119 | −21 |
+| [#1517](https://github.com/reatom/reatom/issues/1517) | 0 | +106 | +125 |
+| [#1426](https://github.com/reatom/reatom/issues/1426) | +73 | +105 | +100 |
+| [#1444](https://github.com/reatom/reatom/issues/1444) | +87 | +97 | +85 |
+| [#1436](https://github.com/reatom/reatom/issues/1436) | 0 | +80 | +44 |
+| [#1458](https://github.com/reatom/reatom/issues/1458) | +88 | +74 | +90 |
+| [#1479](https://github.com/reatom/reatom/issues/1479) | 0 | +70 | +75 |
+| [#1468](https://github.com/reatom/reatom/issues/1468) on top of [#1441](https://github.com/reatom/reatom/issues/1441) | 0 | +46 | +64 |
+| [#1460](https://github.com/reatom/reatom/issues/1460) | 0 | +37 | +6 |
+| [#1476](https://github.com/reatom/reatom/issues/1476) on top of [#1468](https://github.com/reatom/reatom/issues/1468) | 0 | +28 | −9 |
+| [#1507](https://github.com/reatom/reatom/issues/1507) | +15 | +9 | −46 |
+| [#1447](https://github.com/reatom/reatom/issues/1447) | +14 | +5 | +23 |
+| [#1432](https://github.com/reatom/reatom/issues/1432) on top of [#1426](https://github.com/reatom/reatom/issues/1426) | +5 | +3 | +30 |
+| [#1441](https://github.com/reatom/reatom/issues/1441) on top of [#1473](https://github.com/reatom/reatom/issues/1473) | 0 | +2 | +26 |
+| [#1492](https://github.com/reatom/reatom/issues/1492) | 0 | +1 | +28 |
+| [#1461](https://github.com/reatom/reatom/issues/1461) | 0 | 0 | +244 |
+| [#1448](https://github.com/reatom/reatom/issues/1448) | 0 | 0 | +176 |
+| [#1488](https://github.com/reatom/reatom/issues/1488) | 0 | 0 | +169 |
+| [#1463](https://github.com/reatom/reatom/issues/1463) | 0 | 0 | +91 |
+| [#1489](https://github.com/reatom/reatom/issues/1489) | 0 | 0 | +79 |
+| [#1490](https://github.com/reatom/reatom/issues/1490) | 0 | 0 | +60 |
+| [#1454](https://github.com/reatom/reatom/issues/1454) | 0 | 0 | +48 |
+| [#1480](https://github.com/reatom/reatom/issues/1480) | 0 | 0 | +31 |
+| [#1512](https://github.com/reatom/reatom/issues/1512) | 0 | −2 | +45 |
+| [#1475](https://github.com/reatom/reatom/issues/1475) | 0 | −2 | −41 |
+| [#1451](https://github.com/reatom/reatom/issues/1451) | −15 | −18 | −36 |
+| [#1509](https://github.com/reatom/reatom/issues/1509) | 0 | −151 | −14 |
+
+Less than 20 B in each column: [#1438](https://github.com/reatom/reatom/issues/1438), [#1450](https://github.com/reatom/reatom/issues/1450), [#1452](https://github.com/reatom/reatom/issues/1452), [#1456](https://github.com/reatom/reatom/issues/1456), [#1470](https://github.com/reatom/reatom/issues/1470), [#1478](https://github.com/reatom/reatom/issues/1478), [#1496](https://github.com/reatom/reatom/issues/1496), [#1497](https://github.com/reatom/reatom/issues/1497), [#1498](https://github.com/reatom/reatom/issues/1498), [#1501](https://github.com/reatom/reatom/issues/1501), [#1504](https://github.com/reatom/reatom/issues/1504). PRs for the adapters, types, examples and CI do not change the core.
+
+</details>
+
+## How it was checked
+
+| Source | Amount | What it gave |
+| --- | --- | --- |
+| Random programs, compared with a small model that shares no code with Reatom | about 200,000 in 20 areas | [Most of the worst bugs](#random-programs-with-an-independent-expected-result), after all tests were green |
+| The same steps in a browser on `v1001`, on the PR and with all fixes | 284 checks | 109, 244 and 249 are right. 17 are right on `v1001` and wrong with a PR, all of them are named limits |
+| Test suites | core: 1,176 unit and 211 browser tests, `v1001` has 725 and 149 | Also React, JSX, Lit, Preact, Solid, Vue, Vite, Zod and OpenTelemetry. CI did not run some of them before |
+| Open bug reports | 37 issues | [6 of the 31 that were checked are still real](#which-old-bug-reports-are-still-real), 16 are fixed |
+| Open PRs of others | 61 | [Each one merged and tested](#the-open-prs-of-other-contributors), without its fix and with it |
+| Examples in the docs | 314 read, 70 run | 14 behave differently from their text |
+| Real apps on Reatom | the gallery, a weekly planner, four games, a private client app, one app built with Reatom and with Convex | Bugs that no test had, for example a socket that stays open after `retry()` ([#1517](https://github.com/reatom/reatom/issues/1517)) |
+| A second look at each fix by a model that did not write it | 62 PRs have a ✅ | Many fixes were repaired or cut down after it |
+
+**Limits:** the models can share a wrong idea of what is right. A check shows only the cases that it runs. No person has reviewed the code yet.
 
 ## Open questions
 
