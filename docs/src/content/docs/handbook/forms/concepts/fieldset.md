@@ -31,7 +31,7 @@ You are free to attach existing fields to the field set. However, note that in t
 
 ```ts
 const usernameField = reatomField('', 'usernameField').extend(
-  withLocalStorage(),
+  withLocalStorage('username'),
 )
 const ageField = reatomField(25, 'ageField')
 
@@ -50,7 +50,9 @@ For this purpose, the field set's `initState` accepts a callback with the `name`
 ```ts
 const fieldSet = reatomFieldSet(
   (name) => ({
-    username: reatomField('', `${name}.username`).extend(withLocalStorage()),
+    username: reatomField('', `${name}.username`).extend(
+      withLocalStorage(`${name}.username`),
+    ),
     age: reatomField(25, `${name}.age`),
   }),
   'fieldSet',
@@ -92,8 +94,8 @@ const form = reatomForm(
   'form',
 )
 
-form.username // <- FieldAtom<string, string>
-form.age // <- FieldAtom<number, number>
+form.fields.username // <- FieldAtom<string, string>
+form.fields.age // <- FieldAtom<number, number>
 ```
 
 ## Aggregate Atoms

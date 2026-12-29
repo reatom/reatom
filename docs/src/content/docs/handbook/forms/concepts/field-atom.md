@@ -61,12 +61,14 @@ For this atom, any `value` string will be valid, but `state` will only be change
 
 ### `fromState` reactivity
 
+This example uses Day.js with the [CustomParseFormat plugin](https://day.js.org/docs/en/plugin/custom-parse-format).
+
 Since the `fromState` transformer executes in the context of computing the `value` computed atom, it's possible to reactively use atoms inside it, which allows maintaining the field state more consistently by adding new dependencies to `value`:
 
 ```ts {5}
 const dateMask = atom('MM.DD.YYYY', 'dateMask')
 
-const dateField = reatomField<Date | null, string>(null {
+const dateField = reatomField<Date | null, string>(null, {
   name: 'dateField',
   fromState: (state) => (state ? dayjs(state).format(dateMask()) : ''),
   toState: (value) => {
@@ -192,7 +194,7 @@ By default, validation does not happen automatically and is only called programm
 In any validation callback, you can either throw errors or return their message as string or a `FieldError` object, which allows setting arbitrary error sources and even metadata:
 
 ```ts
-const usernameField = reatomField({
+const usernameField = reatomField('', {
   validate: ({ state }) => {
     if (!state) return 'Username is required'
 
@@ -203,6 +205,7 @@ const usernameField = reatomField({
         meta: { minLength: 3 },
       }
     }
+    return undefined
   },
 })
 ```
@@ -218,16 +221,16 @@ The main feature of the async callback lies in concurrency handling. Each subseq
 Moreover, it's possible to combine both synchronous and asynchronous validation in one field and this won't color the validation function in case of synchronous validation:
 
 ```ts
-const usernameField = reatomField({
+const usernameField = reatomField('', {
   validate: ({ state }) => {
-    if (!state) return 'Username is required' // `validation` atom will receive error synchronously
+    if (!state) return 'Username is required'
 
     const checkUsernameIsFree = async () => {
-      const response = wrap(
-        await fetch(`/api/check-username?username=${state}`),
+      const response = await wrap(
+        fetch(`/api/check-username?username=${encodeURIComponent(state)}`),
       )
       const data = await wrap(response.json())
-      return !!data
+      return data ? undefined : 'Username is already taken'
     }
 
     // `validation` atom won't receive error synchronously,
@@ -248,14 +251,17 @@ You cannot throw errors in `.refine` <a href="https://zod.dev/api?id=refine" tar
 :::
 
 ```ts
+import { isAbort, reatomField, wrap } from '@reatom/core'
+import { z } from 'zod'
+
 const usernameSchema = z
   .string()
-  .min(3)
+  .min(3, 'Username is too short')
   .max(20)
   .superRefine(async (value, { addIssue }) => {
     try {
       const response = await wrap(
-        fetch(`/api/check-username?username=${value}`),
+        fetch(`/api/check-username?username=${encodeURIComponent(value)}`),
       )
       const data = await wrap(response.json())
       if (!data) {
@@ -274,7 +280,7 @@ const usernameSchema = z
     }
   })
 
-const usernameField = reatomField({
+const usernameField = reatomField('', {
   validate: usernameSchema,
 })
 ```
@@ -282,7 +288,7 @@ const usernameField = reatomField({
 You can easily use standard schemas conditionally too:
 
 ```ts
-const usernameField = reatomField({
+const usernameField = reatomField('', {
   validate: async ({ focus }) => (focus.touched ? usernameSchema : undefined),
 })
 ```
@@ -313,7 +319,8 @@ Each field has its own associated `elementRef` atom, which contains a reference 
 
 ```ts
 const usernameField = reatomField('', {
-  elementRef: document.querySelector('#username'),
+  elementRef:
+    document.querySelector<HTMLInputElement>('#username') ?? undefined,
 })
 ```
 

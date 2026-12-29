@@ -88,12 +88,14 @@ This is perfect for loading data from the backend or IndexedDB or similar storag
 ### Basic Usage
 
 ```ts
-import { atom } from '@reatom/core'
-import { withSuspenseInit } from '@reatom/core'
+import { atom, withSuspenseInit } from '@reatom/core'
+import { get } from 'idb-keyval'
+
+type Settings = { theme: string; language: string }
 
 // Async initializer, sync atom after loading
 const userSettings = atom(async () => {
-  const cached = await indexedDB.get('settings')
+  const cached = await get<Settings>('settings')
   return cached ?? { theme: 'dark', language: 'en' }
 })
   // userSettings: Atom<Promise<{ theme: string; language: string }>>
@@ -106,17 +108,19 @@ const userSettings = atom(async () => {
 Combine `withSuspenseInit` with `withChangeHook` to create atoms that load from storage and sync changes back:
 
 ```ts
-import { atom, withChangeHook } from '@reatom/core'
-import { withSuspenseInit } from '@reatom/core'
+import { atom, withChangeHook, withSuspenseInit } from '@reatom/core'
+import { get, set } from 'idb-keyval'
+
+type Todo = { id: string; title: string }
 
 const todos = atom<Todo[]>([]).extend(
   withSuspenseInit(async () => {
-    const cached = await indexedDB.get('todos')
+    const cached = await get<Todo[]>('todos')
     return cached ?? []
   }),
   withChangeHook((newState) => {
     // Sync changes back to storage
-    indexedDB.set('todos', newState)
+    void set('todos', newState)
   }),
 )
 
@@ -185,9 +189,9 @@ const isAuthenticated = computed(
 
 // React component using suspense
 const UserProfile = reatomComponent(() => {
-  const user = user.suspended()
-  if (!user) return <SignUp />
-  return <div>Welcome, {user.name}!</div>
+  const profile = user.suspended()
+  if (!profile) return <SignUp />
+  return <div>Welcome, {profile.name}!</div>
 }, 'UserProfile')
 
 // App with Suspense boundary

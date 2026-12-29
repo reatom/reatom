@@ -154,7 +154,7 @@ export const RouterSync = () => {
 }
 ```
 
-You may see a React development warning about updating state while rendering a different component; the v3 docs [noted the same tradeoff](https://v3.reatom.dev/package/url/#integrations) for this pattern. If you disable Reatom’s own link handling because the router handles all navigation, set `urlAtom.catchLinks(false)` in your entry module so two systems do not compete.
+You may see a React development warning about updating state while rendering a different component; the v3 docs [noted the same tradeoff](https://v3.reatom.dev/package/url/#integrations) for this pattern. If you disable Reatom’s own link handling because the router handles all navigation, set `urlAtom.catchLinks.set(false)` in your entry module so two systems do not compete.
 
 ### Route Parameters
 
@@ -180,15 +180,18 @@ const userRoute = reatomRoute('users/:userId')
 
 const url = userRoute.path({ userId: '123' })
 // url === '/users/123'
+```
 
-// Use in links
-<a href={userRoute.path({ userId: '123' })}>View User</a>
+Use the URL in a link.
+
+```tsx
+<a href={url}>View User</a>
 ```
 
 You might think, "hmm, but this is going to be a native link with regular browser navigation", but this is not the case: by default, `urlAtom` intercepts clicks on any `<a>` links and makes SPA navigation. You can disable this behavior globally in the entry point of your app like this:
 
 ```typescript
-urlAtom.catchLinks(false)
+urlAtom.catchLinks.set(false)
 ```
 
 #### Links vs `go()` on the Same Route
@@ -628,17 +631,15 @@ import { z } from 'zod'
 export const userRoute = reatomRoute({
   path: 'users/:userId',
   params: z.object({
-    userId: z.string().regex(/^\d+$/).transform(Number),
+    userId: z.codec(z.string().regex(/^\d+$/), z.int().nonnegative(), {
+      decode: Number,
+      encode: String,
+    }),
   }),
 })
 
-// Type-safe: userId is now a number
-userRoute.go({ userId: '123' }) // ✅ Valid
-userRoute.go({ userId: 'abc' }) // ❌ Throws validation error
-
-// At URL: /users/123
-const params = userRoute()
-params.userId // Type: number, Value: 123
+userRoute.go({ userId: 123 }) // /users/123
+userRoute()?.userId // => 123
 ```
 
 If validation fails, the route returns `null`.
@@ -741,20 +742,41 @@ export const searchRoute = reatomRoute({
   path: 'search',
   search: z.object({
     q: z.string().optional(),
-    page: z.string().regex(/^\d+$/).transform(Number).default(1),
+    page: z.coerce.number<string>().int().positive().default(1),
     sort: z.enum(['asc', 'desc']).optional(),
   }),
 })
 
 // Navigate with query params
 searchRoute.go({ q: 'reatom', page: 2, sort: 'desc' })
-// URL: /search?q=reatom&page=2&sort=desc
+urlAtom().pathname + urlAtom().search // => "/search?q=reatom&page=2&sort=desc"
 
-// At URL: /search?q=reatom
-const params = searchRoute()
-params.q // 'reatom'
-params.page // 1 (default applied)
-params.sort // undefined
+// Omit the page to use the default
+urlAtom.go('/search?q=reatom')
+searchRoute()?.page // => 1
+```
+
+### Pagination with `withSearchParams`
+
+URL parameters are strings. Parse the page number before incrementing it.
+For example, opening `?page=2` and calling `page.next()` sets `page` to 3.
+Keep `page` connected to sync changes back to the URL. A component that reads
+`page()` does this while mounted. Outside the UI, call `page.subscribe()` and
+use the returned function to unsubscribe.
+
+```ts
+import { atom, withSearchParams } from '@reatom/core'
+
+const page = atom(1, 'page').extend(
+  withSearchParams('page', (value) => {
+    const n = Number(value)
+    return Number.isSafeInteger(n) && n > 0 ? n : 1
+  }),
+  (target) => ({
+    next: () => target.set((n) => n + 1),
+    prev: () => target.set((n) => Math.max(1, n - 1)),
+  }),
+)
 ```
 
 ### Search-Only Routes
@@ -836,7 +858,7 @@ Be careful not to use the same name in both path and search parameters:
 ```typescript
 const badRoute = reatomRoute({
   path: 'posts/:id',
-  search: z.record(z.string()), // Accepts any query param including 'id'
+  search: z.record(z.string(), z.string()), // Accepts any query param including 'id'
 })
 
 // At URL: /posts/123?id=456
@@ -927,7 +949,7 @@ const searchRoute = reatomRoute({
   path: 'search',
   search: z.object({
     q: z.string(),
-    page: z.number().default(1),
+    page: z.coerce.number<string>().int().positive().default(1),
   }),
 })
 

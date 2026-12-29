@@ -46,7 +46,7 @@ Reatom provides ready-to-use adapters for all browser storage APIs with automati
 Perfect for persistent and session-based storage with cross-tab synchronization:
 
 ```typescript
-import { withLocalStorage, withSessionStorage } from '@reatom/core/persist'
+import { atom, withLocalStorage, withSessionStorage } from '@reatom/core'
 
 // Persistent storage (survives browser restarts)
 const settingsAtom = atom({}, 'settings').extend(
@@ -63,15 +63,13 @@ const configuredAtom = atom('default', 'configured').extend(
   withLocalStorage({
     key: 'my-data',
     version: 2,
-    migration: (record, currentVersion) => {
-      if (record.version === 1) {
-        return `migrated-${record.data}`
-      }
-      return record.data
+    migration: (record) => {
+      if (typeof record.data !== 'string') return 'default'
+      return record.version === 1 ? `migrated-${record.data}` : record.data
     },
     time: 24 * 60 * 60 * 1000, // 24 hours TTL
     toSnapshot: (state) => state.toUpperCase(),
-    fromSnapshot: (snapshot) => snapshot.toLowerCase(),
+    fromSnapshot: (snapshot: string) => snapshot.toLowerCase(),
   }),
 )
 ```
@@ -96,9 +94,10 @@ Real-time cross-tab synchronization without persistent storage:
 
 ```typescript
 import {
+  atom,
   withBroadcastChannel,
   reatomPersistBroadcastChannel,
-} from '@reatom/core/persist'
+} from '@reatom/core'
 
 // Default channel with automatic fallback
 const liveCounterAtom = atom(0, 'liveCounter').extend(
@@ -147,80 +146,46 @@ const withGameChannel = reatomPersistBroadcastChannel(
 
 ### Cookies
 
-Server-side compatible persistence with full HTTP cookie attributes:
+Use `withCookie` for string preferences that the server reads from the Cookie header.
+JavaScript can read these cookies. Set session cookies on the server with `HttpOnly`.
 
 ```typescript
-import { withCookie } from '@reatom/core/persist'
+import { atom, withCookie } from '@reatom/core'
 
-// Basic cookie usage
-const themeAtom = atom('light', 'theme').extend(
-  withCookie()('theme-preference'),
-)
+const themeAtom = atom('light', 'theme').extend(withCookie('theme-preference'))
 
-// Cookie with full configuration
-const authTokenAtom = atom('', 'authToken').extend(
+const languageAtom = atom('en', 'language').extend(
   withCookie({
+    key: 'language',
     maxAge: 30 * 24 * 60 * 60, // 30 days in seconds
     path: '/',
-    domain: '.example.com',
     secure: true,
     sameSite: 'strict',
-  })('auth-token'),
+  }),
 )
-
-// Session cookie (expires when browser closes)
-const cartAtom = atom([], 'cart').extend(withCookie()('shopping-cart'))
 ```
 
-**Features:**
-
-- Server-side accessible via HTTP headers
-- Supports all standard cookie attributes
-- Automatic JSON serialization and URL encoding
-- Memory cache for performance optimization
-- Graceful error handling for disabled cookies
-
-**Use Cases:**
-
-- Authentication tokens
-- User preferences accessible from server
-- Cross-domain data sharing
-- SSR-compatible state
-
-**Security Notes:**
-
-- Use `secure: true` for sensitive data in production
-- Consider `sameSite: 'strict'` for enhanced CSRF protection
-- Avoid storing large objects due to 4KB size limit
+`withCookie` URL-encodes string snapshots. For other state types, supply
+`toSnapshot` and `fromSnapshot` to convert between the state and a string.
+Keep each cookie under 4 KB.
 
 ### Cookie Store API (Modern Async Cookies)
 
-Modern asynchronous cookie management using the Cookie Store API with automatic cross-tab synchronization:
+`withCookieStore` uses the asynchronous Cookie Store API. It stores a JSON
+record and listens for changes in other tabs.
 
 ```typescript
-import { withCookieStore } from '@reatom/core/persist'
+import { atom, withCookieStore } from '@reatom/core'
 
-// Basic usage with modern async API
-const themeAtom = atom('light', 'theme').extend(
-  withCookieStore()('theme-preference'),
-)
+const layoutAtom = atom('grid', 'layout').extend(withCookieStore('layout'))
 
-// Async cookie with full configuration
-const sessionAtom = atom(null, 'session').extend(
+const regionAtom = atom('US', 'region').extend(
   withCookieStore({
+    key: 'region',
     expires: Date.now() + 7 * 24 * 60 * 60 * 1000, // 7 days in ms
     path: '/',
     sameSite: 'strict',
-  })('session-id'),
-)
-
-// Secure authentication cookie
-const authTokenAtom = atom('', 'authToken').extend(
-  withCookieStore({
-    expires: Date.now() + 30 * 24 * 60 * 60 * 1000, // 30 days
-    sameSite: 'strict',
-    path: '/',
-  })('auth-token'),
+  }),
 )
 ```
 
@@ -267,7 +232,7 @@ Large-capacity persistent storage for complex applications:
 // First install the peer dependency:
 // npm install idb-keyval
 
-import { withIndexedDb, reatomPersistIndexedDb } from '@reatom/core/persist'
+import { atom, withIndexedDb, reatomPersistIndexedDb } from '@reatom/core'
 
 // Default IndexedDB with automatic fallback
 const largeDataAtom = atom(new Map(), 'largeData').extend(
@@ -551,87 +516,48 @@ interface FormState {
   errors: string[]
 }
 
-const initalState: FormState = {
+const initialState: FormState = {
   email: '',
   preferences: { theme: 'dark' },
   isSubmitting: false,
   errors: [],
+}
+
+const toSnapshot = ({ email, preferences }: FormState) => ({
+  email,
+  preferences,
+})
+
+const fromSnapshot = (snapshot: unknown): FormState => {
+  const result = FormSnapshotSchema.safeParse(snapshot)
+  return result.success ? { ...initialState, ...result.data } : initialState
 }
 
 const formAtom = atom(initialState).extend(
-  withLocalStorage({
-    key: 'form-data',
-    toSnapshot: (state) => ({
-      email: state.email,
-      preferences: state.preferences,
-    }),
-    fromSnapshot: (snapshot: unknown) => {
-      try {
-        // Validate and parse the snapshot with Zod
-        const validated = FormSnapshotSchema.parse(snapshot)
-        return {
-          email: validated.email,
-          preferences: validated.preferences,
-          isSubmitting: false,
-          errors: [],
-        }
-      } catch (error) {
-        // If validation fails, return default state
-        console.warn('Invalid persisted data, using defaults:', error)
-        return initialState
-      }
-    },
-  }),
+  withLocalStorage({ key: 'form-data', toSnapshot, fromSnapshot }),
 )
 
-// Advanced: Migration with Zod schemas
+// Migration must return the complete form state, including temporary fields.
 const FormSnapshotV1Schema = z.object({
-  userEmail: z.string(),
-  theme: z.string(),
+  userEmail: z.string().email(),
+  theme: z.enum(['light', 'dark']),
 })
-
-const initalState: FormState = {
-  email: '',
-  preferences: { theme: 'dark' },
-  isSubmitting: false,
-  errors: [],
-}
 
 const formAtomWithMigration = atom(initialState).extend(
   withLocalStorage({
     key: 'form-data-v2',
     version: 2,
-    toSnapshot: (state) => ({
-      email: state.email,
-      preferences: state.preferences,
-    }),
-    fromSnapshot: (snapshot: unknown) => {
-      try {
-        const validated = FormSnapshotSchema.parse(snapshot)
-        return {
-          email: validated.email,
-          preferences: validated.preferences,
-          isSubmitting: false,
-          errors: [],
-        }
-      } catch {
-        return initialState
+    toSnapshot,
+    fromSnapshot,
+    migration: (record) => {
+      if (record.version !== 1) return fromSnapshot(record.data)
+      const result = FormSnapshotV1Schema.safeParse(record.data)
+      if (!result.success) return initialState
+      return {
+        ...initialState,
+        email: result.data.userEmail,
+        preferences: { theme: result.data.theme },
       }
-    },
-    migration: (record, currentVersion) => {
-      if (record.version === 1) {
-        try {
-          // Migrate from v1 format
-          const oldData = FormSnapshotV1Schema.parse(record.data)
-          return {
-            email: oldData.userEmail,
-            preferences: { theme: oldData.theme as 'light' | 'dark' },
-          }
-        } catch {
-          return { email: '', preferences: { theme: 'dark' } }
-        }
-      }
-      return record.data
     },
   }),
 )
@@ -659,7 +585,7 @@ const apiCacheAtom = atom(null).extend(
 Create your own storage backends by implementing the `PersistStorage` interface:
 
 ```typescript
-import { PersistStorage, reatomPersist } from '@reatom/core'
+import { type PersistStorage, reatomPersist } from '@reatom/core'
 
 // Example: Custom localStorage implementation
 const createCustomStorage = (name: string): Omit<PersistStorage, 'cache'> => ({
@@ -809,7 +735,9 @@ const notificationsAtom = atom([]).extend(withBroadcastChannel('notifications'))
 const cacheAtom = atom(new Map()).extend(withIndexedDb('large-cache'))
 
 // ✅ Server-accessible data
-const tokenAtom = atom('').extend(withCookie({ secure: true })('auth-token'))
+const languageAtom = atom('en').extend(
+  withCookie({ key: 'language', secure: true }),
+)
 ```
 
 ### 4. Consider TTL for Cached Data
@@ -866,8 +794,10 @@ const userPrefsAtom = atom({}).extend(withLocalStorage('user-prefs')) // Persist
 const formDataAtom = atom({}).extend(withSessionStorage('form-data')) // Session-only
 const liveStatusAtom = atom({}).extend(withBroadcastChannel('live-status')) // Real-time sync
 const largeCacheAtom = atom([]).extend(withIndexedDb('large-cache')) // Big data
-const authTokenAtom = atom('').extend(withCookie({ secure: true })('token')) // Server-accessible (sync)
-const sessionTokenAtom = atom('').extend(withCookieStore()('session')) // Modern async cookies
+const languageAtom = atom('en').extend(
+  withCookie({ key: 'language', secure: true }),
+) // Server-accessible (sync)
+const layoutAtom = atom('grid').extend(withCookieStore('layout')) // Modern async cookies
 ```
 
 ### Working with Computed Atoms
