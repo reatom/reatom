@@ -43,6 +43,8 @@ import {
 } from '../model'
 import { reatomList } from '../shared/reatomList'
 import { CopyImageButton } from './CopyImageButton'
+import { lightboxFilm } from '../models/lightboxState'
+import { FilmEffect, FilmComparison } from './FilmEffect'
 import {
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -73,6 +75,7 @@ const navLayoutCss = `
 const fullscreenExitGuardMs = 500
 
 const lightboxImageFrameCss = `
+  position: relative;
   display: flex;
   pointer-events: auto;
   > img,
@@ -175,6 +178,13 @@ const LightboxImageFrame = ({
                 style:image-orientation={lightboxDisplayOrientationStyle}
               />
             )
+          }}
+          {() => {
+            const film = lightboxFilm()
+            const blob = film?.cached()
+            return film && blob ? (
+              <FilmComparison blob={blob} active={film.active} />
+            ) : null
           }}
         </div>
       )
@@ -342,6 +352,7 @@ const LightboxContent = () => {
         css={`
           ${lightboxChromeCss}
           &[data-copy-pending='true'],
+          &:has([aria-busy='true']),
           &:has([data-copy-options-open='true']) {
             opacity: 1;
             pointer-events: auto;
@@ -395,11 +406,17 @@ const LightboxContent = () => {
           </IconButton>
           <IconButton
             {...lightboxActivation}
-            label="Download image"
+            label={() =>
+              lightboxFilm()?.result()
+                ? 'Download film image'
+                : 'Download image'
+            }
+            disabled={() => !!lightboxFilm()?.busy()}
             onClick={downloadLightboxImage}
           >
             <DownloadIcon />
           </IconButton>
+          {() => (lightboxFilm() ? <FilmEffect /> : null)}
           <CopyImageButton />
           <IconButton
             {...lightboxActivation}

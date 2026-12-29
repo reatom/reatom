@@ -125,6 +125,7 @@ export function jpegCopyUnavailable(image: GalleryImageModel) {
 export async function copyImageToClipboard(
   image: GalleryImageModel,
   maxLongEdge?: number,
+  film?: Blob,
 ) {
   const clipboard = navigator.clipboard
   if (!clipboard?.write || typeof ClipboardItem === 'undefined') {
@@ -138,6 +139,15 @@ export async function copyImageToClipboard(
     return clipboard.write([new ClipboardItem({ [type]: data })])
   }
 
+  if (film) {
+    const type = convertedMime(film.type)
+    const data =
+      !maxLongEdge && type === film.type
+        ? Promise.resolve(film)
+        : rasterizeBlob(film, type, maxLongEdge)
+    await wrap(write(type, data))
+    return type === JPEG_MIME ? 'JPEG' : 'PNG'
+  }
   const mime = originalMime(image)
   if (!maxLongEdge && jpegCopyUnavailable(image)) {
     throw new Error(

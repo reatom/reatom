@@ -21,7 +21,11 @@ import {
   lightboxShowControlsFromPointer,
   lightboxZoom,
 } from './lightboxSession'
-import { lightboxImage, lightboxNavigationDirection } from './lightboxState'
+import {
+  lightboxFilm,
+  lightboxImage,
+  lightboxNavigationDirection,
+} from './lightboxState'
 import { imageInfoPanelOpen } from './panels'
 
 export {
@@ -108,7 +112,8 @@ export const downloadLightboxImage = action(async () => {
   if (!image) return
 
   try {
-    await wrap(downloadPreparedGalleryImage(image))
+    if (lightboxFilm()?.busy()) return
+    await wrap(downloadPreparedGalleryImage(image, lightboxFilm()?.result()))
   } catch (error: unknown) {
     console.error('Failed to download image:', error)
   }
@@ -116,7 +121,7 @@ export const downloadLightboxImage = action(async () => {
 
 export const lightboxJpegCopyUnavailable = computed(() => {
   const image = lightboxImage()
-  return !!image && jpegCopyUnavailable(image)
+  return !!image && !lightboxFilm()?.active() && jpegCopyUnavailable(image)
 }, 'lightbox.jpegCopyUnavailable')
 
 const fourK = { label: '4K', longEdge: 3840 }
@@ -158,7 +163,16 @@ export const lightboxCopy = computed(() => {
   const convertedTo = atom<string | undefined>(undefined, `${name}.convertedTo`)
   const copy = action(async (maxLongEdge?: number) => {
     try {
-      convertedTo.set(await wrap(copyImageToClipboard(image, maxLongEdge)))
+      const film = lightboxFilm()
+      if (film?.busy()) throw new Error('Film is still rendering')
+      const result = film?.result()
+      convertedTo.set(
+        await wrap(
+          result
+            ? copyImageToClipboard(image, maxLongEdge, result)
+            : copyImageToClipboard(image, maxLongEdge),
+        ),
+      )
     } finally {
       if (!abortVar.require().signal.aborted) lightboxShowControlsFromPointer()
     }

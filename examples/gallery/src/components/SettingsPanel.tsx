@@ -1,3 +1,4 @@
+import { filmPreset } from '../models/lightboxState'
 import { ChoiceButton, Switch, THEME_PACKS } from '../design-system'
 import {
   developRawFullSize,
@@ -231,6 +232,22 @@ export const SettingsPanel = () => (
       checked={developRawFullSize}
       onToggle={developRawFullSize.toggle}
     />
+
+    <SectionTitle text="Film Effect" />
+    <div css={optionsCss}>
+      <ChoiceButton
+        label="Amber"
+        selected={() => filmPreset() === 'amber'}
+        onClick={() => filmPreset.set('amber')}
+        bracket
+      />
+      <ChoiceButton
+        label="Classic"
+        selected={() => filmPreset() === 'classic'}
+        onClick={() => filmPreset.set('classic')}
+        bracket
+      />
+    </div>
 
     <SectionTitle text="Lightbox Navigation" />
     <Switch

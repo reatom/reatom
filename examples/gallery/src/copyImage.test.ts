@@ -276,3 +276,12 @@ test('estimates resized PNGs without upscaling or decoding the JPEG', () => {
   expect(estimateCopyBytes(image, 5000)).toBe(4000 * 3000 * 1.5)
   expect(image.media.meta).not.toHaveBeenCalled()
 })
+
+test('copies the rendered film instead of decoding the RAW again', () =>
+  context.start(async () => {
+    const { copiedBlob } = stubClipboard('image/png')
+    const image = fakeImage(new Blob(['raw']), { ...meta, format: 'arw' })
+    const film = new Blob(['film'], { type: 'image/png' })
+    await wrap(copyImageToClipboard(image, undefined, film))
+    expect(copiedBlob()).toBe(film)
+  }))

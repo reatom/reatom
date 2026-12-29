@@ -10,6 +10,7 @@ import {
   lightboxJpegCopyUnavailable,
   lightboxShowControlsFromPointer,
 } from '../model'
+import { lightboxFilm } from '../models/lightboxState'
 import { CheckIcon, CopyImageIcon } from './Icons'
 
 // These controls float directly over the photograph, outside the toolbar glass.
@@ -37,11 +38,12 @@ export const CopyImageButton = () => {
     lightboxJpegCopyUnavailable() || lightboxCopySizes().length > 0
   const sizeSuffix = (longEdge?: number) => {
     const image = lightboxImage()
-    if (!image) return ''
+    if (!image || lightboxFilm()?.active()) return ''
     const bytes = estimateCopyBytes(image, longEdge)
     return bytes ? ` (~${formatBytes(bytes)})` : ''
   }
   const hint = () => {
+    if (lightboxFilm()?.active()) return 'Copy film image'
     if (!lightboxJpegCopyUnavailable()) return `Copy image${sizeSuffix()}`
     const png = lightboxCopySizes()[0]
     const alternative = png
@@ -49,7 +51,8 @@ export const CopyImageButton = () => {
       : ''
     return `This browser cannot copy JPEG. Use Download original${sizeSuffix()} to keep the full-size JPEG.${alternative}`
   }
-  const disabled = () => lightboxCopyState() === 'pending'
+  const disabled = () =>
+    lightboxCopyState() === 'pending' || !!lightboxFilm()?.busy()
   const confirmation = () => {
     const format = lightboxCopy()?.convertedTo()
     return format ? `Copied as ${format}` : 'Image copied'
@@ -59,7 +62,7 @@ export const CopyImageButton = () => {
     if (state === 'pending') return 'Copying image…'
     if (state === 'success') return `${confirmation()}. Copy again`
     if (state === 'error') return 'Copy failed. Try again'
-    return 'Copy image'
+    return lightboxFilm()?.active() ? 'Copy film image' : 'Copy image'
   }
   const copy = (maxLongEdge?: number) => {
     void lightboxCopy()

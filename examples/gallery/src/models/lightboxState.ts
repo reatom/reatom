@@ -26,3 +26,20 @@ export const showLightboxScrubber = reatomBoolean(
   true,
   'lightbox.showScrubber',
 ).extend(withLocalStorage('gallery.showLightboxScrubber'))
+
+export const filmPreset = atom<'amber' | 'classic'>(
+  'amber',
+  'film.preset',
+).extend(withLocalStorage('gallery.filmPreset'))
+
+// A render belongs to one photo. Leaving the photo also drops its export.
+export const lightboxFilm = computed(() => {
+  const image = lightboxImage()
+  if (!image) return null
+  const preset = filmPreset()
+  const active = atom(false, 'film.active')
+  const cached = atom<Blob | null>(null, 'film.cached')
+  const result = computed(() => (active() ? cached() : null), 'film.result')
+  const busy = computed(() => active() && !result(), 'film.busy')
+  return { image, preset, active, cached, result, busy }
+}, 'lightbox.film')

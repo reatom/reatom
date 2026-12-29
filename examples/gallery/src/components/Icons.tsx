@@ -520,3 +520,19 @@ export const InstantCameraIcon = () => (
     <svg:path d="M14 31h12l1 4H13l1-4Z" fill="#88a49a" />
   </svg:svg>
 )
+
+export const FilmFrameIcon = () => (
+  <svg:svg
+    viewBox="0 0 24 24"
+    css={iconSizeCss}
+    fill="none"
+    stroke="currentColor"
+    attr:stroke-width="1.6"
+    attr:stroke-linecap="round"
+    attr:stroke-linejoin="round"
+    attr:aria-hidden="true"
+  >
+    <svg:ellipse cx="9" cy="5.5" rx="6" ry="3" />
+    <svg:path d="M3 5.5v13c0 3.8 12 3.8 12 0v-13 M7 5.5h4 M15 9l6-2v12l-7 1.5 M18 10v.4 M18 16.5v.4 M6 11v6" />
+  </svg:svg>
+)

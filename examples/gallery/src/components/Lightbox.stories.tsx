@@ -176,3 +176,74 @@ export const FullResolutionUnderDecodePressure: StoryObj = {
     await I.seeOriginalResolution('large-02.jpg')
   },
 }
+
+export const FilmPreview: StoryObj = {
+  play: async ({ canvasElement }) => {
+    const { within, waitFor } = await import('@testing-library/dom')
+    const view = within(canvasElement)
+    const trigger = view.getByRole('button', { name: 'Film Effect' })
+    trigger.click()
+    const slider = await view.findByRole(
+      'slider',
+      { name: 'Compare before and after' },
+      { timeout: 10000 },
+    )
+    const photo = slider.querySelector('img')!
+    await waitFor(() => {
+      if (!photo.naturalWidth) throw Error('Waiting for preview')
+    })
+    view.getByRole('button', { name: 'Copy film image' })
+    view.getByRole('button', { name: 'Download film image' })
+    const move = async (percent: number) => {
+      const rect = slider.getBoundingClientRect()
+      slider.dispatchEvent(
+        new PointerEvent('pointermove', {
+          bubbles: true,
+          clientX: rect.left + (rect.width * percent) / 100,
+          clientY: rect.top + rect.height / 2,
+        }),
+      )
+      await waitFor(() => {
+        if (slider.getAttribute('aria-valuenow') !== String(percent))
+          throw Error('Divider did not follow cursor')
+      })
+    }
+    await move(25)
+    view.getByRole('button', { name: 'Zoom in' }).click()
+    await move(70)
+    slider.dispatchEvent(new PointerEvent('pointerleave'))
+    await waitFor(() => {
+      if (
+        slider.getAttribute('aria-valuenow') !== '0' ||
+        photo.style.clipPath !== 'inset(0px 0px 0px 0%)'
+      )
+        throw Error('Expected full film effect on leave')
+    })
+    const url = photo.src
+    for (let i = 0; i < 2; i++) {
+      trigger.click()
+      await waitFor(() => {
+        if (getComputedStyle(slider).visibility !== 'hidden')
+          throw Error('Comparison still visible')
+        view.getByRole('button', { name: 'Download image' })
+        view.getByRole('button', { name: 'Copy image' })
+      })
+      trigger.click()
+      await waitFor(() => {
+        if (
+          !photo.isConnected ||
+          photo.src !== url ||
+          getComputedStyle(slider).visibility !== 'visible'
+        )
+          throw Error('Expected the same cached film preview')
+        view.getByRole('button', { name: 'Download film image' })
+      })
+    }
+    view.getByRole('button', { name: 'Next image' }).click()
+    await waitFor(() => {
+      if (photo.isConnected)
+        throw Error('Previous photo still cached in the viewer')
+      view.getByRole('button', { name: 'Download image' })
+    })
+  },
+}
