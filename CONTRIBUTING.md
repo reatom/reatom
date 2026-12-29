@@ -72,6 +72,19 @@ The `reatom-review` skill has no bundled reference — it instructs the agent to
 
 See also [`AGENTS.md`](AGENTS.md) and [`skills/README.md`](skills/README.md) for the layout diagram.
 
+## Checking documentation examples
+
+Run these commands from the repository root.
+
+```sh
+pnpm --filter @reatom/core run build
+pnpm --filter @reatom/core run test:docs
+```
+
+To cover a TypeScript block in the handbook or core reference, add an `example` call to [test-docs.js](packages/core/test-docs.js). Choose a string that identifies exactly one block on the page. The test compiles the block against the built package. Use the third argument for imports or setup that the surrounding text supplies.
+
+For a runtime check, pass assertions as the fourth argument or end an expression in the block with `// =>` and a JSON value, such as `page() // => 3`. Set the fifth argument to the number of these comments so the test catches missing expectations.
+
 ## Coding guide
 
 - bug fixes should also add tests that reproduce the addressed bug
