@@ -637,7 +637,6 @@ function reatomImageViewer(
     }
 
     const displayTarget = options.readDisplayTarget()
-    if (!displayTarget) return null
 
     const fileInfoState = fileInfo()
     const heicSupported = options.readHeicDecodeSupported?.() ?? null
@@ -651,6 +650,7 @@ function reatomImageViewer(
     const metaState = await wrap(thumbnailMeta())
     // Native image decoding can support files our header parser cannot size.
     if (!metaState) return wrap(fullImage())
+    if (!displayTarget) return null
 
     // RAW has its own preview and full-size layers. A sized canvas would
     // cover the developed image and may upscale the embedded JPEG on zoom.

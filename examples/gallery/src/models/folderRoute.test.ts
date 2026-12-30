@@ -85,6 +85,33 @@ function location(search = '') {
   urlAtom.syncFromSource(new URL(`https://example.test/host/gallery/${search}`))
 }
 
+test('USB scans skip AppleDouble files and macOS system folders', () =>
+  context.start(async () => {
+    const system = ['.fseventsd', '.Spotlight-V100', '.Trashes'].map((name) =>
+      directory(name, [image('removed.jpg')]),
+    )
+    const album = directory('Dan', [image('._photo.JPG'), image('photo.JPG')])
+    const root = directory('USB', [...system, album, directory('.personal')])
+    location('?folder=Dan')
+    selectedFolderHandle.set(root)
+    await wrap(restoreSelectedFolder())
+
+    expect(folderTree()?.children.map((child) => child.name)).toEqual([
+      'Dan',
+      '.personal',
+    ])
+    expect(currentFolder()?.imageCount).toBe(1)
+    expect(currentImages().map((item) => item.source.name)).toEqual([
+      'photo.JPG',
+    ])
+
+    galleryRoute.go({ all: '1' })
+    await wrap(galleryRoute.loader())
+    for (const folder of system) expect(folder.values).not.toHaveBeenCalled()
+    expect(folderTree()?.imageCount).toBe(1)
+    resetOpenedFolder()
+  }))
+
 test('restore resolves an escaped deep link without scanning sibling images', () =>
   context.start(async () => {
     const target = directory('旅行 #100%', [image('target.jpg')])

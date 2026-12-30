@@ -147,6 +147,22 @@ async function rawContainerMeta(
   }
 }
 
+// Portrait JPEGs can put many extended XMP segments before the frame.
+// Keep the usual EXIF budget for ordinary photos and bound malformed inputs.
+const MAX_JPEG_HEADER_BYTES = 8 * 1024 * 1024
+
+async function readJpegHeader(source: Blob, signal?: AbortSignal) {
+  const limit = Math.min(source.size, MAX_JPEG_HEADER_BYTES)
+  let size = resolveExifReadBytes(source.size)
+  while (true) {
+    signal?.throwIfAborted()
+    const exifView = new DataView(await source.slice(0, size).arrayBuffer())
+    const meta = parseJpegMeta(exifView)
+    if (meta || size >= limit) return { meta, exifView }
+    size = Math.min(size * 2, limit)
+  }
+}
+
 export async function parseImagePreviewMeta(
   source: Blob,
   options?: ParseImageMetaOptions,
@@ -158,12 +174,7 @@ export async function parseImagePreviewMeta(
   const format = detectFormatFromMagic(view)
 
   if (format === 'jpeg') {
-    const exifReadBytes = resolveExifReadBytes(source.size)
-    const exifSlice = source.slice(0, exifReadBytes)
-    const exifBuffer = await exifSlice.arrayBuffer()
-    const exifView = new DataView(exifBuffer)
-
-    const meta = parseJpegMeta(exifView)
+    const { meta, exifView } = await readJpegHeader(source, options?.signal)
     if (meta) {
       const tiffBase = findApp1ExifTiffBase(exifView)
       const embeddedPreviewBlob = extractExifThumbnailFromView(exifView)
@@ -337,12 +348,7 @@ export async function parseImageMeta(
   const format = detectFormatFromMagic(view)
 
   if (format === 'jpeg') {
-    const exifReadBytes = resolveExifReadBytes(source.size)
-    const exifSlice = source.slice(0, exifReadBytes)
-    const exifBuffer = await exifSlice.arrayBuffer()
-    const exifView = new DataView(exifBuffer)
-
-    const meta = parseJpegMeta(exifView)
+    const { meta, exifView } = await readJpegHeader(source, options?.signal)
     if (meta) {
       const exif = parseExifTags(exifView) ?? undefined
       const embeddedPreviewBlob = extractExifThumbnailFromView(exifView)

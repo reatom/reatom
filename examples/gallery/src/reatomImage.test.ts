@@ -307,27 +307,31 @@ test('thumbnail survives subscriber disconnect and is revoked on dispose', async
   })
 })
 
-test('sizedImage uses native decoding when image metadata is unavailable', async () => {
-  class NativeImage {
-    src = ''
-    naturalWidth = 100
-    naturalHeight = 100
-    style = { imageOrientation: '', removeProperty() {} }
-    decode = vi.fn(async () => {})
-  }
-  vi.stubGlobal('Image', NativeImage)
-  await context.start(async () => {
-    const image = reatomImage(makeJpegBlob(), 'small-image', {
-      readDisplayTarget: () => ({ width: 800, height: 600, zoom: 1 }),
-      readSizedImageActive: () => true,
-    })
+test.each([null, { width: 800, height: 600, zoom: 1 }])(
+  'sizedImage uses native decoding without metadata for target %j',
+  async (target) => {
+    class NativeImage {
+      src = ''
+      naturalWidth = 100
+      naturalHeight = 100
+      style = { imageOrientation: '', removeProperty() {} }
+      decode = vi.fn(async () => {})
+    }
+    vi.stubGlobal('Image', NativeImage)
+    vi.spyOn(imageEngine, 'parseImagePreviewMeta').mockResolvedValue(null)
+    await context.start(async () => {
+      const image = reatomImage(makeJpegBlob(), 'small-image', {
+        readDisplayTarget: () => target,
+        readSizedImageActive: () => true,
+      })
 
-    const original = await wrap(image.viewer()!.sizedImage())
-    expect(original).toBeInstanceOf(NativeImage)
-    expect(original).toBe(image.viewer()!.fullImage.data())
-    image.dispose()
-  })
-})
+      const original = await wrap(image.viewer()!.sizedImage())
+      expect(original).toBeInstanceOf(NativeImage)
+      expect(original).toBe(image.viewer()!.fullImage.data())
+      image.dispose()
+    })
+  },
+)
 
 test('sizedImage upgrades monotonically and clears on deactivation', async () => {
   class FakeCanvas {
