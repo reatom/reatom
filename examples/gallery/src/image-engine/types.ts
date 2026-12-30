@@ -50,6 +50,8 @@ export type ImageFormat =
   | 'bmp'
   | 'svg'
   | 'avif'
+  | 'heic'
+  | 'heif'
   | RawImageFormat
   | 'unknown'
 
@@ -64,6 +66,8 @@ export function isRawImageFormat(
 export type ExifData = Record<string, string>
 
 export type EmbeddedPreview = {
+  /** JPEG thumbnail orientation stored outside the thumbnail in IFD1. */
+  orientation?: number
   blob: Blob
   width?: number
   height?: number
@@ -75,6 +79,8 @@ export type ImageMeta = {
   format: ImageFormat
   isProgressive: boolean
   hasExifThumbnail: boolean
+  /** Declared by the primary JPEG XMP packet. */
+  hasGainMap?: boolean
   exif?: ExifData
   embeddedPreview?: EmbeddedPreview
 }

@@ -231,8 +231,14 @@ export async function decodeOrientedBitmap(
     }
   }
 
+  // HEIF item transforms are applied by the container decoder. A JPEG
+  // orientation probe cannot tell us whether this decoder applied them.
+  const container =
+    meta?.format === 'avif' ||
+    meta?.format === 'heic' ||
+    meta?.format === 'heif'
   const browserBakesOrientation =
-    needsTransform && (await browserAppliesExifToBitmaps())
+    needsTransform && (container || (await browserAppliesExifToBitmaps()))
 
   const outputInStoredLayout = browserBakesOrientation
     ? ignoreExifOrientation
@@ -241,7 +247,7 @@ export async function decodeOrientedBitmap(
     target && swapsAxes && outputInStoredLayout ? swapSize(target) : target
 
   let bitmap = await createImageBitmap(source, {
-    imageOrientation: 'none',
+    imageOrientation: container ? 'from-image' : 'none',
     resizeQuality: 'medium',
     ...(bitmapTarget && {
       resizeWidth: bitmapTarget.width,

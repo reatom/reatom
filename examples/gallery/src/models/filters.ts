@@ -10,7 +10,7 @@ export function filterExtension(name: string) {
 }
 
 export const sortField = reatomEnum(
-  ['name', 'size', 'date', 'type', 'dimensions'],
+  ['name', 'size', 'date', 'taken', 'type', 'dimensions'],
   'sortField',
 )
 

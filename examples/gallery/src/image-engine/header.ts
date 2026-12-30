@@ -1,5 +1,5 @@
 import { imageExtension } from '../types'
-import { parseAvifMeta } from './formats/bmff'
+import { readBmffMeta } from './formats/bmff'
 import { parseBmpMeta } from './formats/bmp'
 import {
   findApp1ExifTiffBase,
@@ -10,7 +10,7 @@ import {
   parseExifTagsAtTiffBase,
 } from './formats/exif'
 import { parseGifMeta } from './formats/gif'
-import { extractExifThumbnailFromView, parseJpegMeta } from './formats/jpeg'
+import { extractExifPreviewFromView, readJpegHeader } from './formats/jpeg'
 import { parsePngMeta } from './formats/png'
 import {
   extractRawPreviewData,
@@ -62,7 +62,9 @@ function expectedFormatFromFilename(
     case 'svg':
       return 'svg'
     case 'avif':
-      return 'avif'
+    case 'heic':
+    case 'heif':
+      return extension
     default:
       return preferredRawFormatFromFilename(filename)
   }
@@ -78,6 +80,7 @@ function withDetectedFormatWarning(
   if (
     expectedFormat &&
     expectedFormat !== meta.format &&
+    !(expectedFormat === 'heif' && meta.format === 'heic') &&
     expectedFormat !== 'svg'
   ) {
     console.warn(
@@ -147,22 +150,6 @@ async function rawContainerMeta(
   }
 }
 
-// Portrait JPEGs can put many extended XMP segments before the frame.
-// Keep the usual EXIF budget for ordinary photos and bound malformed inputs.
-const MAX_JPEG_HEADER_BYTES = 8 * 1024 * 1024
-
-async function readJpegHeader(source: Blob, signal?: AbortSignal) {
-  const limit = Math.min(source.size, MAX_JPEG_HEADER_BYTES)
-  let size = resolveExifReadBytes(source.size)
-  while (true) {
-    signal?.throwIfAborted()
-    const exifView = new DataView(await source.slice(0, size).arrayBuffer())
-    const meta = parseJpegMeta(exifView)
-    if (meta || size >= limit) return { meta, exifView }
-    size = Math.min(size * 2, limit)
-  }
-}
-
 export async function parseImagePreviewMeta(
   source: Blob,
   options?: ParseImageMetaOptions,
@@ -174,20 +161,19 @@ export async function parseImagePreviewMeta(
   const format = detectFormatFromMagic(view)
 
   if (format === 'jpeg') {
-    const { meta, exifView } = await readJpegHeader(source, options?.signal)
+    const { meta, exifView } = await readJpegHeader(
+      source,
+      view,
+      options?.signal,
+    )
     if (meta) {
       const tiffBase = findApp1ExifTiffBase(exifView)
-      const embeddedPreviewBlob = extractExifThumbnailFromView(exifView)
-      const embeddedPreview = embeddedPreviewBlob
-        ? { blob: embeddedPreviewBlob }
-        : undefined
+      const embeddedPreview = extractExifPreviewFromView(exifView) ?? undefined
 
       return withDetectedFormatWarning(
         {
-          width: meta.width,
-          height: meta.height,
+          ...meta,
           format: 'jpeg',
-          isProgressive: meta.isProgressive,
           hasExifThumbnail: embeddedPreview !== undefined,
           exif:
             tiffBase === null
@@ -286,11 +272,11 @@ export async function parseImagePreviewMeta(
     }
   }
 
-  const avifMeta = parseAvifMeta(view)
-  if (avifMeta) {
+  const bmffMeta = await readBmffMeta(source, view, false, options?.signal)
+  if (bmffMeta) {
     return withDetectedFormatWarning(
       {
-        ...avifMeta,
+        ...bmffMeta,
         isProgressive: false,
         hasExifThumbnail: false,
       },
@@ -348,20 +334,19 @@ export async function parseImageMeta(
   const format = detectFormatFromMagic(view)
 
   if (format === 'jpeg') {
-    const { meta, exifView } = await readJpegHeader(source, options?.signal)
+    const { meta, exifView } = await readJpegHeader(
+      source,
+      view,
+      options?.signal,
+    )
     if (meta) {
       const exif = parseExifTags(exifView) ?? undefined
-      const embeddedPreviewBlob = extractExifThumbnailFromView(exifView)
-      const embeddedPreview = embeddedPreviewBlob
-        ? { blob: embeddedPreviewBlob }
-        : undefined
+      const embeddedPreview = extractExifPreviewFromView(exifView) ?? undefined
 
       return withDetectedFormatWarning(
         {
-          width: meta.width,
-          height: meta.height,
+          ...meta,
           format: 'jpeg',
-          isProgressive: meta.isProgressive,
           hasExifThumbnail: embeddedPreview !== undefined,
           exif,
           embeddedPreview,
@@ -455,11 +440,11 @@ export async function parseImageMeta(
     }
   }
 
-  const avifMeta = parseAvifMeta(view)
-  if (avifMeta) {
+  const bmffMeta = await readBmffMeta(source, view, true, options?.signal)
+  if (bmffMeta) {
     return withDetectedFormatWarning(
       {
-        ...avifMeta,
+        ...bmffMeta,
         isProgressive: false,
         hasExifThumbnail: false,
       },

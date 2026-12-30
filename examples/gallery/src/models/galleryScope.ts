@@ -35,10 +35,15 @@ function reatomSortedImages(images: GalleryImageModel[], name: string) {
     () => images,
     `${name}.ready`,
     (group) => {
-      const byArea = sortField() === 'dimensions'
+      const field = sortField()
       let settled = true
       for (const image of group) {
-        const value = byArea ? image.readArea() : image.readFileInfo()
+        const value =
+          field === 'dimensions'
+            ? image.readArea()
+            : field === 'taken'
+              ? image.readDateTaken()
+              : image.readFileInfo()
         if (value === undefined) settled = false
       }
       return settled
@@ -57,6 +62,12 @@ function reatomSortedImages(images: GalleryImageModel[], name: string) {
     if (!ready()) return previous
     const keyed = images.map((image) => {
       if (field === 'dimensions') return { image, key: image.readArea() ?? 0 }
+      if (field === 'taken')
+        return {
+          image,
+          key:
+            image.readDateTaken() ?? image.source.fileInfo?.lastModified ?? 0,
+        }
       const info = image.readFileInfo()
       const key =
         field === 'type'
@@ -69,9 +80,14 @@ function reatomSortedImages(images: GalleryImageModel[], name: string) {
     keyed.sort(
       (a, b) =>
         direction *
-        (typeof a.key === 'string'
-          ? a.key.localeCompare(String(b.key))
-          : a.key - Number(b.key)),
+          (typeof a.key === 'string'
+            ? a.key.localeCompare(String(b.key))
+            : a.key - Number(b.key)) ||
+        (field === 'taken'
+          ? a.image.source.relativePath.localeCompare(
+              b.image.source.relativePath,
+            )
+          : 0),
     )
     return keyed.map(({ image }) => image)
   }, name)

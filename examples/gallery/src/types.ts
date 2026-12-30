@@ -35,7 +35,8 @@ export type FolderNode = {
 export const VIEW_MODES = ['grid', 'list', 'table'] as const
 
 export type ViewMode = (typeof VIEW_MODES)[number]
-export type SortField = 'name' | 'size' | 'date' | 'type' | 'dimensions'
+export type SortField =
+  'name' | 'size' | 'date' | 'taken' | 'type' | 'dimensions'
 export type SortOrder = 'asc' | 'desc'
 export type ImageFit = 'contain' | 'cover' | 'fill' | 'none'
 export type GridGap = 'none' | 'small' | 'medium' | 'large' | 'xl'

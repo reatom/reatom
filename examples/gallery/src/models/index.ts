@@ -57,11 +57,6 @@ export {
   selectFolder,
 } from './folderRoute'
 export { type FolderRow, folderTreeRoot } from './folderTree'
-export {
-  browserCanDecodeHeic,
-  ensureHeicDecodeSupportProbed,
-  heicDecodeSupported,
-} from './formatCapability'
 export { activeGalleryScope } from './galleryScope'
 export { imageGrid } from './gridLayout'
 export { reatomGalleryImage } from './image'

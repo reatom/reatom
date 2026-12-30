@@ -158,6 +158,32 @@ describe('browserAppliesExifToBitmaps', () => {
 })
 
 describe('decodeOrientedBitmap', () => {
+  test.each(['heic', 'heif', 'avif'] as const)(
+    'uses the %s decoder for primary item rotation exactly once',
+    async (format) => {
+      const decode = stubCreateImageBitmap({ bakesOrientation: false })
+      const source = new Blob([new Uint8Array(2048)])
+      const result = await decodeOrientedBitmap(
+        source,
+        { ...orientation6Meta, format },
+        {
+          ignoreExifOrientation: false,
+          target: { width: 900, height: 600 },
+        },
+      )
+      expect(decode).toHaveBeenCalledTimes(1)
+      expect(decode).toHaveBeenCalledWith(
+        source,
+        expect.objectContaining({
+          imageOrientation: 'from-image',
+          resizeWidth: 900,
+          resizeHeight: 600,
+        }),
+      )
+      expect(result.orientationBaked).toBe(true)
+    },
+  )
+
   beforeEach(() => resetBrowserAppliesExifProbe())
   afterEach(() => {
     vi.unstubAllGlobals()
