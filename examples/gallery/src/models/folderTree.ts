@@ -5,6 +5,7 @@ import {
   computed,
   peek,
   reatomBoolean,
+  withComputed,
   withMemo,
 } from '@reatom/core'
 
@@ -50,6 +51,16 @@ function reatomFolderRow(
       (depth === 1 &&
         (initial.loaded !== false || initial.children.length > 0)),
     `${id}.expanded`,
+  ).extend(
+    // The route can finish restoring after the sidebar rows already exist.
+    // Track the path alone so scan updates don't undo a manual collapse.
+    withComputed((previous) => {
+      const selected = selectedPath()
+      return (
+        (selected?.startsWith(path ? path + '/' : '') && selected !== path) ||
+        previous
+      )
+    }),
   )
   const childNodes = computed(() => node().children, `${id}.childNodes`)
   const byPath = computed(

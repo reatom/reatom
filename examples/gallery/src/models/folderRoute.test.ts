@@ -140,6 +140,28 @@ test('restore resolves an escaped deep link without scanning sibling images', ()
     resetOpenedFolder()
   }))
 
+test('restoring a nested folder reveals its selected row without scanning siblings', () =>
+  context.start(async () => {
+    const target = directory('20260511', [image('street.jpg')])
+    const photos = directory('digital photo', [target])
+    const sibling = directory('digital', [directory('other')])
+    const root = directory('Root', [directory('yadisk', [sibling, photos])])
+    location('?folder=yadisk%2Fdigital+photo%2F20260511')
+    selectedFolderHandle.set(root)
+    await wrap(restoreSelectedFolder())
+
+    const disk = folderTreeRoot()!.children()[0]!
+    const [other, parent] = disk.children()
+    expect(disk.expanded()).toBe(true)
+    expect(parent!.expanded()).toBe(true)
+    expect(parent!.children()[0]!.isSelected()).toBe(true)
+    expect(other!.expanded()).toBe(false)
+    expect(sibling.values).not.toHaveBeenCalled()
+    parent!.toggle()
+    expect(parent!.expanded()).toBe(false)
+    resetOpenedFolder()
+  }))
+
 test('shallow root stays separate and recursive root reuses the All folders scan', () =>
   context.start(async () => {
     const child = directory('child', [image('child.jpg')])
