@@ -233,7 +233,7 @@ export const SettingsPanel = () => (
       onToggle={developRawFullSize.toggle}
     />
 
-    <SectionTitle text="Film Effect" />
+    <SectionTitle text="Street Film Effect" />
     <div css={optionsCss}>
       <ChoiceButton
         label="Amber"

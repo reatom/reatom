@@ -268,6 +268,41 @@ export function applyAmberFilm(
   }
 }
 
+// Portra 160 interpretation for sRGB input. Keep the midtones open, with
+// a soft shoulder and finer, less pronounced grain than the street presets.
+export function applyPortra160(
+  data: Uint8ClampedArray,
+  width: number,
+  top: number,
+  height: number,
+) {
+  const spacing = Math.max(1.1, Math.max(width, height) / 3050)
+  for (let i = 0; i < data.length; i += 4) {
+    if (!data[i + 3]) continue
+    const r = data[i]
+    const g = data[i + 1]
+    const b = data[i + 2]
+    const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b
+    const t = luma / 255
+    const mid = 4 * t * (1 - t)
+    const tone = 5 + 0.97 * luma + 6 * mid - 6 * smoothStep((luma - 175) / 80)
+    const x = (i / 4) % width
+    const y = top + Math.floor(i / 4 / width)
+    const texture =
+      0.7 * coarseGrain(x / spacing, y / spacing) + 0.4 * noise(x + 137, y)
+    const grain = 6 * mid * texture
+    // Keep peach and tan hues closer to their original saturation. Ease
+    // foliage and blues back, with a slight cyan bias in the shadows.
+    const warm = smoothStep((r - b) / 55) * smoothStep((g - b) / 24)
+    const saturation = 0.88 + 0.08 * warm
+    const shadow = 1 - smoothStep(luma / 100)
+    const level = tone + grain
+    data[i] = level + (r - luma) * saturation + 3 * mid - 2 * shadow
+    data[i + 1] = level + (g - luma) * saturation + mid
+    data[i + 2] = level + (b - luma) * saturation - 3 * mid + shadow
+  }
+}
+
 // Scale the complete preset, including grain and bloom, from the source pixels.
 export function mixFilmIntensity(
   original: Uint8ClampedArray,

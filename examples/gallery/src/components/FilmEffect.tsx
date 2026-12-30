@@ -4,10 +4,13 @@ import { IconButton } from '../design-system'
 import { prepareDownload } from '../download'
 import { lightboxSession, lightboxZoom } from '../model'
 import { lightboxFilm } from '../models/lightboxState'
-import { FilmFrameIcon } from './Icons'
+import { StreetIcon, PortraitIcon } from './Icons'
 
-export const FilmEffect = () => {
-  const film = lightboxFilm()!
+export const FilmEffect = ({ filter }: { filter: 'street' | 'portra' }) => {
+  const filters = lightboxFilm()!
+  const film = filters[filter]
+  const label = filter === 'street' ? 'Street' : 'Portra 160'
+  const Icon = filter === 'street' ? StreetIcon : PortraitIcon
   const open = atom(false, 'film.open')
   let trigger: HTMLButtonElement
   const error = atom('', 'film.error')
@@ -15,7 +18,7 @@ export const FilmEffect = () => {
     error.set('')
     if (value) lightboxSession()?.playing.setFalse()
     film.intensity.set(value)
-    film.enabled.set(value > 0)
+    filters.selected.set(value > 0 ? filter : null)
   }
   return (
     <div
@@ -49,24 +52,35 @@ export const FilmEffect = () => {
     >
       <IconButton
         surface="viewer"
-        label="Film Effect"
-        title={() =>
-          film.busy() ? 'Cancel Film Effect' : error() || 'Film Effect'
-        }
+        label={label}
+        title={() => (film.busy() ? `Cancel ${label}` : error() || label)}
         ref={(element) => {
           trigger = element
         }}
         expanded={open}
         selected={film.active}
+        appearance="choice"
+        css={`
+          position: relative;
+          &[data-ui-selected='true']::after {
+            content: '';
+            position: absolute;
+            bottom: 3px;
+            width: 12px;
+            height: 2px;
+            border-radius: 2px;
+            background: currentColor;
+          }
+        `}
         stopPropagation
         onClick={() => {
           error.set('')
-          if (film.active()) film.enabled.set(false)
+          if (film.active()) filters.selected.set(null)
           else setIntensity(film.intensity() || 100)
         }}
       >
         {() => {
-          if (!film.busy()) return <FilmFrameIcon />
+          if (!film.busy()) return <Icon />
           const { intensity, blob } = film.modified()
           return (
             <span
@@ -98,7 +112,7 @@ export const FilmEffect = () => {
                     const fail = bind(() => {
                       if (signal.aborted) return
                       error.set('Unable to render film. Click to retry.')
-                      film.enabled.set(false)
+                      filters.selected.set(null)
                       open.set(false)
                     })
                     onEvent(worker, 'error', fail)
@@ -159,7 +173,7 @@ export const FilmEffect = () => {
               min="0"
               max="200"
               step="20"
-              aria-label="Film intensity"
+              aria-label={`${label} intensity`}
               attr:aria-valuetext={() => film.intensity() + '%'}
               prop:value={film.intensity}
               on:input={(event: Event & { currentTarget: HTMLInputElement }) =>

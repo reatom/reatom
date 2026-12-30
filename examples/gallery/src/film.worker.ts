@@ -3,6 +3,7 @@ import {
   applyAmberFilm,
   applyFilm,
   applyFilmVignette,
+  applyPortra160,
   mixFilmIntensity,
 } from './film'
 
@@ -10,7 +11,7 @@ self.onmessage = async ({
   data: { blob: source, preset, intensity },
 }: MessageEvent<{
   blob: Blob
-  preset: 'amber' | 'classic'
+  preset: 'amber' | 'classic' | 'portra'
   intensity: number
 }>) => {
   try {
@@ -35,6 +36,7 @@ self.onmessage = async ({
           lighting.glow(y, strip.height),
           lighting.tint,
         )
+      else if (preset === 'portra') applyPortra160(strip.data, width, y, height)
       else applyFilm(strip.data, width, y, height)
       if (original) mixFilmIntensity(original, strip.data, intensity)
       applyFilmVignette(strip.data, width, y, height, intensity)

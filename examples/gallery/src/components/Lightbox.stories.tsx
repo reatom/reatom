@@ -12,7 +12,11 @@ import { loadGalleryState } from '../shared/testSetup'
 import { createImageActor } from '../testing/images'
 import { Lightbox } from './Lightbox'
 
-function renderPreview(file: string, cartoon?: 'light' | 'dark') {
+function renderPreview(
+  file: string,
+  mode?: 'light' | 'dark',
+  pack: 'cartoon' | 'polaroid' = 'cartoon',
+) {
   loadGalleryState({
     tree: file.startsWith('large-')
       ? buildLargeFixtureFolderTree()
@@ -22,7 +26,7 @@ function renderPreview(file: string, cartoon?: 'light' | 'dark') {
   if (!photo) throw new Error(`Missing ${file}`)
   openLightbox(photo)
   return (
-    <StoryWrapper pack={cartoon && 'cartoon'} mode={cartoon}>
+    <StoryWrapper pack={mode && pack} mode={mode}>
       <Lightbox />
     </StoryWrapper>
   )
@@ -178,10 +182,34 @@ export const FullResolutionUnderDecodePressure: StoryObj = {
 }
 
 export const FilmPreview: StoryObj = {
+  render: () => renderPreview('Landscape_1.jpg', 'dark', 'polaroid'),
   play: async ({ canvasElement }) => {
     const { within, waitFor } = await import('@testing-library/dom')
     const view = within(canvasElement)
-    const trigger = view.getByRole('button', { name: 'Film Effect' })
+    const filters = view.getByRole('group', { name: 'Film filters' })
+    const controls = view.getByRole('group', { name: 'Photo controls' })
+    const trigger = within(filters).getByRole('button', { name: 'Street' })
+    const portra = within(filters).getByRole('button', { name: 'Portra 160' })
+    const checkHighlight = (active: HTMLElement, inactive: HTMLElement) => {
+      if (
+        active.getAttribute('aria-pressed') !== 'true' ||
+        getComputedStyle(active, '::after').height !== '2px' ||
+        inactive.getAttribute('aria-pressed') === 'true'
+      )
+        throw Error('Expected only the active filter to be highlighted')
+    }
+    if (
+      filters.getBoundingClientRect().right >
+        portra.getBoundingClientRect().right + 16 ||
+      Math.min(
+        ...Array.from(
+          controls.children,
+          (child) => child.getBoundingClientRect().left,
+        ),
+      ) >
+        controls.getBoundingClientRect().left + 16
+    )
+      throw Error('Expected compact groups around the toolbar buttons')
     trigger.click()
     const slider = await view.findByRole(
       'slider',
@@ -239,12 +267,12 @@ export const FilmPreview: StoryObj = {
         view.getByRole('button', { name: 'Download film image' })
       })
     }
-    if (view.queryByRole('slider', { name: 'Film intensity' }))
+    if (view.queryByRole('slider', { name: 'Street intensity' }))
       throw Error('Clicking the film button should only toggle the effect')
     const filmControl = trigger.parentElement!
     filmControl.dispatchEvent(new MouseEvent('mouseenter'))
     const intensity = (await view.findByRole('slider', {
-      name: 'Film intensity',
+      name: 'Street intensity',
     })) as HTMLInputElement
     if (
       (Number(intensity.max) - Number(intensity.min)) /
@@ -310,9 +338,49 @@ export const FilmPreview: StoryObj = {
       view.getByRole('button', { name: 'Copy film image' })
     })
     const updated = view.getByRole('img', { name: 'Film preview' })
+    checkHighlight(trigger, portra)
+    portra.click()
+    const preview = () => view.getByRole('img', { name: 'Film preview' })
+    await waitFor(
+      () => {
+        if (preview() === updated) throw Error('Expected Portra preview')
+        checkHighlight(portra, trigger)
+        view.getByRole('button', { name: 'Download film image' })
+      },
+      { timeout: 10000 },
+    )
+    portra.parentElement!.dispatchEvent(new MouseEvent('mouseenter'))
+    const portraitSlider = (await view.findByRole('slider', {
+      name: 'Portra 160 intensity',
+    })) as HTMLInputElement
+    if (portraitSlider.valueAsNumber !== 100)
+      throw Error('Portra should start at its midpoint')
+    const basePortrait = preview()
+    portraitSlider.value = '60'
+    portraitSlider.dispatchEvent(new Event('input', { bubbles: true }))
+    await waitFor(
+      () => {
+        if (preview() === basePortrait)
+          throw Error('Expected adjusted Portra preview')
+      },
+      { timeout: 10000 },
+    )
+    portra.parentElement!.dispatchEvent(new MouseEvent('mouseleave'))
+    const portrait = preview()
+    trigger.click()
+    await waitFor(() => {
+      if (preview() === portrait) throw Error('Expected Street preview')
+    })
+    filmControl.dispatchEvent(new MouseEvent('mouseenter'))
+    const streetSlider = (await view.findByRole('slider', {
+      name: 'Street intensity',
+    })) as HTMLInputElement
+    if (streetSlider.valueAsNumber !== 100)
+      throw Error('Street strength was lost')
+    const restored = preview()
     view.getByRole('button', { name: 'Next image' }).click()
     await waitFor(() => {
-      if (updated.isConnected)
+      if (restored.isConnected)
         throw Error('Previous photo still cached in the viewer')
       view.getByRole('button', { name: 'Download image' })
     })

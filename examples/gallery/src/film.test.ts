@@ -5,6 +5,7 @@ import {
   applyAmberFilm,
   applyFilm,
   applyFilmVignette,
+  applyPortra160,
   mixFilmIntensity,
 } from './film'
 
@@ -366,4 +367,36 @@ test('film vignette deepens toward the corners without seams or a center shift',
   applyFilmVignette(strips.subarray(0, boundary), 7, 0, 5, 200)
   applyFilmVignette(strips.subarray(boundary), 7, 2, 5, 200)
   expect(strips).toEqual(doubled)
+})
+
+test('Portra keeps warm tones natural, softens highlights and uses continuous fine grain', () => {
+  const pixels = new Uint8ClampedArray([
+    205, 154, 122, 160, 255, 255, 255, 255, 128, 128, 128, 255, 17, 26, 42, 0,
+  ])
+  const strips = pixels.slice()
+  applyPortra160(pixels, 2, 0, 2)
+  applyPortra160(strips.subarray(0, 8), 2, 0, 2)
+  applyPortra160(strips.subarray(8), 2, 1, 2)
+  expect(strips).toEqual(pixels)
+  expect(pixels[0] - pixels[2]).toBeCloseTo(85, -1)
+  expect(pixels[3]).toBe(160)
+  expect(pixels[4]).toBeGreaterThan(240)
+  expect(pixels[4]).toBeLessThan(255)
+  expect(pixels[8]).toBeGreaterThan(pixels[10])
+  expect([...pixels.slice(12)]).toEqual([17, 26, 42, 0])
+})
+
+test('Portra grain sits midway between its original fine grain and Street Amber', () => {
+  const grain = (apply: typeof applyPortra160) => {
+    const patch = new Uint8ClampedArray(128 * 128 * 4).fill(128)
+    apply(patch, 128, 0, 6000)
+    const red = Array.from(patch.filter((_, i) => i % 4 === 0))
+    const mean = red.reduce((sum, value) => sum + value, 0) / red.length
+    return Math.sqrt(
+      red.reduce((sum, value) => sum + (value - mean) ** 2, 0) / red.length,
+    )
+  }
+  // The original Portra mid-gray patch had a standard deviation of 1.2 levels.
+  const midpoint = (1.2 + grain(applyAmberFilm)) / 2
+  expect(Math.abs(grain(applyPortra160) - midpoint)).toBeLessThan(0.15)
 })

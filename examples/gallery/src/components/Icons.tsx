@@ -521,7 +521,7 @@ export const InstantCameraIcon = () => (
   </svg:svg>
 )
 
-export const FilmFrameIcon = () => (
+export const StreetIcon = () => (
   <svg:svg
     viewBox="0 0 24 24"
     css={iconSizeCss}
@@ -532,7 +532,23 @@ export const FilmFrameIcon = () => (
     attr:stroke-linejoin="round"
     attr:aria-hidden="true"
   >
-    <svg:ellipse cx="9" cy="5.5" rx="6" ry="3" />
-    <svg:path d="M3 5.5v13c0 3.8 12 3.8 12 0v-13 M7 5.5h4 M15 9l6-2v12l-7 1.5 M18 10v.4 M18 16.5v.4 M6 11v6" />
+    <svg:path d="M2 21h20M3 21V10h6v11M9 21V5l7-3v19M16 9h5v12M6 13v1m0 3v1M12.5 8v1m0 3v1m0 3v1M18.5 12v1m0 3v1" />
+  </svg:svg>
+)
+
+export const PortraitIcon = () => (
+  <svg:svg
+    viewBox="0 0 24 24"
+    css={iconSizeCss}
+    fill="none"
+    stroke="currentColor"
+    attr:stroke-width="1.6"
+    attr:stroke-linecap="round"
+    attr:stroke-linejoin="round"
+    attr:aria-hidden="true"
+  >
+    <svg:rect x="4" y="2.5" width="16" height="19" rx="2.5" />
+    <svg:circle cx="12" cy="9.5" r="3.2" />
+    <svg:path d="M6.5 21v-1a5.5 5.5 0 0 1 11 0v1" />
   </svg:svg>
 )

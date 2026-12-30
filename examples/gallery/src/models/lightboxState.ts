@@ -44,22 +44,40 @@ export const filmPreset = atom<'amber' | 'classic'>(
 export const lightboxFilm = computed(() => {
   const image = lightboxImage()
   if (!image) return null
-  const preset = filmPreset()
-  const enabled = atom(false, 'film.enabled')
-  const intensity = atom(100, 'film.intensity')
-  const active = computed(() => enabled() && intensity() > 0, 'film.active')
-  // Each intensity owns its worker result. Zero is the unmodified photo.
-  const modified = computed(
-    () => ({
-      intensity: intensity(),
-      blob: atom<Blob | null>(null, 'film.blob'),
-    }),
-    'film.modified',
-  ).extend(withCache({ length: 11, swr: false }))
-  const result = computed(
-    () => (active() ? modified().blob() : null),
-    'film.result',
+  const selected = atom<'street' | 'portra' | null>(null, 'film.selected')
+  const createFilter = (
+    id: 'street' | 'portra',
+    preset: 'amber' | 'classic' | 'portra',
+  ) => {
+    const intensity = atom(100, `film.${id}.intensity`)
+    const active = computed(
+      () => selected() === id && intensity() > 0,
+      `film.${id}.active`,
+    )
+    const modified = computed(
+      () => ({
+        intensity: intensity(),
+        blob: atom<Blob | null>(null, `film.${id}.blob`),
+      }),
+      `film.${id}.modified`,
+    ).extend(withCache({ length: 11, swr: false }))
+    const busy = computed(
+      () => active() && !modified().blob(),
+      `film.${id}.busy`,
+    )
+    return { image, preset, intensity, active, modified, busy }
+  }
+  const street = createFilter('street', filmPreset())
+  const portra = createFilter('portra', 'portra')
+  const active = computed(
+    () => street.active() || portra.active(),
+    'film.active',
   )
+  const result = computed(() => {
+    if (street.active()) return street.modified().blob()
+    if (portra.active()) return portra.modified().blob()
+    return null
+  }, 'film.result')
   // Keep the last preview visible while a new intensity renders.
   const previewBlob = computed(
     (previous: Blob | null = null) => result() ?? previous,
@@ -83,15 +101,5 @@ export const lightboxFilm = computed(() => {
     }
   }, 'film.preview').extend(withAsyncData())
   const busy = computed(() => active() && !result(), 'film.busy')
-  return {
-    image,
-    preset,
-    enabled,
-    intensity,
-    active,
-    modified,
-    preview,
-    result,
-    busy,
-  }
+  return { selected, street, portra, active, preview, result, busy }
 }, 'lightbox.film')
