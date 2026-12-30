@@ -4,6 +4,8 @@ import {
   amberToneCurve,
   applyAmberFilm,
   applyFilm,
+  applyFilmVignette,
+  mixFilmIntensity,
 } from './film'
 
 test('film preserves alpha and renders identical grain across strip boundaries', () => {
@@ -330,4 +332,38 @@ test('Amber retains golden light when lifting a dim interior', () => {
     expect(green / red).toBeCloseTo(g / r, 1)
     expect(blue / red).toBeCloseTo(b / r, 1)
   }
+})
+
+test('film intensity scales the preset change and clamps channel limits', () => {
+  const original = new Uint8ClampedArray([80, 120, 200, 190])
+  const mix = (intensity: number) => {
+    const graded = new Uint8ClampedArray([100, 100, 240, 190])
+    mixFilmIntensity(original, graded, intensity)
+    return [...graded]
+  }
+  expect(mix(0)).toEqual([...original])
+  expect(mix(50)).toEqual([90, 110, 220, 190])
+  expect(mix(100)).toEqual([100, 100, 240, 190])
+  expect(mix(200)).toEqual([120, 80, 255, 190])
+})
+
+test('film vignette deepens toward the corners without seams or a center shift', () => {
+  const render = (intensity: number) => {
+    const pixels = new Uint8ClampedArray(7 * 5 * 4).fill(200)
+    applyFilmVignette(pixels, 7, 0, 5, intensity)
+    return pixels
+  }
+  expect(render(0).every((v) => v === 200)).toBe(true)
+  expect(render(100)[0]).toBe(180)
+  const doubled = render(200)
+  expect(doubled[0]).toBe(120)
+  expect(doubled[3]).toBe(200)
+  expect(doubled[3 * 4]).toBeGreaterThan(120)
+  expect(doubled[3 * 4]).toBeLessThan(200)
+  expect(doubled[17 * 4]).toBe(200)
+  const strips = render(0)
+  const boundary = 2 * 7 * 4
+  applyFilmVignette(strips.subarray(0, boundary), 7, 0, 5, 200)
+  applyFilmVignette(strips.subarray(boundary), 7, 2, 5, 200)
+  expect(strips).toEqual(doubled)
 })

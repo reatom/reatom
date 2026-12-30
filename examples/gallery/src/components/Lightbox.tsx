@@ -181,9 +181,9 @@ const LightboxImageFrame = ({
           }}
           {() => {
             const film = lightboxFilm()
-            const blob = film?.cached()
-            return film && blob ? (
-              <FilmComparison blob={blob} active={film.active} />
+            const image = film?.preview.data()
+            return film && image ? (
+              <FilmComparison image={image} active={film.active} />
             ) : null
           }}
         </div>
@@ -353,6 +353,7 @@ const LightboxContent = () => {
           ${lightboxChromeCss}
           &[data-copy-pending='true'],
           &:has([aria-busy='true']),
+          &:has([data-film-open='true']),
           &:has([data-copy-options-open='true']) {
             opacity: 1;
             pointer-events: auto;

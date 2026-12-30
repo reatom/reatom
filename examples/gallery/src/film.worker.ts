@@ -1,8 +1,18 @@
-import { amberLightMask, applyAmberFilm, applyFilm } from './film'
+import {
+  amberLightMask,
+  applyAmberFilm,
+  applyFilm,
+  applyFilmVignette,
+  mixFilmIntensity,
+} from './film'
 
 self.onmessage = async ({
-  data: { blob: source, preset },
-}: MessageEvent<{ blob: Blob; preset: 'amber' | 'classic' }>) => {
+  data: { blob: source, preset, intensity },
+}: MessageEvent<{
+  blob: Blob
+  preset: 'amber' | 'classic'
+  intensity: number
+}>) => {
   try {
     const bitmap = await createImageBitmap(source)
     const { width, height } = bitmap
@@ -14,6 +24,7 @@ self.onmessage = async ({
     const lighting = preset === 'amber' ? amberLighting(canvas) : null
     for (let y = 0; y < height; y += 256) {
       const strip = context.getImageData(0, y, width, Math.min(256, height - y))
+      const original = intensity === 100 ? null : strip.data.slice()
       if (lighting)
         applyAmberFilm(
           strip.data,
@@ -25,6 +36,8 @@ self.onmessage = async ({
           lighting.tint,
         )
       else applyFilm(strip.data, width, y, height)
+      if (original) mixFilmIntensity(original, strip.data, intensity)
+      applyFilmVignette(strip.data, width, y, height, intensity)
       context.putImageData(strip, 0, y)
     }
     const type = source.type === 'image/jpeg' ? 'image/jpeg' : 'image/png'

@@ -8,10 +8,42 @@ import { FilmFrameIcon } from './Icons'
 
 export const FilmEffect = () => {
   const film = lightboxFilm()!
+  const open = atom(false, 'film.open')
+  let trigger: HTMLButtonElement
   const error = atom('', 'film.error')
+  const setIntensity = (value: number) => {
+    error.set('')
+    if (value) lightboxSession()?.playing.setFalse()
+    film.intensity.set(value)
+    film.enabled.set(value > 0)
+  }
   return (
     <div
       aria-busy={film.busy}
+      attr:data-film-open={open}
+      on:mouseenter={() => open.set(true)}
+      on:mouseleave={(event: MouseEvent) => {
+        if (!event.buttons) open.set(false)
+      }}
+      on:focusin={(event: FocusEvent) => {
+        if (event.target === trigger && trigger.matches(':focus-visible'))
+          open.set(true)
+      }}
+      on:focusout={(event: FocusEvent & { currentTarget: HTMLDivElement }) => {
+        if (
+          event.relatedTarget &&
+          !event.currentTarget.contains(event.relatedTarget as Node)
+        )
+          open.set(false)
+      }}
+      on:keydown={(event: KeyboardEvent) => {
+        if (open() && event.key === 'Escape') {
+          event.stopPropagation()
+          trigger.focus({ preventScroll: true })
+          open.set(false)
+        }
+        if (event.target instanceof HTMLInputElement) event.stopPropagation()
+      }}
       css="display:flex;position:relative;"
       on:mousedown={(e: MouseEvent) => e.stopPropagation()}
     >
@@ -21,16 +53,22 @@ export const FilmEffect = () => {
         title={() =>
           film.busy() ? 'Cancel Film Effect' : error() || 'Film Effect'
         }
+        ref={(element) => {
+          trigger = element
+        }}
+        expanded={open}
         selected={film.active}
         stopPropagation
         onClick={() => {
           error.set('')
-          if (!film.active()) lightboxSession()?.playing.setFalse()
-          film.active.set(!film.active())
+          if (film.active()) film.enabled.set(false)
+          else setIntensity(film.intensity() || 100)
         }}
       >
-        {() =>
-          film.busy() ? (
+        {() => {
+          if (!film.busy()) return <FilmFrameIcon />
+          const { intensity, blob } = film.modified()
+          return (
             <span
               role="status"
               aria-label="Processing film"
@@ -49,38 +87,99 @@ export const FilmEffect = () => {
               `}
               ref={abortVar.untilUnsubscribe(() => {
                 const { signal } = abortVar.require()
-                const worker = new Worker(
-                  new URL('../film.worker.ts', import.meta.url),
-                  { type: 'module' },
+                // Coalesce slider movement before decoding a full-size photo.
+                const timer = setTimeout(
+                  bind(() => {
+                    const worker = new Worker(
+                      new URL('../film.worker.ts', import.meta.url),
+                      { type: 'module' },
+                    )
+                    abortVar.subscribe(() => worker.terminate())
+                    const fail = bind(() => {
+                      if (signal.aborted) return
+                      error.set('Unable to render film. Click to retry.')
+                      film.enabled.set(false)
+                      open.set(false)
+                    })
+                    onEvent(worker, 'error', fail)
+                    onEvent(
+                      worker,
+                      'message',
+                      ({ data }: MessageEvent<{ blob?: Blob }>) => {
+                        if (data.blob) blob.set(data.blob)
+                        else fail()
+                      },
+                    )
+                    void prepareDownload(film.image, { filmSignal: signal })
+                      .then(({ blob }) => {
+                        if (!signal.aborted)
+                          worker.postMessage({
+                            blob,
+                            preset: film.preset,
+                            intensity,
+                          })
+                      })
+                      .catch(fail)
+                  }),
+                  120,
                 )
-                abortVar.subscribe(() => worker.terminate())
-                const fail = bind(() => {
-                  if (signal.aborted) return
-                  error.set('Unable to render film. Click to retry.')
-                  film.active.set(false)
-                })
-                onEvent(worker, 'error', fail)
-                onEvent(
-                  worker,
-                  'message',
-                  ({ data }: MessageEvent<{ blob?: Blob }>) => {
-                    if (data.blob) film.cached.set(data.blob)
-                    else fail()
-                  },
-                )
-                void prepareDownload(film.image, { filmSignal: signal })
-                  .then(({ blob }) => {
-                    if (!signal.aborted)
-                      worker.postMessage({ blob, preset: film.preset })
-                  })
-                  .catch(fail)
+                abortVar.subscribe(() => clearTimeout(timer))
               })}
             />
-          ) : (
-            <FilmFrameIcon />
           )
-        }
+        }}
       </IconButton>
+      {() =>
+        open() ? (
+          <div
+            css={`
+              position: absolute;
+              z-index: 1;
+              top: 100%;
+              left: 50%;
+              transform: translateX(-50%);
+              width: min(220px, 85cqw);
+              box-sizing: border-box;
+              display: flex;
+              padding: 8px 12px;
+              border-radius: 12px;
+              background: var(--bg-elevated);
+              box-shadow: 0 4px 20px #0004;
+            `}
+            ref={(panel) => {
+              const { left, right } = panel.getBoundingClientRect()
+              const shift =
+                Math.max(0, 8 - left) +
+                Math.min(0, window.innerWidth - 8 - right)
+              panel.style.marginLeft = shift + 'px'
+            }}
+          >
+            <input
+              type="range"
+              min="0"
+              max="200"
+              step="20"
+              aria-label="Film intensity"
+              attr:aria-valuetext={() => film.intensity() + '%'}
+              prop:value={film.intensity}
+              on:input={(event: Event & { currentTarget: HTMLInputElement }) =>
+                setIntensity(event.currentTarget.valueAsNumber)
+              }
+              on:dblclick={(event: MouseEvent) => {
+                event.stopPropagation()
+                setIntensity(100)
+              }}
+              on:pointerup={(
+                event: PointerEvent & { currentTarget: HTMLInputElement },
+              ) => {
+                if (!event.currentTarget.parentElement?.matches(':hover'))
+                  open.set(false)
+              }}
+              css="width:100%;margin:0;accent-color:var(--accent);"
+            />
+          </div>
+        ) : null
+      }
       {() =>
         error() ? (
           <span
@@ -96,10 +195,10 @@ export const FilmEffect = () => {
 }
 
 export const FilmComparison = ({
-  blob,
+  image,
   active,
 }: {
-  blob: Blob
+  image: HTMLImageElement
   active: () => boolean
 }) => {
   const split = atom<number | null>(null, 'film.split')
@@ -142,17 +241,22 @@ export const FilmComparison = ({
         split.set(Math.max(0, Math.min(100, next)))
       }}
     >
-      <img
-        alt="Film preview"
-        draggable={false}
-        ref={(el) => {
-          const url = URL.createObjectURL(blob)
-          el.src = url
-          return () => URL.revokeObjectURL(url)
-        }}
+      <div
         style:clip-path={() => `inset(0 0 0 ${split() ?? 0}%)`}
-        css="display:block;width:100%;height:100%;object-fit:contain;pointer-events:none;"
-      />
+        css={`
+          position: absolute;
+          inset: 0;
+          pointer-events: none;
+          > img {
+            display: block;
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+          }
+        `}
+      >
+        {image}
+      </div>
       <div
         aria-hidden="true"
         style:left={() => split() + '%'}

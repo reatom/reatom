@@ -215,7 +215,7 @@ export const FilmPreview: StoryObj = {
     await waitFor(() => {
       if (
         slider.getAttribute('aria-valuenow') !== '0' ||
-        photo.style.clipPath !== 'inset(0px 0px 0px 0%)'
+        photo.parentElement?.style.clipPath !== 'inset(0px 0px 0px 0%)'
       )
         throw Error('Expected full film effect on leave')
     })
@@ -239,9 +239,80 @@ export const FilmPreview: StoryObj = {
         view.getByRole('button', { name: 'Download film image' })
       })
     }
+    if (view.queryByRole('slider', { name: 'Film intensity' }))
+      throw Error('Clicking the film button should only toggle the effect')
+    const filmControl = trigger.parentElement!
+    filmControl.dispatchEvent(new MouseEvent('mouseenter'))
+    const intensity = (await view.findByRole('slider', {
+      name: 'Film intensity',
+    })) as HTMLInputElement
+    if (
+      (Number(intensity.max) - Number(intensity.min)) /
+        Number(intensity.step) !==
+      10
+    )
+      throw Error('Expected exactly ten steps')
+    if (intensity.value !== '100')
+      throw Error('Expected the original preset at the midpoint')
+    intensity.value = '0'
+    intensity.dispatchEvent(new Event('input', { bubbles: true }))
+    await waitFor(() => {
+      if (
+        intensity.valueAsNumber !== 0 ||
+        getComputedStyle(slider).visibility !== 'hidden'
+      )
+        throw Error('Expected original image')
+      view.getByRole('button', { name: 'Download image' })
+    })
+    intensity.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+    await waitFor(() => {
+      if (
+        intensity.valueAsNumber !== 100 ||
+        getComputedStyle(slider).visibility !== 'visible'
+      )
+        throw Error('Double-click should restore the midpoint and preset')
+    })
+    // A replacement must already be decoded when it enters the viewer.
+    let blinked = false
+    const observer = new MutationObserver(() => {
+      const current = canvasElement.querySelector<HTMLImageElement>(
+        'img[alt="Film preview"]',
+      )
+      if (!current?.naturalWidth) blinked = true
+    })
+    observer.observe(slider.parentElement!, { childList: true, subtree: true })
+    for (const value of ['60', '200']) {
+      intensity.value = value
+      intensity.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+    await waitFor(
+      () => {
+        if (intensity.valueAsNumber !== 200)
+          throw Error('Expected double strength')
+        view.getByRole('button', { name: 'Download film image' })
+        if (view.getByRole('img', { name: 'Film preview' }) === photo)
+          throw Error('Expected a new render at double strength')
+      },
+      { timeout: 10000 },
+    )
+    const doubled = view.getByRole('img', { name: 'Film preview' })
+    intensity.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+    await waitFor(() => {
+      if (view.getByRole('img', { name: 'Film preview' }) === doubled)
+        throw Error('Expected the cached midpoint preview')
+    })
+    observer.disconnect()
+    if (blinked) throw Error('Film preview disappeared during intensity change')
+    filmControl.dispatchEvent(new MouseEvent('mouseleave'))
+    await waitFor(() => {
+      if (intensity.isConnected)
+        throw Error('Expected intensity popup to close')
+      view.getByRole('button', { name: 'Copy film image' })
+    })
+    const updated = view.getByRole('img', { name: 'Film preview' })
     view.getByRole('button', { name: 'Next image' }).click()
     await waitFor(() => {
-      if (photo.isConnected)
+      if (updated.isConnected)
         throw Error('Previous photo still cached in the viewer')
       view.getByRole('button', { name: 'Download image' })
     })

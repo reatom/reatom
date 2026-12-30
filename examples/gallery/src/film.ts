@@ -267,3 +267,41 @@ export function applyAmberFilm(
     data[i + 2] = offset + db * chroma + b * goldGain
   }
 }
+
+// Scale the complete preset, including grain and bloom, from the source pixels.
+export function mixFilmIntensity(
+  original: Uint8ClampedArray,
+  graded: Uint8ClampedArray,
+  intensity: number,
+) {
+  const scale = intensity / 100
+  for (let i = 0; i < graded.length; i++) {
+    graded[i] = original[i] + (graded[i] - original[i]) * scale
+  }
+}
+
+// Use full-frame coordinates so the falloff stays continuous across strips.
+export function applyFilmVignette(
+  data: Uint8ClampedArray,
+  width: number,
+  top: number,
+  height: number,
+  intensity: number,
+) {
+  const scale = intensity / 100
+  // Keep the base subtle, then deepen the corners from 10% to 40% at 2×.
+  const strength = 0.1 * scale * scale
+  const dx = 2 / Math.max(1, width - 1)
+  const dy = 2 / Math.max(1, height - 1)
+  for (let row = top, i = 0; i < data.length; row++) {
+    const y = (row - (height - 1) / 2) * dy
+    for (let col = 0; col < width; col++, i += 4) {
+      if (!data[i + 3]) continue
+      const x = (col - (width - 1) / 2) * dx
+      const gain = 1 - strength * smoothStep((x * x + y * y - 0.2) / 1.8)
+      data[i] *= gain
+      data[i + 1] *= gain
+      data[i + 2] *= gain
+    }
+  }
+}
