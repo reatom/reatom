@@ -32,7 +32,7 @@ export default {
     return '“' + name + '” · ' + count
   },
   builds: [
-    { label: 'Before', branch: 'v1001', commit: 'd157da45f1f3f94a42cbf1d0df1fb9178b3c4587' },
-    { label: 'This PR', branch: 't3/gallery-file-names-folder-order-card', commit: 'fb83c01b446b48f3dfa78e0f6f623423a40b7206' },
+    { label: 'Before', branch: 'v1001', commit: '9fb1345891fb133d290d483fddd3f4480e3987b9' },
+    { label: 'This PR', branch: 't3/gallery-file-names-folder-order-card', commit: '5aa6c7e4a9b32807b2974b4dc40dea5f183d40d0' },
   ],
 }
