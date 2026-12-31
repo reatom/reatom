@@ -15,13 +15,13 @@ export const retroDetailsCss = `
     --header-inline-pad: 12px;
     &[data-theme-mode='dark'] {
       --folder-header-rail-height: 46px;
-      --retro-face: #000080;
-      --retro-paper: #000080;
-      --retro-ink: #00ffff;
-      --retro-muted: #a5dddd;
-      --retro-light: #00cccc;
-      --retro-edge: #00aaaa;
-      --retro-desktop: #000080;
+      --retro-face: #182a60;
+      --retro-paper: #12204f;
+      --retro-ink: #9fe3ea;
+      --retro-muted: #8fb4c4;
+      --retro-light: #5fa0b4;
+      --retro-edge: #3a5f94;
+      --retro-desktop: #12204f;
       --retro-title: linear-gradient(90deg, #0a4a9c, #2a8ad4);
       --retro-raised: none;
       --retro-inset: none;
@@ -51,26 +51,26 @@ export const retroDetailsCss = `
       box-shadow: var(--retro-raised);
     }
     #gallery-toolbar::before {
-      content: 'Gallery — Photo Explorer';
+      content: '';
       position: absolute;
       inset: 3px 3px auto;
       height: 28px;
-      padding: 5px 10px;
       background: var(--retro-title);
-      color: #fff;
-      font: bold 13px Tahoma, sans-serif;
-      letter-spacing: .02em;
       pointer-events: none;
     }
     #gallery-brand {
+      position: absolute;
+      top: 3px; left: 9px;
+      height: 28px;
       gap: 7px;
-      color: var(--retro-ink);
-      font-size: 15px;
+      color: #fff;
+      font-size: 13px;
       font-weight: 700;
-      letter-spacing: -.03em;
+      letter-spacing: 0;
     }
     #gallery-brand > span:first-child {
-      width: 26px; height: 26px;
+      width: 18px; height: 18px;
+      font-size: 12px;
       border: 1px solid #314a58;
       border-radius: 0;
       background: linear-gradient(135deg, #a8d7cc, #437aa1);
@@ -99,8 +99,7 @@ export const retroDetailsCss = `
     main {
       background-color: var(--retro-desktop);
       background-image:
-        radial-gradient(ellipse at 5% 0%, #acd8bd22, transparent 65%),
-        repeating-linear-gradient(135deg, #00000005 0 1px, transparent 1px 4px);
+        linear-gradient(160deg, #4b8d88, #2f6c70);
       background-size: auto;
       box-shadow: inset 2px 2px 0 #193a3c80;
     }
@@ -109,17 +108,6 @@ export const retroDetailsCss = `
       border: 1px solid var(--retro-edge);
       box-shadow: var(--retro-raised);
       background-image: none;
-    }
-    #gallery-folder-sidebar::before {
-      content: 'Folders';
-      display: block;
-      padding: 7px 8px;
-      margin-bottom: 8px;
-      border-bottom: 1px solid var(--retro-edge);
-      box-shadow: 0 1px var(--retro-light);
-      font-size: 12px;
-      font-weight: 700;
-      letter-spacing: .02em;
     }
     #gallery-folder-sidebar [role='tree'] {
       min-height: 240px;
@@ -255,7 +243,7 @@ export const retroDetailsCss = `
     }
     /* FAR-inspired console palette, with actual gallery controls and labels. */
     &[data-theme-mode='dark'] {
-      --far-font: 'Cascadia Mono', 'Lucida Console', Consolas, monospace;
+      --far-font: ui-monospace, Menlo, 'Cascadia Mono', 'Lucida Console', Consolas, monospace;
       #gallery-toolbar, #gallery-pathbar, #gallery-folder-sidebar,
       main, aside[role='dialog'], button, input {
         font-family: var(--far-font);
@@ -264,141 +252,154 @@ export const retroDetailsCss = `
       #gallery-toolbar {
         min-height: 86px;
         padding-top: 34px;
-        border: 1px solid #00aaaa;
+        border: 1px solid #3a5f94;
         box-shadow: none;
       }
       #gallery-toolbar::before {
-        content: 'Gallery ▸ Photo Explorer';
-        background: #008080;
-        color: #fff;
+        background: #1f5f74;
         height: 24px;
-        font: 13px var(--far-font);
       }
-      #gallery-brand { color: #ffff55; font: bold 14px var(--far-font); }
+      #gallery-brand { height: 24px; color: #f2dd7c; font: bold 13px var(--far-font); }
       #gallery-brand > span:first-child {
-        background: #000080;
-        border: 1px solid #00ffff;
-        color: #00ffff;
+        background: #12204f;
+        border: 1px solid #9fe3ea;
+        color: #9fe3ea;
         box-shadow: none;
       }
       #gallery-toolbar [data-ui='button'], #gallery-pathbar [data-ui='button'] {
         font-family: var(--far-font);
       }
       #gallery-toolbar input {
-        color: #ffff55;
-        background: #000080;
-        border: 1px solid #00aaaa;
+        color: #f2dd7c;
+        background: #12204f;
+        border: 1px solid #3a5f94;
         box-shadow: none;
       }
       #gallery-pathbar {
-        --accent: #00ffff;
-        background: #000080;
-        border: 3px double #00aaaa;
+        --accent: #9fe3ea;
+        background: #12204f;
+        border: 1px solid #3a5f94;
         box-shadow: none;
       }
       main {
-        background: #000080;
-        border: 3px double #00aaaa;
+        background: #0a1330;
+        border: 1px solid #3a5f94;
         border-top: 0;
         box-shadow: none;
       }
       #gallery-folder-sidebar {
-        border: 3px double #00aaaa;
+        border: 1px solid #3a5f94;
         padding: 10px 6px;
-        background: #000080;
+        background: #12204f;
         box-shadow: none;
-      }
-      #gallery-folder-sidebar::before {
-        content: 'Name';
-        padding: 0 8px 8px;
-        border: 0;
-        margin: 0;
-        color: #ffff55;
-        text-align: center;
-        box-shadow: none;
-        font: 13px var(--far-font);
       }
       #gallery-folder-sidebar [role='tree'] {
         min-height: 0;
         padding: 0;
         border: 0;
-        background: #000080;
+        background: #12204f;
         box-shadow: none;
       }
       #gallery-folder-sidebar [role='treeitem'] {
         min-height: 28px;
         padding: 4px 3px;
         font: 13px var(--far-font);
-        color: #00ffff;
+        color: #9fe3ea;
       }
       #gallery-folder-sidebar [role='treeitem'] svg,
       #gallery-folder-sidebar [role='treeitem'] button svg {
-        color: #00ffff;
+        color: #9fe3ea;
         fill: none;
         filter: none;
       }
-      #gallery-folder-sidebar [role='treeitem']:hover { background: #000099; }
+      #gallery-folder-sidebar [role='treeitem']:hover { background: #22377a; }
       #gallery-folder-sidebar [role='treeitem'][aria-selected='true'] {
-        background: #008080;
+        background: #1f5f74;
         border: 1px solid transparent;
         color: #fff;
         box-shadow: none;
       }
       [data-gap], [data-gap][data-selected='true'] {
-        border: 1px solid #00aaaa;
-        background: #000080;
+        border: 1px solid #3a5f94;
+        background: #12204f;
         box-shadow: none;
       }
       [data-gap]:not([data-gap='none']) [data-caption] {
-        background: #000080;
+        background: #12204f;
         padding: 5px 6px;
       }
       [data-gap]:not([data-gap='none']) [data-caption] > div {
-        color: #00ffff;
+        color: #9fe3ea;
         font: 12px var(--far-font);
       }
-      [data-gap][data-selected='true'] { outline: 1px solid #ffff55; }
-      [data-gap][data-selected='true'] [data-caption] { background: #008080; }
-      [data-gap][data-selected='true'] [data-caption] > div { color: #ffff55; }
+      [data-gap][data-selected='true'] { outline: 1px solid #f2dd7c; }
+      [data-gap][data-selected='true'] [data-caption] { background: #1f5f74; }
+      [data-gap][data-selected='true'] [data-caption] > div { color: #f2dd7c; }
       aside[role='dialog'] {
-        background: #008080;
-        color: #fff;
-        --text-primary: #fff;
-        --text-secondary: #fff;
-        --text-muted: #c0eeee;
-        border: 3px double #00ffff;
+        background: #182a60;
+        color: #e6f3f5;
+        --text-primary: #e6f3f5;
+        --text-secondary: #bcd9e0;
+        --text-muted: #8fb4c4;
+        border: 1px solid #5fa0b4;
         box-shadow: none;
         backdrop-filter: none;
       }
       aside[role='dialog'] h2 {
-        background: #008080;
+        background: none;
         text-align: center;
         font: 16px var(--far-font);
-        border-bottom: 1px solid #00ffff;
       }
       #gallery-lightbox {
-        background: #000080;
+        background: #12204f;
         #lightbox-toolbar {
-          border: 3px double #00ffff;
-          background: #000080;
+          border: 1px solid #5fa0b4;
+          background: #12204f;
           box-shadow: none;
         }
-        #lightbox-toolbar > span { color: #ffff55; font: 14px var(--far-font); }
-        #lightbox-print { box-shadow: 0 0 0 1px #00ffff, 0 0 0 3px #000080, 0 0 0 4px #00aaaa; }
-        #lightbox-filmstrip { background: #000080; border-top: 3px double #00aaaa; }
+        #lightbox-toolbar > span { color: #f2dd7c; font: 14px var(--far-font); }
+        #lightbox-print { box-shadow: 0 0 0 1px #9fe3ea, 0 0 0 3px #12204f, 0 0 0 4px #3a5f94; }
+        #lightbox-filmstrip { background: #12204f; border-top: 1px solid #3a5f94; }
         #slideshow-controls, #lightbox-scrubber {
-          background: #008080;
+          background: #1f5f74;
           color: #fff;
-          border: 3px double #00ffff;
+          border: 1px solid #5fa0b4;
           box-shadow: none;
           font-family: var(--far-font);
         }
       }
     }
+    #gallery-empty [role='region'] {
+      width: min(500px, 100%);
+      padding: 0 32px 32px;
+      gap: 16px;
+      background: var(--retro-face);
+      border: 1px solid var(--retro-edge);
+      border-radius: 0;
+      box-shadow: var(--retro-raised), 6px 8px 0 #0003;
+    }
+    #gallery-empty [role='region']::before {
+      content: '';
+      justify-self: stretch;
+      margin: 3px -29px 16px;
+      height: 24px;
+      background: var(--retro-title);
+    }
+    #empty-gallery-mark {
+      width: 56px; height: 56px;
+      border: 1px solid var(--retro-edge);
+      border-radius: 0;
+      background: var(--retro-paper);
+      color: var(--accent);
+      font-size: 30px;
+      box-shadow: var(--retro-inset);
+    }
+    #empty-gallery-title { font-size: 22px; letter-spacing: -.01em; }
+    #empty-gallery-description { font-size: 13px; }
+    #gallery-empty button { min-height: 36px; padding: 8px 24px; font-size: 13px; }
     @media (max-width: 600px) {
       --header-inline-pad: 8px;
       #gallery-toolbar { padding: 38px var(--header-inline-pad) 8px; }
-      #gallery-brand { font-size: 13px; }
     }
   }
 `

@@ -53,6 +53,9 @@ export type ThemePack =
   | 'minimal'
   | 'retroOs'
   | 'cartoon'
+  | 'workbench'
+  | 'plum'
+  | 'grove'
 
 const imageMimeTypes: Record<string, string> = {
   jpg: 'image/jpeg',

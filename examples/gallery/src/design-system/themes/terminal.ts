@@ -1,20 +1,37 @@
 import type { ControlThemeOverrides } from '../themeTypes'
 
-const tracking = {
-  letterSpacing: '0.04em',
+const plain = {
+  rest: { background: 'transparent', border: 'transparent' },
+  hover: { border: 'transparent' },
+  typography: { fontSize: '12px', fontWeight: '500' },
+}
+
+const chip = {
+  foreground: 'var(--accent)',
+  background: 'var(--bg-primary)',
+  border: 'var(--border-strong)',
 }
 
 export const terminalControlOverrides = {
   app: {
-    action: { typography: tracking },
-    quiet: { typography: tracking },
-    choice: { typography: tracking },
-    switch: { typography: tracking },
+    action: { typography: plain.typography },
+    quiet: plain,
+    choice: plain,
   },
   viewer: {
-    action: { typography: tracking },
-    quiet: { typography: tracking },
-    choice: { typography: tracking },
-    switch: { typography: tracking },
+    choice: { typography: plain.typography },
+  },
+  overlay: {
+    rest: chip,
+    hover: {
+      ...chip,
+      background: 'var(--bg-tertiary)',
+      border: 'var(--accent)',
+    },
+    press: {
+      ...chip,
+      background: 'var(--active-bg)',
+      border: 'var(--accent)',
+    },
   },
 } satisfies ControlThemeOverrides

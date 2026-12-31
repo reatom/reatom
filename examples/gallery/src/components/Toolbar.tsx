@@ -258,56 +258,7 @@ export const Toolbar = () => (
             <GalleryMarkIcon />
           </span>
         </span>
-        <span
-          css={`
-            display: none;
-            ${pack.container('polaroid')} {
-              display: inline;
-            }
-          `}
-        >
-          Instant
-        </span>
-        <span
-          css={`
-            display: none;
-            ${pack.container('blueprint')} {
-              display: inline;
-            }
-          `}
-        >
-          Blueprint
-        </span>
-        <span
-          css={`
-            display: none;
-            ${pack.container('obsidian')} {
-              display: inline;
-            }
-          `}
-        >
-          Obsidian
-        </span>
-        <span
-          css={`
-            display: none;
-            ${pack.container('minimal')} {
-              display: inline;
-            }
-          `}
-        >
-          Minimal
-        </span>
-        <span
-          css={`
-            display: inline;
-            ${pack.container('polaroid', 'blueprint', 'obsidian', 'minimal')} {
-              display: none;
-            }
-          `}
-        >
-          Gallery
-        </span>
+        <span>Gallery</span>
       </span>
 
       <Button

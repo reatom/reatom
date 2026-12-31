@@ -126,9 +126,7 @@ export function createControlsActor(context: StoryContext) {
     },
     async seeEmptyGallery() {
       await I.see(
-        button('Open Folder').within(
-          role('region', 'Your images, polished fast').wait(),
-        ),
+        button('Open Folder').within(role('region', 'No folder open').wait()),
       )
       await I.dontSee(button('Reset'))
       await I.dontSee(button(/^Open (?!Folder$)/).within(gallery))

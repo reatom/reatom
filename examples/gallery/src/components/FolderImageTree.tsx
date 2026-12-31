@@ -15,7 +15,6 @@ export const FolderImageTree = ({
     <>
       <div
         data-image-start=""
-        css:image-offset={window.offset}
         style:height={() => `${window.padding().before}px`}
       />
       <div
@@ -40,7 +39,6 @@ export const FolderImageTree = ({
               data-image-slot="visible"
               attr:data-print={() => index() % 3}
               attr:data-tilt={() => index() % 5}
-              attr:data-tape={() => index() % 6}
               style:display="contents"
             >
               {renderImage(image)}

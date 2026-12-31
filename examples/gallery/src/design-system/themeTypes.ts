@@ -206,7 +206,6 @@ export type ControlThemeOverrides = NestedPartial<ControlTheme>
 export type ThemePackMeta = {
   value: ThemePack
   label: string
-  description: string
   swatches: readonly [string, string, string]
 }
 

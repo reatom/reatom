@@ -1,203 +1,112 @@
 import { pack } from '../themeVars'
 
+type Tile = {
+  shape: 'quarter' | 'half' | 'disc' | 'block' | 'bars'
+  ink: string
+  turn?: number
+}
+
+const RED = 'var(--bauhaus-red)'
+const YELLOW = 'var(--bauhaus-yellow)'
+const BLUE = 'var(--bauhaus-blue)'
+const INK = 'var(--text-primary)'
+
+const tilePaths: Record<Tile['shape'], string> = {
+  quarter: 'M0 0H100A100 100 0 0 1 0 100Z',
+  half: 'M0 0H100A50 50 0 0 1 0 0Z',
+  disc: 'M50 22A28 28 0 1 1 50 78A28 28 0 1 1 50 22Z',
+  block: 'M0 0H100V100H0Z',
+  bars: 'M0 0H100V10H0ZM0 30H100V40H0ZM0 60H100V70H0ZM0 90H100V100H0Z',
+}
+
+/** One module, five shapes: every composition sits on the same square grid. */
+const poster: Tile[][] = [
+  [
+    { shape: 'quarter', ink: RED, turn: 180 },
+    { shape: 'quarter', ink: RED, turn: 270 },
+    { shape: 'bars', ink: INK },
+    { shape: 'quarter', ink: BLUE, turn: 90 },
+  ],
+  [
+    { shape: 'quarter', ink: RED, turn: 90 },
+    { shape: 'block', ink: YELLOW },
+    { shape: 'half', ink: INK, turn: 180 },
+    { shape: 'block', ink: BLUE },
+  ],
+  [
+    { shape: 'disc', ink: INK },
+    { shape: 'quarter', ink: BLUE },
+    { shape: 'quarter', ink: YELLOW, turn: 180 },
+    { shape: 'half', ink: RED, turn: 90 },
+  ],
+  [
+    { shape: 'block', ink: BLUE },
+    { shape: 'half', ink: YELLOW },
+    { shape: 'block', ink: RED },
+    { shape: 'quarter', ink: INK, turn: 270 },
+  ],
+]
+
+const strip = [poster[2]!]
+
+const Tiles = ({ rows }: { rows: Tile[][] }) => (
+  <svg:svg
+    viewBox={`0 0 ${rows[0]!.length * 100} ${rows.length * 100}`}
+    css="display: block; width: 100%; height: auto;"
+  >
+    {rows.flatMap((row, y) =>
+      row.map(({ shape, ink, turn = 0 }, x) => (
+        <svg:path
+          d={tilePaths[shape]}
+          css={`
+            fill: ${ink};
+          `}
+          transform={`translate(${x * 100} ${y * 100}) rotate(${turn} 50 50)`}
+        />
+      )),
+    )}
+  </svg:svg>
+)
+
 const emptyArtCss = `
   display: none;
   ${pack.container('bauhaus')} {
-      display: block;
-      position: absolute;
-      inset: 24px 0 24px 55%;
-      overflow: hidden;
-      border-left: 1px solid var(--text-primary);
-      background: var(--bg-secondary);
-
-      > span {
-        position: absolute;
-        display: block;
-        transition: transform 450ms cubic-bezier(0.2, 0.8, 0.2, 1);
-      }
-      > span:first-child {
-        width: 68%;
-        aspect-ratio: 1;
-        top: 6%;
-        left: 9%;
-        border-radius: 50%;
-        background: var(--bauhaus-red);
-      }
-      > span:nth-child(2) {
-        width: 78%;
-        height: 74%;
-        top: 9%;
-        right: -12%;
-        background: var(--bauhaus-yellow);
-        clip-path: polygon(50% 0, 100% 100%, 0 100%);
-      }
-      > span:nth-child(3) {
-        width: 53%;
-        height: 44%;
-        bottom: 9%;
-        left: 0;
-        background: var(--bauhaus-blue);
-      }
-      > span:nth-child(4) {
-        width: 36%;
-        height: 23%;
-        bottom: 12%;
-        right: 0;
-        background: repeating-linear-gradient(
-          0deg,
-          var(--text-primary) 0 2px,
-          transparent 2px 10px
-        );
-      }
-      > span:last-child {
-        bottom: 0;
-        right: 0;
-        padding: 6px 0 0 12px;
-        color: var(--text-primary);
-        background: var(--bg-primary);
-        font-size: 9px;
-        font-weight: 700;
-        letter-spacing: 0.16em;
-      }
-      &:hover > span:first-child {
-        transform: translate(8px, -6px);
-      }
-      &:hover > span:nth-child(2) {
-        transform: translate(-8px, 0);
-      }
-      &:hover > span:nth-child(3) {
-        transform: translateY(8px);
-      }
-      &:hover > span:nth-child(4) {
-        transform: translateX(-12px);
-      }
-      @media (prefers-reduced-motion: reduce) {
-        > span {
-          transition: none;
-        }
-        &:hover > span {
-          transform: none;
-        }
-      }
-      @media (max-width: 600px) {
-        position: relative;
-        inset: auto;
-        width: 100%;
-        height: 220px;
-        border-left: 0;
-        grid-row: 5;
-        margin-top: 12px;
-        > span:first-child {
-          width: 48%;
-          left: 13%;
-          top: 8%;
-        }
-        > span:nth-child(2) {
-          width: 58%;
-          right: 0;
-        }
-        > span:nth-child(3) {
-          width: 36%;
-          left: 5%;
-        }
-      }
-  }
-`
-
-const eyebrowCss = `
-  display: none;
-  ${pack.container('bauhaus')} {
-      display: block;
-      font-size: 11px;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.18em;
-      color: var(--text-primary);
+    display: block;
+    position: absolute;
+    top: 50%;
+    right: 0;
+    width: min(460px, 46%);
+    transform: translateY(-50%);
+    background: var(--bg-secondary);
+    @media (max-width: 600px) {
+      position: relative;
+      top: auto;
+      width: min(260px, 100%);
+      transform: none;
+      grid-row: 5;
+      margin-top: 12px;
+    }
   }
 `
 
 const sidebarPrintCss = `
   display: none;
   ${pack.container('bauhaus')} {
-      display: flex;
-      flex-direction: column;
-      gap: 18px;
-      flex-shrink: 0;
-      margin: auto 12px 18px;
-      padding-top: 56px;
-      user-select: none;
-      color: var(--text-primary);
-  }
-`
-
-const printShapesCss = `
-  display: flex;
-  align-items: end;
-  height: 54px;
-  > span {
     display: block;
-    width: 54px;
-    height: 54px;
-  }
-  > span:nth-child(1) {
-    background: var(--bauhaus-red);
-    border-radius: 50%;
-  }
-  > span:nth-child(2) {
-    background: var(--bauhaus-yellow);
-    clip-path: polygon(50% 0, 100% 100%, 0 100%);
-    margin-left: -9px;
-  }
-  > span:nth-child(3) {
-    background: var(--bauhaus-blue);
-    width: 38px;
-    height: 38px;
-    margin-left: -5px;
+    flex-shrink: 0;
+    margin: auto 0 4px;
+    padding-top: 40px;
   }
 `
 
 export const BauhausEmptyArt = () => (
-  <>
-    <div attr:aria-hidden="true" css={emptyArtCss}>
-      <span />
-      <span />
-      <span />
-      <span />
-      <span>FORM / COLOR / LIGHT</span>
-    </div>
-    <span css={eyebrowCss}>A space for seeing.</span>
-  </>
+  <div attr:aria-hidden="true" css={emptyArtCss}>
+    <Tiles rows={poster} />
+  </div>
 )
 
 export const BauhausSidebarPrint = () => (
   <div attr:aria-hidden="true" css={sidebarPrintCss}>
-    <div css={printShapesCss}>
-      <span />
-      <span />
-      <span />
-    </div>
-    <span
-      css={`
-        font-size: 44px;
-        line-height: 0.88;
-        letter-spacing: -0.065em;
-        font-weight: 900;
-      `}
-    >
-      Look
-      <br />
-      closer.
-    </span>
-    <span
-      css={`
-        font-size: 9px;
-        letter-spacing: 0.13em;
-        font-weight: 700;
-        border-top: 1px solid var(--text-primary);
-        padding-top: 12px;
-      `}
-    >
-      THERE’S MORE TO SEE.
-    </span>
+    <Tiles rows={strip} />
   </div>
 )

@@ -111,3 +111,20 @@ test('theme decorations do not paint control interaction states', async () => {
 
   expect(violations).toEqual([])
 })
+
+test('theme decorations do not write words into the interface', async () => {
+  const files = await collectDecorationFiles(componentsDir)
+  const violations: string[] = []
+
+  for (const file of files) {
+    const source = await readFile(file, 'utf8')
+    for (const [, text] of source.matchAll(
+      /content:\s*(['"].*?['"]|counter\(.*?\))/g,
+    )) {
+      if (!/[\p{L}\p{N}]/u.test(text)) continue
+      violations.push(`${relative(componentsDir, file)} :: ${text}`)
+    }
+  }
+
+  expect(violations).toEqual([])
+})
