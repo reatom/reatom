@@ -27,7 +27,7 @@ class AtomDirective extends AsyncDirective {
   }
 
   render(target: AtomLike, frame: Frame) {
-    if (this.target !== target) {
+    if (this.target !== target || this.frame?.root !== frame.root) {
       this.unsubscribe?.()
       this.target = target
       this.frame = frame
