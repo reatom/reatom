@@ -4,7 +4,7 @@ const escape = (s) => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replace
 const pin = (sha) => `<a href="${repo}/commit/${sha}"><code>${sha.slice(0, 8)}</code></a>`
 const pull = (n) => `<a href="${repo}/pull/${n}">#${n}</a>`
 
-export async function overview(css, pages, manifest, { base, commit, groups, results }) {
+export async function overview(css, pages, manifest, { base, draftBase, commit, groups, results }) {
   if (!commit || commit !== manifest.commit) throw Error('Check the new combined package before publishing results')
   const included = new Set(Object.values(groups).flat())
   const rows = []
@@ -71,13 +71,13 @@ code { font-size: .9em; }
 </style></head>
 <body><main>
 <h1>Reatom · All fixes in ${pull(1462)}</h1>
-<p>${included.size} package PRs share one build. Compare the checks that passed on v1001 ${pin(base)}, each PR and the combined build ${pin(commit)}.</p>
+<p>Build ${pin(commit)} combines ${included.size} package PRs and 10 example PRs on v1001 ${pin(draftBase)}. The checks compare the original v1001 baseline ${pin(base)}, each pinned PR and this combined build.</p>
 <div class="totals">${scores.join('\n')}</div>
 <p>Every check that passed on its own PR also passed together. The combined build still fails ${totals[3] - totals[2]} checks. Open a preview to run the cases and see the known limits.</p>
 <details><summary>Install the pinned packages</summary>
 <p>This command installs core with React. For another adapter, replace <code>react</code> with <code>preact</code>, <code>vue</code>, <code>lit</code> or <code>solid-js</code>. Keep both commits the same.</p>
 <pre>npm install ${pkg('core')} ${pkg('react')}</pre></details>
-<details><summary>What the build includes</summary>
+<details><summary>Package PRs in the build</summary>
 <ul>${contents}</ul>
 <p>These results cover browser behavior. Gallery examples, CI checks and speed comparisons are separate.</p></details>
 <div class="filters" role="group" aria-label="Filter previews">
