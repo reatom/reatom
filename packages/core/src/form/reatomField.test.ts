@@ -12,7 +12,31 @@ import {
   throwAbort,
   wrap,
 } from '../'
-import { fieldInitValidation, reatomField, withField } from '.'
+import { fieldInitValidation, reatomField, reatomForm, withField } from '.'
+
+test('a validator can read the validation of its form', async () => {
+  let calls = 0
+  const form = reatomForm(
+    {
+      start: reatomField(3),
+      end: reatomField(1, {
+        validate: ({ state }) => {
+          if (++calls > 50) throw new Error('endless validation')
+          if (form.validation().errors.length) return
+          if (state < form.fields.start()) return 'the end is before the start'
+        },
+      }),
+    },
+    { onSubmit: () => 'sent' },
+  )
+  form.validation.subscribe()
+
+  form.fields.end.change(5)
+  await wrap(form.submit())
+
+  expect(form.submit.data()).toBe('sent')
+  expect(calls).toBe(1)
+})
 
 test(`validateOnChange`, async () => {
   const name = 'validateOnChange'
