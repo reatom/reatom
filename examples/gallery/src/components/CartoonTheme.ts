@@ -269,5 +269,9 @@ export const cartoonDetailsCss = `
       [data-gap] { transition: none; }
       [data-gap]:hover { transform: none; }
     }
+    [data-selected]:has(> [data-card-open]:focus-visible) {
+      outline: 2px dashed var(--text-primary);
+      outline-offset: 4px;
+    }
   }
 `

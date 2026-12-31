@@ -37,7 +37,8 @@ export const obsidianCss = `
     --obsidian-serif: 'Baskerville', 'Iowan Old Style', 'Palatino Linotype', Georgia, serif;
     #gallery-workspace { min-height: 0; }
     button, input, select { border-radius: 2px; clip-path: none; }
-    input:focus-visible, [tabindex='0']:focus-visible {
+    input:focus-visible, [tabindex='0']:focus-visible,
+    [data-selected]:has(> [data-card-open]:focus-visible) {
       outline: 2px solid var(--accent); outline-offset: 3px;
     }
     --header-inline-pad: 26px;

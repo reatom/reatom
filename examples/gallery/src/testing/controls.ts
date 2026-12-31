@@ -147,11 +147,11 @@ export function createControlsActor(context: StoryContext) {
       await expect(a.width).toBeGreaterThan(a.height)
     },
     async selectFile(name: string) {
-      await I.click(role('checkbox', `Select ${name}`).within(file(name)))
+      await I.click(role('checkbox', `Select ${name}`).within(gallery))
     },
     async seeSelectedFile(name: string) {
       await I.seeAttribute(
-        role('checkbox', `Deselect ${name}`).within(file(name)),
+        role('checkbox', `Deselect ${name}`).within(gallery),
         'aria-checked',
         'true',
       )
@@ -162,7 +162,9 @@ export function createControlsActor(context: StoryContext) {
       await I.dontSee(role('checkbox', /^Deselect /).within(gallery))
     },
     async openPreview(name: string) {
-      await I.click(file(name).wait())
+      // Pointer clicks pass through the photo button to its card.
+      const photo = await I.see(file(name).wait())
+      await context.userEvent.click(photo.parentElement!)
     },
     async showDetails(name: string) {
       await I.click(

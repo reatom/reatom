@@ -159,7 +159,7 @@ export const minimalDetailsCss = `
       outline-offset: 4px;
       box-shadow: none;
     }
-    [data-view-mode='list'] [role='button'] {
+    [data-view-mode='list'] [data-selected] {
       border: 0;
       border-bottom: 1px solid var(--border);
       padding: 18px 0;
@@ -223,7 +223,8 @@ export const minimalDetailsCss = `
     }
     #gallery-lightbox #slideshow-controls [role='progressbar'] > div { background: #fff; }
     #gallery-lightbox { --focus-ring: #ffffff; }
-    input:focus-visible, [tabindex]:focus-visible {
+    input:focus-visible, [tabindex]:focus-visible,
+    [data-selected]:has(> [data-card-open]:focus-visible) {
       outline: 1px solid var(--focus-ring);
       outline-offset: 3px;
       box-shadow: none;
