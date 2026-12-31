@@ -13,6 +13,7 @@ import {
   ReatomError,
   type Rec,
   STACK,
+  top,
   withAbort,
   wrap,
 } from '@reatom/core'
@@ -130,7 +131,7 @@ export let reatomComponent = <Props extends Rec = {}>(
     let frame = useFrame()
 
     let withNotify = useNotify(frame.root)
-    let [, rerender] = React.useState({ result: null as React.ReactNode })
+    let [, rerender] = React.useState({})
 
     let { render, mount } = React.useMemo(
       () =>
@@ -139,7 +140,8 @@ export let reatomComponent = <Props extends Rec = {}>(
           render(props: Props) {
             _wrapVar.set(withNotify)
             try {
-              return Component(props)
+              let node = Component(props)
+              return { node, deps: top().pubs.slice(2) as Array<Frame> }
             } catch (error) {
               if (isSuspense(error)) {
                 return error as never
@@ -175,7 +177,29 @@ export let reatomComponent = <Props extends Rec = {}>(
       if (React.use && result instanceof Promise) React.use(result)
       throw result
     }
-    return result
+
+    // React can discard a render after it moved the subscription of `mount` to
+    // its own dependencies, so the committed render keeps its own subscriptions.
+    let { node, deps: committed } = result
+    React.useLayoutEffect(() => {
+      let active = true
+      let unsubscribes = committed.map(({ atom, state, error }) =>
+        frame.run(() =>
+          atom.subscribe(
+            (next) => {
+              if (active && (error != null || !Object.is(next, state)))
+                rerender({})
+            },
+            () => {},
+          ),
+        ),
+      )
+      return () => {
+        active = false
+        unsubscribes.forEach((unsubscribe) => unsubscribe())
+      }
+    })
+    return node
   }
 
   Object.defineProperty(render, 'name', { value: name })
