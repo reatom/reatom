@@ -56,6 +56,53 @@ test('manual rollback with multiple atoms and outdated rollback', () => {
   expect(age()).toBe(31)
 })
 
+test('rollback keeps a later write that matches the transaction snapshot (ABA)', () => {
+  const n = atom(0, 'n').extend(withRollback())
+  const tx = action(() => {
+    n.set(1)
+  }, 'tx').extend(withTransaction())
+
+  tx()
+  expect(n()).toBe(1)
+
+  n.set(2)
+  n.set(1)
+  expect(n()).toBe(1)
+
+  tx.rollback()
+  expect(n()).toBe(1)
+})
+
+test('custom onRollback receives overwritten for a later ABA write', () => {
+  const flags: boolean[] = []
+  const n = atom(0, 'n').extend(
+    withRollback({
+      onRollback: ({
+        beforeState,
+        currentState,
+        transactionState,
+        overwritten,
+      }) => {
+        flags.push(overwritten === true)
+        return overwritten || !Object.is(currentState, transactionState)
+          ? currentState
+          : beforeState
+      },
+    }),
+  )
+  const tx = action(() => {
+    n.set(1)
+  }, 'tx').extend(withTransaction())
+
+  tx()
+  n.set(2)
+  n.set(1)
+  tx.rollback()
+
+  expect(flags).toEqual([true])
+  expect(n()).toBe(1)
+})
+
 test('rollback executes in reverse order (LIFO)', () => {
   const executionOrder: any[] = []
 

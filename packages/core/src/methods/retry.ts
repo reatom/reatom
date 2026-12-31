@@ -1,13 +1,13 @@
 import type { Action, AtomLike } from '../core'
-import { _mark, _read, ReatomError } from '../core'
-import { _copy } from '../core'
+import { _copy, _mark, _read, _unlink, ReatomError } from '../core'
 
 /**
  * Removes all computed atom dependencies. Useful for resources / effects
  * invalidation.
  *
- * Note that this method not recall and recompute the atom, it only throws it's
- * deps. Use `retryComputed` to reevaluate the computed.
+ * Copies the live frame, unlinks the previous publishers so `subs` stays
+ * bidirectional, then drops those pubs on the copy. The atom is not recomputed;
+ * use `retryComputed` to reevaluate.
  *
  * @param target - The reactive atom whose dependencies should be reset.
  * @throws {ReatomError} If the target is an action.
@@ -19,10 +19,11 @@ export const reset = <T extends AtomLike>(target: T) => {
 
   let targetFrame = _read(target)
   if (targetFrame) {
-    // FIXME: `splice` only new frame, do not brake immutability!
-    _copy(targetFrame).pubs.splice(1)
-    if (targetFrame.subs.length > 0) {
-      _mark(targetFrame)
+    let newFrame = _copy(targetFrame)
+    _unlink(target, newFrame.pubs)
+    newFrame.pubs.length = 1
+    if (newFrame.subs.length > 0) {
+      _mark(newFrame)
     }
   }
 }

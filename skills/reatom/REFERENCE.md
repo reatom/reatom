@@ -1548,6 +1548,7 @@ Transactions support optimistic updates with rollback.
 - **action.rollback()** rolls back only the last call of that action.
 - **action.stop()** commits the last call and clears rollback queue.
 - Abort does not trigger rollback.
+- Default rollback restores `beforeState` only if the atom was not written after the transaction. A later write keeps the current value even when it is `Object.is`-equal to the transaction snapshot (ABA). Custom `onRollback` callbacks receive optional `overwritten`.
 
 Example
 
@@ -1636,7 +1637,7 @@ Methods
 - **reatomLens** and **reatomObservable** for interop patterns
 - **framePromise** and **getStackTrace** for advanced debugging
 - **isCausedBy** to guard against self-triggered updates
-- **retryComputed** to reevaluate a computed atom. Note that computed without dependencies will be never reevaluated without this method.
+- **retryComputed** to reevaluate a computed atom. Note that computed without dependencies will be never reevaluated without this method. `reset` / `retryComputed` unlink publishers so a subscribed computed does not leave duplicate or leftover `subs` edges.
 
 Routing (extras beyond the main Routing section above)
 
