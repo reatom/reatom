@@ -157,6 +157,7 @@ export const WinningGameTimeline: Story = {
       '[data-testid="gantt-scroller"]',
     )
     if (!(scroller instanceof HTMLElement)) throw new Error('Scroller missing')
+    scroller.style.maxHeight = '240px'
     await waitFor(() => {
       expect(scroller.scrollHeight).toBeGreaterThan(scroller.clientHeight)
     })

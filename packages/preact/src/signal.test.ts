@@ -294,3 +294,14 @@ test('atom from Preact signal', () =>
 
     unsubscribe()
   }))
+
+test('without a DOM a read without a context throws', () => {
+  const count = atom(0, 'count')
+  const signal = toPreact(count)
+  const request = context.start()
+
+  const dispose = request.run(() => preactEffect(() => void signal.value))
+  expect(() => signal.value).toThrow('missing async stack')
+  expect(request.run(() => signal.value)).toBe(0)
+  request.run(dispose)
+})
