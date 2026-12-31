@@ -28,7 +28,7 @@ export function formatJson(value: unknown): string {
   if (value instanceof URL) return value.href
 
   try {
-    return stringifyJson(value, 2)!
+    return stringifyJson(value, 2) ?? String(value)
   } catch {
     return String(value)
   }

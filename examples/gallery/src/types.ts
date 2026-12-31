@@ -13,6 +13,8 @@ export type ImageFile = {
   path: string
   relativePath: string
   rootName?: string
+  /** Tells opened folders with the same name apart. */
+  rootKey?: string
   fileHandle: FileSystemFileHandle
   fileInfo?: ImageFileInfo
 }
@@ -53,6 +55,9 @@ export type ThemePack =
   | 'minimal'
   | 'retroOs'
   | 'cartoon'
+  | 'workbench'
+  | 'plum'
+  | 'grove'
 
 const imageMimeTypes: Record<string, string> = {
   jpg: 'image/jpeg',

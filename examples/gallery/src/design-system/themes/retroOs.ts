@@ -51,78 +51,48 @@ const bevel = {
 }
 
 const farRest = {
-  foreground: '#ffffff',
-  background: '#008080',
-  border: 'transparent',
+  foreground: '#d9f1f3',
+  background: '#1b2d66',
+  border: '#3a5f94',
   shadow: 'none',
 }
 
-const far = {
-  rest: farRest,
-  hover: {
-    ...farRest,
-    background: '#00aaaa',
-  },
-  press: {
-    foreground: '#000080',
-    background: '#00aaaa',
-    border: 'transparent',
-    shadow: 'none',
-  },
-  selected: {
-    foreground: '#ffffff',
-    background: '#000099',
-    border: 'transparent',
-    shadow: 'none',
-  },
-  selectedHover: {
-    foreground: '#ffffff',
-    background: '#0000aa',
-    border: 'transparent',
-    shadow: 'none',
-  },
-  selectedPress: {
-    foreground: '#000080',
-    background: '#00aaaa',
-    border: 'transparent',
-    shadow: 'none',
-  },
-  geometry: {
-    radius: '0px',
-    borderWidth: '1px',
-    borderStyle: 'solid',
-  },
+const farPress = {
+  foreground: '#12204f',
+  background: '#7fcbd4',
+  border: '#7fcbd4',
+  shadow: 'none',
+}
+
+const farSelected = {
+  foreground: '#12204f',
+  background: '#9fe3ea',
+  border: '#9fe3ea',
+  shadow: 'none',
 }
 
 const farOverlay = {
   rest: farRest,
   hover: {
     ...farRest,
-    background: '#00aaaa',
+    background: '#1f6f7a',
+    border: '#5fb3bf',
   },
-  press: {
-    foreground: '#000080',
-    background: '#00aaaa',
-    border: 'transparent',
-    shadow: 'none',
-  },
-  selected: {
-    foreground: '#ffff55',
-    background: '#000099',
-    border: 'transparent',
-    shadow: 'none',
-  },
+  press: farPress,
+  selected: farSelected,
   selectedHover: {
-    foreground: '#ffff55',
-    background: '#0000aa',
-    border: 'transparent',
-    shadow: 'none',
+    ...farSelected,
+    background: '#c2f0f4',
   },
-  selectedPress: {
-    foreground: '#000080',
-    background: '#00aaaa',
-    border: 'transparent',
-    shadow: 'none',
+  selectedPress: farPress,
+}
+
+const far = {
+  ...farOverlay,
+  geometry: {
+    radius: '0px',
+    borderWidth: '1px',
+    borderStyle: 'solid',
   },
 }
 

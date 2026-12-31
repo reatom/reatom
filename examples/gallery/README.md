@@ -13,6 +13,8 @@ A modern, feature-rich Progressive Web App (PWA) image gallery built with **Reat
 - **Virtual scrolling** in all three views keeps the viewport and four extra rows on each side mounted. The grid and list use [inverse sticky positioning](https://pierre.computer/writing/on-rendering-diffs) to keep cards on screen during large jumps. The grid skips intermediate ranges during fast drags. Mounted images get priority for thumbnail loading. The gallery prefetches up to 64 more images on each side, starting with the closest, and releases distant previews. Scrolling back may require decoding them again. Table columns appear as EXIF fields are discovered.
 - **Sorting and filtering** by name, size, date modified, type, dimensions, file type, size range, filename, and subfolder scope.
 - **Lightbox** with zoom, pan, fullscreen, details panel, thumbnail strip, filtered navigation, folder scrubber, slideshow, download, and image copying.
+- **Photo editing** in the lightbox: exposure, contrast, highlights, shadows, temperature, saturation, crop with aspect ratios, straighten, rotate and flip, with undo, redo, reset and hold to compare. The files on disk never change. Edited photos look edited in the grid, the filmstrip and the viewer, also after a reload. Download and copy give the edited photo at full resolution.
+- **Copy and paste of edits**: take light and colour from one photo and paste them to all selected photos, with one undo.
 - **Navigation preferences** for folder-end wrapping, keeping zoom/pan while navigating, and showing the folder scrubber.
 - **Metadata-aware thumbnails** through JPEG EXIF previews, RAW embedded previews, generated browser thumbnails, EXIF orientation handling, and camera detail display.
 - **Selection and favorites** persisted per image id.
@@ -47,6 +49,11 @@ Hover over the copy button or focus it with the keyboard to reveal resized copie
 
 **Filtering:** Toolbar type chips match these extensions (`src/models/filters.ts`), plus size range, subfolder scope, and filename search.
 
+## Desktop app
+
+See [desktop/README.md](desktop/README.md) for the Electrobun build with a main
+process compiled ahead of time.
+
 ## 🚀 Getting Started
 
 ### Prerequisites
@@ -59,11 +66,9 @@ Hover over the copy button or focus it with the keyboard to reveal resized copie
 ### Installation
 
 ```bash
-# Navigate to the project directory
+pnpm install # from the repository root
 cd examples/gallery
-
-# Install dependencies from the workspace root
-pnpm install
+pnpm --filter "{.}^..." build # local Reatom packages
 ```
 
 ### Development
@@ -112,6 +117,17 @@ To pick up files added, removed, or renamed outside the app, click **Open** and 
 - **Lightbox**: Use arrow keys, side buttons, thumbnail strip, or folder scrubber to navigate the filtered visible set.
 - **Slideshow**: Click play and choose 1s, 3s, 5s, 10s, or 30s intervals.
 
+### Editing a Photo
+
+1. Open a photo and press **Edit photo** in its toolbar, or `E`.
+2. Move the sliders. A double click on a slider returns it to 0. Hold **Original** to compare.
+3. Under **Crop**, drag the frame or its handles, choose a ratio, straighten, rotate or flip. With the keyboard, the arrow keys move the frame and `Shift` with an arrow key resizes it.
+4. Select more photos in the grid and press **Paste edits** to give them the light and colour that you copied with **Copy edits**. Animated files and SVG are skipped. A crop is not copied.
+5. Use **Download image** or **Copy image** for the result.
+6. Close the editor to try **Street** or **Portra 160** on the edited photo. Copy or download the result while the filter is active. Reopening the editor clears the temporary filter.
+
+Animated files, SVG and photos longer than 16,384 pixels cannot be edited. The exported file has sRGB colours and no EXIF data. [How it works](docs/photo-editing.md).
+
 ### Customizing the Grid
 
 Use the **Settings** panel (toolbar gear icon) to adjust:
@@ -132,9 +148,12 @@ Use the toolbar controls to:
 ### Keyboard Shortcuts
 
 - `←` / `→` - Previous/next image (in lightbox)
-- `Escape` - Close lightbox or exit slideshow
+- `Escape` - Close the editor, the lightbox or exit slideshow
 - `Space` - Play/pause slideshow
+- `E` - Open or close the editor (in lightbox)
+- `Ctrl`/`Cmd` + `Z`, `Shift` + `Ctrl`/`Cmd` + `Z` - Undo, redo (in editor); undo the last paste (in the grid)
 - `F` - Toggle favorites for selected grid images
+- `C` / `V` - Copy the light and colour of a photo, paste them to the selected photos or to the open one
 - `T` - Toggle light/dark theme
 
 ## 🛠️ Tech Stack

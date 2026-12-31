@@ -106,6 +106,53 @@ describe('linked list derivations', () => {
     expect(ids(visible.array())).toEqual([1, 3])
   })
 
+  test('rows of a filter survive when their view closes and opens again', async () => {
+    const list = reatomLinkedList((id: number) => ({ id }), 'reopen.source')
+    list.createMany([[1], [2], [3]])
+    const visible = reatomListFilter(list, (row) => row.id !== 2)
+    const rows = reatomListMap(visible, (row) => ({ id: row.id }))
+    const [first, last] = rows.array()
+
+    subscribe(rows).unsubscribe()
+    await wrap(sleep())
+
+    // Not `rows.array()`: a chain with a cycle would never end.
+    const { head, tail, size } = rows()
+    expect([head, tail, size]).toEqual([first, last, 2])
+    expect(getListNext(rows, first!)).toBe(last)
+    expect(getListNext(rows, last!)).toBeNull()
+  })
+
+  test('a closed filter does not hold removed nodes in its changes', async () => {
+    const list = reatomLinkedList((id: number) => ({ id }), 'closed.source')
+    const visible = reatomListFilter(list, () => true)
+    const view = subscribe(visible)
+    list.createMany([[1], [2]])
+    await wrap(sleep())
+    const closed = visible()
+    expect(closed.changes).toHaveLength(1)
+
+    view.unsubscribe()
+    await wrap(sleep())
+    expect(closed.changes).toEqual([])
+  })
+
+  test('a new view of a filter does not continue the changes of the closed one', async () => {
+    const list = reatomLinkedList((id: number) => ({ id }), 'replace.source')
+    list.createMany([[1], [2]])
+    const visible = reatomListFilter(list, () => true)
+    const closed = subscribe(visible)
+    await wrap(sleep())
+
+    closed.unsubscribe()
+    subscribe(visible)
+    const { version } = visible()
+    await wrap(sleep())
+
+    expect(ids(visible.array())).toEqual([1, 2])
+    expect(changesSince(version, visible())).toBeNull()
+  })
+
   test('filter edits keep the models mapped before and after the filter', () => {
     const list = reatomLinkedList((id: number) => ({ id }), 'source')
     list.createMany([[1], [2], [3]])

@@ -13,10 +13,22 @@ import {
   withMiddleware,
 } from '../core'
 import { cacheVar } from '../extensions/withCache'
-import { abortVar, getCalls, ifChanged, reset, retryComputed } from '../methods'
+import {
+  abortVar,
+  getCalls,
+  ifChanged,
+  isCausedBy,
+  reset,
+  retryComputed,
+  wrap,
+} from '../methods'
 import type { Fn } from '../utils'
 import { isAbort } from '../utils'
-import { type AsyncStatusAtom, withAsyncStatus } from './withAsyncStatus'
+import {
+  type AsyncStatusAtom,
+  type StatusHistory,
+  withAsyncStatus,
+} from './withAsyncStatus'
 
 let defaultStatus = _createGlobal(
   'withAsync_defaultStatus',
@@ -150,7 +162,8 @@ export type AsyncOptions<Err = Error, EmptyErr = undefined> = {
   /**
    * When to reset the error state
    *
-   * - 'onCall': Reset error when the async operation starts (default)
+   * - 'onCall': Reset error when the async operation starts or when `withCache`
+   *   answers the call with cached data (default)
    * - 'onFulfill': Reset error only when the operation succeeds
    * - Null: Never automatically reset errors
    *
@@ -229,6 +242,8 @@ export let withAsync: {
       cacheParams = false,
     } = options ?? {}
 
+    const histories = status ? new WeakMap<object, StatusHistory>() : undefined
+
     let onFulfill: AsyncExt['onFulfill'] = action((payload, params) => {
       if (resetError === 'onFulfill') error.set(emptyError)
       return onSettle({ payload, params }) as any // TODO
@@ -273,9 +288,9 @@ export let withAsync: {
       {
         initState: emptyError as any,
         computed: target.__reatom.reactive
-          ? (state) => {
+          ? () => {
               target()
-              return state
+              return top().state
             }
           : undefined,
       },
@@ -336,6 +351,14 @@ export let withAsync: {
 
       const cacheState = cacheVar.first()
       const isCacheHit = cacheState !== undefined
+      // A newer call aborts the promise of this call, but its request can go on.
+      // So follow the promise, or an old refresh could replace newer data. The
+      // promise of a computed is the cached answer, so its refresh needs a `wrap`.
+      if (cacheState?.isSWR) {
+        cacheState.promise = target.__reatom.reactive
+          ? wrap(cacheState.promise!)
+          : promise
+      }
       const promiseToTrack = cacheState?.isSWR
         ? cacheState.promise
         : isCacheHit
@@ -344,22 +367,52 @@ export let withAsync: {
       const isPromiseFresh =
         promiseToTrack !== undefined && !touched.has(promiseToTrack)
 
+      // After a status reset only new calls belong to the new history.
+      const history = histories?.get(frame.root)
+      if (history) {
+        history.calls.add(params)
+        if (!isCacheHit && isPromiseFresh) history.pending++
+      }
+
       if (isCacheHit) touched.add(promise)
+
+      // Before the cached payload delivery, which may set a new error. A joined
+      // request has no payload yet, so it is not an answer.
+      if (
+        resetError === 'onCall' &&
+        (isCacheHit ? cacheState.payload : isPromiseFresh)
+      ) {
+        // An error read can start this request. Do not clear the input of a
+        // request that uses its own error to choose a fallback.
+        if (error.__reatom.processing) {
+          if (!isCausedBy(error)) _read(error)!.state = emptyError
+        } else error.set(emptyError)
+      }
 
       if (cacheState?.payload) {
         pending.set((state) => state + 1)
         onFulfill(cacheState.payload.value, params)
+      } else if (isCacheHit && !target.__reatom.reactive) {
+        // This call joined a running request. Let `pending` see it now, while its
+        // cache mark is visible, or the next request in this batch counts it too.
+        pending()
       }
 
       if (isPromiseFresh) {
         touched.add(promiseToTrack)
         promiseToTrack.then(
           bind((payload) => {
-            if (cacheState) pending.set((state) => state + 1)
+            if (cacheState) {
+              cacheState.isSWR = false
+              pending.set((state) => state + 1)
+            } else if (history) history.pending--
             abortVar.spawn(onFulfill, payload, params)
           }, frame),
           bind((error) => {
-            if (cacheState) pending.set((state) => state + 1)
+            if (cacheState) {
+              cacheState.isSWR = false
+              pending.set((state) => state + 1)
+            } else if (history) history.pending--
             if (isAbort(error)) {
               abortVar.spawn(onSettle, { error, params })
             } else {
@@ -375,10 +428,6 @@ export let withAsync: {
 
       if (!target.__reatom.reactive) {
         state.at(-1)!.payload = promise
-      }
-
-      if (!isCacheHit && isPromiseFresh && resetError === 'onCall') {
-        error.set(emptyError)
       }
 
       return state
@@ -402,6 +451,8 @@ export let withAsync: {
         params: paramsAtom,
         retry,
       }),
-      status ? withAsyncStatus() : () => ({ status: defaultStatus }),
+      histories
+        ? withAsyncStatus(histories)
+        : () => ({ status: defaultStatus }),
     ) satisfies AtomLike & AsyncExt
   }

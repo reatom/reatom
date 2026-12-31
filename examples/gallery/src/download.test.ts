@@ -28,9 +28,10 @@ function fakeImage(options: {
 }) {
   return {
     source: { name: options.name },
+    edits: () => null,
     media: {
       file: () => Promise.resolve(options.file),
-      meta: () => Promise.resolve(options.meta),
+      details: () => ({ meta: () => Promise.resolve(options.meta) }),
       viewer: () => ({
         rawDevelopedFullSize: () =>
           Promise.resolve(

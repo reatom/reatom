@@ -8,6 +8,10 @@
     "build": "tsc && vite build",
     "preview": "vite preview"
   },
+  "stackblitz": {
+    "installDependencies": false,
+    "startCommand": "npm pkg delete devDependencies.typescript && npm install && npm run dev"
+  },
   "dependencies": {
     "@reatom/core": "1001.*.*",
     "@reatom/jsx": "1001.*.*"

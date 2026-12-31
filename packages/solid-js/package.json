@@ -22,7 +22,7 @@
 	"scripts": {
 		"prepublishOnly": "pnpm run build && pnpm run test",
 		"build": "tsdown",
-		"test": "[ -z \"$CI\" ] && [ -z \"$VERCEL\" ] && vitest run --config=vitest.browser.config.ts || echo 'Skipping browser tests in CI environment'",
+		"test": "vitest run --config=vitest.browser.config.ts",
 		"test:watch": "vitest --config=vitest.browser.config.ts"
 	},
 	"tsdown": {

@@ -1,3 +1,5 @@
+import { bind } from '@reatom/core'
+
 import { copyOwnPromiseProperties } from './copyOwnPromiseProperties.ts'
 import { observe } from './observation.ts'
 
@@ -18,6 +20,7 @@ export const followAction = (
     reject = no
   })
   const attached = observe(() => {
+    if (observer.complete) observer.complete = bind(observer.complete)
     const chained = result.then(
       (value) => {
         try {

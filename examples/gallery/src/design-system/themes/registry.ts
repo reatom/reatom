@@ -19,6 +19,8 @@ import {
   deriveControlTheme,
 } from './resolveControlTheme'
 import { retroOsControlOverrides } from './retroOs'
+import { workbenchControlOverrides } from './workbench'
+import { plumControls, groveControls } from './plumGrove'
 import { terminalControlOverrides } from './terminal'
 
 export const THEME_PACK_IDS = [
@@ -32,68 +34,76 @@ export const THEME_PACK_IDS = [
   'minimal',
   'retroOs',
   'cartoon',
+  'workbench',
+  'plum',
+  'grove',
 ] as const satisfies readonly ThemePack[]
 
 export const THEME_PACKS: ThemePackMeta[] = [
   {
     value: 'cartoon',
     label: 'Cartoon',
-    description: 'Comic lettering, bold ink and halftone paper',
-    swatches: ['#111111', '#ffffff', '#bdbdbd'],
+    swatches: ['#ffd02e', '#d43a26', '#17130f'],
   },
   {
     value: 'blueprint',
     label: 'Blueprint',
-    description: 'Architectural sheets, cobalt ink, measured details',
     swatches: ['#234fa0', '#dbe7fa', '#f4f3ec'],
   },
   {
     value: 'terminal',
     label: 'Terminal',
-    description: 'Monospace TUI, scanlines, hard edges',
-    swatches: ['#7cff6b', '#0b120b', '#f4f6ef'],
+    swatches: ['#7ee2a0', '#0d1110', '#f6f6f1'],
   },
   {
     value: 'paper',
     label: 'Paper',
-    description: 'Warm whites, clean lines, blue and blush details',
     swatches: ['#526f86', '#e8b4bc', '#f7f7f2'],
   },
   {
     value: 'polaroid',
     label: 'Polaroid',
-    description: 'Photo prints, desk shadows, tape labels',
     swatches: ['#d94f45', '#f6ead2', '#5f7ea3'],
   },
   {
     value: 'obsidian',
     label: 'Obsidian',
-    description: 'Volcanic glass, Gothic arches and silver light',
     swatches: ['#0b0c10', '#51435f', '#c6bfd8'],
   },
   {
     value: 'bauhaus',
     label: 'Bauhaus',
-    description: 'Primary blocks, bold flat geometry',
     swatches: ['#c63c2b', '#e8bb35', '#254bbc'],
   },
   {
     value: 'glass',
     label: 'Glass',
-    description: 'Frosted lenses, flowing blue and violet light',
     swatches: ['#93deef', '#a698ed', '#16254a'],
   },
   {
     value: 'minimal',
     label: 'Minimal',
-    description: 'A photographic index. Space, type, and nothing extra.',
     swatches: ['#111111', '#777777', '#f7f7f7'],
   },
   {
     value: 'retroOs',
     label: 'Retro OS',
-    description: 'Beveled windows, segmented controls',
     swatches: ['#2563eb', '#c7c7c7', '#3f3f46'],
+  },
+  {
+    value: 'workbench',
+    label: 'Workbench',
+    swatches: ['#346bf1', '#111111', '#fcfcfc'],
+  },
+  {
+    value: 'plum',
+    label: 'Plum',
+    swatches: ['#bf185e', '#efdff3', '#241e2a'],
+  },
+  {
+    value: 'grove',
+    label: 'Grove',
+    swatches: ['#146345', '#94dfb4', '#192c25'],
   },
 ]
 
@@ -111,6 +121,9 @@ const controlOverrides: Record<ThemePack, ControlThemeOverrideSource> = {
   glass: glassControlOverrides,
   minimal: minimalControlOverrides,
   retroOs: retroOsControlOverrides,
+  workbench: workbenchControlOverrides,
+  plum: plumControls,
+  grove: groveControls,
 }
 
 const resolveOverrides = (

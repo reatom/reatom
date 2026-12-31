@@ -1,8 +1,12 @@
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+
 import { atom, clearStack, context, peek, sleep, wrap } from '@reatom/core'
 import { expect, test, vi } from 'vitest'
 
 import type { ThumbnailResult } from './image-engine'
 import * as imageEngine from './image-engine'
+import { type Edits, noEdits } from './image-engine/edits'
 import * as orientation from './image-engine/orientation'
 import { reatomImage } from './reatomImage'
 
@@ -96,6 +100,33 @@ test('full image decodes are serialized to avoid decoder cache pressure', async 
     expect(maxInFlightDecodes).toBe(1)
     expect(openedImage).not.toBeNull()
     expect(preloadedImage).not.toBeNull()
+  })
+})
+
+test('a cancelled decode that never settles does not block the next original', async () => {
+  let started = 0
+  vi.stubGlobal(
+    'Image',
+    class {
+      decoding = 'auto'
+      src = ''
+      naturalWidth = 100
+      naturalHeight = 100
+      style = { imageOrientation: '', removeProperty() {} }
+      decode = () =>
+        started++ ? Promise.resolve() : new Promise<void>(() => {})
+    },
+  )
+  await context.start(async () => {
+    const closed = reatomImage(makeJpegBlob(), 'closed-image')
+    const next = reatomImage(makeJpegBlob(), 'next-image')
+    closed
+      .viewer()!
+      .fullImage()
+      .catch(() => {})
+    await wrap(vi.waitFor(() => expect(started).toBe(1)))
+    closed.dispose()
+    await expect(next.viewer()!.fullImage()).resolves.toBeTruthy()
   })
 })
 
@@ -1146,6 +1177,122 @@ test('deactivation immediately clears a pending native image source before decod
   }
 })
 
+test('details keep one metadata query, which deactivation aborts and activation resumes', async () => {
+  const signals: AbortSignal[] = []
+  const details = { width: 6, height: 4, exif: { Make: 'Fuji' } }
+  const parse = vi
+    .spyOn(imageEngine, 'parseImageMeta')
+    .mockImplementation((_blob, options) => {
+      signals.push(options!.signal!)
+      return signals.length === 1
+        ? new Promise(() => {})
+        : Promise.resolve(details as unknown as imageEngine.ImageMeta)
+    })
+  try {
+    await context.start(async () => {
+      const onMetaChange = vi.fn()
+      const image = reatomImage(makeJpegBlob(), 'details', { onMetaChange })
+      const { meta } = image.details()
+      const stop = image.details.subscribe()
+      const aborted = meta().catch((error: Error) => error.name)
+      await wrap(vi.waitFor(() => expect(parse).toHaveBeenCalledTimes(1)))
+
+      image.deactivate()
+      expect(signals[0]!.aborted).toBe(true)
+      expect(await wrap(aborted)).toBe('AbortError')
+      expect(image.details().meta).toBe(meta)
+
+      image.activate()
+      expect(await wrap(image.details().meta())).toBe(details)
+      expect(onMetaChange).toHaveBeenCalledWith(details, undefined)
+      stop()
+      // A new observer finds the completed query, not a new one.
+      image.details.subscribe()()
+      expect(image.details().meta).toBe(meta)
+      expect(meta.data()).toBe(details)
+      expect(parse).toHaveBeenCalledTimes(2)
+
+      image.dispose()
+      expect(image.details().meta).toBe(meta)
+    })
+  } finally {
+    vi.restoreAllMocks()
+  }
+})
+
+test('file info starts one read, resumes after deactivation and survives a failure', async () => {
+  await context.start(async () => {
+    const file = new File(['abc'], 'a.jpg', { type: 'image/jpeg' })
+    const pending: Array<PromiseWithResolvers<File>> = []
+    const getFile = vi.fn(() => {
+      const request = Promise.withResolvers<File>()
+      pending.push(request)
+      return request.promise
+    })
+    const handle = { getFile } as unknown as FileSystemFileHandle
+    const settle = () => wrap(new Promise((resolve) => setTimeout(resolve, 0)))
+
+    const image = reatomImage(handle, 'info')
+    const seen: Array<number | undefined> = []
+    const stop = image.fileInfo.subscribe((info) => seen.push(info?.size))
+    expect(getFile).toHaveBeenCalledTimes(1)
+
+    image.deactivate()
+    pending[0]!.resolve(file)
+    await settle()
+    expect(image.fileInfo()).toBeNull()
+
+    image.activate()
+    const resumed = image.file()
+    expect(getFile).toHaveBeenCalledTimes(2)
+    pending[1]!.resolve(file)
+    await wrap(resumed)
+    await settle()
+    expect(image.fileInfo()).toMatchObject({ name: 'a.jpg', size: 3 })
+    expect(await wrap(image.file())).toBe(file)
+    expect(getFile).toHaveBeenCalledTimes(2)
+    expect(seen).toEqual([undefined, 3])
+    stop()
+    image.dispose()
+
+    const broken = reatomImage(handle, 'broken-info')
+    expect(broken.fileInfo()).toBeNull()
+    pending[2]!.reject(new Error('gone'))
+    await settle()
+    expect(broken.fileInfo()).toBeNull()
+    await wrap(expect(broken.file()).rejects.toThrow('gone'))
+    broken.dispose()
+  })
+})
+
+test('a file read aborted at completion does not publish its file info', async () => {
+  await context.start(async () => {
+    const stale = Promise.withResolvers<File>()
+    const getFile = vi
+      .fn()
+      .mockReturnValueOnce(stale.promise)
+      .mockResolvedValue(new File(['ab'], 'a.jpg'))
+    const image = reatomImage(
+      { getFile } as unknown as FileSystemFileHandle,
+      'aborted-info',
+    )
+    const stop = image.fileInfo.subscribe()
+    const first = image.file().catch((error: Error) => error.name)
+    const deactivate = wrap(() => image.deactivate())
+    stale.resolve(new File(['a'], 'a.jpg'))
+    queueMicrotask(deactivate)
+    expect(await wrap(first)).toBe('AbortError')
+    expect(image.fileInfo()).toBeNull()
+
+    image.activate()
+    await wrap(image.file())
+    await wrap(new Promise((resolve) => setTimeout(resolve, 0)))
+    expect(image.fileInfo()?.size).toBe(2)
+    stop()
+    image.dispose()
+  })
+})
+
 test('RAW zoom and export share the uncapped development without a covering canvas', () =>
   context.start(async () => {
     const raw = await wrap(import('./image-engine/formats/rawDevelop'))
@@ -1194,6 +1341,68 @@ test('RAW zoom and export share the uncapped development without a covering canv
     expect(await wrap(viewer.rawDevelopedFullSize())).toBe(developed)
     expect(develop).toHaveBeenCalledOnce()
     expect(develop.mock.calls[0]![1]?.maxDimension).toBeUndefined()
+    image.dispose()
+  }))
+
+test('a recipe does not change the thumbnail of an animated file', () =>
+  context.start(async () => {
+    const load = vi
+      .spyOn(imageEngine, 'loadThumbnailWithMeta')
+      .mockResolvedValue({
+        url: 'blob:thumbnail',
+        width: 100,
+        height: 100,
+        source: 'generated',
+      })
+    const file = new Blob([
+      await wrap(
+        readFile(
+          join(import.meta.dirname, '__fixtures__/images/tier-a/web/apng.png'),
+        ),
+      ),
+    ])
+    const image = reatomImage(file, 'replaced-file', {
+      readEdits: () => ({ ...noEdits, exposure: 40 }),
+    })
+    await wrap(image.thumbnail())
+    expect(load.mock.lastCall![1]?.format).toBe('png')
+    expect(load.mock.lastCall![2]?.edits).toBe(null)
+    image.dispose()
+  }))
+
+test('dragging a slider renders one thumbnail, for the last value', () =>
+  context.start(async () => {
+    vi.spyOn(imageEngine, 'parseImagePreviewMeta').mockResolvedValue({
+      width: 300,
+      height: 200,
+      format: 'jpeg',
+      isProgressive: false,
+      hasExifThumbnail: false,
+    })
+    vi.spyOn(imageEngine, 'revokeThumbnail').mockReturnValue()
+    const load = vi
+      .spyOn(imageEngine, 'loadThumbnailWithMeta')
+      .mockImplementation(async (_blob, _meta, options) => ({
+        url: `blob:exposure ${options?.edits?.exposure ?? 0}`,
+        width: 300,
+        height: 200,
+        source: 'generated',
+      }))
+    const edits = atom<Edits | null>(null, 'test.edits')
+    const image = reatomImage(makeJpegBlob(), 'edited-thumbnail', {
+      readEdits: edits,
+    })
+    const stop = image.thumbnail.data.subscribe()
+    expect((await wrap(image.thumbnail())).url).toBe('blob:exposure 0')
+    for (const exposure of [10, 20, 30, 40]) {
+      edits.set({ ...noEdits, exposure })
+      await wrap(sleep(5))
+    }
+    // The plain thumbnail stays on screen until the new one is ready.
+    expect(image.thumbnail.data()?.url).toBe('blob:exposure 0')
+    expect((await wrap(image.thumbnail())).url).toBe('blob:exposure 40')
+    expect(load).toHaveBeenCalledTimes(2)
+    stop()
     image.dispose()
   }))
 

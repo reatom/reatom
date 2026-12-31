@@ -1,7 +1,7 @@
 import { catalog, expect, test, vi } from 'test'
 
 import { withAsyncData } from '../async'
-import { action, type Atom, atom, computed, notify } from '../core'
+import { action, type Atom, atom, computed, context, notify } from '../core'
 import { withAbort, withSuspenseInit } from '../extensions'
 import { identity, isAbort, noop, sleep, throwAbort } from '../utils'
 import { take } from './take'
@@ -166,4 +166,73 @@ test('take in an aborted frame rejects with the abort without an unhandled rejec
   } finally {
     process.off('unhandledRejection', listener)
   }
+})
+
+test('take map reads and changes atoms after an async target settles', async () => {
+  const name = 'takeAsyncMapContext'
+  const quantity = atom(3, `${name}.quantity`)
+  const total = atom(0, `${name}.total`)
+  const price = computed(() => Promise.resolve(10), `${name}.price`).extend(
+    withAsyncData(),
+  )
+
+  const result = await wrap(
+    take(price, (value) => total.set(value * quantity())),
+  )
+
+  expect(result).toBe(30)
+  expect(total()).toBe(30)
+})
+
+test('take map does not run after an abort', async () => {
+  const name = 'takeAsyncMapAbort'
+  const request = Promise.withResolvers<number>()
+  const price = computed(() => request.promise, `${name}.price`)
+  const map = vi.fn()
+  const run = action(async () => {
+    await wrap(take(price, map))
+  }, `${name}.run`).extend(withAbort())
+
+  const pending = run().catch(noop)
+  run.abort()
+  request.resolve(10)
+  await wrap(pending)
+
+  expect(map).toBeCalledTimes(0)
+})
+
+test('take with a map waits for the next value if the first request fails', async () => {
+  const name = 'takeRetry'
+  const data = atom(
+    Promise.reject<number>(new Error('offline')),
+    `${name}.data`,
+  )
+
+  const result = take(data, (value) => value * 10)
+  await wrap(Promise.resolve())
+  data.set(Promise.resolve(2))
+
+  expect(await wrap(result)).toBe(20)
+})
+
+test('a late take mapper cannot change the next account after reset', async () => {
+  const request = Promise.withResolvers<string>()
+  const data = atom(request.promise, 'takeReset.data')
+  const profile = atom('guest', 'takeReset.profile')
+  const mapped = take(data, (value) => profile.set(value))
+  const plain = take(data)
+  data.set(request.promise.then(identity))
+  notify()
+
+  context.reset()
+  profile.set('new account')
+  request.resolve('old account')
+
+  const [result, value] = await wrap(Promise.allSettled([mapped, plain]))
+  expect(profile()).toBe('new account')
+  expect(result).toMatchObject({
+    status: 'rejected',
+    reason: { name: 'AbortError' },
+  })
+  expect(value).toEqual({ status: 'fulfilled', value: 'old account' })
 })

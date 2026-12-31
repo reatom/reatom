@@ -1,5 +1,6 @@
 import { isAbort, wrap } from '@reatom/core'
 
+import { exportEditedImage } from './editExport'
 import { developRawToJpegBlob } from './image-engine/formats/rawDevelop'
 import { developRawFullSize, ignoreExifOrientation } from './models/preferences'
 import { isRawImageFormat } from './image-engine/types'
@@ -17,18 +18,27 @@ function triggerBlobDownload(url: string, filename: string) {
   document.body.removeChild(anchor)
 }
 
-function withJpegExtension(filename: string): string {
+function fileStem(filename: string): string {
   const dotIndex = filename.lastIndexOf('.')
-  const stem = dotIndex > 0 ? filename.slice(0, dotIndex) : filename
-  return `${stem}.jpg`
+  return dotIndex > 0 ? filename.slice(0, dotIndex) : filename
 }
 
 export async function prepareDownload(
   image: GalleryImageModel,
   { filmSignal }: { filmSignal?: AbortSignal } = {},
 ): Promise<{ blob: Blob; filename: string }> {
+  const blob = await wrap(exportEditedImage(image))
+  if (blob) {
+    // A browser without a WebP encoder answers with a PNG.
+    const extension = blob.type.replace('image/', '').replace('jpeg', 'jpg')
+    return {
+      blob,
+      filename: `${fileStem(image.source.name)}-edited.${extension}`,
+    }
+  }
+
   const [fileBlob, meta] = await wrap(
-    Promise.all([image.media.file(), image.media.meta()]),
+    Promise.all([image.media.file(), image.media.details().meta()]),
   )
 
   if (meta && isRawImageFormat(meta.format)) {
@@ -45,7 +55,7 @@ export async function prepareDownload(
       if (developed)
         return {
           blob: developed.blob,
-          filename: withJpegExtension(image.source.name),
+          filename: `${fileStem(image.source.name)}.jpg`,
         }
     }
     const rawExportBlob = await wrap(
@@ -54,7 +64,7 @@ export async function prepareDownload(
     if (rawExportBlob) {
       return {
         blob: rawExportBlob,
-        filename: withJpegExtension(image.source.name),
+        filename: `${fileStem(image.source.name)}.jpg`,
       }
     }
   }

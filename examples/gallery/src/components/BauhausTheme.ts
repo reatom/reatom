@@ -4,14 +4,15 @@ export const bauhausCss = `
     --bauhaus-blue: #254bbc;
     --bauhaus-yellow: #e8bb35;
     --bauhaus-red: #c63c2b;
+    --bauhaus-display: Futura, 'Century Gothic', 'Avenir Next', 'Helvetica Neue', Arial, sans-serif;
     input:focus-visible {
       outline: 2px solid var(--text-primary);
       outline-offset: 3px;
     }
     --header-inline-pad: 28px;
     #gallery-toolbar {
-      min-height: 76px;
-      padding: 16px var(--header-inline-pad);
+      min-height: 68px;
+      padding: 14px var(--header-inline-pad);
       gap: 16px;
       overflow: visible;
       border-bottom: 2px solid var(--text-primary);
@@ -20,9 +21,10 @@ export const bauhausCss = `
       border-bottom-width: 3px;
     }
     #gallery-brand {
-      font-size: 25px;
-      font-weight: 900;
-      letter-spacing: -1.2px;
+      font-family: var(--bauhaus-display);
+      font-size: 24px;
+      font-weight: 700;
+      letter-spacing: -.03em;
       gap: 11px;
     }
     #gallery-brand > span:first-child {
@@ -46,7 +48,7 @@ export const bauhausCss = `
     #gallery-toolbar [data-ui='button'] {
       min-height: 36px;
       font-size: 11px;
-      letter-spacing: 0.08em;
+      letter-spacing: 0.04em;
       font-weight: 700;
     }
     #gallery-toolbar [data-ui='button']:has(svg) { font-size: 17px; min-width: 36px; }
@@ -62,14 +64,11 @@ export const bauhausCss = `
       min-height: 540px;
       padding: clamp(20px, 4vw, 64px);
     }
-    #gallery-empty::before, #gallery-empty::after { display: none; }
     #gallery-empty [role='region'] {
       width: 100%;
       min-height: 460px;
-      padding: 32px 52% 40px 0;
+      padding: 32px calc(min(460px, 46%) + 40px) 32px 0;
       border: none;
-      border-top: 2px solid var(--text-primary);
-      border-bottom: 1px solid var(--text-primary);
       background: none;
       box-shadow: none;
       overflow: visible;
@@ -77,13 +76,13 @@ export const bauhausCss = `
       align-content: center;
       gap: 24px;
     }
-    #gallery-empty [role='region']::before { display: none; }
     #empty-gallery-mark { display: none; }
     #empty-gallery-title {
-      font-size: clamp(44px, 5.2vw, 76px);
-      line-height: 0.98;
-      font-weight: 900;
-      letter-spacing: -0.065em;
+      font-family: var(--bauhaus-display);
+      font-size: clamp(42px, 4.8vw, 70px);
+      line-height: 1;
+      font-weight: 700;
+      letter-spacing: -0.045em;
       text-align: left;
       text-wrap: initial;
       max-width: 540px;
@@ -98,8 +97,7 @@ export const bauhausCss = `
     #gallery-empty button {
       display: inline-flex;
       align-items: center;
-      justify-content: space-between;
-      gap: 44px;
+      justify-content: center;
       min-height: 50px;
       margin-top: 8px;
       padding: 15px 20px;
@@ -107,7 +105,6 @@ export const bauhausCss = `
       text-transform: uppercase;
       letter-spacing: 0.08em;
     }
-    #gallery-empty button::after { content: '↗'; font-size: 22px; line-height: 16px; }
     [data-gap]:not([data-gap='none']) {
       display: flex;
       flex-direction: column;
@@ -139,7 +136,7 @@ export const bauhausCss = `
     [data-gap]:not([data-gap='none']) [data-caption]::after {
       content: '';
       position: absolute; right: 12px; top: 12px;
-      width: 10px; height: 10px;
+      width: 8px; height: 8px;
       background: var(--print-color);
       clip-path: var(--print-shape);
       transition: transform 200ms;
@@ -156,13 +153,13 @@ export const bauhausCss = `
       border-left: 2px solid var(--text-primary);
       box-shadow: -16px 0 48px rgba(0, 0, 0, 0.12);
     }
-    aside[role='dialog'] h2 { font-size: 30px; font-weight: 900; letter-spacing: -0.05em; }
+    aside[role='dialog'] h2 { font: 700 26px var(--bauhaus-display); letter-spacing: -0.03em; }
     aside[role='dialog'] h3 {
       border-top: 1px solid var(--border);
       padding-top: 16px;
-      letter-spacing: 0.12em;
+      letter-spacing: 0.04em;
     }
-    [role='treeitem'][aria-selected='true'] { box-shadow: inset 3px 0 var(--accent); }
+    [role='treeitem'][aria-selected='true'] { color: var(--text-primary); font-weight: 700; box-shadow: inset 3px 0 var(--accent); }
     @media (prefers-reduced-motion: reduce) {
       #gallery-brand > span:first-child, [data-caption],
       [data-caption]::after { transition: none !important; }

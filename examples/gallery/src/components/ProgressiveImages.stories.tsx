@@ -240,8 +240,8 @@ export const TableKeepsExifControlsAndCells: Story = {
     viewMode.setTable()
     const setColumns = async (exif: Record<string, string>) => {
       const model = currentImages()[0]!
-      await wrap(model.media.meta())
-      model.media.meta.data.set({
+      await wrap(model.media.details().meta())
+      model.media.details().meta.data.set({
         width: 32,
         height: 24,
         format: 'png',

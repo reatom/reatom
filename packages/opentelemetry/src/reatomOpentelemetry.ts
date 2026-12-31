@@ -1,4 +1,4 @@
-import { type Ext, EXTENSIONS, isAction, removeItem } from '@reatom/core'
+import { isAction } from '@reatom/core'
 
 import type {
   ReatomOpentelemetry,
@@ -9,7 +9,7 @@ import { installLogHooks } from './instanceLogHooks.ts'
 import { isInternalUnit } from './internalName.ts'
 import { isObserving, observe } from './observation.ts'
 import { createRouteRootMachine } from './roots/route.ts'
-import { createWithOTel } from './withOTel.ts'
+import { createWithOTel, installExtension } from './withOTel.ts'
 export type {
   BrowserTelemetry,
   CreateTraceOptions,
@@ -34,7 +34,7 @@ export const reatomOpentelemetry = (
     createRoutes: createRouteRootMachine,
     onLogInstance: installLogHooks,
     installGlobal(tracing, runtimeOptions, inScope) {
-      const globalExt: Ext = (target) => {
+      return installExtension((target) => {
         if (
           !inScope() ||
           isObserving() ||
@@ -52,9 +52,7 @@ export const reatomOpentelemetry = (
           if (extended) next = extended
         }
         return next
-      }
-      EXTENSIONS.push(globalExt)
-      return () => removeItem(EXTENSIONS, globalExt)
+      })
     },
   })
   return instance.extend(() => ({ withOTel: tracing.withOTel }))

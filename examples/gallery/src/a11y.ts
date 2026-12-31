@@ -30,16 +30,6 @@ export const keyboardActivate = (action: () => void) => ({
   },
 })
 
-export const focusableCardAttrs = (
-  label: string | (() => string),
-  action: () => void,
-) => ({
-  role: 'button' as const,
-  tabindex: 0,
-  'aria-label': typeof label === 'function' ? label : () => label,
-  ...keyboardActivate(action),
-})
-
 export const focusableRowAttrs = (label: string, action: () => void) => ({
   tabindex: 0,
   'aria-label': label,

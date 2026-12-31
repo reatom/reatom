@@ -1,6 +1,22 @@
 import type { Fn, Rec } from '../utils'
-import type { Action, AtomLike } from './'
+import type { Action, AtomLike, Extend } from './'
 import { action } from './'
+
+type KeysOfUnion<T> = T extends unknown ? keyof T : never
+// Method syntax is bivariant. A narrower signature can match a wider one,
+// so it cannot tell us whether the subscriber covers every call.
+type PlainMethod<T> =
+  KeysOfUnion<T> extends never
+    ? ((...args: never[]) => never) extends T
+      ? never
+      : T
+    : never
+
+// A second, non-generic call signature would allow mismatched callback arguments.
+type MethodAction<T extends Fn> = T &
+  Omit<Action<Parameters<T>, ReturnType<T>>, 'extend'> & {
+    extend: Extend<MethodAction<T>>
+  }
 
 /**
  * Type representing a set of methods converted to Reatom actions.
@@ -11,10 +27,14 @@ import { action } from './'
  * @template Methods - Record of functions to be converted to actions
  */
 export type ActionsExt<Methods extends Rec<Fn>> = {
+  // Only keep calls covered by the subscriber signature. A new action
+  // does not inherit properties of the original method.
   [K in keyof Methods]: Methods[K] extends (
     ...params: infer Params
   ) => infer Payload
-    ? Action<Params, Payload>
+    ? ((...args: Params) => Payload) extends PlainMethod<Methods[K]>
+      ? MethodAction<OmitThisParameter<Methods[K]>>
+      : Action<Params, Payload>
     : never
 }
 

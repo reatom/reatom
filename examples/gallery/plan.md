@@ -10,7 +10,7 @@ Create a modern, feature-rich Progressive Web App (PWA) image gallery using Reat
 
 ### Q: Should the app support image editing/manipulation?
 
-A: No, focus on viewing and browsing features only. Image manipulation is out of scope.
+A: Yes, without touching the files. Edits are a recipe next to the photo, and the result is a new file or the clipboard. See [photo editing](docs/photo-editing.md). Layers, brushes, text and AI features stay out of scope.
 
 ### Q: Should the app cache images for offline access?
 

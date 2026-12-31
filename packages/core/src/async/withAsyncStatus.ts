@@ -5,30 +5,23 @@ import {
   action,
   atom,
   type AtomLike,
-  bind,
   type Computed,
   isAction,
   top,
   withMiddleware,
 } from '../core'
-import { withComputed } from '../extensions'
-import { cacheVar } from '../extensions/withCache'
+import { withCallHook, withComputed } from '../extensions'
+import { cacheVar, type CacheVarState } from '../extensions/withCache'
 import { withMemo } from '../extensions/withMemo'
-import { getCalls, memoKey } from '../methods'
+import { getCalls, ifChanged, memoKey, peek } from '../methods'
 import { isAbort } from '../utils'
 import type { AsyncDataExt } from './withAsyncData'
 import type {
   AsyncStatus,
-  AsyncStatusAbortedPending,
-  AsyncStatusAbortedSettle,
-  AsyncStatusFirstAborted,
   AsyncStatusNeverPending,
 } from './withAsyncStatus.types'
 
 export * from './withAsyncStatus.types'
-
-const toError = (value: unknown): Error =>
-  value instanceof Error ? value : new Error(String(value))
 
 /**
  * Atom that tracks the detailed status of async operations. Provides boolean
@@ -66,14 +59,17 @@ export const asyncStatusInitState: AsyncStatus<any, any, any> = {
   error: undefined,
 }
 
+export interface StatusHistory {
+  calls: WeakSet<object>
+  pending: number
+}
+
 /**
  * Extension that adds detailed status tracking to async atoms or actions.
  * Provides fine-grained state information about async operations including
  * current state, first-time flags, and historical tracking.
  *
- * This extension is typically used internally by {@link withAsync} when the
- * `status` option is enabled, but can also be applied directly to any atom that
- * has a `pending` computed.
+ * Used internally by {@link withAsync} when the `status` option is enabled.
  *
  * **Status Properties:**
  *
@@ -83,7 +79,8 @@ export const asyncStatusInitState: AsyncStatus<any, any, any> = {
  * - `isFulfilled` - The last completed operation succeeded
  * - `isRejected` - The last completed operation failed (non-abort errors only)
  * - `isSettled` - The operation has completed (either fulfilled or rejected)
- * - `error` - The last rejection error, or `undefined` when there is none
+ * - `error` - The parsed rejection, or the original error if parsing returned
+ *   null or undefined. Clearing `error` explicitly clears it here too.
  *
  * Historical tracking flags:
  *
@@ -167,27 +164,23 @@ export const withAsyncStatus =
     InitState = State,
     Err = Error,
     Target extends AtomLike = AtomLike,
-  >() =>
+  >(
+    histories: WeakMap<object, StatusHistory>,
+  ) =>
   (target: Target): { status: AsyncStatusAtom<State, InitState, Err> } => {
     // TODO support not AsyncExt targets
     const asyncTarget = target as Target & Partial<AsyncDataExt>
 
     const getDataValue = () => asyncTarget.data?.()
 
-    const getErrorValue = () => asyncTarget.error?.()
-
-    const getStatusError = (rejection?: unknown) =>
-      getErrorValue() ??
-      (rejection != null &&
-      !isAbort(rejection) &&
-      !(rejection instanceof Promise)
-        ? toError(rejection)
-        : undefined)
-
     const getMeta = () =>
       memoKey('meta', () => ({
-        lastSettledStatus: null as null | 'fulfilled' | 'rejected',
-        uniqueKey: {},
+        calls: new WeakSet<object>(),
+        pending: 0,
+        /** The last result, an abort is not a result */
+        result: undefined as undefined | 'fulfilled' | { error: Err },
+        /** The cache mark of the last call */
+        cacheState: undefined as undefined | CacheVarState,
       }))
 
     const status = atom<AsyncStatus<State, InitState, Err>>(
@@ -205,8 +198,9 @@ export const withAsyncStatus =
           () =>
             target.set(() => {
               let meta = getMeta()
-              meta.lastSettledStatus = null
-              meta.uniqueKey = {}
+              meta.result = meta.cacheState = undefined
+              meta.pending = 0
+              histories.set(top().root, { calls: new WeakSet(), pending: 0 })
 
               return {
                 ...asyncStatusInitState,
@@ -217,164 +211,94 @@ export const withAsyncStatus =
         ),
       }),
 
+      // Do not follow the promises here, it would be a second list of the running
+      // calls. `pending` knows if something runs, `onSettle` knows how it ended.
       withComputed((state) => {
-        let meta = getMeta()
-        let { uniqueKey } = meta
+        const meta = getMeta()
 
-        let promises = (
-          isAction(target)
-            ? getCalls(target).map((call) => call.payload)
-            : [(target as Computed)()]
-        ).filter((promise) => promise instanceof Promise)
+        // A new call and a settled one both update this status, so it does not
+        // subscribe to `pending`: a body can read its own status.
+        const call = isAction(target) ? getCalls(target).at(-1) : target()
+        const history = histories.get(top().root)
+        const pending = history?.pending ?? peek(asyncTarget.pending!)
+        const started = pending - meta.pending
+        meta.pending = pending
 
-        const targetFrame = _read(target)
-        const cacheState = targetFrame && cacheVar.first(targetFrame)
-        const isSWR = !!cacheState?.isSWR
-        const promisesToTrack =
-          cacheState?.isSWR && cacheState.promise
-            ? [cacheState.promise]
-            : cacheState
-              ? []
-              : promises
+        const isCalled = !!call && !meta.calls.has(call)
+        if (isCalled) {
+          meta.calls.add(call)
+          const cacheState = cacheVar.first(_read(target)!)
+          // a call that joins a running request keeps its `isSWR`
+          if (!cacheState || cacheState.payload) meta.cacheState = cacheState
+        }
 
-        promisesToTrack.forEach((promise) => {
-          if (!isSWR) {
-            state = {
-              isPending: true,
-              isFulfilled: false,
-              isRejected: false,
-              isSettled: false,
+        if (!meta.cacheState?.isSWR) meta.cacheState = undefined
 
-              isFirstPending: !state.isEverPending,
-              isEverPending: true,
-              isEverSettled: state.isEverSettled,
-
-              isSWR: false,
-
-              data: getDataValue(),
-              error: getErrorValue(),
-            } as AsyncStatus<State, InitState, Err>
+        const rejections = getCalls(asyncTarget.onReject!)
+        const settlements = getCalls(asyncTarget.onSettle!)
+        const results = settlements
+          .map((call) => call.payload)
+          .filter((result) => !history || history.calls.has(result.params))
+        const last = results.findLast(
+          (result) => !('error' in result && isAbort(result.error)),
+        )
+        if (last && 'error' in last) {
+          let error = last.error
+          if (error == null) {
+            // onReject receives the original reason before parseError runs.
+            const reason = rejections.findLast(
+              ({ params }) => params[1] === last.params,
+            )?.params[0]
+            if (reason != null && !(reason instanceof Promise)) {
+              error =
+                reason instanceof Error ? reason : new Error(String(reason))
+            }
           }
-
-          promise.then(
-            bind(() => {
-              const wasReset = uniqueKey !== getMeta().uniqueKey
-              if (wasReset) return
-
-              meta.lastSettledStatus = 'fulfilled'
-
-              status.set(() => {
-                const pending = asyncTarget.pending?.() ?? 0
-                const isPending = pending > 0
-                return {
-                  isPending,
-                  isFulfilled: !isPending,
-                  isRejected: false,
-                  isSettled: !isPending,
-
-                  isFirstPending: false,
-                  isEverPending: true,
-                  isEverSettled: true,
-
-                  isSWR: false,
-
-                  data: getDataValue(),
-                  error: undefined,
-                } as AsyncStatus<State, InitState, Err>
-              })
-            }),
-            bind((error) => {
-              const wasReset = uniqueKey !== getMeta().uniqueKey
-              if (wasReset) return
-
-              const pending = asyncTarget.pending?.() ?? 0
-              const isPending = pending > 0
-              const aborted = isAbort(error)
-
-              const { lastSettledStatus } = meta
-
-              if (!aborted) {
-                meta.lastSettledStatus = 'rejected'
-              }
-
-              status.set((state) => {
-                const currentData = getDataValue()
-
-                if (!aborted) {
-                  return {
-                    isPending,
-                    isFulfilled: false,
-                    isRejected: !isPending,
-                    isSettled: !isPending,
-
-                    isFirstPending: false,
-                    isEverPending: true,
-                    isEverSettled: true,
-
-                    isSWR: false,
-
-                    data: currentData,
-                    error: getStatusError(error),
-                  } as AsyncStatus<State, InitState, Err>
-                }
-
-                if (state.isEverSettled && !isPending) {
-                  return {
-                    isPending,
-                    isFulfilled: lastSettledStatus === 'fulfilled',
-                    isRejected: lastSettledStatus === 'rejected',
-                    isSettled: true,
-
-                    isFirstPending: false,
-                    isEverPending: true,
-                    isEverSettled: true,
-
-                    isSWR: false,
-
-                    data: currentData,
-                    error: getErrorValue(),
-                  } as AsyncStatusAbortedSettle<State, InitState, Err>
-                }
-
-                return {
-                  isPending,
-                  isFulfilled: false,
-                  isRejected: false,
-                  isSettled: false,
-
-                  isFirstPending: false,
-                  isEverPending: true,
-                  isEverSettled: state.isEverSettled,
-
-                  isSWR: false,
-
-                  data: currentData,
-                  error: getErrorValue(),
-                } as
-                  | AsyncStatusAbortedPending<State, InitState, Err>
-                  | AsyncStatusFirstAborted<State, InitState, Err>
-                  | AsyncStatusAbortedPending<State, InitState, Err>
-              })
-            }),
-          )
+          meta.result = { error }
+        } else if (last) {
+          meta.result = 'fulfilled'
+        }
+        const result = meta.result
+        const isPending = pending > 0
+        const isFulfilled = !isPending && result === 'fulfilled'
+        const isRejected = !isPending && !!result && result !== 'fulfilled'
+        let error = state.error
+        ifChanged(asyncTarget.error!, (value) => {
+          error = value
         })
+        // A rejection or abort restores the last error. Later explicit writes win.
+        if (isFulfilled || (history && !result)) error = undefined
+        else if (isRejected && (results.length || !state.isRejected))
+          error = result.error
+        else if (settlements.length && !results.length) error = state.error
+        const isFirstPending =
+          started > 0
+            ? started === 1 && !state.isEverPending
+            : state.isFirstPending
 
-        return isSWR
-          ? {
-              ...state,
-              isSWR: true,
-              data: getDataValue(),
-              error: getErrorValue(),
-            }
-          : {
-              ...state,
-              isSWR: false,
-              data: getDataValue(),
-              error: getErrorValue(),
-            }
+        return {
+          isPending,
+          isFulfilled,
+          isRejected,
+          isSettled: isFulfilled || isRejected,
+
+          isFirstPending: isPending && !result && isFirstPending,
+          isEverPending: state.isEverPending || isPending || !!result,
+          isEverSettled: !!result,
+
+          isSWR: !!meta.cacheState?.isSWR,
+
+          data: getDataValue(),
+          error,
+        } as AsyncStatus<State, InitState, Err>
       }),
 
       withMemo(),
+    )
+
+    // in the queue of the other updates, a hook is too early for a route
+    asyncTarget.onSettle!.extend(
+      withCallHook(() => _enqueue(status, 'compute')),
     )
 
     target.extend(

@@ -90,7 +90,7 @@ export const withBrowserErrors =
             if (capturedStack !== undefined)
               attributes['exception.stacktrace'] = capturedStack
           }
-          const fingerprint = options.fingerprint?.(error)
+          const fingerprint = capture.run(() => options.fingerprint?.(error))
           if (!active) return
           if (typeof fingerprint === 'string')
             attributes['exception.fingerprint'] = fingerprint.slice(0, 256)

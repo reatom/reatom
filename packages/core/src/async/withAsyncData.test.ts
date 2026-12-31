@@ -160,9 +160,13 @@ test('withAsyncData action concurrent', async () => {
   expect(onFulfill).toBeCalledWith({ payload: 4, params: [3] })
 })
 
-test('withAsyncData atom concurrent', async () => {
+test('withAsyncData atom concurrent', async ({ onTestFinished }) => {
   expectTypeOf(catalog.list.data).toExtend<Atom<Item[]>>()
 
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  onTestFinished(() => {
+    vi.useRealTimers()
+  })
   catalog.latency.set(10)
   const onFulfill = subscribe(catalog.list.onFulfill)
   const track = subscribe(catalog.list.pending)
@@ -170,15 +174,16 @@ test('withAsyncData atom concurrent', async () => {
   expect(track).toBeCalledWith(1)
 
   catalog.page.next()
-  await wrap(sleep())
+  await wrap(vi.advanceTimersByTimeAsync(0))
   expect(track.mock.calls.flat()).toEqual([1, 2, 1])
   catalog.page.next()
-  await wrap(sleep())
+  await wrap(vi.advanceTimersByTimeAsync(0))
   expect(track.mock.calls.flat()).toEqual([1, 2, 1, 2, 1])
   catalog.page.next()
-  await wrap(sleep())
+  await wrap(vi.advanceTimersByTimeAsync(0))
   expect(track.mock.calls.flat()).toEqual([1, 2, 1, 2, 1, 2, 1])
 
+  await wrap(vi.advanceTimersByTimeAsync(10))
   await wrap(catalog.list())
 
   expect(track.mock.calls.flat()).toEqual([1, 2, 1, 2, 1, 2, 1, 0])
@@ -297,9 +302,13 @@ test('Circle subscription', async () => {
   expect(track.mock.calls.flat()).toEqual(['init', 'done'])
 })
 
-test('abort propagation', async () => {
+test('abort propagation', async ({ onTestFinished }) => {
   const getDataFrame = () => context().state.store.get(catalog.list.data)
 
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  onTestFinished(() => {
+    vi.useRealTimers()
+  })
   catalog.list.data.subscribe()
 
   expect(() =>
@@ -308,7 +317,7 @@ test('abort propagation', async () => {
     }),
   ).not.toThrow()
 
-  await wrap(sleep())
+  await wrap(vi.advanceTimersByTimeAsync(0))
 
   catalog.latency.set(10)
   catalog.page.next()
@@ -320,7 +329,7 @@ test('abort propagation', async () => {
     }),
   ).not.toThrow()
 
-  await wrap(sleep())
+  await wrap(vi.advanceTimersByTimeAsync(0))
 
   catalog.page.next()
   catalog.list.data()
@@ -330,7 +339,7 @@ test('abort propagation', async () => {
     }),
   ).not.toThrow()
 
-  await wrap(sleep())
+  await wrap(vi.advanceTimersByTimeAsync(0))
 
   catalog.page.next()
   catalog.list.data()
@@ -561,3 +570,83 @@ const askProfileSurvey = reatomFSM(
   },
 )
 */
+
+const setupPendingAggregation = (name: string) => {
+  const source = atom(0, `${name}.source`)
+
+  const resource = computed(async () => {
+    const value = source()
+    await wrap(sleep(5))
+    return value
+  }, `${name}.resource`).extend(withAsyncData())
+
+  // Reading `resource.data` restarts `resource` when `source` changes, and the
+  // same computation reads the `pending` counter that restart writes.
+  const loaded = computed(() => {
+    resource.data()
+    return source()
+  }, `${name}.loaded`)
+
+  const isPending = computed(() => {
+    loaded()
+    return resource.pending() > 0
+  }, `${name}.isPending`)
+
+  const existingReader = computed(() => isPending(), `${name}.existingReader`)
+  const lateReader = computed(() => isPending(), `${name}.lateReader`)
+
+  return { source, resource, existingReader, lateReader }
+}
+
+test('pending aggregation settles for a reader connected before the restart', async () => {
+  const { source, resource, existingReader, lateReader } =
+    setupPendingAggregation('pendingAggregationEarlyReader')
+
+  subscribe(existingReader)
+  await wrap(sleep(30))
+
+  subscribe(lateReader)
+  source.set(1)
+  await wrap(sleep(30))
+
+  expect(resource.pending()).toBe(0)
+  expect(existingReader()).toBe(false)
+  expect(lateReader()).toBe(false)
+})
+
+test('pending aggregation settles for a reader connected in the same pass as the restart', async () => {
+  const { source, resource, existingReader, lateReader } =
+    setupPendingAggregation('pendingAggregationLateReader')
+
+  subscribe(existingReader)
+  await wrap(sleep(30))
+
+  source.set(1)
+  const track = subscribe(lateReader)
+  await wrap(sleep(30))
+
+  expect(resource.pending()).toBe(0)
+  expect(track.mock.calls.flat()).toEqual([true, false])
+  expect(lateReader()).toBe(false)
+  expect(existingReader()).toBe(false)
+})
+
+test('pending aggregation keeps propagating after a restart observed by a late reader', async () => {
+  const { source, resource, existingReader, lateReader } =
+    setupPendingAggregation('pendingAggregationLaterChanges')
+
+  subscribe(existingReader)
+  await wrap(sleep(30))
+
+  source.set(1)
+  subscribe(lateReader)
+  await wrap(sleep(30))
+
+  source.set(2)
+  expect(resource.pending()).toBe(1)
+  await wrap(sleep(30))
+
+  expect(resource.pending()).toBe(0)
+  expect(lateReader()).toBe(false)
+  expect(existingReader()).toBe(false)
+})

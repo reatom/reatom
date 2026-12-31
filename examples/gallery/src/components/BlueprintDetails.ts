@@ -1,40 +1,11 @@
-import { selectedCount, viewMode, visibleImages } from '../model'
-import { pack } from '../themeVars'
-
-export const BlueprintFooter = () => (
-  <footer
-    aria-label="Blueprint status"
-    css={`
-      display: none;
-      ${pack.container('blueprint')} {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        gap: 20px;
-        padding: 12px 26px;
-        flex-shrink: 0;
-        min-height: 41px;
-        background: var(--toolbar-bg);
-        border-top: 1px solid var(--border-strong);
-        font-size: 9px;
-        letter-spacing: 0.08em;
-        color: var(--text-secondary);
-      }
-    `}
-  >
-    <span>
-      <i /> BLUEPRINT <span>/ PHOTOGRAPHIC INDEX</span>
-    </span>
-    <span>
-      {() =>
-        `${String(visibleImages().length).padStart(3, '0')} FRAMES / ${String(selectedCount()).padStart(3, '0')} SELECTED`
-      }
-    </span>
-    <span>
-      {() => `${viewMode().toUpperCase()} PROJECTION`} <b>01 / 01</b>
-    </span>
-  </footer>
-)
+/** Corner ticks, as on a trimmed drawing sheet. */
+const cropMark = 'linear-gradient(var(--crop-mark, var(--border-strong)) 0 0)'
+const cropMarks = ['0 0', '0 100%', '100% 0', '100% 100%']
+  .flatMap((corner) => [
+    `${cropMark} ${corner} / var(--crop-length, 10px) 1px no-repeat,`,
+    `${cropMark} ${corner} / 1px var(--crop-length, 10px) no-repeat,`,
+  ])
+  .join(' ')
 
 export const blueprintDetailsCss = `
   &[data-theme-pack='blueprint'] {
@@ -48,20 +19,18 @@ export const blueprintDetailsCss = `
       background-image: none;
     }
     #gallery-brand {
-      font-family: Arial, Helvetica, sans-serif;
-      font-size: 24px;
+      font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+      font-size: 22px;
       font-weight: 700;
       letter-spacing: -1px;
       gap: 12px;
       margin-right: 12px;
     }
     #gallery-brand > span:first-child {
-      width: 32px; height: 32px;
+      width: 28px; height: 28px;
       background: transparent;
       color: var(--text-primary);
       border: 1px solid var(--border-strong);
-      outline: 1px solid var(--border);
-      outline-offset: 3px;
       box-shadow: none;
     }
     #gallery-toolbar button, #gallery-toolbar input {
@@ -72,8 +41,7 @@ export const blueprintDetailsCss = `
     }
     #gallery-toolbar input { width: 210px; }
     #gallery-toolbar [aria-label='View mode'] {
-      gap: 0; padding: 3px;
-      border: 1px solid var(--border);
+      gap: 0;
     }
     #gallery-workspace { min-height: 0; }
     #gallery-pathbar {
@@ -81,20 +49,13 @@ export const blueprintDetailsCss = `
       background: var(--toolbar-bg);
       border-bottom: 1px solid var(--border);
     }
-    #gallery-pathbar button { font-family: inherit; font-size: 10px; letter-spacing: .035em; }
+    #gallery-pathbar button { font-family: inherit; font-size: 11px; letter-spacing: .02em; }
     #gallery-folder-sidebar {
-      padding: 28px 16px;
+      padding: 18px 16px;
       background: var(--panel-bg);
       box-shadow: none;
       border-right: 1px solid var(--border-strong);
       display: flex; flex-direction: column;
-    }
-    #gallery-folder-sidebar::before {
-      content: '01 / FOLDER INDEX';
-      display: block; margin: 2px 4px 25px; padding-bottom: 17px;
-      border-bottom: 1px solid var(--border-strong);
-      font-size: 10px; letter-spacing: .13em;
-      color: var(--text-secondary);
     }
     #gallery-folder-sidebar [role='tree'] { flex-shrink: 0; }
     #gallery-folder-sidebar [role='treeitem'] {
@@ -107,23 +68,13 @@ export const blueprintDetailsCss = `
       color: var(--text-primary);
       box-shadow: inset 3px 0 var(--accent);
     }
-    #gallery-folder-sidebar::after {
-      content: 'N ↑\\A\\A ──── ◯ ────\\A\\A EVERY FRAME,\\A A POINT OF VIEW.\\A\\A REATOM / BLUEPRINT';
-      white-space: pre; text-align: center;
-      font-size: 10px; line-height: 1.65; letter-spacing: .14em;
-      color: var(--text-muted);
-      margin: auto 4px 0; padding-top: 70px; padding-bottom: 16px;
-    }
     main {
       padding: 26px 36px 36px;
       background-color: var(--bg-primary);
       background-image: var(--app-bg-image);
       background-size: var(--bg-size);
     }
-    [data-view-mode='grid'] > [data-image-start] { counter-reset: blueprint-plate var(--image-offset, 0); }
     [data-gap] {
-      counter-increment: blueprint-plate;
-      border: 1px solid var(--card-border);
       background: var(--card-bg);
       box-shadow: none;
     }
@@ -132,30 +83,28 @@ export const blueprintDetailsCss = `
       padding: var(--card-padding);
       display: flex; flex-direction: column;
     }
+    :is([data-density='comfortable'], [data-density='compact']) [data-gap]:not([data-gap='none']) {
+      --card-padding: 9px;
+      border-color: transparent;
+      background: ${cropMarks} var(--card-bg);
+    }
+    :is([data-density='comfortable'], [data-density='compact']) [data-gap]:not([data-gap='none']):is(:hover, :focus-within),
+    :is([data-density='comfortable'], [data-density='compact']) [data-gap][data-selected='true'] { --crop-mark: var(--accent); }
     [data-gap]:not([data-gap='none']) > div:first-of-type {
       position: relative; inset: auto;
       aspect-ratio: 1.15;
-      border: 1px solid var(--border);
     }
     [data-gap]:not([data-gap='none']) [data-caption] {
       position: relative; inset: auto; margin: 0;
-      padding: 12px 0 1px 37px;
-      min-height: 34px;
+      padding: 10px 0 0;
+      min-height: 26px;
       background: none;
-    }
-    [data-gap]:not([data-gap='none']) [data-caption]::before {
-      content: counter(blueprint-plate, decimal-leading-zero);
-      position: absolute; left: 0; top: 12px;
-      font-size: 10px; color: var(--text-muted);
-      border-right: 1px solid var(--border-strong);
-      padding-right: 9px;
     }
     [data-gap]:not([data-gap='none']) [data-caption] > div {
       color: var(--text-primary);
-      font-size: 10px; letter-spacing: .025em;
+      font-size: 11px; letter-spacing: 0;
     }
     [data-gap]:not([data-gap='none']) [data-caption] > div + div { color: var(--text-muted); }
-    [data-gap]:hover { background-color: var(--hover-bg); }
     [data-density]:not([data-density='tiny']):not([data-density='micro']) [data-gap]:not([data-gap='none']) > div:nth-of-type(2) > button { top: 17px; }
     [data-density]:not([data-density='tiny']):not([data-density='micro']) [data-gap]:not([data-gap='none']) > div:nth-of-type(2) > button:first-child { left: 17px; }
     [data-density]:not([data-density='tiny']):not([data-density='micro']) [data-gap]:not([data-gap='none']) > div:nth-of-type(2) > button:last-child { right: 17px; }
@@ -167,20 +116,24 @@ export const blueprintDetailsCss = `
     aside[role='dialog'][data-open='true'] {
       box-shadow: -12px 0 40px #10234c20;
     }
-    footer[aria-label='Blueprint status'] i {
-      display: inline-block;
-      width: 6px;
-      height: 6px;
-      margin-right: 8px;
-      border: 1px solid currentColor;
-      transform: rotate(45deg);
+    #gallery-empty [role='region'] {
+      padding: 56px 48px;
+      border: 1px solid var(--border);
+      background: ${cropMarks} var(--bg-elevated);
+      background-origin: border-box;
+      --crop-length: 22px;
+      --crop-mark: var(--accent);
+      box-shadow: none;
     }
-    footer[aria-label='Blueprint status'] b {
-      border-left: 1px solid var(--border);
-      padding-left: 24px;
-      margin-left: 24px;
-      font-weight: 400;
+    #empty-gallery-mark {
+      background: none;
+      color: var(--text-primary);
+      border: 1px solid var(--border-strong);
+      box-shadow: none;
     }
+    #empty-gallery-title { font: 700 clamp(30px, 5vw, 42px)/1.05 'Helvetica Neue', Helvetica, Arial, sans-serif; letter-spacing: -.04em; }
+    #empty-gallery-description { font-size: 13px; line-height: 1.7; }
+    #gallery-empty button { font-size: 13px; }
     #gallery-lightbox {
       background: var(--overlay-bg);
       color: var(--text-primary);
@@ -208,9 +161,6 @@ export const blueprintDetailsCss = `
       main { padding: 20px; }
       #gallery-pathbar { overflow-x: auto; gap: 8px; padding-inline: 16px; }
       #gallery-pathbar > div:last-child { flex-wrap: nowrap; }
-      footer[aria-label='Blueprint status'] { padding-inline: 16px; font-size: 8px; gap: 8px; }
-      footer[aria-label='Blueprint status'] > span:first-child > span,
-      footer[aria-label='Blueprint status'] > span:last-child { display: none; }
     }
     @media (max-width: 520px) {
       #gallery-toolbar { flex-wrap: wrap; gap: 8px; padding: 12px 16px; overflow: visible; }
@@ -229,8 +179,6 @@ export const blueprintDetailsCss = `
       #gallery-folder-sidebar { padding-inline: 10px; }
       main { padding: 16px 12px; }
       [data-gap]:not([data-gap='none']) { padding: var(--card-padding); }
-      [data-gap]:not([data-gap='none']) [data-caption] { padding-left: 0; }
-      [data-gap]:not([data-gap='none']) [data-caption]::before { display: none; }
     }
     @media (prefers-reduced-transparency: reduce) {
       #gallery-lightbox {

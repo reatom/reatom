@@ -1,8 +1,17 @@
-import type { Action, Atom } from '../core'
-import { action, atom, computed, named } from '../core'
-import { withConnectHook } from '../extensions'
+import type { Action, Atom, Frame } from '../core'
+import {
+  action,
+  atom,
+  bind,
+  computed,
+  isConnected as isSubscribed,
+  named,
+  top,
+} from '../core'
+import { withAbort, withConnectHook } from '../extensions'
 import { abortVar, wrap } from '../methods'
 import type { Unsubscribe } from '../utils'
+import { isAbort, noop } from '../utils'
 import { onEvent } from './onEvent'
 
 export type WebSocketReadyState = 'CONNECTING' | 'OPEN' | 'CLOSING' | 'CLOSED'
@@ -125,7 +134,6 @@ export const experimental_reatomWebSocket = <T = any>(
   }, `${name}.latestMessage`)
 
   // Internal state
-  let reconnectTimeoutId: ReturnType<typeof setTimeout> | null = null
   let reconnectAttemptsCount = 0
 
   // Helper function to add message to history
@@ -162,8 +170,9 @@ export const experimental_reatomWebSocket = <T = any>(
   }
 
   // Helper function to setup WebSocket event listeners
-  const setupSocketListeners = (ws: WebSocket): Unsubscribe => {
+  const setupSocketListeners = (ws: WebSocket, caller: Frame): Unsubscribe => {
     const unsubscribes: Unsubscribe[] = []
+    let reconnectTimeoutId: ReturnType<typeof setTimeout> | undefined
 
     // Connection opened
     unsubscribes.push(
@@ -207,7 +216,7 @@ export const experimental_reatomWebSocket = <T = any>(
         socket.set(null)
 
         // Auto-reconnect logic
-        if (autoReconnectAtom() && !abortVar.find()) {
+        if (autoReconnectAtom()) {
           if (
             maxReconnectAttempts === 0 ||
             reconnectAttemptsCount < maxReconnectAttempts
@@ -215,15 +224,13 @@ export const experimental_reatomWebSocket = <T = any>(
             reconnectAttemptsCount++
             reconnectAttempts.set(reconnectAttemptsCount)
 
-            if (reconnectTimeoutId) {
-              clearTimeout(reconnectTimeoutId)
-            }
-
-            reconnectTimeoutId = setTimeout(() => {
-              if (autoReconnectAtom() && !abortVar.find()) {
-                connect()
-              }
-            }, reconnectDelay)
+            // `connect` aborts its previous call, so it can't run inside of it
+            reconnectTimeoutId = setTimeout(
+              bind(() => {
+                if (autoReconnectAtom()) connect().catch(noop)
+              }, caller),
+              reconnectDelay,
+            )
           }
         }
       }),
@@ -244,36 +251,28 @@ export const experimental_reatomWebSocket = <T = any>(
 
     return () => {
       unsubscribes.forEach((unsub) => unsub())
+      clearTimeout(reconnectTimeoutId)
     }
   }
 
   // Actions
   const connect = action(async () => {
-    // Close existing connection
-    const existingSocket = socket()
-    if (existingSocket && existingSocket.readyState !== WebSocket.CLOSED) {
-      existingSocket.close()
-    }
-
-    // Clear reconnect timeout
-    if (reconnectTimeoutId) {
-      clearTimeout(reconnectTimeoutId)
-      reconnectTimeoutId = null
-    }
-
     try {
       const ws = new WebSocket(urlAtom(), protocolsAtom())
       socket.set(ws)
       updateReadyState(ws)
 
       // Setup event listeners
-      const unsubscribe = setupSocketListeners(ws)
+      const unsubscribe = setupSocketListeners(ws, top().pubs[0]!)
 
-      // Clean up on abort
+      // Clean up on abort: `disconnect`, a new `connect` or the caller's abort
       abortVar.subscribe(() => {
         unsubscribe()
-        if (ws.readyState !== WebSocket.CLOSED) {
+        if (socket() === ws) {
           ws.close()
+          readyState.set('CLOSED')
+          closedAt.set(Date.now())
+          socket.set(null)
         }
       })
 
@@ -297,25 +296,18 @@ export const experimental_reatomWebSocket = <T = any>(
         }),
       )
     } catch (err) {
+      if (isAbort(err)) throw err
       const errorObj = err instanceof Error ? err : new Error(String(err))
       error.set(errorObj)
       readyState.set('CLOSED')
-      socket.set(null)
       throw errorObj
     }
-  }, `${name}.connect`)
+  }, `${name}.connect`).extend(withAbort())
 
   const disconnect = action((code?: number, reason?: string) => {
     const ws = socket()
-    if (ws && ws.readyState !== WebSocket.CLOSED) {
-      ws.close(code, reason)
-    }
-
-    // Clear reconnect timeout
-    if (reconnectTimeoutId) {
-      clearTimeout(reconnectTimeoutId)
-      reconnectTimeoutId = null
-    }
+    if (ws?.readyState === WebSocket.OPEN) ws.close(code, reason)
+    connect.abort('disconnect')
 
     // Reset reconnect attempts
     reconnectAttemptsCount = 0
@@ -342,9 +334,9 @@ export const experimental_reatomWebSocket = <T = any>(
     error.set(null)
   }, `${name}.clearError`)
 
-  const reconnectAction = action(async () => {
+  const reconnectAction = action(() => {
     disconnect()
-    await connect()
+    return connect()
   }, `${name}.reconnect`)
 
   // Create the main atom that extends the messages atom
@@ -374,11 +366,8 @@ export const experimental_reatomWebSocket = <T = any>(
   webSocketAtom.extend(
     withConnectHook(() => {
       return () => {
-        disconnect()
-        if (reconnectTimeoutId) {
-          clearTimeout(reconnectTimeoutId)
-          reconnectTimeoutId = null
-        }
+        // the cleanup runs later, a component could already mount again
+        if (!isSubscribed(webSocketAtom)) disconnect()
       }
     }),
   )

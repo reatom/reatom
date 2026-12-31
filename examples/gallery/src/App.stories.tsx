@@ -22,7 +22,7 @@ export const EmptyState: StoryObj = {
   },
   play: async (context) => {
     const I = createGridActor(context)
-    await I.seeWelcome('Your images, polished fast')
+    await I.seeWelcome('No folder open')
     await I.seeFolderClosed()
   },
 }
@@ -63,7 +63,7 @@ export const ResetOpenedFolder: StoryObj = {
     await I.seeImageCount(16)
     await I.seeThumbnail('Landscape_1.jpg')
     await I.resetOpenedFolder()
-    await I.seeWelcome('Your images, polished fast')
+    await I.seeWelcome('No folder open')
     await I.seeFolderClosed()
   },
 }

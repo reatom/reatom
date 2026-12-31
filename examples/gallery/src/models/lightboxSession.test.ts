@@ -15,7 +15,12 @@ import {
   moveLightboxPan,
   startLightboxPan,
 } from './lightboxSession'
-import { keepLightboxView, lightboxFilm, lightboxImage } from './lightboxState'
+import {
+  editorOpen,
+  keepLightboxView,
+  lightboxFilm,
+  lightboxImage,
+} from './lightboxState'
 import {
   slideshowInterval,
   slideshowPlaying,
@@ -168,4 +173,25 @@ test('film export follows the selected filter at the same intensity', () =>
     expect(film.result()).toBe(portrait)
     film.selected.set('street')
     expect(film.result()).toBe(street)
+  }))
+
+test('film never covers the crop handles or exports an earlier edit', () =>
+  context.start(() => {
+    const image = reatomGalleryImage(createMockImage())
+    lightboxImage.set(image)
+    const film = lightboxFilm()!
+    film.selected.set('street')
+    film.street.modified().blob.set(new Blob(['before']))
+    expect(film.result()).toBeTruthy()
+    editorOpen.setTrue()
+    expect(lightboxFilm()).toBeNull()
+    image.editHistory.apply({ exposure: 20 })
+    editorOpen.setFalse()
+    const after = lightboxFilm()!
+    after.selected.set('street')
+    expect(after.result()).toBeNull()
+    expect(after.busy()).toBe(true)
+    after.street.modified().blob.set(new Blob(['after']))
+    image.editHistory.undo()
+    expect(lightboxFilm()!.result()).toBeNull()
   }))

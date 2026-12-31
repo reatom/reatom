@@ -34,7 +34,14 @@ export const withReatomElement = <T extends Constructor<LitElement>>(
     }
 
     override render() {
-      return this.__abstractRender.render(this.__changedProps).result
+      const { result } = this.__abstractRender.render(this.__changedProps)
+      // The first render comes after `connectedCallback`.
+      this.__mount()
+      return result
+    }
+
+    private __mount() {
+      if (this.isConnected) this.__unmount ??= this.__abstractRender.mount()
     }
 
     override shouldUpdate(_changedProperties: PropertyValues): boolean {
@@ -50,12 +57,15 @@ export const withReatomElement = <T extends Constructor<LitElement>>(
 
     override connectedCallback(): void {
       super.connectedCallback()
-      this.__unmount = this.__abstractRender.mount()
+      // `mount` needs the frame of a finished render.
+      if (this.hasUpdated) this.__mount()
     }
 
     override disconnectedCallback(): void {
-      super.disconnectedCallback()
+      // First, because `super` may put the element back into the page.
       this.__unmount?.()
+      this.__unmount = undefined
+      super.disconnectedCallback()
     }
   }
 }

@@ -78,11 +78,7 @@ export const parseCookieValue = (
 
   if (!row) return null
 
-  const stringValue = row.slice(key.length + 1)
-
-  if (!stringValue) return null
-
-  return converter.read(stringValue)
+  return converter.read(row.slice(key.length + 1))
 }
 
 /**

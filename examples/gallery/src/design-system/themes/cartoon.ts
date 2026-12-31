@@ -9,45 +9,45 @@ const dashedFocus = {
 
 const viewerInk = {
   rest: {
-    foreground: '#111111',
-    background: '#ffffff',
-    border: '#111111',
-    shadow: '2px 3px 0 #000000',
+    foreground: '#17130f',
+    background: '#fffaf0',
+    border: '#17130f',
+    shadow: '2px 3px 0 #07070b',
   },
   hover: {
-    foreground: '#111111',
-    background: '#e8e8e8',
-    border: '#111111',
-    shadow: '2px 3px 0 #000000',
+    foreground: '#17130f',
+    background: '#ffefc2',
+    border: '#17130f',
+    shadow: '2px 3px 0 #07070b',
   },
   press: {
-    foreground: '#111111',
-    background: '#dedede',
-    border: '#111111',
-    shadow: '1px 2px 0 #000000',
+    foreground: '#17130f',
+    background: '#ffe08a',
+    border: '#17130f',
+    shadow: '1px 2px 0 #07070b',
   },
   selected: {
-    foreground: '#ffffff',
-    background: '#111111',
-    border: '#111111',
-    shadow: '2px 3px 0 #000000',
+    foreground: '#17130f',
+    background: '#ffd02e',
+    border: '#17130f',
+    shadow: '2px 3px 0 #07070b',
   },
   selectedHover: {
-    foreground: '#ffffff',
-    background: '#333333',
-    border: '#111111',
-    shadow: '2px 3px 0 #000000',
+    foreground: '#17130f',
+    background: '#ffdf70',
+    border: '#17130f',
+    shadow: '2px 3px 0 #07070b',
   },
   selectedPress: {
-    foreground: '#ffffff',
-    background: '#000000',
-    border: '#111111',
+    foreground: '#17130f',
+    background: '#efbb0a',
+    border: '#17130f',
     shadow: 'none',
   },
   disabled: {
-    foreground: '#555555',
-    background: '#eeeeee',
-    border: '#111111',
+    foreground: '#6a6155',
+    background: '#efe3c8',
+    border: '#17130f',
     shadow: 'none',
   },
   focus: dashedFocus,
@@ -55,22 +55,22 @@ const viewerInk = {
 
 const overlayInk = {
   rest: {
-    foreground: '#111111',
-    background: '#ffffff',
-    border: '#111111',
-    shadow: '2px 2px 0 #111111',
+    foreground: '#17130f',
+    background: '#fffaf0',
+    border: '#17130f',
+    shadow: '2px 2px 0 #17130f',
   },
   hover: {
-    foreground: '#111111',
-    background: '#e8e8e8',
-    border: '#111111',
-    shadow: '2px 2px 0 #111111',
+    foreground: '#17130f',
+    background: '#ffefc2',
+    border: '#17130f',
+    shadow: '2px 2px 0 #17130f',
   },
   press: {
-    foreground: '#111111',
-    background: '#dedede',
-    border: '#111111',
-    shadow: '1px 1px 0 #111111',
+    foreground: '#17130f',
+    background: '#ffe08a',
+    border: '#17130f',
+    shadow: '1px 1px 0 #17130f',
   },
   selected: viewerInk.selected,
   selectedHover: viewerInk.selectedHover,
@@ -83,6 +83,7 @@ export const cartoonControlOverrides = {
     quiet: {
       focus: dashedFocus,
       rest: {
+        background: 'transparent',
         border: 'transparent',
       },
       hover: {
@@ -102,6 +103,10 @@ export const cartoonControlOverrides = {
     },
     switch: {
       focus: dashedFocus,
+      selected: viewerInk.selected,
+      selectedHover: viewerInk.selectedHover,
+      selectedPress: viewerInk.selectedPress,
+      switch: { knobChecked: '#17130f' },
       hover: {
         background:
           'color-mix(in srgb, var(--text-primary) 18%, var(--bg-tertiary))',
@@ -116,8 +121,8 @@ export const cartoonControlOverrides = {
     switch: {
       ...viewerInk,
       switch: {
-        knob: '#ffffff',
-        knobChecked: '#ffffff',
+        knob: '#17130f',
+        knobChecked: '#17130f',
       },
     },
   },

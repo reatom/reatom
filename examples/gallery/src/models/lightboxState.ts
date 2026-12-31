@@ -2,6 +2,7 @@ import {
   atom,
   computed,
   reatomBoolean,
+  reatomEnum,
   withAsyncData,
   wrap,
   withCache,
@@ -9,6 +10,7 @@ import {
 } from '@reatom/core'
 
 import type { GalleryImageModel } from './contracts'
+import { developRawFullSize, ignoreExifOrientation } from './preferences'
 
 export const lightboxImage = atom<GalleryImageModel | null>(
   null,
@@ -18,6 +20,9 @@ export const lightboxOpen = computed(
   () => lightboxImage() !== null,
   'lightbox.open',
 )
+export const editorOpen = reatomBoolean(false, 'editor.open')
+export const editorTab = reatomEnum(['light', 'crop'], 'editor.tab')
+export const comparing = reatomBoolean(false, 'editor.comparing')
 export const lightboxNavigationDirection = atom<1 | -1>(
   1,
   'lightbox.navigationDirection',
@@ -43,7 +48,12 @@ export const filmPreset = atom<'amber' | 'classic'>(
 // A render belongs to one photo. Leaving the photo also drops its export.
 export const lightboxFilm = computed(() => {
   const image = lightboxImage()
-  if (!image) return null
+  if (!image || editorOpen()) return null
+  // Film is a temporary comparison with the current edited picture.
+  // Never reuse a render after its source changes, even from another tab.
+  image.edits()
+  developRawFullSize()
+  ignoreExifOrientation()
   const selected = atom<'street' | 'portra' | null>(null, 'film.selected')
   const createFilter = (
     id: 'street' | 'portra',

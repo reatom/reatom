@@ -1,17 +1,72 @@
 import {
   action,
   atom,
+  clearStack,
+  computed,
   context,
   EXTENSIONS,
   log,
   notify,
+  STACK,
   wrap,
 } from '@reatom/core'
-import { expect, test } from 'vitest'
+import { expect, onTestFinished, test } from 'vitest'
 
 import { reatomOpentelemetry } from './reatomOpentelemetry.ts'
 
 const options = { name: 'scoped', serviceName: 'test' }
+
+function withoutStack() {
+  const frames = STACK.slice()
+  clearStack()
+  onTestFinished(() => {
+    STACK.splice(0, STACK.length, ...frames)
+  })
+}
+
+test.each(['application', 'root'] as const)(
+  'lazy modules use the tracer root without a frame (%s scope)',
+  (instrumentation) => {
+    withoutStack()
+    const app = context.start()
+    const site = atom('other', 'site')
+    const seen: string[] = []
+    const otel = app.run(() => {
+      site.set('app')
+      return reatomOpentelemetry({
+        ...options,
+        instrumentation,
+        extend(target) {
+          if (target.name === 'price') seen.push(site())
+          return target
+        },
+      })
+    })
+    onTestFinished(() => app.run(() => otel.dispose()))
+
+    const price = atom(10, 'price')
+    const total = computed(() => price() * 2, 'total')
+    const buy = action(() => total(), 'buy')
+    expect(STACK).toHaveLength(0)
+    expect(app.run(buy)).toBe(20)
+    expect(app.run(otel.records)).toContainEqual(
+      expect.objectContaining({ type: 'span', name: 'buy' }),
+    )
+    context.start().run(() => atom(0, 'price'))
+    expect(seen).toEqual(
+      instrumentation === 'root' ? ['app'] : ['app', 'other'],
+    )
+  },
+)
+
+test('a tracer created without a frame lets a module create atoms', () => {
+  withoutStack()
+  const otel = reatomOpentelemetry(options)
+  const app = context.start()
+  onTestFinished(() => app.run(() => otel.dispose()))
+  const price = atom(10, 'price')
+  expect(app.run(price)).toBe(10)
+})
 
 test('duplicate construction is non-destructive and rolls back global hooks', () => {
   const first = reatomOpentelemetry(options)

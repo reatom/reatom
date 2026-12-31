@@ -19,10 +19,16 @@ const silverStates = {
   },
 }
 
+const hairline = {
+  rest: { background: 'transparent', border: 'transparent' },
+  typography: { fontWeight: '500' },
+}
+
 export const obsidianControlOverrides = {
   app: {
-    quiet: silverStates,
-    choice: silverStates,
+    action: { typography: { fontWeight: '500' } },
+    quiet: { ...silverStates, ...hairline },
+    choice: { ...silverStates, ...hairline },
   },
   viewer: {
     action: silverStates,

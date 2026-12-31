@@ -6,6 +6,7 @@ import { _getPrevFrame, onAbortSubscriptionChange } from '../methods/context'
 import { throwAbort, throwIfAborted } from '../utils'
 import { type Fn } from '../utils'
 import { isAbort, noop, removeItem } from '../utils'
+import type { CacheAtom } from './withCache'
 
 export interface AbortExt {
   abort: Action<[reason?: any]>
@@ -109,7 +110,9 @@ export let withAbort =
       if (
         prevController &&
         strategy === 'last-in-win' &&
-        !target.__reatom.reactive
+        !target.__reatom.reactive &&
+        // a call must not abort the request that it is about to join
+        !(target as { cacheAtom?: CacheAtom }).cacheAtom?.isJoinable?.(params)
       ) {
         abortControllers(activeControllers, 'concurrent')
       }
@@ -121,15 +124,12 @@ export let withAbort =
         hasError = true
       }
 
+      // Checking dependencies without rerunning the body must keep the same promise.
       if (
         prevController &&
-        strategy === 'last-in-win' &&
         target.__reatom.reactive &&
         !recomputed.has(frame)
       ) {
-        // may be just reading, no computed recall
-        // TODO try
-        // if (state !== prevState) throw 42
         abortVar.set(prevController)
         if (hasError) throw computationError
         return state

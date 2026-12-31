@@ -1,9 +1,9 @@
-import { focusableCardAttrs } from '../a11y'
 import type { GalleryImageModel } from '../model'
 import { listPreviewHeight, listPreviewWidth, openLightbox } from '../model'
 import { FolderImageTree } from './FolderImageTree'
 import { galleryCardMotionCss } from './galleryMotion'
 import { ImageFavoriteButton, ImageSelectButton } from './ImageControls'
+import { cardFocusCss, ImageOpenButton } from './ImageOpenButton'
 import type { ThumbnailRenderer } from './thumbnailRenderer'
 
 const ListImage = ({
@@ -13,20 +13,13 @@ const ListImage = ({
   image: GalleryImageModel
   renderThumbnail: ThumbnailRenderer
 }) => {
-  const openLabel = () => `Open ${image.source.name}`
-
   return (
     <div
-      {...focusableCardAttrs(openLabel, () => openLightbox(image))}
       attr:data-selected={() => image.selected()}
       css:preview-width={() => `${listPreviewWidth()}px`}
       css:preview-height={() => `${listPreviewHeight()}px`}
       on:click={() => openLightbox(image)}
       css={`
-        &:focus-visible {
-          outline: 3px solid var(--focus-ring);
-          outline-offset: 2px;
-        }
         display: grid;
         grid-template-columns: 34px var(--preview-width) minmax(0, 1fr) auto;
         align-items: center;
@@ -47,6 +40,7 @@ const ListImage = ({
           padding: 8px 6px;
         }
         ${galleryCardMotionCss}
+        ${cardFocusCss}
 
         &:hover {
           border-color: var(--accent);
@@ -59,10 +53,20 @@ const ListImage = ({
         }
       `}
     >
-      <ImageSelectButton image={image} css="width: 26px; height: 26px;" />
+      {/* Spans the row in its grid. Positioning the row would change how
+          hover shadows overlap the next one. */}
+      <ImageOpenButton
+        image={image}
+        css="grid-area: 1 / 1 / auto / -1; align-self: stretch;"
+      />
+      <ImageSelectButton
+        image={image}
+        css="grid-area: 1 / 1; width: 26px; height: 26px;"
+      />
 
       <div
         css={`
+          grid-area: 1 / 2;
           width: 100%;
           height: var(--preview-height);
           @container (max-width: 440px) {
@@ -84,7 +88,7 @@ const ListImage = ({
         {renderThumbnail(image)}
       </div>
 
-      <div css="min-width: 0;">
+      <div css="grid-area: 1 / 3; min-width: 0;">
         <div
           css={`
             font-size: 14px;
@@ -117,7 +121,10 @@ const ListImage = ({
         </div>
       </div>
 
-      <ImageFavoriteButton image={image} css="width: 34px; height: 34px;" />
+      <ImageFavoriteButton
+        image={image}
+        css="grid-area: 1 / 4; width: 34px; height: 34px;"
+      />
     </div>
   )
 }

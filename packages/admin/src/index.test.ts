@@ -267,18 +267,17 @@ test('cause graph', async () => {
   await wrap(sleep(10))
 
   const frames = ADMIN_FRAME.run(() => admin.store.frames())
+  // The reporter records the write of `base`, but no frame of `derived`.
   const rootFrame = frames.find((f) => {
     const a = ADMIN_FRAME.run(() => admin.store.getAtoms().get(f.atomId))
-    return a?.name === 'derived'
+    return a?.name === 'base'
   })
-  if (rootFrame) {
-    ADMIN_FRAME.run(() => {
-      admin.causeGraph.selectedRootId.set(rootFrame.id)
-    })
-    const graph = ADMIN_FRAME.run(() => admin.causeGraph.graph())
-    expect(graph).not.toBeNull()
-    expect(graph!.nodes.length).toBeGreaterThanOrEqual(1)
-  }
+  expect(rootFrame).toBeDefined()
+  ADMIN_FRAME.run(() => {
+    admin.causeGraph.selectedRootId.set(rootFrame!.id)
+  })
+  const graph = ADMIN_FRAME.run(() => admin.causeGraph.graph())
+  expect(graph!.nodes.length).toBeGreaterThanOrEqual(1)
 
   admin.dispose()
 })

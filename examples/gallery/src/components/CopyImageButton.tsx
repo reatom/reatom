@@ -10,6 +10,7 @@ import {
   lightboxJpegCopyUnavailable,
   lightboxShowControlsFromPointer,
 } from '../model'
+import { lightboxResultSize } from '../models/lightboxPicture'
 import { lightboxFilm } from '../models/lightboxState'
 import { CheckIcon, CopyImageIcon } from './Icons'
 
@@ -39,7 +40,7 @@ export const CopyImageButton = () => {
   const sizeSuffix = (longEdge?: number) => {
     const image = lightboxImage()
     if (!image || lightboxFilm()?.active()) return ''
-    const bytes = estimateCopyBytes(image, longEdge)
+    const bytes = estimateCopyBytes(image, longEdge, lightboxResultSize())
     return bytes ? ` (~${formatBytes(bytes)})` : ''
   }
   const hint = () => {
@@ -253,7 +254,7 @@ export const CopyImageButton = () => {
               stopPropagation
               onBefore={lightboxShowControlsFromPointer}
               label="Download original JPEG"
-              onClick={downloadLightboxImage}
+              onClick={() => void downloadLightboxImage().catch(() => {})}
               css={exportButtonCss}
             >
               Download original{() => sizeSuffix()}

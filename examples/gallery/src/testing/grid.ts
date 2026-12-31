@@ -17,9 +17,10 @@ export function bindGalleryViewport(element: HTMLElement) {
 }
 
 const card = (file: string) => button(`Open ${file}`)
+const photoCard = (openButton: HTMLElement) =>
+  openButton.closest<HTMLElement>('[data-selected]')!
 const preview = (file: string) => role('dialog', `Image preview: ${file}`)
-const checkbox = (file: string) =>
-  role('checkbox', `Select ${file}`).within(card(file))
+const checkbox = (file: string) => role('checkbox', `Select ${file}`)
 
 async function focus(element: HTMLElement) {
   element.focus()
@@ -27,7 +28,10 @@ async function focus(element: HTMLElement) {
 }
 
 export function createGridActor(context: StoryContext) {
-  return createGalleryActor(context).extend((I) => ({
+  const actor = createGalleryActor(context)
+  const seeCard = async (file: string) =>
+    photoCard(await actor.see(card(file).wait()))
+  return actor.extend((I) => ({
     async checkGalleryViewports() {
       const { page } = await import('vitest/browser')
       const { innerWidth, innerHeight } = window
@@ -99,8 +103,8 @@ export function createGridActor(context: StoryContext) {
       // thumbnail loads. Resolve the card and the image together on each try.
       const root = within(context.canvasElement)
       await waitFor(async () => {
-        const card = root.getByRole('button', { name: `Open ${file}` })
-        const image = within(card).getByRole('img', { name: file })
+        const open = root.getByRole('button', { name: `Open ${file}` })
+        const image = within(photoCard(open)).getByRole('img', { name: file })
         await expect(image).toBeVisible()
         await expect((image as HTMLImageElement).naturalWidth).toBeGreaterThan(
           0,
@@ -108,7 +112,7 @@ export function createGridActor(context: StoryContext) {
       })
     },
     async seeArtworkOnTransparentBackground(file: string) {
-      const image = await I.see(role('img', file).within(card(file)))
+      const image = await I.see(role('img', file).within(await seeCard(file)))
       if (!(image instanceof HTMLImageElement))
         throw new Error('Expected an image')
       const ctx = new OffscreenCanvas(32, 32).getContext('2d')!
@@ -119,7 +123,32 @@ export function createGridActor(context: StoryContext) {
       await expect(Math.min(...alpha)).toBe(0)
     },
     async openPhoto(file: string) {
-      await I.click(card(file).wait())
+      // Pointer clicks pass through the photo button to its card.
+      await context.userEvent.click(await seeCard(file))
+    },
+    async pressPhotoButton(file: string) {
+      // Assistive technology dispatches the click on the button itself.
+      const photo = await I.see(card(file).wait())
+      photo.click()
+    },
+    async seeSeparateControls(file: string) {
+      // WebKit can activate a nested control when it presses the outer one.
+      const photo = await I.see(card(file).wait())
+      for (const control of [
+        checkbox(file),
+        button(`Add ${file} to favorites`),
+      ])
+        await expect(photo).not.toContainElement(await I.see(control))
+    },
+    async seeCaption(file: string) {
+      const photo = await seeCard(file)
+      const caption = photo.querySelector<HTMLElement>('[data-name]')!
+      // innerText omits spaces that the layout drops, textContent does not.
+      await expect(
+        Array.from(caption.children, (part) =>
+          part instanceof HTMLElement ? part.innerText : '',
+        ).join(''),
+      ).toBe(file)
     },
     async seePreviewOf(file: string) {
       const dialog = await I.see(preview(file).wait())
@@ -137,6 +166,9 @@ export function createGridActor(context: StoryContext) {
     async seeNoPreview() {
       await I.dontSee(role('dialog'))
     },
+    async switchToList() {
+      await I.click(button('list view').within(role('group', 'View mode')))
+    },
     async switchToTable() {
       await I.click(button('table view').within(role('group', 'View mode')))
     },
@@ -145,6 +177,9 @@ export function createGridActor(context: StoryContext) {
     },
     async pressSpace() {
       await I.press(' ')
+    },
+    async pressEnter() {
+      await I.press('{Enter}')
     },
     async seeSlideshowPaused(file: string) {
       await I.see(button('Play slideshow').within(preview(file)))
@@ -155,7 +190,7 @@ export function createGridActor(context: StoryContext) {
       await I.dontSee(button(/^Open /))
     },
     async seeHiddenCaption(file: string) {
-      const photo = await I.see(card(file))
+      const photo = await seeCard(file)
       await waitFor(() =>
         expect(photo.closest('[data-view-mode]')).toHaveAttribute(
           'data-density',
@@ -216,13 +251,8 @@ export function createGridActor(context: StoryContext) {
       await I.dontSeeChecked(checkbox(file))
     },
     async seeSelectedPhoto(file: string) {
-      await I.seeChecked(
-        role('checkbox', `Deselect ${file}`).within(card(file)),
-      )
-      await expect(await I.see(card(file))).toHaveAttribute(
-        'data-selected',
-        'true',
-      )
+      await I.seeChecked(role('checkbox', `Deselect ${file}`))
+      await expect(await seeCard(file)).toHaveAttribute('data-selected', 'true')
     },
     async seeSelectionCount(count: number) {
       await I.see(text(`${count} selected`).within(role('banner')))

@@ -10,7 +10,9 @@ import {
 import { isFileSystemAccessSupported, pickDirectory } from '../filesystem'
 import {
   authorizedFolderHandle,
+  authorizedFolderKey,
   currentFolder,
+  folderKey,
   folderTree,
   preloadedFolderTree,
   resetFolderState,
@@ -81,6 +83,10 @@ export const openFolder = action(
 
     if (intent !== 'restore' && intent !== 'request') galleryRoute.go({}, true)
     const sameHandle = authorizedFolderHandle() === handle
+    // The new session must not scan the folder that is being left.
+    authorizedFolderHandle.set(null)
+    const key = await wrap(folderKey(handle))
+    authorizedFolderKey.set(key)
     authorizedFolderHandle.set(handle)
     selectedFolderHandle.set(handle)
     using cancellation = abortVar.subscribe(() => {

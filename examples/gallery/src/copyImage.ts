@@ -1,5 +1,6 @@
 import { isAbort, wrap } from '@reatom/core'
 
+import { exportEditedImage } from './editExport'
 import { isRawImageFormat } from './image-engine/types'
 import type { GalleryImageModel } from './models/contracts'
 import { resolveRawExportBlob } from './rawExport'
@@ -49,9 +50,10 @@ async function convertedImage(
 ) {
   let source = await wrap(file)
   const extension = imageExtension(image.source.name)
+  const details = image.media.details()
   const meta = isRawImageFormat(extension)
-    ? await wrap(image.media.meta())
-    : image.media.meta.data()
+    ? await wrap(details.meta())
+    : details.meta.data()
   const format = meta?.format ?? extension
   if (isRawImageFormat(format)) {
     const jpeg = await wrap(
@@ -90,18 +92,20 @@ function convertedMime(mime: string) {
 export function estimateCopyBytes(
   image: GalleryImageModel,
   maxLongEdge?: number,
+  size?: { width: number; height: number },
 ) {
   const mime = originalMime(image)
   if (
     !maxLongEdge &&
+    !image.edits() &&
     (mime === JPEG_MIME ||
       mime === PNG_MIME ||
       globalThis.ClipboardItem?.supports?.(mime))
   ) {
     return image.media.fileInfo()?.size
   }
-  const width = image.media.width()
-  const height = image.media.height()
+  const width = size?.width ?? image.media.width()
+  const height = size?.height ?? image.media.height()
   if (!width || !height) return undefined
   const scale = maxLongEdge
     ? Math.min(1, maxLongEdge / Math.max(width, height))
@@ -115,6 +119,7 @@ export function estimateCopyBytes(
 
 export function jpegCopyUnavailable(image: GalleryImageModel) {
   return (
+    !image.edits() &&
     originalMime(image) === JPEG_MIME &&
     (typeof ClipboardItem === 'undefined' ||
       !navigator.clipboard?.write ||
@@ -149,6 +154,25 @@ export async function copyImageToClipboard(
     return type === JPEG_MIME ? 'JPEG' : 'PNG'
   }
   const mime = originalMime(image)
+  if (image.edits()) {
+    const type = convertedMime(mime)
+    const data = exportEditedImage(image, { type, maxLongEdge }).then(
+      wrap((edited) => {
+        if (edited) return edited
+        // An animated replacement can still have an old recipe.
+        if (!maxLongEdge && mime === JPEG_MIME && type !== JPEG_MIME)
+          throw new Error(
+            'This browser cannot copy JPEG. Download the original instead.',
+          )
+        const file = image.media.file()
+        return !maxLongEdge && mime === type
+          ? file
+          : convertedImage(image, file, type, maxLongEdge)
+      }),
+    )
+    await wrap(write(type, data))
+    return type === JPEG_MIME ? 'JPEG' : 'PNG'
+  }
   if (!maxLongEdge && jpegCopyUnavailable(image)) {
     throw new Error(
       'This browser cannot copy JPEG. Download the original instead.',

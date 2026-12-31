@@ -4,8 +4,13 @@ import { Button, ChoiceButton, IconButton } from '../design-system'
 import { registerGlassSurface } from '../glassSurfaces'
 import { isFileSystemAccessSupported } from '../filesystem'
 import {
+  canUndoPaste,
   clearSelection,
+  copiedLook,
+  copyEdits,
   hasOpenFolder,
+  pasteEdits,
+  pasteStatus,
   pickAndOpenFolder,
   resetOpenedFolder,
   searchQuery,
@@ -14,18 +19,22 @@ import {
   setViewMode,
   viewMode,
   themePack,
+  undoPaste,
 } from '../model'
 import { pack } from '../themeVars'
 import {
+  CopyEditsIcon,
   FilterIcon,
   FullscreenIcon,
   GalleryMarkIcon,
   GridIcon,
   InstantCameraIcon,
   ListIcon,
+  PasteEditsIcon,
   SearchIcon,
   SettingsIcon,
   TableIcon,
+  UndoIcon,
 } from './Icons'
 import { ThemeToggle } from './ThemeToggle'
 import { packChromeEndInset, shellEndInset } from './panelLayout'
@@ -258,56 +267,7 @@ export const Toolbar = () => (
             <GalleryMarkIcon />
           </span>
         </span>
-        <span
-          css={`
-            display: none;
-            ${pack.container('polaroid')} {
-              display: inline;
-            }
-          `}
-        >
-          Instant
-        </span>
-        <span
-          css={`
-            display: none;
-            ${pack.container('blueprint')} {
-              display: inline;
-            }
-          `}
-        >
-          Blueprint
-        </span>
-        <span
-          css={`
-            display: none;
-            ${pack.container('obsidian')} {
-              display: inline;
-            }
-          `}
-        >
-          Obsidian
-        </span>
-        <span
-          css={`
-            display: none;
-            ${pack.container('minimal')} {
-              display: inline;
-            }
-          `}
-        >
-          Minimal
-        </span>
-        <span
-          css={`
-            display: inline;
-            ${pack.container('polaroid', 'blueprint', 'obsidian', 'minimal')} {
-              display: none;
-            }
-          `}
-        >
-          Gallery
-        </span>
+        <span>Gallery</span>
       </span>
 
       <Button
@@ -403,9 +363,11 @@ export const Toolbar = () => (
     >
       {() => {
         const count = selectedCount()
-        if (count === 0) return null
+        const status = pasteStatus() || (count ? `${count} selected` : '')
+        if (!status) return null
         return (
           <span
+            role="status"
             css={`
               font-size: 13px;
               color: var(--text-primary);
@@ -418,7 +380,7 @@ export const Toolbar = () => (
               padding: 4px 9px;
             `}
           >
-            {count} selected
+            {status}
           </span>
         )
       }}
@@ -435,6 +397,27 @@ export const Toolbar = () => (
           onClick={() => clearSelection()}
           bracket
         />
+        <IconButton
+          label="Copy edits"
+          title="Copy light and colour of the selected photo"
+          disabled={() => selectedCount() !== 1}
+          onClick={copyEdits}
+        >
+          <CopyEditsIcon />
+        </IconButton>
+        <IconButton
+          label="Paste edits"
+          title="Paste light and colour to the selected photos"
+          disabled={() => !copiedLook() || pasteEdits.pending() > 0}
+          onClick={() => void pasteEdits().catch(() => {})}
+        >
+          <PasteEditsIcon />
+        </IconButton>
+      </span>
+      <span style:display={() => (canUndoPaste() ? 'contents' : 'none')}>
+        <IconButton label="Undo paste" onClick={undoPaste}>
+          <UndoIcon />
+        </IconButton>
       </span>
     </div>
 

@@ -535,7 +535,10 @@ export function _mark(frame: Frame) {
       if (sub.__reatom.processing > 0) {
         if (subFrame.subs.length > 0) {
           _enqueue(() => {
-            _copy(_getFrame(sub, frame.root)!)
+            // `sub` could be recomputed since then, and its subscribers could
+            // read it. A dirty frame stops the marking, so they must be dirty too.
+            let freshFrame = _getFrame(sub, frame.root)!
+            if (freshFrame.pubs[0] !== null) _mark(_copy(freshFrame))
           }, 'compute')
           sub.__reatom.processing++
         }
@@ -629,6 +632,23 @@ function unlink(sub: AtomLike, oldPubs: Frame['pubs']) {
           _enqueue(pub.atom.__reatom.onConnect.abort, 'effect')
         }
         unlink(pub.atom, pub.pubs)
+        // `pub` can be a frame from before a dependency switch. Then the last
+        // frame has other dependencies, so unlink those too. After a context
+        // reset the last frame belongs to other subscribers.
+        let last = _getFrame(pub.atom, pub.root)!
+        if (last !== pub && pub.root === pub.root.frame.root) {
+          let counts = new Map<AtomLike, number>()
+          for (let dep of pub.pubs.slice(1))
+            counts.set(dep!.atom, (counts.get(dep!.atom) ?? 0) + 1)
+          unlink(
+            pub.atom,
+            last.pubs.filter((dep, i) => {
+              let count = i && counts.get(dep!.atom)
+              if (count) counts.set(dep!.atom, count - 1)
+              return !count
+            }) as Frame['pubs'],
+          )
+        }
       }
     } else {
       // Search the suitable element (not effect) from the end to reduce the shift (`splice`) complexity.
@@ -642,6 +662,8 @@ function unlink(sub: AtomLike, oldPubs: Frame['pubs']) {
     }
   }
 }
+
+export { unlink as _unlink }
 
 function relink(frame: Frame, oldPubs: Frame['pubs']) {
   let changed = oldPubs.length !== frame.pubs.length
@@ -724,6 +746,7 @@ function subscribe(this: AtomLike, userCb?: Fn, errorCb?: Fn) {
   // after an error delivery an equal recovered state must not be skipped
   let errored = initError !== undefined
 
+  let active = true
   let listener = () => {
     if (frame.subs.length === 0) return
 
@@ -736,10 +759,11 @@ function subscribe(this: AtomLike, userCb?: Fn, errorCb?: Fn) {
         let state = frame.state
 
         _enqueue(() => {
-          if (frameSnapshot === frame) {
+          if (active && frameSnapshot === frame) {
             if (isActionSubscription) {
-              ;(state as ActionState).forEach(({ payload, params }) =>
-                frame.run(userCb, payload, params),
+              ;(state as ActionState).forEach(
+                ({ payload, params }) =>
+                  active && frame.run(userCb, payload, params),
               )
             } else {
               frame.run(userCb, state)
@@ -752,7 +776,7 @@ function subscribe(this: AtomLike, userCb?: Fn, errorCb?: Fn) {
       errored = true
       let frameSnapshot = (frame = _getFrame(this, parentFrame.root)!)
       _enqueue(() => {
-        if (frameSnapshot === frame) {
+        if (active && frameSnapshot === frame) {
           frame.run(errorCb, error)
         }
       }, 'effect')
@@ -775,6 +799,7 @@ function subscribe(this: AtomLike, userCb?: Fn, errorCb?: Fn) {
   // One closure that runs in the root frame itself, instead of a closure
   // wrapped by `bind`.
   return () => {
+    active = false
     let idx = frame.subs.lastIndexOf(listener)
 
     if (idx === -1) return
@@ -782,7 +807,8 @@ function subscribe(this: AtomLike, userCb?: Fn, errorCb?: Fn) {
     if (idx === frame.subs.length - 1) frame.subs.pop()
     else frame.subs.splice(idx, 1)
 
-    if (frame.subs.length === 0) {
+    // A reset reuses the root frame. Its new store owns different connections.
+    if (frame.subs.length === 0 && frame.root === frame.root.frame.root) {
       STACK.push(parentFrame.root.frame)
       try {
         if (frame.atom.__reatom.onConnect !== undefined) {
@@ -1122,8 +1148,9 @@ function atomToString(this: AtomLike): string {
   return `[Atom ${this.name}]`
 }
 
+// JSON leaves actions out, like plain functions: reading one would run it.
 function atomToJSON(this: AtomLike): unknown {
-  return this()
+  return this.__reatom.reactive ? this() : undefined
 }
 
 // Methods that do not need the atom in a closure are shared. `set` and
@@ -1218,8 +1245,12 @@ export let createAtom: {
     name = 'anonymous'
   }
 
-  let target = castAtom<Atom<State>>(
-    function (): State {
+  // The function takes its name from the key. To set `name` later would switch
+  // the function to the slow dictionary mode of V8, which needs 60% more memory.
+  // An object without a prototype makes a new key cheap.
+  let holder = {
+    __proto__: null,
+    [name]: function (): State {
       let meta = target.__reatom
       let { reactive } = meta
       if (reactive && !setParamsSlot.current && arguments.length) {
@@ -1292,6 +1323,10 @@ export let createAtom: {
         STACK.pop()
       }
     },
+  }
+
+  let target = castAtom<Atom<State>>(
+    holder[name]!,
     {
       reactive: setup.reactive ?? true,
       middlewares: [
@@ -1302,13 +1337,6 @@ export let createAtom: {
     },
     setup.writable ?? true,
   )
-
-  if (name) {
-    Object.defineProperty(target, 'name', {
-      value: name,
-      configurable: true,
-    })
-  }
 
   if (setup.middlewares) {
     // @ts-expect-error

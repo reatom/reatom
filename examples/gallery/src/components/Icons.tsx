@@ -552,3 +552,154 @@ export const PortraitIcon = () => (
     <svg:path d="M6.5 21v-1a5.5 5.5 0 0 1 11 0v1" />
   </svg:svg>
 )
+
+export const EditIcon = () => (
+  <svg:svg
+    viewBox="0 0 24 24"
+    css={iconSizeCss}
+    fill="none"
+    stroke="currentColor"
+    attr:stroke-width="1.8"
+    attr:stroke-linecap="round"
+    attr:stroke-linejoin="round"
+    attr:aria-hidden="true"
+  >
+    <svg:path d="M4 7h9M19 7h1M4 17h1M11 17h9" />
+    <svg:circle cx="16" cy="7" r="2.6" />
+    <svg:circle cx="8" cy="17" r="2.6" />
+  </svg:svg>
+)
+
+export const UndoIcon = () => (
+  <svg:svg
+    viewBox="0 0 24 24"
+    css={iconSizeCss}
+    fill="none"
+    stroke="currentColor"
+    attr:stroke-width="1.8"
+    attr:stroke-linecap="round"
+    attr:stroke-linejoin="round"
+    attr:aria-hidden="true"
+  >
+    <svg:path d="M8 5L4 9l4 4" />
+    <svg:path d="M4 9h10a5 5 0 0 1 0 10h-4" />
+  </svg:svg>
+)
+
+export const RedoIcon = () => (
+  <svg:svg
+    viewBox="0 0 24 24"
+    css={iconSizeCss}
+    fill="none"
+    stroke="currentColor"
+    attr:stroke-width="1.8"
+    attr:stroke-linecap="round"
+    attr:stroke-linejoin="round"
+    attr:aria-hidden="true"
+  >
+    <svg:path d="M16 5l4 4-4 4" />
+    <svg:path d="M20 9H10a5 5 0 0 0 0 10h4" />
+  </svg:svg>
+)
+
+export const RotateLeftIcon = () => (
+  <svg:svg
+    viewBox="0 0 24 24"
+    css={iconSizeCss}
+    fill="none"
+    stroke="currentColor"
+    attr:stroke-width="1.8"
+    attr:stroke-linecap="round"
+    attr:stroke-linejoin="round"
+    attr:aria-hidden="true"
+  >
+    <svg:rect x="4" y="11" width="11" height="9" rx="1.5" />
+    <svg:path d="M8 4L5 7l3 3" />
+    <svg:path d="M5 7h9a6 6 0 0 1 6 6v2" />
+  </svg:svg>
+)
+
+export const RotateRightIcon = () => (
+  <svg:svg
+    viewBox="0 0 24 24"
+    css={iconSizeCss}
+    fill="none"
+    stroke="currentColor"
+    attr:stroke-width="1.8"
+    attr:stroke-linecap="round"
+    attr:stroke-linejoin="round"
+    attr:aria-hidden="true"
+  >
+    <svg:rect x="9" y="11" width="11" height="9" rx="1.5" />
+    <svg:path d="M16 4l3 3-3 3" />
+    <svg:path d="M19 7h-9a6 6 0 0 0-6 6v2" />
+  </svg:svg>
+)
+
+export const FlipIcon = () => (
+  <svg:svg
+    viewBox="0 0 24 24"
+    css={iconSizeCss}
+    fill="none"
+    stroke="currentColor"
+    attr:stroke-width="1.8"
+    attr:stroke-linecap="round"
+    attr:stroke-linejoin="round"
+    attr:aria-hidden="true"
+  >
+    <svg:path d="M12 3v18" attr:stroke-dasharray="2 3" />
+    <svg:path d="M9 6v12H3z" />
+    <svg:path d="M15 6v12h6z" />
+  </svg:svg>
+)
+
+export const SwapSidesIcon = () => (
+  <svg:svg
+    viewBox="0 0 24 24"
+    css={iconSizeCss}
+    fill="none"
+    stroke="currentColor"
+    attr:stroke-width="1.8"
+    attr:stroke-linecap="round"
+    attr:stroke-linejoin="round"
+    attr:aria-hidden="true"
+  >
+    <svg:rect x="3" y="4" width="8" height="13" rx="1.5" />
+    <svg:path d="M14 12h5.5a1.5 1.5 0 0 1 1.5 1.5v5a1.5 1.5 0 0 1-1.5 1.5H9" />
+    <svg:path d="M15 4h2a3 3 0 0 1 3 3v1" />
+  </svg:svg>
+)
+
+export const CopyEditsIcon = () => (
+  <svg:svg
+    viewBox="0 0 24 24"
+    css={iconSizeCss}
+    fill="none"
+    stroke="currentColor"
+    attr:stroke-width="1.8"
+    attr:stroke-linecap="round"
+    attr:stroke-linejoin="round"
+    attr:aria-hidden="true"
+  >
+    <svg:path d="M16 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h1" />
+    <svg:rect x="8" y="8" width="13" height="13" rx="1.5" />
+    <svg:path d="M11 12.500h7M11 16.500h7M13 11v3M16 15v3" />
+  </svg:svg>
+)
+
+export const PasteEditsIcon = () => (
+  <svg:svg
+    viewBox="0 0 24 24"
+    css={iconSizeCss}
+    fill="none"
+    stroke="currentColor"
+    attr:stroke-width="1.8"
+    attr:stroke-linecap="round"
+    attr:stroke-linejoin="round"
+    attr:aria-hidden="true"
+  >
+    <svg:path d="M8 5H6a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1h-2" />
+    <svg:rect x="8" y="3" width="8" height="4" rx="1" />
+    <svg:path d="M8.500 12h7M8.500 16.500h7M10.500 10.500v3M13.500 15v3" />
+  </svg:svg>
+)

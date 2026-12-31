@@ -8,10 +8,10 @@ import {
   reatomBoolean,
   reatomSet,
   type SetAtom,
-  withChangeHook,
   withLocalStorage,
 } from '@reatom/core'
 
+import { hasGeometry } from '../image-engine/edits'
 import { isRawImageFormat } from '../image-engine/types'
 import { formatBytes, formatDate, formatDimensions } from '../imageFormat'
 import {
@@ -21,6 +21,7 @@ import {
 } from '../reatomImage'
 import type { ImageFile } from '../types'
 import type { PreviewLoadPriority } from './contracts'
+import { reatomEditHistory, reatomEdits } from './edits'
 import { reatomImageMetadata } from './imageMetadata'
 import {
   computeDisplayTarget,
@@ -61,6 +62,8 @@ class GalleryImage {
   [visibleSlot] = -1
   #priority?: Atom<PreviewLoadPriority>
   #favorite?: BooleanAtom
+  #edits?: ReturnType<typeof reatomEdits>
+  #editHistory?: ReturnType<typeof reatomEditHistory>
   #exifKeys?: Atom<string[]>
   #pipeline?: ReturnType<typeof reatomGalleryMedia>
   #state: 'active' | 'inactive' | 'disposed' = 'active'
@@ -106,6 +109,20 @@ class GalleryImage {
     ))
   }
 
+  get edits() {
+    return (this.#edits ??= reatomEdits(
+      `gallery.edits.${this.source.rootKey ?? this.source.rootName ?? ''}/${this.source.relativePath}`,
+      `${this.name}.edits`,
+    ))
+  }
+
+  get editHistory() {
+    return (this.#editHistory ??= reatomEditHistory(
+      this.edits,
+      `${this.name}.editHistory`,
+    ))
+  }
+
   get exifKeys() {
     return (this.#exifKeys ??= atom<string[]>([], `${this.name}.exifKeys`))
   }
@@ -116,11 +133,6 @@ class GalleryImage {
         this,
         this.name,
         this.owner?.cache?.take(this.source),
-      )
-      this.#pipeline.meta.data.extend(
-        withChangeHook((meta) => {
-          if (meta?.exif) this.exifKeys.set(Object.keys(meta.exif))
-        }),
       )
       if (this.#state === 'disposed') this.#pipeline.dispose()
       else {
@@ -156,7 +168,7 @@ class GalleryImage {
       peek(this.previewLoadPriority) === 'background' ||
       isConnected(media.thumbnail.data) ||
       isConnected(media.display.thumbnail) ||
-      isConnected(media.meta.data) ||
+      isConnected(media.details) ||
       isConnected(media.viewer)
     )
       return false
@@ -203,16 +215,25 @@ function reatomGalleryMedia(
     `${name}.sizedImageActive`,
   )
 
-  const dimensions = computed(() => {
+  const ignoreOrientation = computed(() => {
+    const edits = image.edits()
+    return edits && hasGeometry(edits)
+      ? edits.ignoreExif
+      : ignoreExifOrientation()
+  }, `${name}.ignoreOrientation`)
+
+  // Dimensions and labels are cheap projections of cached atoms. An atom for
+  // each of them would cost more memory than the value it caches.
+  const dimensions = () => {
     const meta = imageModel.thumbnailMeta.data()
     if (!meta) return { width: 0, height: 0 }
     return resolveOrientedMetaDimensions(
       meta.width,
       meta.height,
       meta.exif,
-      ignoreExifOrientation(),
+      ignoreOrientation(),
     )
-  }, `${name}.dimensions`)
+  }
 
   const displayTargetSize = computed(() => {
     if (!sizedImageActive()) return null
@@ -224,15 +245,26 @@ function reatomGalleryMedia(
 
   const loupeThumbnailTargetSize = computed(() => {
     const activeTarget = activeThumbnailTarget()
-    if (loupeImage() !== image) return activeTarget
-    return Math.max(activeTarget, loupeThumbnailTarget())
+    const target =
+      loupeImage() === image
+        ? Math.max(activeTarget, loupeThumbnailTarget())
+        : activeTarget
+    // The kept part must fill the card, so a crop needs a larger decode.
+    const crop = image.edits()?.crop
+    return crop
+      ? Math.ceil(target / Math.max(0.25, Math.min(crop.width, crop.height)))
+      : target
   }, `${name}.loupeThumbnailTargetSize`)
 
   const imageModel: ReatomImage = reatomImage(imageSource.fileHandle, name, {
     filename: imageSource.name,
     initialFileInfo: imageSource.fileInfo,
     initialThumbnail,
-    readIgnoreExifOrientation: ignoreExifOrientation,
+    onMetaChange: (meta) => {
+      if (meta?.exif) image.exifKeys.set(Object.keys(meta.exif))
+    },
+    readIgnoreExifOrientation: ignoreOrientation,
+    readEdits: () => image.edits(),
     readDevelopRaw: developRawFullSize,
     previewLoadPriority,
     thumbnailTargetSize: loupeThumbnailTargetSize,
@@ -243,15 +275,16 @@ function reatomGalleryMedia(
     readPreloadCount: lightboxDisplayPreloadCount,
   })
 
-  const width = computed(() => dimensions().width, `${name}.width`)
+  const width = () => dimensions().width
+  const height = () => dimensions().height
 
-  const height = computed(() => dimensions().height, `${name}.height`)
-
-  const isRawPipeline = computed(() => {
+  const isRawPipeline = () => {
     const preview = imageModel.thumbnailMeta.data()
     if (preview === undefined) return false
-    return isRawImageFormat((preview ?? imageModel.meta.data())?.format)
-  }, `${name}.display.isRawPipeline`)
+    return isRawImageFormat(
+      (preview ?? imageModel.details().meta.data())?.format,
+    )
+  }
 
   // Views keep their <img> across demand changes: a remounted element restarts
   // lazy loading and decoding of the same blob URL, which flashes every tile
@@ -264,35 +297,32 @@ function reatomGalleryMedia(
     `${name}.display.thumbnail`,
   )
 
-  const sizeLabel = computed(() => {
+  const sizeLabel = () => {
     const fileInfo = imageModel.fileInfo()
     return fileInfo === null ? 'Size pending' : formatBytes(fileInfo.size)
-  }, `${name}.display.sizeLabel`)
+  }
 
-  const typeLabel = computed(() => {
+  const typeLabel = () => {
     const fileInfo = imageModel.fileInfo()
     return fileInfo === null ? 'Type pending' : fileInfo.type || 'Unknown'
-  }, `${name}.display.typeLabel`)
+  }
 
-  const lastModifiedLabel = computed(() => {
+  const lastModifiedLabel = () => {
     const fileInfo = imageModel.fileInfo()
     return fileInfo === null
       ? 'Modified pending'
       : formatDate(fileInfo.lastModified)
-  }, `${name}.display.lastModifiedLabel`)
+  }
 
-  const dimensionsLabel = computed(
-    () => formatDimensions(width(), height(), 'Dimensions pending'),
-    `${name}.display.dimensionsLabel`,
-  )
+  const dimensionsLabel = () =>
+    formatDimensions(width(), height(), 'Dimensions pending')
 
-  const summaryLabel = computed(
-    () => `${sizeLabel()} | ${dimensionsLabel()} | ${lastModifiedLabel()}`,
-    `${name}.display.summaryLabel`,
-  )
+  const summaryLabel = () =>
+    `${sizeLabel()} | ${dimensionsLabel()} | ${lastModifiedLabel()}`
 
   return {
     ...imageModel,
+    ignoreOrientation,
     width,
     height,
     display: {

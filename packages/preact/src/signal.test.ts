@@ -1,13 +1,16 @@
 import {
+  computed as preactComputed,
   effect as preactEffect,
   signal as preactSignal,
 } from '@preact/signals-core'
 import {
+  action,
   atom,
   clearStack,
   computed,
   context,
   isConnected,
+  notify,
   reatomObservable,
   sleep,
   wrap,
@@ -43,6 +46,23 @@ describe('toPreact', () => {
       dispose()
 
       expect(isConnected(countAtom)).toBe(false)
+    }))
+
+  test('a derived signal stays current when disposal cancels an update', () =>
+    context.start(() => {
+      const count = atom(1, 'count')
+      const signal = toPreact(count)
+      const double = preactComputed(() => signal.value * 2)
+      const dispose = preactEffect(() => void double.value)
+      const close = action(() => {}, 'close')
+      close.subscribe(dispose)
+
+      close()
+      count.set(2)
+      notify()
+
+      expect(isConnected(count)).toBe(false)
+      expect(double.value).toBe(4)
     }))
 
   test('signal updates when atom changes', () =>
@@ -294,3 +314,14 @@ test('atom from Preact signal', () =>
 
     unsubscribe()
   }))
+
+test('without a DOM a read without a context throws', () => {
+  const count = atom(0, 'count')
+  const signal = toPreact(count)
+  const request = context.start()
+
+  const dispose = request.run(() => preactEffect(() => void signal.value))
+  expect(() => signal.value).toThrow('missing async stack')
+  expect(request.run(() => signal.value)).toBe(0)
+  request.run(dispose)
+})

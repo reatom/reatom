@@ -7,10 +7,12 @@ import {
   computed,
   peek,
   reset,
+  sleep,
   take,
   throwAbort,
   withAbort,
   withAsyncData,
+  withChangeHook,
   withDisconnectHook,
   wrap,
 } from '@reatom/core'
@@ -30,11 +32,13 @@ import {
 } from './image-engine/decodePolicy'
 import { extractRawPreview } from './image-engine/formats/raw'
 import { developRawToJpegBlob } from './image-engine/formats/rawDevelop'
+import { type Edits, sameEdits } from './image-engine/edits'
 import { resolveImageOrientationStyle } from './image-engine/orientation'
 import {
   clearCanvasElement,
   decodeBlobToCanvas,
 } from './image-engine/resizeBitmap'
+import { canEditFile } from './image-engine/still'
 import {
   DEFAULT_MAX_SIZE,
   type ImageMeta,
@@ -63,6 +67,7 @@ export type CachedThumbnail = {
   artifact: ThumbnailResult
   longEdge: number
   ignoreOrientation: boolean
+  edits?: Edits | null
   meta: ImageMeta | null
   fileInfo: ImageFileInfo
 }
@@ -72,8 +77,10 @@ export type ReatomImageOptions = {
   thumbnailOptions?: ThumbnailOptions
   filename?: string
   initialFileInfo?: ImageFileInfo
+  onMetaChange?: (meta: ImageMeta | null | undefined) => void
   readIgnoreExifOrientation?: () => boolean
   readDevelopRaw?: () => boolean
+  readEdits?: () => Edits | null
   previewLoadPriority?: Atom<PreviewLoadPriority>
   thumbnailTargetSize?: Computed<number>
   readDisplayTarget?: () => DisplayTargetSize | null
@@ -244,16 +251,26 @@ export function reatomImage(
     )
   }, `${name}.thumbnailMeta`).extend(withAsyncData({ initState: cached?.meta }))
 
-  const meta = computed(async (): Promise<ImageMeta | null> => {
-    using _producer = trackProducer(meta)
-    const blob = await wrap(file())
-    return await wrap(
-      parseImageMeta(blob, {
-        filename: options?.filename,
-        signal: abortVar.require().signal,
-      }),
-    )
-  }, `${name}.meta`).extend(withAsyncData())
+  // The grid only needs the preview metadata. The table, the inspector and
+  // exports create the full query with their first read. The factory reads no
+  // atoms, so it keeps one query for the lifetime of the image. Deactivation
+  // and disposal abort that query together with the other producers.
+  const details = computed(() => {
+    const meta = computed(async (): Promise<ImageMeta | null> => {
+      using _producer = trackProducer(meta)
+      const blob = await wrap(file())
+      return await wrap(
+        parseImageMeta(blob, {
+          filename: options?.filename,
+          signal: abortVar.require().signal,
+        }),
+      )
+    }, `${name}.meta`).extend(withAsyncData())
+    if (options?.onMetaChange) {
+      meta.data.extend(withChangeHook(options.onMetaChange))
+    }
+    return { meta }
+  }, `${name}.details`)
 
   const thumbnailLongEdge = atom(
     cached?.longEdge ?? 0,
@@ -263,10 +280,9 @@ export function reatomImage(
     cached?.artifact ?? null,
     `${name}.thumbnail.artifact`,
   )
-  const thumbnailIgnoreOrientation = atom(
-    cached?.ignoreOrientation ?? false,
-    `${name}.thumbnail.ignoreOrientation`,
-  )
+  // Only the producer compares these values, so they do not need to be reactive.
+  let thumbnailIgnoreOrientation = cached?.ignoreOrientation ?? false
+  let thumbnailEdits = cached?.edits ?? null
   // A virtual row can leave the working set without losing its preview. Transfer
   // the URL before disposal, without retaining the file or embedded JPEG.
   const takeThumbnail = action((): CachedThumbnail | undefined => {
@@ -279,7 +295,8 @@ export function reatomImage(
     return {
       artifact,
       longEdge: peek(thumbnailLongEdge),
-      ignoreOrientation: peek(thumbnailIgnoreOrientation),
+      ignoreOrientation: thumbnailIgnoreOrientation,
+      edits: thumbnailEdits,
       meta: meta ? { ...meta, embeddedPreview: undefined } : null,
       fileInfo: info,
     }
@@ -290,19 +307,22 @@ export function reatomImage(
     if (artifact) revokeThumbnail(artifact)
     thumbnailArtifact.set(null)
     thumbnailLongEdge.set(0)
-    thumbnailIgnoreOrientation.set(false)
+    thumbnailIgnoreOrientation = false
+    thumbnailEdits = null
   }
 
   const readReusableThumbnail = (
     requestedMaxSize: number,
     ignoreOrientation: boolean,
+    edits: Edits | null,
   ) => {
     const existing = peek(thumbnailArtifact)
     if (
       existing !== null &&
       requestedMaxSize > 0 &&
       peek(thumbnailLongEdge) >= requestedMaxSize &&
-      peek(thumbnailIgnoreOrientation) === ignoreOrientation
+      thumbnailIgnoreOrientation === ignoreOrientation &&
+      sameEdits(thumbnailEdits, edits)
     ) {
       return existing
     }
@@ -318,14 +338,23 @@ export function reatomImage(
     const thumbnailTargetSize = options?.thumbnailTargetSize
     let requestedMaxSize = thumbnailTargetSize?.() ?? DEFAULT_MAX_SIZE
     const ignoreOrientation = ignoreExifOrientation()
+    const edits = options?.readEdits?.() ?? null
     const previewLoadPriority = options?.previewLoadPriority
 
     // Shrink / same-bucket resize: keep the already-decoded thumbnail.
     // Lifetime belongs to its cached folder scope, not the grid connection:
     // GridImage stops reading `.data()` when priority is off, which would
     // otherwise disconnect and wipe the cache.
-    const reusable = readReusableThumbnail(requestedMaxSize, ignoreOrientation)
+    const reusable = readReusableThumbnail(
+      requestedMaxSize,
+      ignoreOrientation,
+      edits,
+    )
     if (reusable) return reusable
+
+    // A moving slider needs one thumbnail, for the value where it stops.
+    if (peek(thumbnailArtifact) && !sameEdits(thumbnailEdits, edits))
+      await wrap(sleep(200))
 
     if (previewLoadPriority) {
       while (peek(previewLoadPriority) === 'off') {
@@ -352,6 +381,7 @@ export function reatomImage(
     const reusableAfterMeasure = readReusableThumbnail(
       requestedMaxSize,
       ignoreOrientation,
+      edits,
     )
     if (reusableAfterMeasure) return reusableAfterMeasure
 
@@ -388,10 +418,13 @@ export function reatomImage(
       // Monotonic decode size: never regenerate a smaller thumbnail than we
       // already produced; upgrades only go larger.
       const maxSize = Math.max(peek(thumbnailLongEdge), requestedMaxSize)
+      const editable =
+        edits !== null && (await wrap(canEditFile(fileState, metaState)))
       const thumbnailOptions = {
         ...options?.thumbnailOptions,
         maxSize,
         ignoreExifOrientation: ignoreOrientation,
+        edits: editable ? edits : null,
         signal,
         // bind lets an already-aborted producer dispose a late preview; wrap
         // would throw before the callback could release the transferred URL.
@@ -405,14 +438,15 @@ export function reatomImage(
           const previewSize = Math.max(preview.width, preview.height)
           if (
             previous &&
-            peek(thumbnailIgnoreOrientation) === ignoreOrientation &&
+            thumbnailIgnoreOrientation === ignoreOrientation &&
             peek(thumbnailLongEdge) >= previewSize
           ) {
             revokeThumbnail(preview)
             return
           }
           thumbnailArtifact.set(preview)
-          thumbnailIgnoreOrientation.set(ignoreOrientation)
+          thumbnailIgnoreOrientation = ignoreOrientation
+          thumbnailEdits = edits
           thumbnailLongEdge.set(previewSize)
           thumbnail.data.set(preview)
           if (previous) revokeThumbnail(previous)
@@ -443,7 +477,8 @@ export function reatomImage(
         revokeThumbnail(previousThumbnail)
       }
       thumbnailArtifact.set(thumbnailResult)
-      thumbnailIgnoreOrientation.set(ignoreOrientation)
+      thumbnailIgnoreOrientation = ignoreOrientation
+      thumbnailEdits = edits
       if (maxSize > peek(thumbnailLongEdge)) {
         thumbnailLongEdge.set(maxSize)
       }
@@ -459,7 +494,11 @@ export function reatomImage(
   // only for a viewer, a preload, or an export, and release them as one unit.
   const viewer = computed(() => {
     if (!active()) return null
-    return reatomImageViewer({ file, meta, thumbnailMeta }, name, options)
+    return reatomImageViewer(
+      { file, meta: () => details().meta(), thumbnailMeta },
+      name,
+      options,
+    )
   }, `${name}.viewer`).extend(
     withAbort(),
     withDisconnectHook((target) => {
@@ -504,7 +543,7 @@ export function reatomImage(
     file,
     fileInfo,
     thumbnailMeta,
-    meta,
+    details,
     thumbnail,
     viewer,
     thumbnailArtifact,

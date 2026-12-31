@@ -1,8 +1,16 @@
 import type { Action, AtomLike } from '../core'
-import { _createGlobal, action, bind, computed, isAtom, top } from '../core'
+import {
+  _createGlobal,
+  action,
+  bind,
+  computed,
+  isAtom,
+  isConnected,
+  top,
+} from '../core'
 import { withDynamicSubscription } from '../extensions/withDynamicSubscription'
 import type { Fn, Unsubscribe } from '../utils'
-import { isAbort, noop } from '../utils'
+import { isAbort, noop, toAbortError } from '../utils'
 import { getCalls } from './ifChanged'
 
 let takeOrdinal = _createGlobal('takeOrdinal', () => ({ n: 0 }))
@@ -109,9 +117,18 @@ export function take(
 
         if (isFirstCall && !map) return
 
-        if (value instanceof Promise) value = await value
-
-        if (map) value = map(value)
+        if (value instanceof Promise) {
+          let frame = top()
+          value = await value
+          if (map) {
+            // aborted or already resolved
+            if (!frame.run(isConnected, frame.atom)) return
+            const { root } = frame
+            if (root !== root.frame.root)
+              return rej(toAbortError('context reset'))
+            value = root.frame.run(map, value)
+          }
+        } else if (map) value = map(value)
 
         if (isFirstCall) {
           syncResult = { kind: 'fulfilled', value }

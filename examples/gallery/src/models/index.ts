@@ -13,6 +13,8 @@ export {
   visibleImages,
 } from './collection'
 export type { GalleryImageModel } from './contracts'
+export { editedView, toggleEditor } from './editor'
+export { lightboxEditable } from './editSource'
 export {
   activeFilterCount,
   clearFilters,
@@ -102,6 +104,8 @@ export {
   wrapFolderNavigation,
 } from './lightbox'
 export { lightboxDisplayTarget } from './lightboxDisplayTarget'
+export { cropping } from './lightboxPicture'
+export { comparing, editorOpen, editorTab } from './lightboxState'
 export {
   endLightboxPan,
   lightboxControlsVisible,
@@ -157,6 +161,14 @@ export {
   thumbnailCacheMB,
   toggleResolvedThemeMode,
 } from './preferences'
+export {
+  canUndoPaste,
+  copiedLook,
+  copyEdits,
+  pasteEdits,
+  pasteStatus,
+  undoPaste,
+} from './pasteEdits'
 export { bindBackgroundPreviewLoader } from './previewLoad'
 export {
   slideshowInterval,

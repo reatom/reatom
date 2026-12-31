@@ -2,10 +2,18 @@ import { action, effect, onEvent } from '@reatom/core'
 
 import { isNativeActivationTarget } from '../a11y'
 import { clearSelection, selectAllImages, selectedImages } from './collection'
-import { closeLightbox, lightboxOpen, navigateLightbox } from './lightbox'
+import { toggleEditor } from './editor'
+import {
+  leaveLightboxLayer,
+  lightboxImage,
+  lightboxOpen,
+  navigateLightbox,
+} from './lightbox'
 import { lightboxSession } from './lightboxSession'
+import { editorOpen } from './lightboxState'
 import { hideLoupe, loupeOpen } from './loupe'
 import { filterPanelOpen, settingsPanelOpen } from './panels'
+import { canUndoPaste, copyEdits, pasteEdits, undoPaste } from './pasteEdits'
 import { cycleThemePack, toggleResolvedThemeMode } from './preferences'
 import {
   cycleGridColumnPreset,
@@ -32,7 +40,7 @@ export const handleKeyboardShortcut = action((event: KeyboardEvent) => {
 
   if (event.key === 'Escape') {
     if (lightboxOpen()) {
-      closeLightbox()
+      leaveLightboxLayer()
       return
     }
     if (filterPanelOpen()) {
@@ -50,7 +58,35 @@ export const handleKeyboardShortcut = action((event: KeyboardEvent) => {
     return
   }
 
+  if (editorOpen() && (event.ctrlKey || event.metaKey) && !event.altKey) {
+    const key = event.key.toLowerCase()
+    if (key === 'z' || key === 'y') {
+      event.preventDefault()
+      const history = lightboxImage()?.editHistory
+      if (key === 'y' || event.shiftKey) history?.redo()
+      else history?.undo()
+      return
+    }
+  }
+
   if (lightboxOpen() && !hasCommandModifier) {
+    if (event.key === 'e' || event.key === 'E') {
+      toggleEditor()
+      return
+    }
+    // The focus can be on a slider, which is an input too.
+    if (event.key === 'c' || event.key === 'C') {
+      copyEdits()
+      return
+    }
+    if (event.key === 'v' || event.key === 'V') {
+      pasteEdits().catch(() => {})
+      return
+    }
+  }
+
+  // Arrow keys inside a slider move the slider.
+  if (lightboxOpen() && !hasCommandModifier && !isInputFocused) {
     if (event.key === 'ArrowLeft') {
       event.preventDefault()
       navigateLightbox(-1)
@@ -62,7 +98,7 @@ export const handleKeyboardShortcut = action((event: KeyboardEvent) => {
       return
     }
     if (event.key === ' ') {
-      if (event.defaultPrevented) return
+      if (event.defaultPrevented || editorOpen()) return
       if (isNativeActivationTarget(event.target)) return
       event.preventDefault()
       lightboxSession()?.playing.toggle()
@@ -74,6 +110,17 @@ export const handleKeyboardShortcut = action((event: KeyboardEvent) => {
 
   if (event.key === 'Delete' || event.key === 'Backspace') {
     clearSelection()
+    return
+  }
+
+  if (
+    (event.ctrlKey || event.metaKey) &&
+    event.key === 'z' &&
+    !lightboxOpen() &&
+    canUndoPaste()
+  ) {
+    event.preventDefault()
+    undoPaste()
     return
   }
 
@@ -112,6 +159,16 @@ export const handleKeyboardShortcut = action((event: KeyboardEvent) => {
 
   if (event.key === 'g' || event.key === 'G') {
     cycleGridColumnPreset()
+    return
+  }
+
+  if (event.key === 'c' || event.key === 'C') {
+    copyEdits()
+    return
+  }
+
+  if (event.key === 'v' || event.key === 'V') {
+    pasteEdits().catch(() => {})
     return
   }
 

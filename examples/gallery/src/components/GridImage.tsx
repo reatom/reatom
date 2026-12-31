@@ -1,6 +1,5 @@
 import { computed } from '@reatom/core'
 
-import { focusableCardAttrs } from '../a11y'
 import { splitFileNameForTruncation } from '../imageFormat'
 import type { GalleryImageModel } from '../model'
 import {
@@ -13,6 +12,7 @@ import {
 } from '../model'
 import { galleryCardMotionCss } from './galleryMotion'
 import { ImageFavoriteButton, ImageSelectButton } from './ImageControls'
+import { cardFocusCss, ImageOpenButton } from './ImageOpenButton'
 import type { ThumbnailRenderer } from './thumbnailRenderer'
 
 const overlayControlCss = `
@@ -44,11 +44,8 @@ export const GridImage = ({
   const imageName = image.source.name
   const { head, tail } = splitFileNameForTruncation(imageName)
 
-  const openLabel = () => `Open ${imageName}`
-
   return (
     <div
-      {...focusableCardAttrs(openLabel, () => openLightbox(image))}
       attr:data-selected={() => image.selected()}
       attr:data-gap={gridGap}
       css={`
@@ -64,11 +61,8 @@ export const GridImage = ({
         overflow: hidden;
         cursor: pointer;
         ${galleryCardMotionCss}
+        ${cardFocusCss}
 
-        &:focus-visible {
-          outline: 3px solid var(--focus-ring);
-          outline-offset: 2px;
-        }
         --overlay-opacity: 0;
         &:hover {
           --overlay-opacity: 1;
@@ -104,11 +98,6 @@ export const GridImage = ({
         showLoupe(image, event.currentTarget)
       }}
       on:pointerleave={() => hideLoupe()}
-      on:focus={(event) => {
-        if (!event.currentTarget.matches(':focus-visible')) return
-        showLoupe(image, event.currentTarget, { immediate: true })
-      }}
-      on:blur={() => hideLoupe()}
     >
       <div
         css={`
@@ -127,6 +116,16 @@ export const GridImage = ({
       >
         {renderThumbnail(image)}
       </div>
+
+      <ImageOpenButton
+        image={image}
+        css="position: absolute; inset: 0;"
+        onFocus={({ currentTarget }) => {
+          if (!currentTarget.matches(':focus-visible')) return
+          showLoupe(image, currentTarget, { immediate: true })
+        }}
+        onBlur={() => hideLoupe()}
+      />
 
       <div
         css={`
@@ -196,7 +195,7 @@ export const GridImage = ({
           >
             <span
               data-name-head
-              css="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"
+              css="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre;"
             >
               {head}
             </span>

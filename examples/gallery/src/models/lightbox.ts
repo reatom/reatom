@@ -16,12 +16,14 @@ import { downloadPreparedGalleryImage } from '../download'
 import { visibleImages } from './collection'
 import type { GalleryImageModel } from './contracts'
 import { navigateLightbox } from './lightboxNavigation'
+import { lightboxResultSize } from './lightboxPicture'
 import {
   lightboxSession,
   lightboxShowControlsFromPointer,
   lightboxZoom,
 } from './lightboxSession'
 import {
+  editorOpen,
   lightboxFilm,
   lightboxImage,
   lightboxNavigationDirection,
@@ -105,18 +107,21 @@ export const closeLightbox = action(() => {
   // End the session even when the same image reopens before the next render.
   lightboxSession()
   imageInfoPanelOpen.setFalse()
+  editorOpen.setFalse()
 }, 'closeLightbox')
+
+/** Escape leaves the editor first and the preview second. */
+export const leaveLightboxLayer = action(() => {
+  if (editorOpen()) editorOpen.setFalse()
+  else closeLightbox()
+}, 'lightbox.leaveLayer')
 
 export const downloadLightboxImage = action(async () => {
   const image = lightboxImage()
   if (!image) return
 
-  try {
-    if (lightboxFilm()?.busy()) return
-    await wrap(downloadPreparedGalleryImage(image, lightboxFilm()?.result()))
-  } catch (error: unknown) {
-    console.error('Failed to download image:', error)
-  }
+  if (lightboxFilm()?.busy()) return
+  await wrap(downloadPreparedGalleryImage(image, lightboxFilm()?.result()))
 }, 'lightbox.downloadImage').extend(withAsync(), withAbort())
 
 export const lightboxJpegCopyUnavailable = computed(() => {
@@ -138,7 +143,8 @@ const copySizes = {
 export const lightboxCopySizes = computed(() => {
   const image = lightboxImage()
   if (!image) return copySizes.none
-  const sum = image.media.width() + image.media.height()
+  const { width, height } = lightboxResultSize()
+  const sum = width + height
   if (lightboxJpegCopyUnavailable()) {
     if (
       typeof ClipboardItem === 'undefined' ||
@@ -146,8 +152,7 @@ export const lightboxCopySizes = computed(() => {
       ClipboardItem.supports?.('image/png') === false
     )
       return copySizes.none
-    if (Math.max(image.media.width(), image.media.height()) > compact.longEdge)
-      return copySizes.pngSizes
+    if (Math.max(width, height) > compact.longEdge) return copySizes.pngSizes
     return sum > 5000 ? copySizes.both : copySizes.fourK
   }
   if (sum > 8000) return copySizes.both
@@ -206,7 +211,7 @@ export const handleLightboxKeyDown = action((event: KeyboardEvent) => {
   switch (event.key) {
     case 'Escape':
       event.stopPropagation()
-      closeLightbox()
+      leaveLightboxLayer()
       break
     case 'ArrowLeft':
     case 'ArrowUp':
@@ -238,7 +243,8 @@ export const handleLightboxKeyDown = action((event: KeyboardEvent) => {
       lightboxZoomReset()
       break
     case ' ':
-      if (event.defaultPrevented) return
+      // The editor hides the controls of the slideshow.
+      if (event.defaultPrevented || editorOpen()) return
       if (isNativeActivationTarget(event.target)) return
       event.preventDefault()
       event.stopPropagation()
