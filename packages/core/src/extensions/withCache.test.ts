@@ -1,7 +1,15 @@
 import { expect, expectTypeOf, subscribe, test, vi } from 'test'
 
 import { withAsyncData } from '../async/withAsyncData'
-import { action, atom, computed, context, top, notify } from '../core'
+import {
+  action,
+  atom,
+  computed,
+  context,
+  notify,
+  top,
+  withActionMiddleware,
+} from '../core'
 import { abortVar, schedule, wrap } from '../methods'
 import { createMemStorage, type PersistRecord, reatomPersist } from '../persist'
 import {
@@ -770,4 +778,213 @@ test('remount after an SSR-hydrated cache hit must render, not throw the cache A
       view2.unmount()
     }),
   )
+})
+
+for (const swr of [false, true]) {
+  test(`a cache hit clears the error of the call before it (swr: ${swr})`, async () => {
+    const name = `withCache.hitResetsError.${swr}`
+
+    let shouldThrow = false
+    const fetchData = action(async (n: number) => {
+      if (shouldThrow) throw new Error(`failed ${n}`)
+      return n
+    }, `${name}.fetch`).extend(
+      withAsyncData({ initState: 0 }),
+      withCache({ swr }),
+    )
+
+    await wrap(fetchData(1))
+
+    shouldThrow = true
+    await wrap(fetchData(2).catch(noop))
+    expect(fetchData.error()?.message).toBe('failed 2')
+
+    // `1` is answered from the cache: its data is back, so `2`'s error must go
+    // with the default `resetError: 'onCall'`, as it does for a call the cache doesn't answer.
+    shouldThrow = false
+    const promise = fetchData(1)
+    expect(fetchData.data()).toBe(1)
+    expect(fetchData.error()).toBeUndefined()
+
+    // With `swr: true` the revalidation succeeds too.
+    await wrap(promise)
+    expect(fetchData.data()).toBe(1)
+    expect(fetchData.error()).toBeUndefined()
+  })
+}
+
+test('control: a call the cache does not answer clears the error of the call before it', async () => {
+  const name = 'withCache.missResetsError'
+
+  let shouldThrow = true
+  const fetchData = action(async (n: number) => {
+    if (shouldThrow) throw new Error(`failed ${n}`)
+    return n
+  }, `${name}.fetch`).extend(withAsyncData({ initState: 0 }), withCache())
+
+  await wrap(fetchData(1).catch(noop))
+  expect(fetchData.error()?.message).toBe('failed 1')
+
+  shouldThrow = false
+  const promise = fetchData(2)
+  expect(fetchData.error()).toBeUndefined()
+  await wrap(promise)
+  expect(fetchData.data()).toBe(2)
+})
+
+for (const resetError of ['onCall', 'onFulfill'] as const) {
+  test(`a cache hit after a rejection makes the status fulfilled (resetError: ${resetError})`, async () => {
+    const name = `withCache.hitResetsStatus.${resetError}`
+
+    let shouldThrow = false
+    const fetchData = action(async (n: number) => {
+      if (shouldThrow) throw new Error(`failed ${n}`)
+      return n
+    }, `${name}.fetch`).extend(
+      withAsyncData({ initState: 0, status: true, resetError }),
+      withCache(),
+    )
+    fetchData.status.subscribe()
+
+    await wrap(fetchData(1))
+    shouldThrow = true
+    await wrap(fetchData(2).catch(noop))
+    expect(fetchData.status()).toMatchObject({
+      isRejected: true,
+      error: { message: 'failed 2' },
+    })
+
+    fetchData(1)
+    expect(fetchData.status()).toMatchObject({
+      isFulfilled: true,
+      isRejected: false,
+      isSettled: true,
+      data: 1,
+      error: undefined,
+    })
+  })
+}
+
+test('a cache hit keeps the error but fulfills the status with `resetError: null`', async () => {
+  const fetchData = action(async (n: number) => {
+    if (n === 2) throw new Error('failed 2')
+    return n
+  }, 'withCache.hitKeepsError.fetch').extend(
+    withAsyncData({ initState: 0, status: true, resetError: null }),
+    withCache(),
+  )
+  fetchData.status.subscribe()
+
+  await wrap(fetchData(1))
+  await wrap(fetchData(2).catch(noop))
+  await wrap(fetchData(1))
+  expect(fetchData.error()?.message).toBe('failed 2')
+  // the same as after a usual success
+  expect(fetchData.status()).toMatchObject({
+    isFulfilled: true,
+    isRejected: false,
+    error: undefined,
+  })
+})
+
+test('an error set by an `onFulfill` middleware stays on a cache hit', async () => {
+  let count = 0
+  const fetchData = action(
+    async (n: number) => n,
+    'withCache.deliveryError.fetch',
+  ).extend(withAsyncData({ initState: 0 }), withCache())
+  fetchData.onFulfill.extend(
+    withActionMiddleware(() => (next, payload, params) => {
+      fetchData.error.set(new Error(`invalid ${++count}`))
+      return next(payload, params)
+    }),
+  )
+
+  await wrap(fetchData(1))
+  expect(fetchData.error()?.message).toBe('invalid 1')
+
+  fetchData(1)
+  expect(fetchData.error()?.message).toBe('invalid 2')
+})
+
+test('a joined request does not reset the error or fulfill the status', async () => {
+  let reject!: (error: Error) => void
+  const promise = new Promise<number>((_, rej) => (reject = rej))
+  const fetchData = action(
+    (n: number) =>
+      n === 1 ? promise : Promise.reject<number>(new Error('failed 2')),
+    'withCache.joinKeepsError.fetch',
+  ).extend(
+    withAsyncData({ initState: 0, status: true }),
+    withCache({ ignoreAbort: true }),
+  )
+  fetchData.status.subscribe()
+
+  fetchData(1).catch(noop)
+  await wrap(fetchData(2).catch(noop))
+
+  const joined = fetchData(1)
+  expect(fetchData.error()?.message).toBe('failed 2')
+  expect(fetchData.status()).toMatchObject({
+    isFulfilled: false,
+    isRejected: true,
+  })
+
+  reject(new Error('failed 1'))
+  await wrap(joined.catch(noop))
+  expect(fetchData.status().isFulfilled).toBe(false)
+})
+
+test('a failed revalidation after a cache hit keeps the status rejected', async () => {
+  let shouldThrow = false
+  const fetchData = action(async (n: number) => {
+    if (shouldThrow) throw new Error(`failed ${n}`)
+    return n
+  }, 'withCache.failedRevalidation.fetch').extend(
+    withAsyncData({ initState: 0, status: true }),
+    withCache({ swr: true }),
+  )
+  fetchData.status.subscribe()
+
+  await wrap(fetchData(1))
+  shouldThrow = true
+  await wrap(fetchData(2).catch(noop))
+
+  const revalidation = fetchData(1)
+  expect(fetchData.status().isFulfilled).toBe(true)
+  await wrap(revalidation.catch(noop))
+  expect(fetchData.status()).toMatchObject({
+    isRejected: true,
+    error: { message: 'failed 1' },
+  })
+
+  fetchData.error.set(new Error('replaced'))
+  expect(fetchData.status().isRejected).toBe(true)
+})
+
+test('two retries at once after a failed refresh leave a valid status', async () => {
+  let count = 0
+  const fetchData = action(async () => {
+    const n = ++count
+    await wrap(sleep())
+    if (n === 2) throw new Error('offline')
+    return n
+  }, 'withCache.retryTwice.fetch').extend(
+    withAsyncData({ status: true }),
+    withCache(),
+  )
+  fetchData.status.subscribe()
+
+  await wrap(fetchData())
+  await wrap(fetchData().catch(noop))
+  expect(fetchData.status().error?.message).toBe('offline')
+
+  await wrap(Promise.allSettled([fetchData(), fetchData()]))
+  await wrap(sleep())
+  expect(fetchData.error()).toBeUndefined()
+  expect(fetchData.status()).toMatchObject({
+    isFulfilled: true,
+    isRejected: false,
+    error: undefined,
+  })
 })
