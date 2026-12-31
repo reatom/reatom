@@ -1,11 +1,9 @@
 import type { Action, Computed } from '../core'
-import { _read, computed, context, named, top } from '../core'
+import { _read, _trackAction, computed, context, named, top } from '../core'
 import { withAbort } from '../extensions'
 import { withDynamicSubscription } from '../extensions/withDynamicSubscription'
 import type { Unsubscribe } from '../utils'
 import { isAbort } from '../utils'
-import { getCalls } from './ifChanged'
-import { memo } from './memo'
 
 export interface Effect<State> extends Computed<State> {
   unsubscribe: Unsubscribe
@@ -63,9 +61,7 @@ export let effect = <T>(cb: () => T, name?: string) => {
   }
 
   let target = computed(() => {
-    // TODO optimize
-    // need to link abortVar to unsubscribe
-    memo(() => void getCalls(target.subscribe as Action))
+    trackSubscription()
 
     // let frame = top()
     // let oldPubs = _getPrevFrame(frame)?.pubs
@@ -90,6 +86,13 @@ export let effect = <T>(cb: () => T, name?: string) => {
 
     return res
   }, name).extend(withAbort(), withDynamicSubscription())
+
+  // Links abortVar to unsubscribe. A separate computed never changes its state,
+  // so the effect does not rerun on each `subscribe` call.
+  let trackSubscription = computed(
+    () => void _trackAction(target.subscribe as Action, top()),
+    named(`${target.name}._memo`),
+  )
 
   return target.extend((target) => ({
     unsubscribe: target.subscribe(),
