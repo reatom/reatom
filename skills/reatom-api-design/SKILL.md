@@ -205,7 +205,7 @@ When the choice turns on how to read a constraint, present the evidence and both
 9. **Add sugar on demand, as an exact desugaring.** `withDisconnectHook(cb)` is exactly `withConnectHook(() => () => cb())`. Add sugar only when real call sites repeat the long form.
 10. **Stay deletable.** A helper that fills a platform gap should mirror the platform signature, so the native call can replace it by a rename: a `withResolvers()` helper returns `{ promise, resolve, reject }`, like `Promise.withResolvers()`.
 11. **Follow Reatom naming.** Use `reatom*` when the product is a model of atoms and actions (`reatomClassName` returns a computed, `reatomHotkey` an action), `with*` for extensions, and a plain name when the product is a value (`css` returns a string). Group related methods on the returned object, as `reatomBoolean` and `reatomRoute` do, instead of exporting siblings.
-12. **Accept the object callers already hold.** When call sites hold an item reference (row, node, field), accept it directly instead of indices, order numbers, or lookup maps. See [Object-as-handle](#object-as-handle-identity-based-apis).
+12. **Accept the object callers already hold.** When call sites hold an object reference (item, row, field, job, DOM element), accept it directly instead of indices, string IDs, paths, or lookup maps. See [Object-as-handle](#object-as-handle-identity-based-apis).
 
 ### Worked example: autosave
 
@@ -239,23 +239,41 @@ Now allow concurrent saves. If B commits before A, what is the server's final va
 
 ## Object-as-handle (identity-based APIs)
 
-**The object is its own handle.** Trace what the caller already holds. A drag handler has both rows; a "move up" button has one. Instead of recovering indices with `swapAt(rows.indexOf(a), rows.indexOf(b))`, accept the references directly:
+**The object is its own handle.** Trace what the caller already holds. Within the same process, do not trade a live object reference back into a numeric index, string ID, field path, `data-*` attribute, or parallel lookup map just so another function can look up the same object again.
+
+Linked lists are only one example. The pattern rests on three independent techniques:
+
+- **Direct reference as API parameter and membership key:** pass the object itself (`select(item)`, `cancel(job)`, `focusField(field)`, `list.swap(a, b)`) and store membership in `Set<T>` or `WeakMap<T, Meta>` — for selection, focus, expanded tree nodes, open toasts/modals, or DOM observer targets (`WeakMap<Element, Model>` instead of `el.dataset.id`).
+- **Intrusive metadata slots:** attach hidden `Symbol`-keyed state directly to the object when it belongs to one dominant structure — intrusive `prev`/`next` links in `reatomLinkedList`, a verified position slot on items in a frequently reordered plain array (`items[item[slot]] === item`), or a direct `job.worker` link on a queued task.
+- **Object as its own protocol / capability:** let the object carry its own lifecycle or listener interface — a queued `Job` implementing `EventListener` (`handleEvent`) for `AbortSignal` with zero per-job closure allocation, a returned `Promise` carrying per-call continuations (`call.sync`), or a toast handle exposing `dismiss()`.
 
 ```ts
+// List operations without indexOf
 list.swap(a, b)
-
 const prev = getListPrev(list, row)
 if (prev) list.swap(prev, row)
+
+// Selection, queues, and DOM observers without ID maps
+selected.toggle(item)
+observerTargetModel.get(entry.target)
+signal.addEventListener('abort', job) // job implements handleEvent()
 ```
 
-One object serves as domain value, identity, and structural handle via two techniques:
+### Relationship to Atomization
 
-- **Stable handles:** the reference stays valid across reorders until removed from the list.
-- **Intrusive links:** hidden symbol-keyed links make known-node `swap`/`move`/`remove` O(1) without scans or a parallel index map.
+**Atomization** lives *inside* the entity: mutable fields become atoms so editing a property keeps the same object reference instead of cloning. **Object-as-handle** lives *outside* the entity: containers, observers, and actions accept and index by that reference instead of `id` or `index`.
 
-Match where the operation starts: arrays give direct index access; URL or payload IDs still need a scan or `key` + `list.map()`.
+They reinforce each other on editable domain models, yet remain independent:
 
-Related: [Atomization](../../docs/src/content/docs/handbook/atomization.md) keeps mutable fields on the same row (`row.name.set(name)` + `list.swap(a, b)`). A [computed factory](../../docs/src/content/docs/handbook/computed-factory.md) bounds handle lifetime: read through the factory when scope changes and guard async work (`withAbort()`) from landing in a new generation.
+- OaH does **not** require per-item atoms — it works on lightweight plain records in large collections (where 10k per-item atoms would bloat memory), queue jobs, promises, and DOM elements.
+- Atomized models still lose ergonomics and performance when wrapped in index- or ID-based APIs.
+
+### Boundaries
+
+- **Process boundaries:** URLs, `localStorage`, network payloads, and `postMessage` still need IDs or keys (`key` + `list.map()`). Resolve an external ID to an object once at the boundary, then pass the handle inside the model.
+- **Immutable value objects:** recreating `{ ...item, title }` on every edit breaks object identity; use [Atomization](../../docs/src/content/docs/handbook/atomization.md) for mutable entities that act as handles.
+- **Multiple simultaneous orderings:** one intrusive `Symbol` slot belongs to one active ordering. When the same objects appear in multiple concurrent sorts or projections, keep a `WeakMap` or `Map` per view.
+- **Scoped lifetimes:** a [computed factory](../../docs/src/content/docs/handbook/computed-factory.md) bounds handle lifetime across scope changes; read through the factory and guard async work (`withAbort()`) from landing in a new generation.
 
 ## Migration and delivery
 
@@ -278,7 +296,7 @@ Related: [Atomization](../../docs/src/content/docs/handbook/atomization.md) keep
 | A module configures behavior for state it does not own                  | Ownership problem                                        |
 | Workarounds remain that the tool cannot remove                          | The real problem is elsewhere                            |
 | `let done = false` in a closure, or a module-level cache                | Breaks with a second context, document, or package copy  |
-| Callers scan or maintain an index map to swap two known rows            | The API discards identity the caller already has         |
+| Callers convert a held object to an index, ID, or path (`indexOf`, `Map`, `data-id`) | The API discards identity the caller already has |
 | A rejected option returns under a new name                              | The log lacks rejection reasons                          |
 
 ## Design log
