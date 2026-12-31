@@ -47,6 +47,11 @@ Hover over the copy button or focus it with the keyboard to reveal resized copie
 
 **Filtering:** Toolbar type chips match these extensions (`src/models/filters.ts`), plus size range, subfolder scope, and filename search.
 
+## Desktop app
+
+See [desktop/README.md](desktop/README.md) for the Electrobun build with a main
+process compiled ahead of time.
+
 ## 🚀 Getting Started
 
 ### Prerequisites
