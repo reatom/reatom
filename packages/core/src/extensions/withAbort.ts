@@ -121,15 +121,12 @@ export let withAbort =
         hasError = true
       }
 
+      // Checking dependencies without rerunning the body must keep the same promise.
       if (
         prevController &&
-        strategy === 'last-in-win' &&
         target.__reatom.reactive &&
         !recomputed.has(frame)
       ) {
-        // may be just reading, no computed recall
-        // TODO try
-        // if (state !== prevState) throw 42
         abortVar.set(prevController)
         if (hasError) throw computationError
         return state
