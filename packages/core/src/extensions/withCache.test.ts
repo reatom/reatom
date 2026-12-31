@@ -43,6 +43,23 @@ test('withCache', async () => {
   expect(fetchData.data()).toBe(123)
 })
 
+test('a call that joins a running request does not stay in `pending`', async () => {
+  const request = vi.fn(async (page: number) => page)
+  const load = action(request, 'withCache.joinedPending.load').extend(
+    withAsyncData(),
+    withCache({ ignoreAbort: true }),
+  )
+
+  // two components ask for the same page, and a prefetch asks for the next one
+  const calls = [load(1), load(1), load(2)]
+  expect(request).toHaveBeenCalledTimes(2)
+  expect(load.pending()).toBe(2)
+
+  await wrap(Promise.allSettled(calls))
+  expect(load.pending()).toBe(0)
+  expect(load.ready()).toBe(true)
+})
+
 test('withCache dataAtom mapper', async () => {
   const name = 'withCache.dataMapper'
   const fetchData = action(async (n: number) => n, `${name}.fetch`).extend(
