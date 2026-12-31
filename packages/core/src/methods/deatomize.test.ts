@@ -1,6 +1,6 @@
 import { describe, expect, expectTypeOf, test } from 'test'
 
-import { atom, computed } from '../core'
+import { action, atom, computed } from '../core'
 import { reatomEnum } from '../primitives/reatomEnum'
 import { reatomLinkedList } from '../primitives/linkedList'
 import { deatomize } from './deatomize'
@@ -18,6 +18,16 @@ describe('runtime', () => {
     expect(deatomize(computed(() => atom('deep')))).toBe('deep')
 
     expect(deatomize(computed(() => [atom(['deep'])]))).toEqual([['deep']])
+  })
+
+  test('a snapshot keeps an action returned by a computed without running it', () => {
+    const draft = atom('text')
+    const clear = action(() => draft.set(''))
+    const menu = deatomize({ run: computed(() => clear) })
+
+    expect(draft()).toBe('text')
+    expect(menu.run).toBe(clear)
+    expectTypeOf(menu.run).toEqualTypeOf<typeof clear>()
   })
 
   test('should parse records', () => {

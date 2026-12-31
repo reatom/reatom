@@ -1,4 +1,4 @@
-import type { ActionState, AtomLike } from '../core'
+import type { Action, AtomLike } from '../core'
 import { isAction, isAtom } from '../core'
 import type {
   LinkedList,
@@ -29,10 +29,10 @@ export type Deatomize<T> =
     ? T extends LinkedList<LLNode<infer T>>
       ? Array<Deatomize<T>>
       : never
-    : T extends AtomLike<infer T, infer Params, infer Payload>
-      ? T extends AtomLike<ActionState<Params, Payload>, Params, Payload>
+    : T extends AtomLike<infer State, infer Params, infer Payload>
+      ? T extends Action<Params, Payload>
         ? T
-        : Deatomize<T>
+        : Deatomize<State>
       : T extends Map<infer K, infer T>
         ? Map<K, Deatomize<T>>
         : T extends Set<infer T>
@@ -74,11 +74,9 @@ export type Deatomize<T> =
  *   current states
  */
 export const deatomize = <Value>(value: Value): Deatomize<Value> => {
-  if (isAction(value)) return value as Deatomize<Value>
-
   if (isLinkedListAtom(value)) value = value.array as any
 
-  while (isAtom(value)) value = value()
+  while (isAtom(value) && !isAction(value)) value = value()
 
   if (typeof value !== 'object' || value === null) return value as any
 
