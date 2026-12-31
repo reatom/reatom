@@ -401,6 +401,32 @@ export const reatomPersist = <Snapshot = unknown, Options extends Rec = {}>(
 
           target.extend(withMiddleware(() => withProactivePersist))
         } else {
+          // The state to compare a change with, set only during an update. A
+          // hydration moves it to the hydrated state. Only a migration needs
+          // to save that state, with the original expiry.
+          let persistedState: AtomState<Target> | undefined
+          let migrationExpiry: number | undefined
+
+          let notHydrated = {} as AtomState<Target>
+
+          let hydrate = (
+            persistRecord: PersistRecord<Snapshot> | null,
+            state: AtomState<Target>,
+          ): AtomState<Target> => {
+            let newState = fromPersistRecord(persistRecord, notHydrated)
+            // the record is absent, expired or has an incompatible version
+            if (newState === notHydrated) return state
+            // A migration can fall back to the initial state for an unknown version.
+            if (
+              persistRecord &&
+              persistRecord.version !== version &&
+              !Object.is(newState, state)
+            ) {
+              migrationExpiry = persistRecord.to
+            }
+            return (persistedState = newState)
+          }
+
           target.extend(
             withInit(function withInitPersist(state) {
               let persistRecord = storageAtom().get(getOptions)
@@ -414,7 +440,7 @@ export const reatomPersist = <Snapshot = unknown, Options extends Rec = {}>(
                       Object.is(peek(target), state)
                     ) {
                       _set(target, (current: AtomState<Target>) =>
-                        fromPersistRecord(resolved, current),
+                        hydrate(resolved, current),
                       )
                     }
                   }),
@@ -422,17 +448,30 @@ export const reatomPersist = <Snapshot = unknown, Options extends Rec = {}>(
                 )
                 return state
               }
-              return fromPersistRecord(persistRecord, state)
+              return hydrate(persistRecord, state)
             }),
             withMiddleware(
               () =>
                 function withPersistSync(next, ...params) {
-                  let { state } = top()
-                  let newState = next(...params)
-                  if (!Object.is(state, newState)) {
-                    storageAtom().set(getOptions, toPersistRecord(newState))
+                  let previous = persistedState
+                  let previousExpiry = migrationExpiry
+                  persistedState = top().state
+                  migrationExpiry = undefined
+                  try {
+                    let newState = next(...params)
+                    if (!Object.is(persistedState, newState)) {
+                      storageAtom().set(getOptions, toPersistRecord(newState))
+                    } else if (migrationExpiry !== undefined) {
+                      storageAtom().set(getOptions, {
+                        ...toPersistRecord(newState),
+                        to: migrationExpiry,
+                      })
+                    }
+                    return newState
+                  } finally {
+                    persistedState = previous
+                    migrationExpiry = previousExpiry
                   }
-                  return newState
                 },
             ),
           )
