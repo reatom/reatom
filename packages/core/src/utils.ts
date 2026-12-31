@@ -1,6 +1,7 @@
 import type { StandardSchemaV1 } from '@standard-schema/spec'
 
 import { _createGlobal } from './core/globalStore'
+import { getSleepPrototype, pendingSleeps } from './core/sleepStore'
 import type { SetTimeout } from './setTimeout'
 
 /**
@@ -245,10 +246,78 @@ export const identity = <T>(
  * Creates a promise that resolves after the specified number of milliseconds.
  * Useful for creating delays in async functions.
  *
+ * `wrap(sleep(ms))` clears the timer when the surrounding context is aborted.
+ * If the same promise has other consumers, the timer stays for them.
+ *
  * @param ms - The number of milliseconds to sleep (defaults to 0)
  * @returns A promise that resolves after the specified delay
  */
-export const sleep = (ms = 0) => new Promise((r) => setTimeout(r, ms))
+export const sleep = (ms = 0): Promise<unknown> => {
+  let prototype = getSleepPrototype()
+  // `setTimeout` changes a delay outside of this range, so the rest is unknown
+  let isTracked =
+    prototype && ms > 0 && ms < 2 ** 31 && typeof performance === 'object'
+  if (!isTracked) return new Promise((r) => setTimeout(r, ms))
+
+  let started = performance.now()
+  let timer: undefined | ReturnType<typeof setTimeout>
+  let waiters = new Set<(value?: unknown) => void>()
+  let pinned = false
+  let resolve!: (value?: unknown) => void
+
+  // from here it is an ordinary promise
+  let untrack = () => {
+    pinned = true
+    pendingSleeps.delete(promise)
+    // does not throw for a frozen promise
+    Reflect.setPrototypeOf(promise, Promise.prototype)
+  }
+  let finish = () => {
+    untrack()
+    // the waiters have come before the first plain consumer
+    for (let waiter of waiters) waiter()
+    waiters.clear()
+    resolve()
+  }
+  // all consumers have left, and a new one waits for the rest of the time
+  let resume = () => {
+    if (timer !== undefined) return
+    let rest = Math.ceil(ms - (performance.now() - started))
+    if (rest > 0) timer = setTimeout(finish, rest)
+    else finish()
+  }
+
+  let promise = new Promise((r) => {
+    resolve = r
+    timer = setTimeout(finish, ms)
+  })
+  // `setTimeout` has thrown, and the promise is rejected
+  if (timer === undefined) return promise
+
+  pendingSleeps.set(promise, {
+    pin() {
+      untrack()
+      resume()
+    },
+    join() {
+      resume()
+      if (pinned) return
+
+      let waiter!: (value?: unknown) => void
+      return {
+        promise: new Promise((r) => waiters.add((waiter = r))),
+        leave() {
+          if (waiters.delete(waiter) && !waiters.size && !pinned) {
+            clearTimeout(timer)
+            timer = undefined
+          }
+        },
+      }
+    },
+  })
+
+  return Object.setPrototypeOf(promise, prototype)
+}
 
 /**
  * Type guard that checks if a value is an object (non-null and typeof
