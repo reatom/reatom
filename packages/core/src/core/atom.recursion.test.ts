@@ -1,4 +1,4 @@
-import { describe, expect, viTest } from 'test'
+import { describe, expect, vi, viTest } from 'test'
 
 import { withAsyncData } from '../async'
 import { withComputed } from '../extensions'
@@ -257,6 +257,42 @@ describe('atom recursion', () => {
         ])
       }
     }),
+  )
+
+  viTest(
+    'a subscriber connected during a self-invalidating pass stays reactive',
+    () =>
+      context.start(() => {
+        const name = 'lateSubscriberOfProcessingSub'
+        const source = atom(0, `${name}.source`)
+        const written = atom(0, `${name}.written`)
+        const writer = computed(() => {
+          const value = source()
+          written.set(value)
+          return value
+        }, `${name}.writer`)
+        const reader = computed(() => {
+          writer()
+          return written()
+        }, `${name}.reader`)
+        const early = computed(() => reader(), `${name}.early`)
+        const late = computed(() => reader(), `${name}.late`)
+        const earlyCb = vi.fn()
+        const lateCb = vi.fn()
+
+        early.subscribe(earlyCb)
+        notify()
+
+        source.set(1)
+        late.subscribe(lateCb)
+        notify()
+
+        written.set(5)
+        notify()
+
+        expect(earlyCb.mock.calls.flat()).toEqual([0, 1, 5])
+        expect(lateCb.mock.calls.flat()).toEqual([1, 5])
+      }),
   )
 
   viTest.fails('bidirectional link mol', async () => {
