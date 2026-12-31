@@ -160,9 +160,13 @@ test('withAsyncData action concurrent', async () => {
   expect(onFulfill).toBeCalledWith({ payload: 4, params: [3] })
 })
 
-test('withAsyncData atom concurrent', async () => {
+test('withAsyncData atom concurrent', async ({ onTestFinished }) => {
   expectTypeOf(catalog.list.data).toExtend<Atom<Item[]>>()
 
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  onTestFinished(() => {
+    vi.useRealTimers()
+  })
   catalog.latency.set(10)
   const onFulfill = subscribe(catalog.list.onFulfill)
   const track = subscribe(catalog.list.pending)
@@ -170,15 +174,16 @@ test('withAsyncData atom concurrent', async () => {
   expect(track).toBeCalledWith(1)
 
   catalog.page.next()
-  await wrap(sleep())
+  await wrap(vi.advanceTimersByTimeAsync(0))
   expect(track.mock.calls.flat()).toEqual([1, 2, 1])
   catalog.page.next()
-  await wrap(sleep())
+  await wrap(vi.advanceTimersByTimeAsync(0))
   expect(track.mock.calls.flat()).toEqual([1, 2, 1, 2, 1])
   catalog.page.next()
-  await wrap(sleep())
+  await wrap(vi.advanceTimersByTimeAsync(0))
   expect(track.mock.calls.flat()).toEqual([1, 2, 1, 2, 1, 2, 1])
 
+  await wrap(vi.advanceTimersByTimeAsync(10))
   await wrap(catalog.list())
 
   expect(track.mock.calls.flat()).toEqual([1, 2, 1, 2, 1, 2, 1, 0])
@@ -297,9 +302,13 @@ test('Circle subscription', async () => {
   expect(track.mock.calls.flat()).toEqual(['init', 'done'])
 })
 
-test('abort propagation', async () => {
+test('abort propagation', async ({ onTestFinished }) => {
   const getDataFrame = () => context().state.store.get(catalog.list.data)
 
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  onTestFinished(() => {
+    vi.useRealTimers()
+  })
   catalog.list.data.subscribe()
 
   expect(() =>
@@ -308,7 +317,7 @@ test('abort propagation', async () => {
     }),
   ).not.toThrow()
 
-  await wrap(sleep())
+  await wrap(vi.advanceTimersByTimeAsync(0))
 
   catalog.latency.set(10)
   catalog.page.next()
@@ -320,7 +329,7 @@ test('abort propagation', async () => {
     }),
   ).not.toThrow()
 
-  await wrap(sleep())
+  await wrap(vi.advanceTimersByTimeAsync(0))
 
   catalog.page.next()
   catalog.list.data()
@@ -330,7 +339,7 @@ test('abort propagation', async () => {
     }),
   ).not.toThrow()
 
-  await wrap(sleep())
+  await wrap(vi.advanceTimersByTimeAsync(0))
 
   catalog.page.next()
   catalog.list.data()
