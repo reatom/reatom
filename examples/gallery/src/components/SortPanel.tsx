@@ -6,7 +6,8 @@ import { SortAscIcon, SortDescIcon } from './Icons'
 const SORT_FIELD_OPTIONS: { value: SortField; label: string }[] = [
   { value: 'name', label: 'Name' },
   { value: 'size', label: 'Size' },
-  { value: 'date', label: 'Date' },
+  { value: 'date', label: 'Modified' },
+  { value: 'taken', label: 'Date taken' },
   { value: 'type', label: 'Type' },
   { value: 'dimensions', label: 'Dimensions' },
 ]
@@ -33,6 +34,11 @@ export const SortPanel = () => (
       {SORT_FIELD_OPTIONS.map((opt) => (
         <ChoiceButton
           label={opt.label}
+          title={
+            opt.value === 'taken'
+              ? 'Use file modification time when capture time is missing'
+              : opt.label
+          }
           selected={() => sortField() === opt.value}
           onClick={() => sortField.set(opt.value)}
         />

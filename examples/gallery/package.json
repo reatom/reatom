@@ -33,7 +33,7 @@
     "@vitest/browser-playwright": "^5.1.2",
     "kahraman": "catalog:",
     "playwright": "^1.66.1",
-    "storybook": "^11.1.0",
+    "storybook": "^11.1.2",
     "typescript": "^7.1.2",
     "vite": "^8.4.5",
     "vitest": "^5.1.2"

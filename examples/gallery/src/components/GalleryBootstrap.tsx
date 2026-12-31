@@ -1,12 +1,5 @@
-import { ensureHeicDecodeSupportProbed, bindGalleryRoute } from '../model'
+import { bindGalleryRoute } from '../model'
 
 export const GalleryBootstrap = () => (
-  <div
-    aria-hidden="true"
-    css="display: none;"
-    ref={() => {
-      ensureHeicDecodeSupportProbed()
-      return bindGalleryRoute()
-    }}
-  />
+  <div aria-hidden="true" css="display: none;" ref={() => bindGalleryRoute()} />
 )

@@ -20,7 +20,6 @@ import {
 } from '../reatomImage'
 import type { ImageFile } from '../types'
 import type { PreviewLoadPriority } from './contracts'
-import { heicDecodeSupported } from './formatCapability'
 import { reatomImageMetadata } from './imageMetadata'
 import {
   computeDisplayTarget,
@@ -65,6 +64,7 @@ class GalleryImage {
   #pipeline?: ReturnType<typeof reatomGalleryMedia>
   #state: 'active' | 'inactive' | 'disposed' = 'active'
   #info?: ReturnType<ImageMetadata['info']>
+  #taken?: ReturnType<ImageMetadata['taken']>
   #area?: ReturnType<ImageMetadata['area']>
   readonly #metadata: ImageMetadata
 
@@ -134,6 +134,9 @@ class GalleryImage {
       this.source.fileInfo ??
       (this.#info ??= this.#metadata.info(this.source))()
     )
+  }
+  readDateTaken() {
+    return (this.#taken ??= this.#metadata.taken(this.source))()
   }
   readArea() {
     const area = (this.#area ??= this.#metadata.area(this.source))()
@@ -237,7 +240,6 @@ function reatomGalleryMedia(
     readBitmapDecodePriority: () =>
       lightboxImage() === image ? 'current' : 'preload',
     readPreloadCount: lightboxDisplayPreloadCount,
-    readHeicDecodeSupported: heicDecodeSupported,
   })
 
   const width = () => dimensions().width
