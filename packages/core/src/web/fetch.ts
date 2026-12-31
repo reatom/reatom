@@ -1,3 +1,5 @@
+import { isRec } from '../utils'
+
 export type UrlSearchParamsInit = ConstructorParameters<
   typeof URLSearchParams
 >[0]
@@ -39,7 +41,7 @@ const initFetchRequest = () =>
 
         const ct = response.headers.get('Content-Type')
 
-        if (ct !== 'application/json') {
+        if (ct?.split(';', 1)[0]?.trim().toLowerCase() !== 'application/json') {
           throw new Error(
             `Expected Content-Type to be "application/json", got "${ct}"`,
           )
@@ -89,13 +91,12 @@ const initFetchRequest = () =>
         url.searchParams.set(key, value)
       }
 
-      init.body =
-        body &&
-        typeof body === 'object' &&
-        Reflect.getPrototypeOf(body) &&
-        !Array.isArray(body)
-          ? (body as BodyInit)
-          : JSON.stringify(body)
+      if (body !== undefined) {
+        init.body =
+          isRec(body) || Array.isArray(body)
+            ? JSON.stringify(body)
+            : (body as BodyInit)
+      }
 
       return transport(url, init).then(getResult)
     }
