@@ -434,3 +434,54 @@ test('migration result is not decoded a second time', () => {
 
   expect(target()).toBe('migrated')
 })
+
+test('an async storage keeps an unreadable newer record', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  vi.spyOn(console, 'log').mockImplementation(() => {})
+  let stored: PersistRecord<unknown> | null = null
+  let emit = (_rec: PersistRecord<unknown> | null) => {}
+  const withAsyncPersist = reatomPersist<unknown>({
+    name: 'asyncStorage',
+    get: async () => stored,
+    set: async (_options, rec) => void (stored = rec),
+    subscribe: (_options, callback) => {
+      emit = callback
+      return noop
+    },
+  })
+  const count = atom(0, 'asyncCount').extend(
+    withAsyncPersist({
+      key: 'count',
+      fromSnapshot: (value) => {
+        if (typeof value !== 'number') throw new Error('unreadable')
+        return value
+      },
+    }),
+  )
+  const receive = async (rec: PersistRecord<unknown> | null) => {
+    stored = rec
+    emit(rec)
+    await wrap(sleep())
+  }
+  const unsubscribe = count.subscribe(() => {})
+  await wrap(sleep())
+  count.set(2)
+  await wrap(sleep())
+
+  await wrap(receive(createRecord('two', { timestamp: Date.now() + 1 })))
+  count.set(3)
+  count.set(4)
+  await wrap(sleep())
+  count.set(5)
+  await wrap(sleep())
+  expect(count()).toBe(5)
+  expect(stored!.data).toBe('two')
+
+  // The other tab removes it, then this one saves again.
+  stored = null
+  emit(null)
+  count.set(6)
+  await wrap(sleep())
+  expect(stored!.data).toBe(6)
+  unsubscribe()
+})
