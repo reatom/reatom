@@ -9,8 +9,8 @@ import {
 import { afterEach, expect, test, vi } from 'vitest'
 
 import { parseLogRecords, reatomTestTelemetry } from '../test-helpers.ts'
-import { onAnalytics } from './hooks.ts'
 import { type NavigationSource } from './connectWebAnalytics.ts'
+import { onAnalytics } from './hooks.ts'
 import type { AnalyticsFixtureOptions as WebAnalyticsCreateOptions } from './test-helpers.ts'
 import { createAnalytics, readAnalyticsRecords } from './test-helpers.ts'
 

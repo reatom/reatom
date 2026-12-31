@@ -1,8 +1,7 @@
-import { analyticsLifecycle } from '../analyticsLifecycle.ts'
-import { withUrlSanitization } from '../urlPolicy.ts'
 import { context } from '@reatom/core'
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest'
 
+import { analyticsLifecycle } from '../analyticsLifecycle.ts'
 import type { BrowserCapture } from '../browserCapture.ts'
 import {
   browserCaptureOf,
@@ -11,6 +10,7 @@ import {
 } from '../browserCapture.ts'
 import type { ReatomOpentelemetry } from '../reatomOpentelemetry.ts'
 import { installDomStubs, reatomTestTelemetry } from '../test-helpers.ts'
+import { withUrlSanitization } from '../urlPolicy.ts'
 import { withBrowserPerformance } from './index.ts'
 
 afterEach(() => {

@@ -1,8 +1,8 @@
-import type { requestTimings } from './requestTimings.ts'
 import type { BrowserCapture, CaptureSnapshot } from '../browserCapture.ts'
 import type { SpanEventInput } from '../buildSpan.ts'
 import type { BrowserTelemetry } from '../captureEngine.ts'
 import { internalsOf } from '../instanceInternals.ts'
+import type { requestTimings } from './requestTimings.ts'
 
 type Span = NonNullable<ReturnType<BrowserCapture['span']>>
 type Input = Parameters<BrowserCapture['span']>[0] & {

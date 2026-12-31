@@ -1,6 +1,6 @@
-import { ignored } from '../web-events/dom.ts'
 import { observeBrowserActivity } from '../browserActivity.ts'
 import type { BrowserCapture, CaptureSnapshot } from '../browserCapture.ts'
+import { ignored } from '../web-events/dom.ts'
 type Click = {
   target: Element
   x: number

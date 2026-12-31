@@ -1,4 +1,5 @@
 import type { BooleanAtom } from '@reatom/core'
+
 import {
   reatomAnalyticsLite,
   reatomBrowserTelemetry,

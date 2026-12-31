@@ -13,9 +13,9 @@ import {
 } from '@reatom/core'
 
 import {
+  type Collector,
   ignored,
   targetOf,
-  type Collector,
   type Track,
   webCollector,
   type WebCollectorHost,

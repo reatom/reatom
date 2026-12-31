@@ -16,7 +16,7 @@
     "last 1 year"
   ],
   "scripts": {
-    "prepublishOnly": "eslint src --fix && prettier src -w && pnpm run test && pnpm run build",
+    "prepublishOnly": "pnpm -w run lint:fix packages/zod/src && prettier src -w && pnpm run test && pnpm run build",
     "build": "tsdown",
     "test": "vitest run",
     "test:watch": "vitest"

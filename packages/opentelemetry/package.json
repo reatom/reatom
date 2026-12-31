@@ -28,7 +28,7 @@
     "test:release": "pnpm --filter @reatom/core run build && pnpm run test:package",
     "test:package": "pnpm run build && pnpm run test && pnpm run test:types && pnpm run test:browser && pnpm run test:e2e:collector:oracle && pnpm run check:bundles && pnpm run size && pnpm run test:pack",
     "build": "tsdown",
-    "lint": "eslint .",
+    "lint": "pnpm -w exec eslint --pass-on-unpruned-suppressions packages/opentelemetry",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:types": "tsc -p type-tests/tsconfig.json",

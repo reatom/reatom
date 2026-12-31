@@ -1,11 +1,12 @@
 import { atom } from '@reatom/core'
 import { expect, test, vi } from 'vitest'
+
 import { reatomTestTelemetry } from '../test-helpers.ts'
 import { withWebAnalytics } from '../web-analytics/index.ts'
-import { withWebAnalyticsPreset, withWebClicks, withWebForms } from './index.ts'
-import { installImpressions } from './impressions.ts'
-import { installForms } from './forms.ts'
 import { installClicks } from './clicks.ts'
+import { installForms } from './forms.ts'
+import { installImpressions } from './impressions.ts'
+import { withWebAnalyticsPreset, withWebClicks, withWebForms } from './index.ts'
 import { installScroll } from './scroll.ts'
 
 test('delegated clicks, consent, independent controls and form visits', async () => {

@@ -243,8 +243,8 @@ export interface BrowserTelemetry extends Atom<OtelOptions> {
 
 type Tracing = ReturnType<typeof createWithOTel>
 
-import { skipFieldLabel } from './interaction.ts'
 import { internalsByInstance } from './instanceInternals.ts'
+import { skipFieldLabel } from './interaction.ts'
 
 export interface ReatomOpentelemetry extends BrowserTelemetry {
   withOTel: Tracing['withOTel']

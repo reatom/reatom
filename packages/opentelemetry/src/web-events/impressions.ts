@@ -1,8 +1,8 @@
 import {
-  label,
-  ignored,
-  selector as attrSelector,
   type Collector,
+  ignored,
+  label,
+  selector as attrSelector,
   type Track,
 } from './dom.ts'
 

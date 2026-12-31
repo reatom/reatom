@@ -1,14 +1,14 @@
-import { sensitive, type Field } from './field.ts'
 import {
   capture,
+  type Collector,
   ignored,
   label,
   linkForm,
   selector,
   targetOf,
-  type Collector,
   type Track,
 } from './dom.ts'
+import { type Field, sensitive } from './field.ts'
 
 export interface WebFormsOptions {
   fields?: boolean

@@ -1,6 +1,7 @@
 import type { BooleanAtom, Ext } from '@reatom/core'
-import type { BrowserTelemetry } from './captureEngine.ts'
+
 import { browserCaptureOf } from './browserCapture.ts'
+import type { BrowserTelemetry } from './captureEngine.ts'
 import { featureControl } from './feature.ts'
 import { internalsOf } from './instanceInternals.ts'
 import type { OTLP } from './otlp/index.ts'

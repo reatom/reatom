@@ -51,9 +51,6 @@
     "/dist"
   ],
   "devDependencies": {
-    "@typescript-eslint/eslint-plugin": "catalog:",
-    "@typescript-eslint/parser": "catalog:",
-    "eslint-plugin-simple-import-sort": "catalog:",
     "tsdown": "catalog:",
     "vitest": "catalog:"
   }

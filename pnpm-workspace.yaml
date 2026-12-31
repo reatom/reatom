@@ -2,6 +2,7 @@ packages:
   - docs
   - examples/*
   - packages/*
+  - tools/eslint
 
 linkWorkspacePackages: true
 

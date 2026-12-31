@@ -13,17 +13,15 @@
     "update": "npx pnpm-check-updates -u",
     "prettify": "prettier --write \"**/*.{js,ts,md}\"",
     "prettify:check": "prettier --check \"**/*.{js,ts,md}\"",
+    "lint": "eslint --pass-on-unpruned-suppressions packages",
+    "lint:fix": "eslint --pass-on-unpruned-suppressions --fix",
     "lint:md": "remark --rc-path .remark-lint.json --ext md,mdx --quiet --frail packages/*/README.md docs/src/content/"
   },
   "devDependencies": {
     "@commitlint/cli": "catalog:",
     "@commitlint/config-conventional": "catalog:",
-    "@eslint/js": "catalog:",
     "@types/node": "catalog:",
     "eslint": "catalog:",
-    "eslint-plugin-simple-import-sort": "catalog:",
-    "eslint-plugin-unused-imports": "catalog:",
-    "globals": "catalog:",
     "husky": "catalog:",
     "kahraman": "catalog:",
     "prettier": "catalog:",
@@ -34,7 +32,6 @@
     "remark-lint-expressive-code-label": "catalog:",
     "tsx": "catalog:",
     "typescript": "catalog:",
-    "typescript-eslint": "catalog:",
     "zx": "catalog:"
   },
   "author": "artalar",

@@ -1,21 +1,15 @@
-import js from '@eslint/js'
-// import reatomPlugin from "@reatom/eslint-plugin";
-import simpleImportSort from 'eslint-plugin-simple-import-sort'
-import unusedImports from 'eslint-plugin-unused-imports'
-import globals from 'globals'
-import tseslint from 'typescript-eslint'
+import {
+  globals,
+  js,
+  simpleImportSort,
+  tseslint,
+  unusedImports,
+} from './tools/eslint/index.js'
 
 export default tseslint.config(
+  { ignores: ['**/dist/**', '**/build/**', '**/.cache/**'] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
-  // {
-  //   plugins: {
-  //     "@reatom": reatomPlugin,
-  //   },
-  //   rules: {
-  //     ...reatomPlugin.configs.recommended.rules,
-  //   },
-  // },
   {
     plugins: {
       'unused-imports': unusedImports,
@@ -62,10 +56,11 @@ export default tseslint.config(
         ...globals.node,
         ...globals.es2021,
       },
-      parserOptions: {
-        project: ['./tsconfig.json'], // Adjust if your tsconfig is located elsewhere
-      },
     },
-    files: ['**/*.ts', '**/*.tsx'],
+  },
+  {
+    // Some scripts list their globals in a `/* global */` comment
+    rules: { 'no-redeclare': ['error', { builtinGlobals: false }] },
+    files: ['**/*.js', '**/*.mjs', '**/*.cjs'],
   },
 )

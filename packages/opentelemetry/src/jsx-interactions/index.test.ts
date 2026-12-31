@@ -3,12 +3,13 @@ import {
   atom,
   context,
   type Fn,
-  notify,
   log,
+  notify,
   reatomForm,
   wrap,
 } from '@reatom/core'
-import { expect, test, onTestFinished, vi } from 'vitest'
+import { expect, onTestFinished, test, vi } from 'vitest'
+
 import { fieldEvents, interactionId } from '../interaction.ts'
 import { reatomOpentelemetry } from '../reatomOpentelemetry.ts'
 import { withFormAnalytics, withJsxInteractions } from './index.ts'

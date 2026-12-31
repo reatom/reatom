@@ -1,6 +1,7 @@
 import type { Ext } from '@reatom/core'
-import type { BrowserTelemetry, TraceContext } from './captureEngine.ts'
+
 import type { SpanEventInput } from './buildSpan.ts'
+import type { BrowserTelemetry, TraceContext } from './captureEngine.ts'
 
 export type FailureOutcome =
   'invalid' | 'denied' | 'cancelled' | 'timeout' | 'error'

@@ -1,10 +1,11 @@
-import { requestTimings } from './requestTimings.ts'
 import { afterEach, expect, test, vi } from 'vitest'
+
 import type { BrowserCapture } from '../browserCapture.ts'
 import type { BrowserTelemetry } from '../captureEngine.ts'
 import { reatomTestTelemetry } from '../test-helpers.ts'
 import { createChildContext } from '../traceContext.ts'
 import { aggregateRequests, withBrowserNetworkMonkeypatch } from './index.ts'
+import { requestTimings } from './requestTimings.ts'
 
 const size = 'http.response.transfer_size'
 const count = size + '.count'
