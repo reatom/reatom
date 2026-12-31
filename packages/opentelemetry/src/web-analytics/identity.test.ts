@@ -1,7 +1,8 @@
-import { atom, context } from '@reatom/core'
+import { atom, context, notify } from '@reatom/core'
 import { afterEach, expect, test, vi } from 'vitest'
 
 import { reatomTestTelemetry } from '../test-helpers.ts'
+import { withUrlSanitization } from '../urlPolicy.ts'
 import { browserCaptureOf } from '../browserCapture.ts'
 import {} from './connectWebAnalytics.ts'
 import {
@@ -38,10 +39,6 @@ afterEach(() => {
   }
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
-  Reflect.deleteProperty(
-    globalThis,
-    Symbol.for('reatom.opentelemetry.analytics.pageViews'),
-  )
 })
 
 const remember = <T extends { dispose?: { (): void } | (() => void) }>(
@@ -1116,4 +1113,140 @@ test('setView respects feature disposal and consent without losing a local view 
   fixture.dispose()
   fixture.analytics.setView('disposed')
   expect(fixture.page().name).toBe('public')
+})
+
+test('track observes consent, page identity and per-name limits', () => {
+  installShopWindow()
+  context.start(() => {
+    const consent = atom(false, 'trackConsent')
+    const fixture = connectShop({
+      consent,
+      rateLimit: { byName: { signup: 1 } },
+    })
+    const events = () => collectNamed(readRecords(fixture.otel), 'signup')
+    fixture.analytics.track('signup')
+    expect(events()).toHaveLength(0)
+    consent.set(true)
+    notify()
+    const id = fixture.page().id
+    expect(id).toBeTypeOf('string')
+    fixture.analytics.track('signup', {
+      plan: 'basic',
+      'session.id': 'fake',
+      'view.id': 'fake',
+    })
+    fixture.analytics.track('signup')
+    expect(events()).toHaveLength(1)
+    expect(events()[0]!.attributes).toMatchObject({
+      plan: 'basic',
+      'app.visitor.id': fixture.visitor(),
+      'session.id': fixture.session().id,
+      'view.id': id,
+      'page.path': '/home',
+    })
+    fixture.pageView()
+    expect(fixture.page().id).not.toBe(id)
+    consent.set(false)
+    fixture.analytics.track('withdrawn')
+    expect(collectNamed(readRecords(fixture.otel), 'withdrawn')).toEqual([])
+  })
+})
+
+test('input bursts defer storage writes until hide or navigation', () => {
+  const clock = installClock()
+  const shop = installShopWindow()
+  const write = vi.spyOn(shop.localStorage, 'setItem')
+  context.start(() => {
+    const fixture = connectShop()
+    write.mockClear()
+    for (let i = 0; i < 50; i++) {
+      clock.advance(10)
+      window.dispatchEvent(new Event('scroll'))
+      window.dispatchEvent(new Event('keydown'))
+    }
+    expect(write).not.toHaveBeenCalled()
+    window.dispatchEvent(new Event('pagehide'))
+    expect(
+      parseStored(shop.localStorage, sessionStorageKey('shop')).lastActivity,
+    ).toBe(clock.now())
+    expect(write).toHaveBeenCalledTimes(2)
+    window.dispatchEvent(new Event('pagehide'))
+    expect(write).toHaveBeenCalledTimes(2)
+    expect(
+      collectNamed(readRecords(fixture.otel), 'app.page.engagement'),
+    ).toHaveLength(1)
+    window.dispatchEvent(new Event('pageshow'))
+    clock.advance(100)
+    fixture.pageView()
+    expect(
+      parseStored(shop.localStorage, sessionStorageKey('shop')).lastActivity,
+    ).toBe(clock.now())
+  })
+})
+
+test('prerender postpones storage, early handoff and engagement until activation', () => {
+  const clock = installClock()
+  const shop = installShopWindow()
+  const page = Object.assign(document, { prerendering: true })
+  const early = vi.fn()
+  context.start(() => {
+    const fixture = connectShop({ early })
+    clock.advance(60000)
+    fixture.analytics.track('prerendered')
+    fixture.pageView()
+    expect(early).not.toHaveBeenCalled()
+    expect(shop.localStorage.length).toBe(0)
+    expect(readRecords(fixture.otel)).toEqual([])
+    page.prerendering = false
+    page.dispatchEvent(new Event('prerenderingchange'))
+    expect(early).toHaveBeenCalledTimes(1)
+    expect(
+      collectNamed(readRecords(fixture.otel), 'app.page_view'),
+    ).toHaveLength(1)
+    clock.advance(100)
+    window.dispatchEvent(new Event('pagehide'))
+    expect(
+      collectNamed(readRecords(fixture.otel), 'app.page.engagement')[0]
+        ?.attributes['app.engagement.visible_ms'],
+    ).toBe(100)
+  })
+})
+
+test('filtered views suppress custom events and resume on sanitized routes', () => {
+  const page = installShopWindow({ href: 'https://shop.test/blocked' })
+  context.start(() => {
+    const otel = remember(reatomTestTelemetry(OPTIONS)).extend(
+      withUrlSanitization({
+        route(url) {
+          return url.pathname.startsWith('/orders/') ? '/orders/:id' : undefined
+        },
+        query: ['lang'],
+      }),
+    )
+    const fixture = remember(
+      createAnalytics(otel, {
+        consent: true,
+        navigation: 'manual',
+        captureQuery: true,
+      }),
+    )
+    fixture.analytics.track('blockedEvent')
+    expect(page.localStorage.length).toBe(0)
+    page.setHref('/orders/12345?secret=hidden&lang=en&utm_source=search')
+    fixture.pageView()
+    fixture.analytics.track('order')
+    const records = readRecords(otel)
+    expect(collectNamed(records, 'blockedEvent')).toHaveLength(0)
+    expect(collectNamed(records, 'app.page_view')[0]?.attributes).toMatchObject(
+      {
+        'url.path': '/orders/:id',
+        'url.full': 'https://shop.test/orders/:id?lang=en',
+        'app.utm.source': 'search',
+      },
+    )
+    expect(collectNamed(records, 'order')[0]?.attributes).toMatchObject({
+      'view.id': fixture.page().id,
+      'page.path': '/orders/:id',
+    })
+  })
 })

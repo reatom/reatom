@@ -3,13 +3,16 @@ import { action, atom, type Computed, computed, peek } from '@reatom/core'
 import type { FolderNode, ImageFile } from '../types'
 import type { GalleryImageModel } from './contracts'
 import {
+  filterExtension,
   filterSizeMax,
   filterSizeMin,
   filterTypes,
+  groupByFolder,
   searchQuery,
   sortField,
   sortOrder,
 } from './filters'
+import { compareFolders } from './folder'
 import { reatomGalleryImage } from './image'
 import { reatomImageAggregate } from './imageAggregate'
 import { reatomImageMetadata } from './imageMetadata'
@@ -32,10 +35,15 @@ function reatomSortedImages(images: GalleryImageModel[], name: string) {
     () => images,
     `${name}.ready`,
     (group) => {
-      const byArea = sortField() === 'dimensions'
+      const field = sortField()
       let settled = true
       for (const image of group) {
-        const value = byArea ? image.readArea() : image.readFileInfo()
+        const value =
+          field === 'dimensions'
+            ? image.readArea()
+            : field === 'taken'
+              ? image.readDateTaken()
+              : image.readFileInfo()
         if (value === undefined) settled = false
       }
       return settled
@@ -54,6 +62,12 @@ function reatomSortedImages(images: GalleryImageModel[], name: string) {
     if (!ready()) return previous
     const keyed = images.map((image) => {
       if (field === 'dimensions') return { image, key: image.readArea() ?? 0 }
+      if (field === 'taken')
+        return {
+          image,
+          key:
+            image.readDateTaken() ?? image.source.fileInfo?.lastModified ?? 0,
+        }
       const info = image.readFileInfo()
       const key =
         field === 'type'
@@ -66,9 +80,14 @@ function reatomSortedImages(images: GalleryImageModel[], name: string) {
     keyed.sort(
       (a, b) =>
         direction *
-        (typeof a.key === 'string'
-          ? a.key.localeCompare(String(b.key))
-          : a.key - Number(b.key)),
+          (typeof a.key === 'string'
+            ? a.key.localeCompare(String(b.key))
+            : a.key - Number(b.key)) ||
+        (field === 'taken'
+          ? a.image.source.relativePath.localeCompare(
+              b.image.source.relativePath,
+            )
+          : 0),
     )
     return keyed.map(({ image }) => image)
   }, name)
@@ -87,14 +106,12 @@ export function reatomGalleryFolderScope(
   const source = atom<FolderNode | null>(null, `galleryScope.${key}.source`)
   const complete = atom(false, `galleryScope.${key}.complete`)
   const branch = atom<FolderNode | null>(null, `galleryScope.${key}.branch`)
-  const folders = new Map<
-    string,
-    {
-      files: ImageFile[]
-      images: GalleryImageModel[]
-      sorted: Computed<GalleryImageModel[]>
-    }
-  >()
+  type FolderImages = {
+    files: ImageFile[]
+    images: GalleryImageModel[]
+    sorted: Computed<GalleryImageModel[]>
+  }
+  const folders = new Map<string, FolderImages>()
   const metadata = reatomImageMetadata(`galleryScope.${key}`)
   const previews = createThumbnailCache()
   const stopCacheLimit = thumbnailCacheMB.subscribe((mb) =>
@@ -116,14 +133,14 @@ export function reatomGalleryFolderScope(
   }
   let disposed = false
 
-  function sortedImages(folder: FolderNode): Computed<GalleryImageModel[]> {
+  function folderImages(folder: FolderNode): FolderImages {
     // A completed child scan keeps ownership when its parent is opened.
     for (const [path, child] of children) {
       if (folder.path === path || folder.path.startsWith(path + '/'))
-        return child.sortedImages(folder)
+        return child.folderImages(folder)
     }
     const previous = folders.get(folder.path)
-    if (previous?.files === folder.images) return previous.sorted
+    if (previous?.files === folder.images) return previous
 
     // Within this scan files only append. Never mutate a published array.
     const images = previous?.images.slice() ?? []
@@ -136,8 +153,9 @@ export function reatomGalleryFolderScope(
       images,
       `galleryScope.${key}.${folder.path}.sorted`,
     )
-    folders.set(folder.path, { files: folder.images, images, sorted })
-    return sorted
+    const entry = { files: folder.images, images, sorted }
+    folders.set(folder.path, entry)
+    return entry
   }
 
   const deactivate = action(() => {
@@ -167,7 +185,7 @@ export function reatomGalleryFolderScope(
   return {
     key,
     children,
-    sortedImages,
+    folderImages,
     recursive,
     generation,
     source,
@@ -194,18 +212,28 @@ export const galleryView = computed(() => {
     { start: 0, end: maxParallelThumbnails * 2 },
     `${name}._previewRange`,
   )
-  const images = computed(() => {
+  const projection = computed(() => {
     const root = branch ?? scope.source()
-    if (!root) return []
-    if (!root.children.length) return scope.sortedImages(root)()
-    const result: GalleryImageModel[] = []
+    if (!root) return () => []
+    if (!root.children.length) return scope.folderImages(root).sorted
+
+    const folders = [scope.folderImages(root)]
     const visit = (folder: FolderNode) => {
-      for (const image of scope.sortedImages(folder)()) result.push(image)
-      for (const child of folder.children) visit(child)
+      for (const child of folder.children.toSorted(compareFolders)) {
+        folders.push(scope.folderImages(child))
+        visit(child)
+      }
     }
     visit(root)
-    return result
-  }, `${name}.images`)
+    if (groupByFolder()) {
+      return () => folders.flatMap((folder) => folder.sorted())
+    }
+    return reatomSortedImages(
+      folders.flatMap((folder) => folder.images),
+      `${name}.globalSort`,
+    )
+  }, `${name}.projection`)
+  const images = computed(() => projection()(), `${name}.images`)
 
   const matchingNames = computed(() => {
     const all = images()
@@ -216,9 +244,7 @@ export const galleryView = computed(() => {
     return all.filter(({ source: { name } }) => {
       if (query && !name.toLowerCase().includes(query)) return false
       if (!types.size) return true
-      const dot = name.lastIndexOf('.')
-      const ext = dot < 0 ? '' : name.slice(dot + 1).toLowerCase()
-      return types.has(ext === 'jpeg' ? 'jpg' : ext)
+      return types.has(filterExtension(name))
     })
   }, `${name}.matchingNames`)
 

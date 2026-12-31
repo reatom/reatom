@@ -39,11 +39,7 @@ const pageAttributeKeyForField = (field: string): string =>
 export const hasAttributionValues = (
   touch: Attribution | undefined,
 ): boolean => {
-  if (!touch) return false
-  for (const value of Object.values(touch)) {
-    if (value) return true
-  }
-  return false
+  return !!touch && Object.values(touch).some(Boolean)
 }
 
 export type StoredVisitor = {
@@ -119,28 +115,16 @@ export const isStoredSession = (value: unknown): value is StoredSession =>
   typeof (value as StoredSession).startedAt === 'number' &&
   typeof (value as StoredSession).lastActivity === 'number'
 
-const takeCampaignParams = (
-  params: readonly string[],
-  read: (param: string) => string | null | undefined,
-  into: Attribution = {},
-): Attribution => {
-  for (const param of params) {
-    const value = read(param)
-    if (value) into[attributionFieldOf(param)] = value
-  }
-  return into
-}
-
 export const readCampaign = (
   url: URL,
   params: readonly string[] = DEFAULT_ATTRIBUTION_PARAMS,
 ): Attribution => {
-  const read = (param: string) => url.searchParams.get(param)
-  return takeCampaignParams(
-    params,
-    read,
-    takeCampaignParams(EXTRA_CAMPAIGN_PARAMS, read),
-  )
+  const values: Attribution = {}
+  for (const param of [...EXTRA_CAMPAIGN_PARAMS, ...params]) {
+    const value = url.searchParams.get(param)
+    if (value) values[attributionFieldOf(param)] = value
+  }
+  return values
 }
 
 const joinedFingerprint = (
@@ -181,11 +165,6 @@ export const isSameOriginReferrer = (
   }
 }
 
-const localDateKey = (timeMs: number): string => {
-  const date = new Date(timeMs)
-  return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`
-}
-
 export const shouldExpireVisitor = (createdAt: number, now: number): boolean =>
   now - createdAt > VISITOR_LIFE_MS
 
@@ -199,7 +178,9 @@ export const shouldRotateMidnight = (
   startedAt: number,
   now: number,
   rotateAtMidnight: boolean,
-): boolean => rotateAtMidnight && localDateKey(startedAt) !== localDateKey(now)
+): boolean =>
+  rotateAtMidnight &&
+  new Date(startedAt).toDateString() !== new Date(now).toDateString()
 
 export const shouldRotateCampaign = (
   inbound: boolean,
@@ -242,45 +223,6 @@ export const pruneRateWindow = (sentAt: number[], now: number) => {
   while (sentAt.length && sentAt[0]! < oldest) sentAt.shift()
 }
 
-export const deletePrefixedKeys = <Value>(
-  windows: Map<string, Value>,
-  prefix: string,
-) => {
-  for (const key of windows.keys()) {
-    if (key.startsWith(prefix)) windows.delete(key)
-  }
-}
-
-const PAGE_VIEWS_KEY = Symbol.for('reatom.opentelemetry.analytics.pageViews')
-
-type RecordedPageViews = Set<string>
-type PageViewsHolder = typeof globalThis & {
-  [PAGE_VIEWS_KEY]?: RecordedPageViews
-}
-
-const recordedPageViewsThisLoad = (): RecordedPageViews => {
-  const holder = globalThis as PageViewsHolder
-  let recorded = holder[PAGE_VIEWS_KEY]
-  if (!recorded) {
-    recorded = new Set()
-    holder[PAGE_VIEWS_KEY] = recorded
-  }
-  return recorded
-}
-
-const recordedPageViewKey = (instanceName: string, path: string) =>
-  `${instanceName}\0${path}`
-
-export const hasRecordedPageView = (instanceName: string, path: string) =>
-  recordedPageViewsThisLoad().has(recordedPageViewKey(instanceName, path))
-
-export const rememberRecordedPageView = (
-  instanceName: string,
-  path: string,
-) => {
-  recordedPageViewsThisLoad().add(recordedPageViewKey(instanceName, path))
-}
-
 export type ConsentAllowedReader = {
   (): boolean
   subscribe: (listener: (value: boolean) => void) => () => void
@@ -296,18 +238,6 @@ const isConsentAtom = (value: unknown): value is Atom<boolean> =>
   typeof value === 'function' &&
   typeof (value as Atom<boolean>).subscribe === 'function'
 
-const analyticsConsentField = (consent: object): unknown => {
-  const record = consent as {
-    fields?: { analytics?: unknown }
-    analytics?: unknown
-  }
-  const fields = record.fields
-  if (fields != null && typeof fields === 'object' && 'analytics' in fields) {
-    return fields.analytics
-  }
-  return record.analytics
-}
-
 const snapshotAllowsAnalytics = (
   snapshot:
     | {
@@ -319,61 +249,29 @@ const snapshotAllowsAnalytics = (
 ): boolean =>
   snapshot?.submitted === true && snapshot.categories?.analytics === true
 
-const liveConsent = (
-  read: () => boolean,
-  stamp: ConsentSource['stamp'],
-  atom?: ConsentAllowedReader,
-): ConsentSource => ({
-  allowed: () => read() === true,
-  atom,
-  stamp,
-})
-
 export const resolveConsentSource = (
-  consent: unknown,
+  input: unknown,
   allowedAtomName: string,
 ): ConsentSource => {
-  if (consent === true) return { allowed: () => true, stamp: 'granted' }
-  if (consent === false || consent == null) {
-    return { allowed: () => false, stamp: 'granted' }
-  }
-  const snapshot = (consent as { snapshot?: unknown }).snapshot
-  if (isConsentAtom(snapshot)) {
-    const snapshotAtom = snapshot as unknown as Atom<
-      | {
-          submitted?: boolean
-          categories?: { analytics?: boolean }
-        }
-      | null
-      | undefined
+  const consent = input as {
+    snapshot?: unknown
+    fields?: { analytics?: unknown }
+    analytics?: unknown
+  } | null
+  let field = consent?.fields?.analytics ?? consent?.analytics
+  if (isConsentAtom(consent?.snapshot)) {
+    const snapshot = consent.snapshot as unknown as Atom<
+      Parameters<typeof snapshotAllowsAnalytics>[0]
     >
-    const allowedAtom = computed(
-      () => snapshotAllowsAnalytics(snapshotAtom()),
-      allowedAtomName,
-    )
-    return liveConsent(() => allowedAtom() === true, 'analytics', allowedAtom)
+    field = computed(() => snapshotAllowsAnalytics(snapshot()), allowedAtomName)
   }
-  const analyticsField = analyticsConsentField(consent as object)
-  if (isConsentAtom(analyticsField)) {
-    return liveConsent(
-      () => analyticsField() === true,
-      'analytics',
-      analyticsField,
-    )
+  const category = typeof field === 'function'
+  const read = category ? field : input
+  return {
+    allowed: () => (typeof read === 'function' ? read() : input) === true,
+    atom: isConsentAtom(read) ? read : undefined,
+    stamp: category ? 'analytics' : 'granted',
   }
-  if (typeof analyticsField === 'function') {
-    return liveConsent(
-      () => (analyticsField as () => boolean)() === true,
-      'analytics',
-    )
-  }
-  if (isConsentAtom(consent)) {
-    return liveConsent(() => consent() === true, 'granted', consent)
-  }
-  if (typeof consent === 'function') {
-    return liveConsent(() => (consent as () => boolean)() === true, 'granted')
-  }
-  return { allowed: () => false, stamp: 'granted' }
 }
 
 export const readDocumentHasFocus = (): boolean =>

@@ -1,5 +1,6 @@
 /// <reference lib="webworker" />
 
+import { prepareFilmRgb } from './filmRaw'
 import type { RawEncodeRequest, RawEncodeResponse } from './rawDevelop.types'
 
 function buildRgbaImageData(
@@ -54,6 +55,7 @@ function downscaleSourceIfNeeded(
 async function encodeOrientedJpeg(request: RawEncodeRequest): Promise<Blob> {
   const { rgb, width, height, quality, degrees, mirrored, maxDimension } =
     request
+  if (request.film) prepareFilmRgb(new Uint8Array(rgb))
   const source = downscaleSourceIfNeeded(
     rasterizeRgb(rgb, width, height),
     width,

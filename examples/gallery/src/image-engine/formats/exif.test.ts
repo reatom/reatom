@@ -242,7 +242,7 @@ describe('parseExifTags JPEG', () => {
     expect(tags?.Orientation).toBe('3')
   })
 
-  test('uses largest APP1 TIFF payload when multiple EXIF segments exist', () => {
+  test('prefers the first valid APP1 directory over larger conflicting copies', () => {
     const smallerExifWithMoreTags = buildTiffExifBuffer([
       { tag: ORIENTATION_TAG, type: TIFF_TYPE_SHORT, count: 1, value: 3 },
       { tag: 0x010f, type: TIFF_TYPE_ASCII, count: 5, value: 'Canon' },
@@ -258,7 +258,19 @@ describe('parseExifTags JPEG', () => {
       largerExifWithFewerTags,
     ])
 
-    expect(parseExifTags(new DataView(jpeg))?.Orientation).toBe('6')
+    expect(parseExifTags(new DataView(jpeg))?.Orientation).toBe('3')
+  })
+
+  test('ignores a corrupt directory that would extend into the next APP1', () => {
+    const corrupt = buildTiffExifBuffer([
+      { tag: ORIENTATION_TAG, type: TIFF_TYPE_SHORT, count: 1, value: 3 },
+    ])
+    new DataView(corrupt).setUint16(8, 4, true)
+    const valid = buildTiffExifBuffer([
+      { tag: ORIENTATION_TAG, type: TIFF_TYPE_SHORT, count: 1, value: 8 },
+    ])
+    const jpeg = wrapJpegApp1Segments([corrupt, valid])
+    expect(parseExifTags(new DataView(jpeg))?.Orientation).toBe('8')
   })
 })
 

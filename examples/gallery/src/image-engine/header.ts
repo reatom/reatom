@@ -1,4 +1,5 @@
-import { parseAvifMeta } from './formats/bmff'
+import { imageExtension } from '../types'
+import { readBmffMeta } from './formats/bmff'
 import { parseBmpMeta } from './formats/bmp'
 import {
   findApp1ExifTiffBase,
@@ -9,7 +10,7 @@ import {
   parseExifTagsAtTiffBase,
 } from './formats/exif'
 import { parseGifMeta } from './formats/gif'
-import { extractExifThumbnailFromView, parseJpegMeta } from './formats/jpeg'
+import { extractExifPreviewFromView, readJpegHeader } from './formats/jpeg'
 import { parsePngMeta } from './formats/png'
 import {
   extractRawPreviewData,
@@ -21,7 +22,11 @@ import {
 import { parseSvgMeta } from './formats/svg'
 import { parseWebpMeta } from './formats/webp'
 import type { ImageFormat, ImageMeta } from './types'
-import { HEADER_READ_BYTES, resolveExifReadBytes } from './types'
+import {
+  isRawImageFormat,
+  HEADER_READ_BYTES,
+  resolveExifReadBytes,
+} from './types'
 
 const FULL_SIZE_RAW_PREVIEW_LONG_EDGE_RATIO = 0.9
 
@@ -33,18 +38,8 @@ export type ParseImageMetaOptions = {
 function preferredRawFormatFromFilename(
   filename: string | undefined,
 ): RawFormat | undefined {
-  if (!filename) return undefined
-  const extension = filename.toLowerCase().split('.').pop()
-  switch (extension) {
-    case 'dng':
-    case 'arw':
-    case 'cr2':
-    case 'nef':
-    case 'orf':
-    case 'sr2':
-      return extension
-  }
-  return undefined
+  const ext = imageExtension(filename ?? '')
+  return isRawImageFormat(ext) ? ext : undefined
 }
 
 function expectedFormatFromFilename(
@@ -67,16 +62,11 @@ function expectedFormatFromFilename(
     case 'svg':
       return 'svg'
     case 'avif':
-      return 'avif'
-    case 'dng':
-    case 'arw':
-    case 'cr2':
-    case 'nef':
-    case 'orf':
-    case 'sr2':
+    case 'heic':
+    case 'heif':
       return extension
     default:
-      return undefined
+      return preferredRawFormatFromFilename(filename)
   }
 }
 
@@ -90,6 +80,7 @@ function withDetectedFormatWarning(
   if (
     expectedFormat &&
     expectedFormat !== meta.format &&
+    !(expectedFormat === 'heif' && meta.format === 'heic') &&
     expectedFormat !== 'svg'
   ) {
     console.warn(
@@ -138,6 +129,27 @@ function exifFromOrientation(orientation: string | null): ImageMeta['exif'] {
   return orientation ? { Orientation: orientation } : undefined
 }
 
+// CR3, RAF and other non-TIFF containers may still embed a JPEG.
+async function rawContainerMeta(
+  source: Blob,
+  options?: ParseImageMetaOptions,
+): Promise<ImageMeta | null> {
+  const format = preferredRawFormatFromFilename(options?.filename)
+  if (!format) return null
+  const preview = await extractRawPreviewData(source, format, {
+    signal: options?.signal,
+  })
+  if (!preview) return null
+  return {
+    format,
+    width: preview.width,
+    height: preview.height,
+    isProgressive: false,
+    hasExifThumbnail: true,
+    embeddedPreview: preview,
+  }
+}
+
 export async function parseImagePreviewMeta(
   source: Blob,
   options?: ParseImageMetaOptions,
@@ -149,25 +161,19 @@ export async function parseImagePreviewMeta(
   const format = detectFormatFromMagic(view)
 
   if (format === 'jpeg') {
-    const exifReadBytes = resolveExifReadBytes(source.size)
-    const exifSlice = source.slice(0, exifReadBytes)
-    const exifBuffer = await exifSlice.arrayBuffer()
-    const exifView = new DataView(exifBuffer)
-
-    const meta = parseJpegMeta(exifView)
+    const { meta, exifView } = await readJpegHeader(
+      source,
+      view,
+      options?.signal,
+    )
     if (meta) {
       const tiffBase = findApp1ExifTiffBase(exifView)
-      const embeddedPreviewBlob = extractExifThumbnailFromView(exifView)
-      const embeddedPreview = embeddedPreviewBlob
-        ? { blob: embeddedPreviewBlob }
-        : undefined
+      const embeddedPreview = extractExifPreviewFromView(exifView) ?? undefined
 
       return withDetectedFormatWarning(
         {
-          width: meta.width,
-          height: meta.height,
+          ...meta,
           format: 'jpeg',
-          isProgressive: meta.isProgressive,
           hasExifThumbnail: embeddedPreview !== undefined,
           exif:
             tiffBase === null
@@ -266,11 +272,11 @@ export async function parseImagePreviewMeta(
     }
   }
 
-  const avifMeta = parseAvifMeta(view)
-  if (avifMeta) {
+  const bmffMeta = await readBmffMeta(source, view, false, options?.signal)
+  if (bmffMeta) {
     return withDetectedFormatWarning(
       {
-        ...avifMeta,
+        ...bmffMeta,
         isProgressive: false,
         hasExifThumbnail: false,
       },
@@ -314,7 +320,7 @@ export async function parseImagePreviewMeta(
     }
   }
 
-  return null
+  return rawContainerMeta(source, options)
 }
 
 export async function parseImageMeta(
@@ -328,25 +334,19 @@ export async function parseImageMeta(
   const format = detectFormatFromMagic(view)
 
   if (format === 'jpeg') {
-    const exifReadBytes = resolveExifReadBytes(source.size)
-    const exifSlice = source.slice(0, exifReadBytes)
-    const exifBuffer = await exifSlice.arrayBuffer()
-    const exifView = new DataView(exifBuffer)
-
-    const meta = parseJpegMeta(exifView)
+    const { meta, exifView } = await readJpegHeader(
+      source,
+      view,
+      options?.signal,
+    )
     if (meta) {
       const exif = parseExifTags(exifView) ?? undefined
-      const embeddedPreviewBlob = extractExifThumbnailFromView(exifView)
-      const embeddedPreview = embeddedPreviewBlob
-        ? { blob: embeddedPreviewBlob }
-        : undefined
+      const embeddedPreview = extractExifPreviewFromView(exifView) ?? undefined
 
       return withDetectedFormatWarning(
         {
-          width: meta.width,
-          height: meta.height,
+          ...meta,
           format: 'jpeg',
-          isProgressive: meta.isProgressive,
           hasExifThumbnail: embeddedPreview !== undefined,
           exif,
           embeddedPreview,
@@ -440,11 +440,11 @@ export async function parseImageMeta(
     }
   }
 
-  const avifMeta = parseAvifMeta(view)
-  if (avifMeta) {
+  const bmffMeta = await readBmffMeta(source, view, true, options?.signal)
+  if (bmffMeta) {
     return withDetectedFormatWarning(
       {
-        ...avifMeta,
+        ...bmffMeta,
         isProgressive: false,
         hasExifThumbnail: false,
       },
@@ -508,7 +508,7 @@ export async function parseImageMeta(
     }
   }
 
-  return null
+  return rawContainerMeta(source, options)
 }
 
 const SVG_TAG_BYTES = new Uint8Array([0x3c, 0x73, 0x76, 0x67])

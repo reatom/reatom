@@ -118,7 +118,7 @@ test('redacting params may dispose telemetry without changing the body/result or
   const run = createRun()
   const result = { result: 'capture-dispose-result' }
   const redacted: string[] = []
-  const random = vi.spyOn(crypto, 'getRandomValues')
+  const random = vi.spyOn(crypto, 'randomUUID')
   let idCallsAfterDispose = -1
   let otel: ReatomOpentelemetry | undefined
   let bodyCalls = 0
@@ -153,6 +153,8 @@ test('redacting params may dispose telemetry without changing the body/result or
       return result
     }, 'capture.dispose.redact')
 
+    // Instance identity is allocated at setup, before instrumenting the action.
+    random.mockClear()
     expect(run(target)).toBe(result)
     expect(bodyCalls).toBe(1)
     expect(redacted).toEqual(['params'])
