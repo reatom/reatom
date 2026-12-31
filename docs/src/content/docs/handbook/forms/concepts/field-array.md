@@ -75,9 +75,9 @@ const newItem = contactsFieldArray.create({
   hidden: false,
 })
 
-newItem.name() // -> FieldAtom<string>
-newItem.phone() // -> FieldAtom<string>
-newItem.hidden() // -> BooleanAtom & FieldExt<boolean>
+newItem.name() // => "John Doe"
+newItem.phone() // => "+14151234567"
+newItem.hidden() // => false
 ```
 
 Here we specified a function that describes how each element of the dynamic list will be created. Notable points here:
@@ -122,8 +122,8 @@ const group = groupsFieldArray.create({
   permissions: ['read', 'write', 'delete'],
 })
 
-group.name() // -> FieldAtom<string>
-group.permissions() // -> FieldAtom<string[]>
+group.name() // => "admin"
+group.permissions() // => ["read", "write", "delete"]
 ```
 
 ## Validation behavior

@@ -171,82 +171,6 @@ Key points
 
 > Note: `.status()` is opt-in via `{ status: true }`; action `.retry()` is opt-in for actions via `{ cacheParams: true }`. Both default to `false` for performance / memory reasons. See the reatom-review skill `SKILL.md` "common rewrites" section for the full rule.
 
-## Batch queues and automatic retry
-
-`withQueue<T>(options?)` batches an action whose first parameter is `T[]`.
-Call `.push(item)` to admit individual items; directly calling the action still
-runs its body directly. `withAsyncQueue<T>(options?)` is the async-action form
-with optional `retry(error, retryIndex)` policy. These extensions batch arrays;
-they do not schedule arbitrary promise-producing calls or implement HTTP policy.
-
-```ts
-import { action, withAsync, withAsyncQueue, wrap } from '@reatom/core'
-
-declare function saveItems(items: string[]): Promise<void>
-
-const send = action(async (items: string[]) => {
-  await wrap(saveItems(items))
-}, 'items.send').extend(
-  withAsync(),
-  withAsyncQueue<string>({
-    interval: 1000,
-    maxSize: 100,
-    maxQueue: 1000,
-    concurrency: 1,
-    retry: (_error, retryIndex) =>
-      retryIndex <= 2 ? 250 * retryIndex : undefined,
-  }),
-)
-
-send.push('first') // boolean: accepted or dropped
-const settled = await wrap(send.flush())
-```
-
-`saveItems` above is an application-owned async operation. For HTTP, the caller
-must classify response status, Retry-After and idempotency; a resolved HTTP error
-response is not automatically a rejected action.
-
-| Queue option     | Default / contract                                                                                                       |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `interval`       | `1000` ms; nonnegative safe timer interval.                                                                              |
-| `maxSize`        | `100` items per batch.                                                                                                   |
-| `maxQueue`       | `1000` total admitted items, including in-flight items.                                                                  |
-| `overflow`       | `'drop-newest'`; `.push` returns false and increments dropped at capacity.                                               |
-| `leading`        | `false`; true sends immediately when idle, with no cooldown. A synchronously settled batch permits another leading send. |
-| `trailing`       | `true`; schedule interval drains. Full batches and flush demands can still run with false.                               |
-| `concurrency`    | `1` in-flight batch.                                                                                                     |
-| `pauseWhile`     | Optional synchronous predicate; true pauses normal sends. Call `.wake()` after external conditions change.               |
-| `flushTimeoutMs` | `30000`; deadline for a flush caller, without releasing active capacity.                                                 |
-
-`.queue()` is a readonly snapshot of waiting items; `.stats()` returns readonly
-`{ queued, inFlight, dropped }` item counts. `.flush(): Promise<boolean>` snapshots
-the admitted prefix (waiting and active items) and resolves true when those items
-settle, including body rejection; true is not a delivery-success result. Later
-pushes do not extend that waiter. Deadline/disposal resolves false; timeout does
-not release a body lease or permit extra concurrency. Flush respects `pauseWhile`.
-
-`.takeForUnload()` returns undefined while any batch is busy, otherwise a lease
-`{ items: readonly T[], release(): void }` over the newest waiting batch,
-regardless of pause. The caller sends it and releases it on actual settlement;
-release is idempotent. `.dispose()` drops waiting items, removes the timer and
-resolves waiters false; active work keeps its capacity until settlement. Queue
-state/timers belong to each Reatom root. Context reset invalidates old work on
-its next wake; immediate synchronous reset cleanup is not promised.
-
-`withAsyncRetry(policy)` also works independently on async actions. Its callback
-receives `(error, retryIndex)` with a 1-based index and returns a finite
-nonnegative delay in milliseconds or `undefined` to reject finally. Abort errors
-never retry; callback throws/invalid delays reject finally. Each retry uses the
-same parameters inside one invocation and one `withAsync` lifecycle. It works
-with `withAbort` cancellation; when composed with a queue, the queue retains the body lease until actual settlement;
-an uncooperative body can outlive the public aborted caller. Raw IO hidden behind
-an abort-racing body needs its own application/transport lease.
-
-Install `withAsync` before `withCache`, and install both cache and
-`withAsyncRetry` before `withQueue`/`withAsyncQueue`. Wrong cache/retry ordering
-throws at definition. Prefer `withAsyncQueue({ retry })` to compose retry and
-batching in the supported order. These extensions reject computed targets.
-
 ## **wrap** rules
 
 **wrap** preserves async context for actions, effects, and atom updates. It is important to use wrap everywhere, even if it not necessary and can't brake something, it increase logs tracing and debugging capabilities.
@@ -932,7 +856,7 @@ Attach dynamic initial state after creation and detect init phase.
 import { atom } from '@reatom/core'
 
 // No need to use withInit for regular atoms, just put the state creation callback, instead of init state
-const date = atom(() => new Date(), 'date'))
+const date = atom(() => new Date(), 'date')
 ```
 
 ```ts
@@ -1340,7 +1264,7 @@ Modal gate — route without URL path, `params(arg)` callback controls activatio
 
 ### urlAtom and global state
 
-`urlAtom.go('/path')` navigates, `urlAtom()` reads `{ pathname, search, hash }`, `urlAtom.catchLinks(false)` disables SPA link interception, `urlAtom.routes` is a registry of all created routes. `isSomeLoaderPending` tracks global loading state across all route loaders.
+`urlAtom.go('/path')` navigates, `urlAtom()` reads `{ pathname, search, hash }`, `urlAtom.catchLinks.set(false)` disables SPA link interception, `urlAtom.routes` is a registry of all created routes. `isSomeLoaderPending` tracks global loading state across all route loaders.
 
 ### Full SPA example
 
@@ -1428,7 +1352,7 @@ export const usersRoute = protectedRoute.reatomRoute({
   path: 'users',
   search: z.object({
     q: z.string().optional(),
-    page: z.string().regex(/^\d+$/).transform(Number).default('1'),
+    page: z.coerce.number<string>().int().positive().default(1),
   }),
   async loader({ q, page }) {
     const response = await wrap(
@@ -1437,8 +1361,9 @@ export const usersRoute = protectedRoute.reatomRoute({
     return await wrap(response.json())
   },
   render(self) {
-    const { isPending, data } = self.status()
-    if (isPending) return html`<div>Loading users...</div>`
+    const { data, error } = self.loader.status()
+    if (error) return html`<div>Error: ${error.message}</div>`
+    if (!data) return html`<div>Loading users...</div>`
     return html`<section>
       <h1>Users</h1>
       <ul>
@@ -1462,13 +1387,12 @@ export const userRoute = usersRoute.reatomRoute({
     return (await wrap(response.json())) as User
   },
   render(self) {
-    const { isFirstPending, data, error } = self.status()
-    // do not show loading for revalidation
-    if (isFirstPending) return html`<div>Loading user...</div>`
+    const { data, error } = self.loader.status()
     if (error) return html`<div>Error: ${error.message}</div>`
+    if (!data) return html`<div>Loading user...</div>`
     return html`<section>
-      <h2>${user.name}</h2>
-      <div>${user.role}</div>
+      <h2>${data.name}</h2>
+      <div>${data.role}</div>
     </section>`
   },
 })

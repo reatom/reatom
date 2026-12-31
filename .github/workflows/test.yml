@@ -30,6 +30,9 @@ jobs:
       - name: Build core package
         run: pnpm --filter @reatom/core run build
 
+      - name: Check documentation examples
+        run: pnpm --filter @reatom/core run test:docs
+
       - name: Run tests
         shell: bash
         run: |

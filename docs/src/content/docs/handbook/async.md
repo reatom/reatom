@@ -183,7 +183,9 @@ When dealing with user input that triggers async operations (like search-as-you-
 Here's how you can add debouncing to our search example:
 
 ```ts
-import { sleep } from '@reatom/utils'
+import { atom, computed, sleep, withAsyncData, wrap } from '@reatom/core'
+
+const searchQuery = atom('', 'searchQuery')
 
 const searchResults = computed(async () => {
   const query = searchQuery()
