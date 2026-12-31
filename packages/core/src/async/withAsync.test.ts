@@ -1,6 +1,6 @@
 import { catalog, expect, subscribe, test, vi } from 'test'
 
-import { _read, action, computed, mock } from '../core'
+import { _read, action, atom, computed, mock } from '../core'
 import { withCallHook } from '../extensions'
 import { retryComputed, wrap } from '../methods'
 import { noop, sleep, throwAbort } from '../utils'
@@ -45,6 +45,49 @@ test('atom', async () => {
   expect(await wrap(pageLabel())).toBe('Page 0')
   expect(pageLabel.pending()).toBe(0)
   expect(pageLabel.ready()).toBe(true)
+})
+
+test('an error banner that renders before the data clears when the next page loads', async () => {
+  const page = atom(1, 'errorFirst.page')
+  const list = computed(async () => {
+    if (page() === 2) throw new Error('page 2')
+    return page()
+  }, 'errorFirst.list').extend(withAsync())
+  const banner = computed(() => list.error()?.message, 'errorFirst.banner')
+
+  // the banner is the first reader, so it starts each request
+  const track = subscribe(banner)
+  await wrap(sleep())
+
+  page.set(2)
+  await wrap(sleep())
+  page.set(3)
+  await wrap(sleep())
+  expect(await wrap(list())).toBe(3)
+
+  expect(track.mock.calls.flat()).toEqual([undefined, 'page 2', undefined])
+})
+
+test('a read of `error` without subscribers starts the next call and clears the error', async () => {
+  const page = atom(2, 'errorFirstRead.page')
+  const list = computed(async () => {
+    if (page() === 2) throw new Error('page 2')
+    return page()
+  }, 'errorFirstRead.list').extend(withAsync())
+
+  await wrap(list().catch(noop))
+  expect(list.error()?.message).toBe('page 2')
+
+  page.set(3)
+  expect(list.error()).toBeUndefined()
+  await wrap(list())
+  expect(list.error()).toBeUndefined()
+
+  // the frame of the read does not hide a later failure
+  page.set(2)
+  expect(list.error()).toBeUndefined()
+  await wrap(list().catch(noop))
+  expect(list.error()?.message).toBe('page 2')
 })
 
 test('action error handling', async () => {

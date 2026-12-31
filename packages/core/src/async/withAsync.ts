@@ -273,9 +273,9 @@ export let withAsync: {
       {
         initState: emptyError as any,
         computed: target.__reatom.reactive
-          ? (state) => {
+          ? () => {
               target()
-              return state
+              return top().state
             }
           : undefined,
       },
@@ -378,7 +378,10 @@ export let withAsync: {
       }
 
       if (!isCacheHit && isPromiseFresh && resetError === 'onCall') {
-        error.set(emptyError)
+        // A read of `error` can start this call. An atom ignores a write while it
+        // computes, so clear the frame of that read instead.
+        if (error.__reatom.processing > 0) _read(error)!.state = emptyError
+        else error.set(emptyError)
       }
 
       return state
