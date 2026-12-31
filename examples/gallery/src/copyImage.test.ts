@@ -18,18 +18,19 @@ const meta: ImageMeta = {
 }
 
 function fakeImage(file: Blob, imageMeta = meta) {
+  const details = {
+    meta: Object.assign(
+      vi.fn(async () => imageMeta),
+      { data: () => imageMeta },
+    ),
+  }
   return {
     source: { name: `photo.${imageMeta.format}` },
     edits: () => null,
     media: {
       fileInfo: () => ({ type: file.type }),
       file: () => Promise.resolve(file),
-      details: vi.fn(() => ({
-        meta: Object.assign(
-          vi.fn(async () => imageMeta),
-          { data: () => imageMeta },
-        ),
-      })),
+      details: vi.fn(() => details),
     },
   } as unknown as GalleryImageModel
 }
@@ -113,8 +114,10 @@ test.each([
       const raster = stubRaster(width, height)
       const file = new Blob(['jpeg'], { type: 'image/jpeg' })
 
-      await wrap(copyImageToClipboard(fakeImage(file), longEdge))
+      const image = fakeImage(file)
+      await wrap(copyImageToClipboard(image, longEdge))
 
+      expect(image.media.details().meta).not.toHaveBeenCalled()
       expect(raster.sizes).toEqual([[outputWidth, outputHeight]])
       expect(raster.drawImage).toHaveBeenCalledWith(
         expect.anything(),
@@ -263,9 +266,9 @@ test.each(['raf', 'cr3', 'rw2', 'nef', 'dng', 'pef'] as const)(
       const clipboard = stubClipboard()
       const jpeg = new Blob(['developed'], { type: 'image/jpeg' })
       vi.mocked(resolveRawExportBlob).mockResolvedValueOnce(jpeg)
-      await wrap(
-        copyImageToClipboard(fakeImage(new Blob(['raw']), { ...meta, format })),
-      )
+      const image = fakeImage(new Blob(['raw']), { ...meta, format })
+      await wrap(copyImageToClipboard(image))
+      expect(image.media.details().meta).toHaveBeenCalledOnce()
       expect(clipboard.copiedBlob()).toBe(jpeg)
       expect(clipboard.write).toHaveBeenCalledTimes(2)
     }),

@@ -54,9 +54,10 @@ async function convertedImage(
   }
   let source = await wrap(file ?? image.media.file())
   const extension = imageExtension(image.source.name)
+  const details = image.media.details()
   const meta = isRawImageFormat(extension)
-    ? await wrap(image.media.details().meta())
-    : image.media.details().meta.data()
+    ? await wrap(details.meta())
+    : details.meta.data()
   const format = meta?.format ?? extension
   if (isRawImageFormat(format)) {
     const jpeg = await wrap(
