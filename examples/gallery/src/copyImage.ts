@@ -92,6 +92,7 @@ function convertedMime(mime: string) {
 export function estimateCopyBytes(
   image: GalleryImageModel,
   maxLongEdge?: number,
+  size?: { width: number; height: number },
 ) {
   const mime = originalMime(image)
   if (
@@ -103,8 +104,8 @@ export function estimateCopyBytes(
   ) {
     return image.media.fileInfo()?.size
   }
-  const width = image.media.width()
-  const height = image.media.height()
+  const width = size?.width ?? image.media.width()
+  const height = size?.height ?? image.media.height()
   if (!width || !height) return undefined
   const scale = maxLongEdge
     ? Math.min(1, maxLongEdge / Math.max(width, height))
