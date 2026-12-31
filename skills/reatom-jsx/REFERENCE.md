@@ -858,6 +858,8 @@ Use the `ref` prop to get access to the DOM element and register mount/unmount s
 />
 ```
 
+Use `ref={abortVar.untilUnsubscribe(cb)}` from `@reatom/core` to give each mount its own abort scope. Inside `cb`, use `abortVar.require().signal` for cancellable work. Register cleanup with `abortVar.subscribe` inside `cb`. JSX calls the wrapper’s unsubscribe function on unmount, aborting the scope. The wrapper ignores the return value of `cb`.
+
 Mount refs run child-first (post-order: children before their parent, siblings in document order, so `<A><B><C/></B><D/></A>` mounts C, B, D, A); unmount refs run parent-first (pre-order: A, B, C, D):
 
 ```tsx

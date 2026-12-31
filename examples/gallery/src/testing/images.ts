@@ -8,7 +8,7 @@ import { createGalleryActor } from './actor'
 import { paintedSize } from './paintedSize'
 
 const dialog = (file: string) => role('dialog', `Image preview: ${file}`)
-const control = (label: string) => button(label).within(role('dialog'))
+const control = (label: string | RegExp) => button(label).within(role('dialog'))
 
 function nextFrame() {
   return new Promise<number>((resolve) => requestAnimationFrame(resolve))
@@ -69,12 +69,40 @@ export function createImageActor(context: StoryContext) {
       )
     },
     async seeCopySizes() {
-      const copy = await I.see(control('Copy as JPEG'))
-      await userEvent.hover(copy)
-      const fourK = await I.see(control('Copy at 4K').wait())
-      const fullHD = await I.see(control('Copy at FullHD').wait())
-      await userEvent.hover(fourK)
-      await userEvent.hover(fullHD)
+      const copy = await I.see(control('Copy image'))
+      await expect(copy).toHaveAttribute('aria-disabled', 'true')
+      await expect(copy).not.toHaveAttribute('disabled')
+      await expect(copy).toHaveAccessibleDescription(/Download original/)
+      copy.focus()
+      await expect(copy).toHaveFocus()
+      await userEvent.keyboard('{Enter}')
+      await expect(copy).toHaveAccessibleName('Copy image')
+      const download = await I.see(control('Download original JPEG').wait())
+      await userEvent.keyboard('{Escape}')
+      await expect(copy).toHaveFocus()
+      const { page } = await import('vitest/browser')
+      await page.elementLocator(copy).hover()
+      const compact = await I.see(
+        control(/^Copy PNG up to 2560px \(~[\d.]+ MB\)$/).wait(),
+      )
+      const fourK = await I.see(
+        control(/^Copy PNG up to 4K \(~[\d.]+ MB\)$/).wait(),
+      )
+      const fullHD = await I.see(
+        control(/^Copy PNG up to FullHD \(~[\d.]+ MB\)$/).wait(),
+      )
+      await expect(copy.title).toMatch(/4K \(~[\d.]+ MB\)/)
+      for (const option of [fourK, compact, fullHD, download]) {
+        const style = getComputedStyle(option)
+        const rest = style.backgroundColor
+        const text = style.color
+        await expect(rest).toMatch(/^rgb\(/)
+        await expect(text).not.toBe(rest)
+        await page.elementLocator(option).hover()
+        await expect(style.backgroundColor).not.toBe(rest)
+        await expect(style.backgroundColor).not.toMatch(/rgba|\//)
+        await expect(style.color).toBe(text)
+      }
       await expect(fullHD).toBeVisible()
       await expect(fullHD.getBoundingClientRect().top).toBeGreaterThan(
         fourK.getBoundingClientRect().bottom,

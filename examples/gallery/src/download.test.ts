@@ -1,7 +1,8 @@
 import { clearStack, context, wrap } from '@reatom/core'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
-import { downloadPreparedGalleryImage } from './download'
+import { downloadPreparedGalleryImage, prepareDownload } from './download'
+import * as rawDevelop from './image-engine/formats/rawDevelop'
 import type { ImageMeta } from './image-engine/types'
 import type { GalleryImageModel } from './models/contracts'
 import { developRawFullSize } from './models/preferences'
@@ -100,4 +101,48 @@ test('downloads a developed RAW as a jpg instead of a mislabeled raw name', () =
 
     expect(createObjectURL).toHaveBeenCalledWith(developed)
     expect(anchor.download).toBe('DSC_0001.jpg')
+  }))
+
+test('film develops RAW separately from the auto-brightened viewer JPEG', () =>
+  context.start(async () => {
+    developRawFullSize.set(true)
+    const file = new Blob(['sensor'])
+    const blob = new Blob(['film'], { type: 'image/jpeg' })
+    const develop = vi
+      .spyOn(rawDevelop, 'developRawToJpegBlob')
+      .mockResolvedValue({ blob, width: 10, height: 10 })
+    const image = fakeImage({
+      name: 'photo.ARW',
+      file,
+      developed: new Blob(['viewer']),
+      meta: {
+        format: 'arw',
+        width: 10,
+        height: 10,
+        isProgressive: false,
+        hasExifThumbnail: false,
+      },
+    })
+    const filmSignal = new AbortController().signal
+    const result = await wrap(prepareDownload(image, { filmSignal }))
+    expect(develop).toHaveBeenCalledWith(
+      file,
+      expect.objectContaining({ film: true, signal: filmSignal }),
+    )
+    expect(result.blob).toBe(blob)
+    expect(result.filename).toBe('photo.jpg')
+  }))
+
+test('downloads the active film render with its encoded extension', () =>
+  context.start(async () => {
+    const { anchor, createObjectURL } = stubDownloadDom()
+    const image = fakeImage({
+      name: 'one.ARW',
+      file: new Blob(['raw']),
+      meta: null,
+    })
+    const film = new Blob(['film'], { type: 'image/jpeg' })
+    await wrap(downloadPreparedGalleryImage(image, film))
+    expect(anchor.download).toBe('one-film.jpg')
+    expect(createObjectURL).toHaveBeenCalledWith(film)
   }))

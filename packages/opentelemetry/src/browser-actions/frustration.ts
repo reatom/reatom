@@ -1,3 +1,4 @@
+import { ignored } from '../web-events/dom.ts'
 import { observeBrowserActivity } from '../browserActivity.ts'
 import type { BrowserCapture, CaptureSnapshot } from '../browserCapture.ts'
 type Click = {
@@ -61,6 +62,7 @@ export const installFrustration = (
             index >= 2 && click.time - clicks[index - 2]!.time <= 1000,
         )
       const emit = (type: string, click: Click, count = 1) => {
+        if (ignored(click.target, type)) return
         if (Date.now() - minute >= 60000) {
           minute = Date.now()
           reports = 0
@@ -130,7 +132,8 @@ export const installFrustration = (
   const click = (event: MouseEvent) => {
     if (!active || !capture.enabled('logs')) return
     const target = event.composedPath()[0] ?? event.target
-    if (!(target instanceof Element)) return
+    if (!(target instanceof Element) || ignored(target, 'click', 'frustration'))
+      return
     const now = performance.now(),
       previous = burst[burst.length - 1],
       selection = window.getSelection()

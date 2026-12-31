@@ -14,6 +14,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const names = {
   otlp: 'withOTLP, otlpTransport',
   'web-analytics': 'withWebAnalytics',
+  lite: 'reatomAnalyticsLite',
   gdpr: 'withGDPR, reatomGDPR',
   attributes: 'withAttributes',
   'browser-network': 'withBrowserNetworkMonkeypatch',
@@ -82,6 +83,10 @@ cases['kernel+otlp'] = {
 cases['kernel+faro'] = {
   imports: `${cases.root.imports}; export { reatomFaroSink } from './src/index.ts'`,
   allowed: ['otlp', 'faro'],
+}
+cases['web-preset'] = {
+  imports: `export { withWebAnalyticsPreset } from './src/index.ts'`,
+  allowed: ['web-analytics'],
 }
 const reports = []
 // Capability markers survive published shared-chunk renaming. Compare every
@@ -233,6 +238,27 @@ for (const mode of ['source', 'package']) {
         false,
         `${mode}: browser excludes automatic Reatom causal instrumentation`,
       )
+    if (name === 'lite') {
+      assert.ok(
+        result.metafile.outputs[
+          Object.keys(result.metafile.outputs)[0]
+        ].imports.some(({ path }) => path === '@reatom/core'),
+        `${mode}: Lite must use Reatom Core`,
+      )
+      assert.ok(
+        gzipSync(code, { level: 9 }).length <= 5000,
+        `${mode}: Lite exceeds 5 kB gzip with shared Core`,
+      )
+      for (const marker of [
+        'resourceLogs',
+        'resourceSpans',
+        'reatom.cause.ids',
+      ])
+        assert.ok(
+          !bundledText.includes(marker),
+          `${mode}: Lite includes ${marker}`,
+        )
+    }
     if (name === 'root' || name === 'kernel+production') {
       const limit = name === 'root' ? 3000 : 5000
       assert.ok(
