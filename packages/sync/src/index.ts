@@ -81,10 +81,7 @@ export type SyncAnswer =
       /** The encoded state. Absent when the client's expectation is right. */
       state?: string
       refused: RefusedCommand[]
-      /**
-       * Both sides ran the same commands on the same state with different
-       * results.
-       */
+      /** Both sides ran the same commands on the same state with different results. */
       drift?: true
     }
 
