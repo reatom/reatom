@@ -18,7 +18,14 @@ import {
   reatomAbstractRender,
 } from '../reatomAbstractRender'
 import { withSearchParams } from '../routing'
-import { type Fn, noop, type Rec, sleep, toAbortError } from '../utils'
+import {
+  type Fn,
+  noop,
+  type Rec,
+  sleep,
+  toAbortError,
+  withResolvers,
+} from '../utils'
 import { urlAtom } from '../web'
 import { withCache, type WithCacheOptions } from './withCache'
 
@@ -520,6 +527,91 @@ test('invalidate after a save gets the new data, and an old refresh does not rep
   answers[1]!()
   await wrap(sleep())
   expect(loadList.data()).toBe('new')
+})
+
+test.each(['resolve', 'reject'] as const)(
+  'a late computed refresh cannot change another page (%s)',
+  async (finish) => {
+    const page = atom('A')
+    const refresh = withResolvers<string>()
+    let refreshing = false
+    const resource = computed(() => {
+      const id = page()
+      return id === 'A' && refreshing ? refresh.promise : Promise.resolve(id)
+    }).extend(withAsyncData({ status: true }), withCache({ swr: true }))
+
+    await wrap(resource())
+    refreshing = true
+    expect(await wrap(resource.retry())).toBe('A')
+
+    page.set('B')
+    await wrap(resource())
+    expect(resource.data()).toBe('B')
+
+    if (finish === 'resolve') refresh.resolve('new A')
+    else refresh.reject(new Error('A failed'))
+    await wrap(sleep())
+    expect(resource.data()).toBe('B')
+    expect(resource.error()).toBeUndefined()
+    expect(resource.status()).toMatchObject({ isFulfilled: true, data: 'B' })
+
+    // The old request can still update its own cache entry.
+    refreshing = false
+    page.set('A')
+    expect(await wrap(resource())).toBe(finish === 'resolve' ? 'new A' : 'A')
+  },
+)
+
+test('only the newest refresh of a computed page changes its data', async () => {
+  const page = atom('A', 'withCache.newestComputedRefresh.page')
+  const answers: Array<(value: string) => void> = []
+  let isSlow = false
+  const resource = computed(() => {
+    const id = page()
+    return isSlow
+      ? new Promise<string>((resolve) => answers.push(resolve))
+      : Promise.resolve(id)
+  }, 'withCache.newestComputedRefresh.resource').extend(
+    withAsyncData(),
+    withCache({ swr: true }),
+  )
+  resource.data.subscribe()
+  await wrap(sleep())
+  page.set('B')
+  await wrap(sleep())
+
+  isSlow = true
+  for (const id of ['A', 'B', 'A']) {
+    page.set(id)
+    await wrap(sleep())
+  }
+  expect(answers.length).toBe(3)
+
+  answers[2]!('newest A')
+  await wrap(sleep())
+  answers[0]!('oldest A')
+  answers[1]!('B')
+  await wrap(sleep())
+  expect(resource.data()).toBe('newest A')
+  expect(resource.pending()).toBe(0)
+})
+
+test('abort stops the refresh of a computed', async () => {
+  const refresh = withResolvers<string>()
+  let isRefresh = false
+  const resource = computed(
+    () => (isRefresh ? refresh.promise : Promise.resolve('old')),
+    'withCache.abortComputedRefresh.resource',
+  ).extend(withAsyncData({ status: true }), withCache())
+  await wrap(resource())
+
+  isRefresh = true
+  await wrap(resource.retry())
+  resource.abort()
+  refresh.resolve('new')
+  await wrap(sleep())
+  expect(resource.data()).toBe('old')
+  expect(resource.status()).toMatchObject({ isPending: false, isSWR: false })
 })
 
 test('withCache dataAtom mapper', async () => {

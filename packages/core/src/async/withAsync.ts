@@ -20,6 +20,7 @@ import {
   isCausedBy,
   reset,
   retryComputed,
+  wrap,
 } from '../methods'
 import type { Fn } from '../utils'
 import { isAbort } from '../utils'
@@ -351,9 +352,12 @@ export let withAsync: {
       const cacheState = cacheVar.first()
       const isCacheHit = cacheState !== undefined
       // A newer call aborts the promise of this call, but its request can go on.
-      // So follow the promise, or an old refresh could replace newer data.
-      if (cacheState?.isSWR && !target.__reatom.reactive) {
-        cacheState.promise = promise
+      // So follow the promise, or an old refresh could replace newer data. The
+      // promise of a computed is the cached answer, so its refresh needs a `wrap`.
+      if (cacheState?.isSWR) {
+        cacheState.promise = target.__reatom.reactive
+          ? wrap(cacheState.promise!)
+          : promise
       }
       const promiseToTrack = cacheState?.isSWR
         ? cacheState.promise
