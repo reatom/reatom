@@ -601,3 +601,71 @@ export const RedoIcon = () => (
     <svg:path d="M20 9H10a5 5 0 0 0 0 10h4" />
   </svg:svg>
 )
+
+export const RotateLeftIcon = () => (
+  <svg:svg
+    viewBox="0 0 24 24"
+    css={iconSizeCss}
+    fill="none"
+    stroke="currentColor"
+    attr:stroke-width="1.8"
+    attr:stroke-linecap="round"
+    attr:stroke-linejoin="round"
+    attr:aria-hidden="true"
+  >
+    <svg:rect x="4" y="11" width="11" height="9" rx="1.5" />
+    <svg:path d="M8 4L5 7l3 3" />
+    <svg:path d="M5 7h9a6 6 0 0 1 6 6v2" />
+  </svg:svg>
+)
+
+export const RotateRightIcon = () => (
+  <svg:svg
+    viewBox="0 0 24 24"
+    css={iconSizeCss}
+    fill="none"
+    stroke="currentColor"
+    attr:stroke-width="1.8"
+    attr:stroke-linecap="round"
+    attr:stroke-linejoin="round"
+    attr:aria-hidden="true"
+  >
+    <svg:rect x="9" y="11" width="11" height="9" rx="1.5" />
+    <svg:path d="M16 4l3 3-3 3" />
+    <svg:path d="M19 7h-9a6 6 0 0 0-6 6v2" />
+  </svg:svg>
+)
+
+export const FlipIcon = () => (
+  <svg:svg
+    viewBox="0 0 24 24"
+    css={iconSizeCss}
+    fill="none"
+    stroke="currentColor"
+    attr:stroke-width="1.8"
+    attr:stroke-linecap="round"
+    attr:stroke-linejoin="round"
+    attr:aria-hidden="true"
+  >
+    <svg:path d="M12 3v18" attr:stroke-dasharray="2 3" />
+    <svg:path d="M9 6v12H3z" />
+    <svg:path d="M15 6v12h6z" />
+  </svg:svg>
+)
+
+export const SwapSidesIcon = () => (
+  <svg:svg
+    viewBox="0 0 24 24"
+    css={iconSizeCss}
+    fill="none"
+    stroke="currentColor"
+    attr:stroke-width="1.8"
+    attr:stroke-linecap="round"
+    attr:stroke-linejoin="round"
+    attr:aria-hidden="true"
+  >
+    <svg:rect x="3" y="4" width="8" height="13" rx="1.5" />
+    <svg:path d="M14 12h5.5a1.5 1.5 0 0 1 1.5 1.5v5a1.5 1.5 0 0 1-1.5 1.5H9" />
+    <svg:path d="M15 4h2a3 3 0 0 1 3 3v1" />
+  </svg:svg>
+)

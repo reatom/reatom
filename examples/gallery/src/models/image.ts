@@ -12,6 +12,7 @@ import {
   withLocalStorage,
 } from '@reatom/core'
 
+import { hasGeometry } from '../image-engine/edits'
 import { isRawImageFormat } from '../image-engine/types'
 import { formatBytes, formatDate, formatDimensions } from '../imageFormat'
 import {
@@ -220,6 +221,13 @@ function reatomGalleryMedia(
     `${name}.sizedImageActive`,
   )
 
+  const ignoreOrientation = computed(() => {
+    const edits = image.edits()
+    return edits && hasGeometry(edits)
+      ? edits.ignoreExif
+      : ignoreExifOrientation()
+  }, `${name}.ignoreOrientation`)
+
   const dimensions = computed(() => {
     const meta = imageModel.thumbnailMeta.data()
     if (!meta) return { width: 0, height: 0 }
@@ -227,7 +235,7 @@ function reatomGalleryMedia(
       meta.width,
       meta.height,
       meta.exif,
-      ignoreExifOrientation(),
+      ignoreOrientation(),
     )
   }, `${name}.dimensions`)
 
@@ -241,15 +249,22 @@ function reatomGalleryMedia(
 
   const loupeThumbnailTargetSize = computed(() => {
     const activeTarget = activeThumbnailTarget()
-    if (loupeImage() !== image) return activeTarget
-    return Math.max(activeTarget, loupeThumbnailTarget())
+    const target =
+      loupeImage() === image
+        ? Math.max(activeTarget, loupeThumbnailTarget())
+        : activeTarget
+    // The kept part must fill the card, so a crop needs a larger decode.
+    const crop = image.edits()?.crop
+    return crop
+      ? Math.ceil(target / Math.max(0.25, Math.min(crop.width, crop.height)))
+      : target
   }, `${name}.loupeThumbnailTargetSize`)
 
   const imageModel: ReatomImage = reatomImage(imageSource.fileHandle, name, {
     filename: imageSource.name,
     initialFileInfo: imageSource.fileInfo,
     initialThumbnail,
-    readIgnoreExifOrientation: ignoreExifOrientation,
+    readIgnoreExifOrientation: ignoreOrientation,
     readEdits: () => image.edits(),
     readDevelopRaw: developRawFullSize,
     previewLoadPriority,
@@ -311,6 +326,7 @@ function reatomGalleryMedia(
 
   return {
     ...imageModel,
+    ignoreOrientation,
     width,
     height,
     display: {

@@ -6,6 +6,7 @@ import { resolveImageOrientationStyle } from '../image-engine/orientation'
 import {
   bindLightboxPreload,
   closeLightbox,
+  cropping,
   downloadLightboxImage,
   editedView,
   editorOpen,
@@ -31,6 +32,7 @@ import {
   lightboxScrubberValue,
   lightboxSession,
   lightboxShowControlsFromPointer,
+  lightboxZoom,
   lightboxZoomIn,
   lightboxZoomOut,
   lightboxZoomReset,
@@ -47,6 +49,7 @@ import {
 } from '../model'
 import { reatomList } from '../shared/reatomList'
 import { CopyImageButton } from './CopyImageButton'
+import { CropOverlay } from './CropOverlay'
 import { lightboxFilm } from '../models/lightboxState'
 import { FilmEffect, FilmComparison } from './FilmEffect'
 import {
@@ -86,8 +89,12 @@ const fullscreenExitGuardMs = 500
 
 const lightboxImageFrameCss = `
   position: relative;
-  display: flex;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   pointer-events: auto;
+  > * {
+    grid-area: 1 / 1;
+  }
   > img,
   > canvas {
     display: block;
@@ -145,7 +152,18 @@ const LightboxImageFrame = ({
             const edited = editedView()
             if (edited?.ready()) {
               onImageElement(edited.element)
-              return edited.element
+              return (
+                <>
+                  {edited.element}
+                  {() =>
+                    cropping() && (
+                      <div css="position: relative; pointer-events: none;">
+                        <CropOverlay crop={edited.crop} zoom={lightboxZoom} />
+                      </div>
+                    )
+                  }
+                </>
+              )
             }
 
             // Subscribe to async data to keep the decode pipeline alive, but paint
@@ -325,6 +343,7 @@ const LightboxContent = () => {
       attr:data-controls-visible={lightboxControlsVisible}
       attr:data-aside-open={() => imageInfoPanelExpanded() || editorOpen()}
       attr:data-editing={editorOpen}
+      attr:data-cropping={cropping}
       on:keydown={handleLightboxKeyDown}
       on:click={(event: MouseEvent & { currentTarget: HTMLDivElement }) => {
         if (closeOnBackdropClick && event.target === event.currentTarget) {
@@ -376,6 +395,10 @@ const LightboxContent = () => {
             @container viewer (max-width: 560px) {
               padding-top: 128px;
             }
+          }
+          /* The handles of the frame reach over the edge of the photo. */
+          &[data-cropping='true'] > [data-ui='button'] {
+            display: none;
           }
           @media (max-height: 500px) {
             #lightbox-filmstrip {

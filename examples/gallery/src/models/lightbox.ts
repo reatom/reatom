@@ -16,6 +16,7 @@ import { downloadPreparedGalleryImage } from '../download'
 import { visibleImages } from './collection'
 import type { GalleryImageModel } from './contracts'
 import { navigateLightbox } from './lightboxNavigation'
+import { lightboxResultSize } from './lightboxPicture'
 import {
   lightboxSession,
   lightboxShowControlsFromPointer,
@@ -142,7 +143,8 @@ const copySizes = {
 export const lightboxCopySizes = computed(() => {
   const image = lightboxImage()
   if (!image) return copySizes.none
-  const sum = image.media.width() + image.media.height()
+  const { width, height } = lightboxResultSize()
+  const sum = width + height
   if (lightboxJpegCopyUnavailable()) {
     if (
       typeof ClipboardItem === 'undefined' ||
@@ -150,8 +152,7 @@ export const lightboxCopySizes = computed(() => {
       ClipboardItem.supports?.('image/png') === false
     )
       return copySizes.none
-    if (Math.max(image.media.width(), image.media.height()) > compact.longEdge)
-      return copySizes.pngSizes
+    if (Math.max(width, height) > compact.longEdge) return copySizes.pngSizes
     return sum > 5000 ? copySizes.both : copySizes.fourK
   }
   if (sum > 8000) return copySizes.both

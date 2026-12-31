@@ -16,6 +16,7 @@ import {
 } from '../image-engine/decodePolicy'
 import { resolveDisplayDimensions } from '../image-engine/orientation'
 import type { ExifData } from '../image-engine/types'
+import { lightboxPictureSize } from './lightboxPicture'
 import { lightboxSession, lightboxZoom } from './lightboxSession'
 import { lightboxImage } from './lightboxState'
 import { devicePixelRatio, panelLongEdge, viewportSize } from './viewport'
@@ -114,8 +115,8 @@ const imageTarget = computed(() => {
   const immediate = computed(
     () =>
       computeDisplayTarget(
-        image.media.width(),
-        image.media.height(),
+        lightboxPictureSize().width,
+        lightboxPictureSize().height,
         lightboxZoom(),
       ),
     `${name}._immediate`,

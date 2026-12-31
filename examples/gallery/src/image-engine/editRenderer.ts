@@ -1,4 +1,6 @@
-import type { Edits } from './edits'
+import { longEdge, type Size } from './decodePolicy'
+import { ADJUSTMENTS, type Edits } from './edits'
+import { editedSize, frameSize, sourcePoint } from './geometry'
 
 const VERTEX = `#version 300 es
 void main() {
@@ -13,7 +15,8 @@ precision highp float;
 uniform sampler2D photo;
 uniform vec2 size;
 uniform float exposure, contrast, highlights, shadows, temperature, saturation;
-uniform bool opaque;
+uniform bool opaque, transformPhoto;
+uniform mat3 toSource;
 out vec4 color;
 
 const vec3 LUMA = vec3(.2126, .7152, .0722);
@@ -46,12 +49,28 @@ vec3 adjust(vec3 c) {
 }
 
 void main() {
-  vec4 source = texture(photo, vec2(gl_FragCoord.x, size.y - gl_FragCoord.y) / size);
+  vec2 uv = vec2(gl_FragCoord.x, size.y - gl_FragCoord.y) / size;
+  if (transformPhoto) {
+    uv = (toSource * vec3(uv, 1.)).xy;
+    if (any(lessThan(uv, vec2(0.))) || any(greaterThan(uv, vec2(1.)))) {
+      color = opaque ? vec4(1.) : vec4(0.);
+      return;
+    }
+  }
+  vec4 source = texture(photo, uv);
   vec3 c = source.a > 0. ? source.rgb / source.a : vec3(0.);
   if (exposure != 0. || contrast != 0. || highlights != 0. ||
       shadows != 0. || temperature != 0. || saturation != 0.) c = adjust(c);
   color = opaque ? vec4(mix(vec3(1.), c, source.a), 1.) : vec4(c * source.a, source.a);
 }`
+
+type DrawOptions = {
+  opaque?: boolean
+  wholeFrame?: boolean
+  /** Original dimensions for a scaled export, before rounding the decode size. */
+  sourceSize?: Size
+  maxLongEdge?: number
+}
 
 export type EditRenderer = ReturnType<typeof createEditRenderer>
 
@@ -123,15 +142,48 @@ export function createEditRenderer() {
       source = { width, height }
     },
     /** Read the canvas in the same task, before the browser clears it. */
-    draw(edits: Edits, { opaque = false } = {}) {
-      const { width, height } = source
+    draw(
+      edits: Edits,
+      {
+        opaque = false,
+        wholeFrame = false,
+        sourceSize = source,
+        maxLongEdge,
+      }: DrawOptions = {},
+    ) {
+      const size = wholeFrame
+        ? frameSize(edits, sourceSize)
+        : editedSize(edits, sourceSize)
+      const scale = maxLongEdge ? Math.min(1, maxLongEdge / longEdge(size)) : 1
+      const width = Math.max(1, Math.round(size.width * scale))
+      const height = Math.max(1, Math.round(size.height * scale))
       if (canvas.width !== width) canvas.width = width
       if (canvas.height !== height) canvas.height = height
       gl.viewport(0, 0, width, height)
       gl.uniform2f(uniform('size'), width, height)
       gl.uniform1i(uniform('opaque'), Number(opaque))
-      for (const [name, amount] of Object.entries(edits))
-        gl.uniform1f(uniform(name), amount / 100)
+      const transform = Boolean(
+        edits.turns || edits.flip || edits.angle || (!wholeFrame && edits.crop),
+      )
+      gl.uniform1i(uniform('transformPhoto'), Number(transform))
+      if (transform) {
+        const origin = sourcePoint(edits, sourceSize, 0, 0, wholeFrame)
+        const right = sourcePoint(edits, sourceSize, 1, 0, wholeFrame)
+        const bottom = sourcePoint(edits, sourceSize, 0, 1, wholeFrame)
+        gl.uniformMatrix3fv(uniform('toSource'), false, [
+          right.x - origin.x,
+          right.y - origin.y,
+          0,
+          bottom.x - origin.x,
+          bottom.y - origin.y,
+          0,
+          origin.x,
+          origin.y,
+          1,
+        ])
+      }
+      for (const name of ADJUSTMENTS)
+        gl.uniform1f(uniform(name), edits[name] / 100)
       gl.drawArrays(gl.TRIANGLES, 0, 3)
       return canvas
     },
