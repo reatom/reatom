@@ -21,8 +21,8 @@ import type { OverloadParameters, Unsubscribe } from '../utils'
  *
  * **When NOT to use:**
  *
- * - In dynamic features, like from computed factories (use `take` or `effect` and
- *   `ifChanged` instead)
+ * - In dynamic features, like from computed factories (use `take` or `effect`
+ *   and `ifChanged` instead)
  * - When a regular computed dependency would suffice
  * - For connection/disconnection events (use `withConnectHook` instead)
  *

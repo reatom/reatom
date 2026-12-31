@@ -1,5 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/html'
+import { waitFor } from 'storybook/test'
 
+import { buildFixtureFolderTree } from '../__fixtures__/fixtureLoader'
 import { App } from '../App'
 import { loadGalleryState } from '../shared/testSetup'
 import { controlGallery, createControlsActor } from '../testing/controls'
@@ -41,5 +43,21 @@ export const ToggleOrder: StoryObj = {
     await I.reverseSortOrder()
     await I.seeSortOrder('descending')
     await I.seeFilesInOrder('Landscape_1.jpg', 'green.png', 'apng.png')
+  },
+}
+
+export const CaptureOrder: StoryObj = {
+  name: 'Capture dates distinguish photos copied at the same time',
+  render: () => {
+    loadGalleryState({ tree: buildFixtureFolderTree('tier-a', 'metadata') })
+    return <App />
+  },
+  play: async (context) => {
+    const I = createControlsActor(context)
+    await I.sortBy('Modified')
+    await I.seeSortField('Modified')
+    await I.sortBy('Date taken')
+    await I.seeSortField('Date taken')
+    await waitFor(() => I.seeFilesInOrder('ExifTool.jpg', 'XMP.jpg', 'GPS.jpg'))
   },
 }

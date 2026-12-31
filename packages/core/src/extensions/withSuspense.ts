@@ -101,19 +101,19 @@ export type SuspenseExt<State> = {
  *
  * @example
  *   const data = computed(async () => {
- *   const response = await fetch('/api/data')
- *   return response.json()
+ *     const response = await fetch('/api/data')
+ *     return response.json()
  *   }, 'data').extend(withSuspense())
  *
  *   // Subscribe to resolved values
  *   subscribe(data.suspended, (value) => {
- *   console.log('Resolved:', value)
+ *     console.log('Resolved:', value)
  *   })
  *
  *   // Use in React component with Suspense
  *   function Component() {
- *   const value = useAtom(data.suspended) // throws promise if pending
- *   return <div>{value}</div>
+ *     const value = useAtom(data.suspended) // throws promise if pending
+ *     return <div>{value}</div>
  *   }
  *
  * @param options - Configuration options

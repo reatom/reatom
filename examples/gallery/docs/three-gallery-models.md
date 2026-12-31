@@ -185,6 +185,8 @@ _(Note the last row for perspective: the 89% saving is on the connected JS model
 
 Once every photo is already a stable handle, why does a photo need its own reactive `selected` atom at all?
 
+This also highlights the difference between **Atomization** and **Object-as-Handle**. Atomization lives _inside_ an entity: it turns mutable fields into atoms so edits preserve the object's reference. Object-as-Handle lives _outside_ the entity: it is the container/API contract that passes and indexes by that reference instead of an index or ID. They pair naturally on editable models, but OaH does **not** require per-item atoms — in fact, skipping per-item atoms while keeping photos as handles is what produced the 89% memory drop here.
+
 In `Combined`, photos in a directory are partitioned into groups of up to **256 handles**, each sharing a single `reatomSet<GalleryImage>()`. An 8,000-photo folder needs just **32 sets** instead of **8,000 atoms**:
 
 ```ts
@@ -260,14 +262,18 @@ At the 60 ms checkpoint with one stalled file, `Combined` showed all **63 ready 
 
 ---
 
-## 5. Where else handles quietly pay for themselves: queues
+## 5. Beyond lists: where else handles quietly pay for themselves
 
-Object-as-Handle isn't just for UI lists. It shines anywhere a system tracks pending work that can be cancelled:
+Object-as-Handle is often associated with intrusive linked lists, but linked lists are only one case. The same principle — keeping the live reference instead of converting it to an ID, index, or callback token — spans three mechanisms: direct handles (`Set<T>`, `WeakMap<T, Meta>`, `select(item)`), intrusive `Symbol` slots (even on plain arrays), and self-contained capability/listener objects.
+
+In the gallery, that showed up most clearly in cancellable async queues:
 
 - **Thumbnail decode queue (`createDecodeQueue`):** Instead of allocating a job object _plus_ closure callbacks for every queued request, the `Job` instance implements the DOM `EventListener` interface (`handleEvent()`) and passes `this` directly to `signal.addEventListener('abort', this)`. Lease callbacks are only allocated when a job actually reaches a decoder, and a persistent `SetIterator` avoids re-scanning deleted FIFO slots.
   - Result: 8,000 waiting thumbnails dropped from **13.75 MiB** (`Refactor`) to **5.51 MiB** (`Refactor+OaH` & `Combined`, **−60%**), and enqueue-and-drain CPU dropped from **26.52 ms** to **14.68 ms** (**−45%**).
 - **RAW preview worker pool (`rawPreviewScanPool`):** `Combined` keeps one `RawPreviewScanJob` handle from enqueue through worker dispatch, storing `job.worker` directly on the job instead of searching arrays and matching promise callbacks on abort.
   - Result: in a synthetic 8,000-job backlog stress test with half cancelled, cancellation + drain CPU fell from **24.26 ms** to **13.63 ms** (**−44%**) at a cost of **0.16 MiB**. _(At realistic queues of ~32 jobs, timings overlap — this is a backlog stress optimization, plus cleaner code.)_
+
+Outside this gallery, the same pattern removes lookup plumbing in **forms** (passing `FieldAtom` instead of `'users.0.email'` paths), **trees** (`expanded = Set<Node>` and direct `parent` links instead of path strings), **transient UI** (returning a toast/modal handle with `.dismiss()` instead of generating IDs), and **DOM observers** (`WeakMap<Element, Model>` instead of `data-id` attributes).
 
 ---
 
@@ -285,7 +291,9 @@ After measuring all three versions across 1,251 benchmark runs, here is the prac
 
 **Do _not_ reach for naive OaH when:**
 
-- **Multiple simultaneous views need different positions for the same objects.** A single intrusive `Symbol` slot belongs to one ordering; use separate maps when two grids show different sorts side by side.
+- **Crossing process or serialization boundaries.** URLs, `localStorage`, network payloads, and worker `postMessage` still need IDs or keys — resolve them to handles once at the boundary instead of threading IDs through the model.
+- **Entities are immutable value objects recreated on every edit.** Cloning `{ ...item, title }` breaks identity; pair editable handle models with Atomization so field updates keep the same reference.
+- **Multiple simultaneous views need different positions for the same objects.** A single intrusive `Symbol` slot belongs to one ordering; use separate `Map`/`WeakMap`s when two grids show different sorts side by side.
 - **Every item would grow heavy per-item async machinery.** Keep reactive queries batched (like our 32-file metadata batches with 16 ms partial flushes) instead of attaching `withAsyncData()` to thousands of individual handles.
 - **An aggregate computation would couple to a hot projection.** Keep selection membership independent of visibility so typing in a search box doesn't re-evaluate unrelated state.
 

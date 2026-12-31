@@ -129,8 +129,8 @@ export interface RouteOptions<
    *
    * - **Standard Schema** (Zod, Valibot, etc.) — one-directional validation.
    *   `go()` accepts raw string params, the schema parses them on URL read.
-   * - **Function** `(params) => result | null` — custom validator, return `null`
-   *   to unmatch the route.
+   * - **Function** `(params) => result | null` — custom validator, return
+   *   `null` to unmatch the route.
    * - **{@link Codec}** `{ decode, encode }` — bidirectional transform. `go()`
    *   accepts typed (Output) params, `encode` writes URL strings, `decode`
    *   reads them back. Decode errors cause unmatch.
@@ -860,7 +860,9 @@ export interface RouteExt<
    *
    * @example
    *   // Only show component on exact route
-   *   {userRoute.exact() && <UserDetails />}
+   *   {
+   *     userRoute.exact() && <UserDetails />
+   *   }
    */
   exact: Computed<boolean>
 
@@ -915,7 +917,7 @@ export interface RouteExt<
    *
    * @example
    *   // Use in links
-   *   <a href={userRoute.path({ userId: '123' })}>View User</a>
+   *   ;<a href={userRoute.path({ userId: '123' })}>View User</a>
    *
    * @param params - Route parameters (path + search). Can be omitted if route
    *   has no required parameters.

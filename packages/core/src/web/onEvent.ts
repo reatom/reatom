@@ -57,9 +57,9 @@ export type EventOfTarget<Target extends EventTargetLike, Type extends string> =
  *
  * Can be used in two ways:
  *
- * 1. **As a Promise** (without callback): Returns a promise that resolves when the
- *    event fires once. Use with `await wrap(onEvent(...))` in actions to wait
- *    for events while respecting abort contexts.
+ * 1. **As a Promise** (without callback): Returns a promise that resolves when
+ *    the event fires once. Use with `await wrap(onEvent(...))` in actions to
+ *    wait for events while respecting abort contexts.
  * 2. **As a Subscription** (with callback): Registers a callback that fires on
  *    each event occurrence. Returns an unsubscribe function for cleanup.
  *

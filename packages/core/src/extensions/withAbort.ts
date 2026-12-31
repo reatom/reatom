@@ -59,11 +59,11 @@ let abortControllers = (
  *
  * @param strategy - The abort strategy to use:
  *
- *   - `'last-in-win'` (default): Aborts previous concurrent calls when a new one
- *       starts
+ *   - `'last-in-win'` (default): Aborts previous concurrent calls when a new
+ *     one starts
  *   - `'first-in-win'`: Ignores new calls while a previous one is still running
  *   - `'manual'`: No automatic abort, just adds the `abort` action for manual
- *       control
+ *     control
  */
 export let withAbort =
   (

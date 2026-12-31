@@ -68,10 +68,10 @@ let maybeAtomLog = (thing: any) =>
  *   LOG('Debug info:', { foo: 'bar' }, [1, 2, 3])
  *
  * @example
- *   export const Input = props => {
- *   // Use anywhere in your code
- *   LOG('Render Input', props)
- *   return <input {...props} />
+ *   export const Input = (props) => {
+ *     // Use anywhere in your code
+ *     LOG('Render Input', props)
+ *     return <input {...props} />
  *   }
  *
  * @example
@@ -114,8 +114,8 @@ const initLog = () =>
       return data
     },
     /**
-     * Same as {@link log}, but the first argument is a required label used as
-     * the logger title instead of `"LOG"`.
+     * Same as {@link log}, but the first argument is a required label used as the
+     * logger title instead of `"LOG"`.
      *
      * @example
      *   LOG.label('user response', response)

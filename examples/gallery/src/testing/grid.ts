@@ -99,15 +99,19 @@ export function createGridActor(context: StoryContext) {
       await I.dontSee(button(/^Open .+\.\w+$/).within(role('main')))
     },
     async seeThumbnail(file: string) {
-      const image = await I.see(
-        role('img', file)
-          .within(await seeCard(file))
-          .wait(),
-      )
-      await expect(image).toBeVisible()
-      await waitFor(() =>
-        expect((image as HTMLImageElement).naturalWidth).toBeGreaterThan(0),
-      )
+      // Initial viewport measurement can replace a grid card while its
+      // thumbnail loads. Resolve the card and the image together on each try.
+      const root = within(context.canvasElement)
+      await waitFor(async () => {
+        const card = root.getByRole('button', { name: `Open ${file}` })
+        const image = within(
+          card.closest<HTMLElement>('[data-selected]')!,
+        ).getByRole('img', { name: file })
+        await expect(image).toBeVisible()
+        await expect((image as HTMLImageElement).naturalWidth).toBeGreaterThan(
+          0,
+        )
+      })
     },
     async seeArtworkOnTransparentBackground(file: string) {
       const image = await I.see(role('img', file).within(await seeCard(file)))

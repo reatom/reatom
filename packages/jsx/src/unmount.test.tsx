@@ -1,4 +1,4 @@
-import { atom, context, isConnected, sleep, wrap } from '@reatom/core'
+import { abortVar, atom, context, isConnected, sleep, wrap } from '@reatom/core'
 import { expect, test } from 'vitest'
 
 // eslint-disable-next-line unused-imports/no-unused-imports
@@ -110,4 +110,26 @@ test('unmount cleanup order matches automatic removal order', () =>
     await wrap(sleep())
 
     expect(manualOrder).toStrictEqual(automaticOrder)
+  }))
+
+test('untilUnsubscribe gives a reconnected ref a fresh signal', () =>
+  context.start(async () => {
+    const signals: AbortSignal[] = []
+    const ref = abortVar.untilUnsubscribe((el: HTMLDivElement) => {
+      expect(el.isConnected).toBe(true)
+      signals.push(abortVar.require().signal)
+    })
+    const element = <div ref={ref} />
+    const host = <section>{element}</section>
+    const { unmount } = mount(parent(), host)
+    await wrap(sleep())
+    expect(signals[0]!.aborted).toBe(false)
+    element.remove()
+    await wrap(sleep())
+    expect(signals[0]!.aborted).toBe(true)
+    host.append(element)
+    await wrap(sleep())
+    expect(signals[1]!.aborted).toBe(false)
+    unmount()
+    expect(signals[1]!.aborted).toBe(true)
   }))

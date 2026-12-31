@@ -34,7 +34,11 @@ import {
  *   clearStack()
  *
  *   function App() {
- *   return <reatomContext.Provider value={context.start()}><App /></reatomContext.Provider>
+ *     return (
+ *       <reatomContext.Provider value={context.start()}>
+ *         <App />
+ *       </reatomContext.Provider>
+ *     )
  *   }
  */
 export const reatomContext = createContext<null | Frame>(null)
@@ -69,10 +73,10 @@ export interface SolidExt<State> {
  *   const count = atom(0, 'count')
  *
  *   function Counter() {
- *   const frame = useFrame()
- *   const increment = wrap(() => count((s) => s + 1), frame)
+ *     const frame = useFrame()
+ *     const increment = wrap(() => count((s) => s + 1), frame)
  *
- *   return <button onClick={increment}>Increment</button>
+ *     return <button onClick={increment}>Increment</button>
  *   }
  *
  * @returns {Frame} The current Reatom frame
@@ -179,7 +183,7 @@ let useAccessor = <State>(
  *   const count = atom(0, 'count').extend(withSolid())
  *
  *   function Counter() {
- *   return <div>Count: {count.solid()}</div>
+ *     return <div>Count: {count.solid()}</div>
  *   }
  *
  * @example
@@ -229,14 +233,14 @@ export let withSolid =
  *   const count = atom(0, 'count')
  *
  *   function Counter() {
- *   const [state, setState] = useAtom(count)
+ *     const [state, setState] = useAtom(count)
  *
- *   return (
- *   <div>
- *   <span>Count: {state()}</span>
- *   <button onClick={() => setState((s) => s + 1)}>Increment</button>
- *   </div>
- *   )
+ *     return (
+ *       <div>
+ *         <span>Count: {state()}</span>
+ *         <button onClick={() => setState((s) => s + 1)}>Increment</button>
+ *       </div>
+ *     )
  *   }
  *
  * @example
@@ -246,8 +250,8 @@ export let withSolid =
  *   const doubled = computed(() => count() * 2, 'doubled')
  *
  *   function DoubledDisplay() {
- *   const [state] = useAtom(doubled)
- *   return <div>Doubled: {state()}</div>
+ *     const [state] = useAtom(doubled)
+ *     return <div>Doubled: {state()}</div>
  *   }
  *
  * @template State The type of the atom's state

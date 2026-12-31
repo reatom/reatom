@@ -62,3 +62,46 @@ test('subscribe reports an already aborted ancestor synchronously and detaches',
       expect(callback).toHaveBeenCalledExactlyOnceWith(reason)
     })()
   }))
+
+test('untilUnsubscribe isolates calls and aborts each scope once', () =>
+  abortVar.createAndRun(() => {
+    const parent = abortVar.require()
+    const events: string[] = []
+    const listen = abortVar.untilUnsubscribe((name: string) => {
+      action(() => {
+        abortVar.subscribe(() => events.push(name))
+      })()
+    })
+    const first = listen('first')
+    const second = listen('second')
+    first()
+    first()
+    expect(events).toEqual(['first'])
+    second()
+    expect(events).toEqual(['first', 'second'])
+    expect(parent.signal.aborted).toBe(false)
+  }))
+
+test('untilUnsubscribe ignores setup return values', () => {
+  const stop = vi.fn()
+  const returned = vi.fn()
+  const unsubscribe = abortVar.untilUnsubscribe(() => {
+    abortVar.subscribe(stop)
+    return returned
+  })()
+  unsubscribe()
+  expect(returned).not.toHaveBeenCalled()
+  expect(stop).toHaveBeenCalledOnce()
+  expect(isAbort(stop.mock.calls[0]![0])).toBe(true)
+})
+
+test('untilUnsubscribe aborts when setup throws', () => {
+  const stop = vi.fn()
+  const error = new Error('setup')
+  const start = abortVar.untilUnsubscribe(() => {
+    abortVar.subscribe(stop)
+    throw error
+  })
+  expect(start).toThrow(error)
+  expect(stop).toHaveBeenCalledOnce()
+})

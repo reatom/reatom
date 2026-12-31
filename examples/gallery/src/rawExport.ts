@@ -7,7 +7,7 @@ import { developRawFullSize } from './models/preferences'
 
 async function largestRawPreviewBlob(
   fileBlob: Blob,
-  meta: ImageMeta & { format: RawImageFormat },
+  meta: Pick<ImageMeta, 'embeddedPreview'> & { format: RawImageFormat },
 ): Promise<Blob | null> {
   const cachedPreview = meta.embeddedPreview
   const extractedPreview = await wrap(
@@ -32,7 +32,7 @@ async function largestRawPreviewBlob(
 export async function resolveRawExportBlob(
   image: GalleryImageModel,
   fileBlob: Blob,
-  meta: ImageMeta & { format: RawImageFormat },
+  meta: Pick<ImageMeta, 'embeddedPreview'> & { format: RawImageFormat },
   { allowPreviewFallback = true } = {},
 ): Promise<Blob | null> {
   if (developRawFullSize()) {
