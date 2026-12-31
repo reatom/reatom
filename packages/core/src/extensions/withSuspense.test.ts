@@ -251,3 +251,24 @@ test('sync-thrown suspense atom healed via .set notifies passive subscribers', a
 
   expect(track).toHaveBeenCalledWith('DATA')
 })
+
+test('context.reset during a request gives no unhandled rejection', async () => {
+  const errors: unknown[] = []
+  const onError = (error: unknown) => errors.push(error)
+  process.on('unhandledRejection', onError)
+
+  const user = computed(async () => {
+    await sleep(5)
+    return 'Ann'
+  }, 'user').extend(withSuspense())
+  try {
+    context.start().run(() => {
+      expect(() => user.suspended()).toThrow()
+      context.reset() // logout
+    })
+    await wrap(sleep(20))
+  } finally {
+    process.off('unhandledRejection', onError)
+  }
+  expect(errors).toEqual([])
+})
