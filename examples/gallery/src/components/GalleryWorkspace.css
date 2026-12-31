@@ -13,6 +13,12 @@
 }
 
 /* The sidebar and the app panels both change the available path width. */
+@container (min-width: 681px) and (max-width: 820px) {
+  #gallery-workspace #gallery-pathbar [data-ui='button'] {
+    padding-inline: 4px;
+  }
+}
+
 @container (max-width: 680px) {
   #gallery-workspace #gallery-pathbar {
     flex-wrap: wrap;
@@ -31,11 +37,12 @@
     min-width: 0;
     flex-wrap: nowrap;
     gap: 4px;
-    overflow-x: auto;
     padding: 3px 0;
   }
+  /* Wrap sort fields together while keeping direction and grouping visible. */
   #gallery-workspace #gallery-pathbar [role='group'] {
-    flex-wrap: nowrap;
+    min-width: 0;
+    flex-wrap: wrap;
     gap: 2px;
   }
   #gallery-workspace #gallery-pathbar [data-ui='button'] {

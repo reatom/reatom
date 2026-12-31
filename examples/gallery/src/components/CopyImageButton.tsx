@@ -1,25 +1,69 @@
+import { estimateCopyBytes } from '../copyImage'
 import { IconButton } from '../design-system'
+import { formatBytes } from '../imageFormat'
 import {
+  downloadLightboxImage,
   lightboxCopy,
   lightboxCopySizes,
   lightboxCopyState,
   lightboxImage,
+  lightboxJpegCopyUnavailable,
   lightboxShowControlsFromPointer,
 } from '../model'
-import { CheckIcon, CopyJpegIcon } from './Icons'
+import { lightboxResultSize } from '../models/lightboxPicture'
+import { lightboxFilm } from '../models/lightboxState'
+import { CheckIcon, CopyImageIcon } from './Icons'
+
+// These controls float directly over the photograph, outside the toolbar glass.
+const exportButtonCss = `
+  width: auto;
+  min-width: 62px;
+  padding-inline: 10px;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 700;
+  --ui-viewer-quiet-rest-bg: var(--bg-elevated);
+  --ui-viewer-quiet-hover-bg: color-mix(in srgb, var(--bg-elevated) 88%, var(--text-primary));
+  --ui-viewer-quiet-press-bg: color-mix(in srgb, var(--bg-elevated) 80%, var(--text-primary));
+  --ui-viewer-quiet-rest-fg: var(--text-primary);
+  --ui-viewer-quiet-hover-fg: var(--text-primary);
+  --ui-viewer-quiet-press-fg: var(--text-primary);
+  --ui-viewer-quiet-rest-image: none;
+  --ui-viewer-quiet-hover-image: none;
+  --ui-viewer-quiet-press-image: none;
+`
 
 export const CopyImageButton = () => {
   const touchOptionsVisible = !window.matchMedia('(hover: hover)').matches
-  const hasOptions = () => lightboxCopySizes().length > 0
+  const hasOptions = () =>
+    lightboxJpegCopyUnavailable() || lightboxCopySizes().length > 0
+  const sizeSuffix = (longEdge?: number) => {
+    const image = lightboxImage()
+    if (!image || lightboxFilm()?.active()) return ''
+    const bytes = estimateCopyBytes(image, longEdge, lightboxResultSize())
+    return bytes ? ` (~${formatBytes(bytes)})` : ''
+  }
+  const hint = () => {
+    if (lightboxFilm()?.active()) return 'Copy film image'
+    if (!lightboxJpegCopyUnavailable()) return `Copy image${sizeSuffix()}`
+    const png = lightboxCopySizes()[0]
+    const alternative = png
+      ? ` Or copy a PNG up to ${png.label}${sizeSuffix(png.longEdge)}.`
+      : ''
+    return `This browser cannot copy JPEG. Use Download original${sizeSuffix()} to keep the full-size JPEG.${alternative}`
+  }
   const disabled = () =>
-    lightboxCopyState() === 'pending' ||
-    (lightboxImage()?.media.thumbnailMeta.pending() ?? 0) > 0
+    lightboxCopyState() === 'pending' || !!lightboxFilm()?.busy()
+  const confirmation = () => {
+    const format = lightboxCopy()?.convertedTo()
+    return format ? `Copied as ${format}` : 'Image copied'
+  }
   const label = () => {
     const state = lightboxCopyState()
     if (state === 'pending') return 'Copying image…'
-    if (state === 'success') return 'Copied! Copy again'
+    if (state === 'success') return `${confirmation()}. Copy again`
     if (state === 'error') return 'Copy failed. Try again'
-    return 'Copy as JPEG'
+    return lightboxFilm()?.active() ? 'Copy film image' : 'Copy image'
   }
   const copy = (maxLongEdge?: number) => {
     void lightboxCopy()
@@ -70,19 +114,31 @@ export const CopyImageButton = () => {
       <IconButton
         surface="viewer"
         stopPropagation
-        onBefore={lightboxShowControlsFromPointer}
         label={label}
-        title=""
+        title={hint}
+        describedBy="copy-image-hint"
+        ariaDisabled={lightboxJpegCopyUnavailable}
+        css={`
+          &[aria-disabled='true'] {
+            cursor: default;
+            & > svg {
+              opacity: 0.45;
+            }
+          }
+        `}
         disabled={disabled}
         ref={(element) => {
           trigger = element
         }}
-        onClick={() => copy()}
+        onClick={() => {
+          lightboxShowControlsFromPointer()
+          copy()
+        }}
       >
         {() => {
           const state = lightboxCopyState()
           if (state === 'success') return <CheckIcon />
-          if (state !== 'pending') return <CopyJpegIcon />
+          if (state !== 'pending') return <CopyImageIcon />
           return (
             <span
               aria-hidden="true"
@@ -106,6 +162,9 @@ export const CopyImageButton = () => {
           )
         }}
       </IconButton>
+      <span id="copy-image-hint" hidden>
+        {hint}
+      </span>
       <span
         role="status"
         aria-live="polite"
@@ -122,13 +181,15 @@ export const CopyImageButton = () => {
         {() => {
           const state = lightboxCopyState()
           if (state === 'pending') return 'Copying image…'
-          if (state === 'success') return 'Image copied'
+          if (state === 'success') return confirmation()
           if (state === 'error') return 'Copy failed. Try again.'
           return ''
         }}
       </span>
       {() =>
-        lightboxCopyState() === 'error' && (
+        (lightboxCopyState() === 'error' ||
+          (lightboxCopyState() === 'success' &&
+            lightboxCopy()?.convertedTo())) && (
           <span
             css={`
               position: absolute;
@@ -136,20 +197,22 @@ export const CopyImageButton = () => {
               right: calc(100% + 6px);
               white-space: nowrap;
               font-size: 12px;
-              color: var(--text);
-              background: var(--panel-bg);
+              color: var(--text-primary);
+              background: var(--bg-elevated);
               border-radius: var(--radius-sm);
               padding: 4px 8px;
               pointer-events: none;
             `}
           >
-            Copy failed. Try again.
+            {lightboxCopyState() === 'error'
+              ? 'Copy failed. Try again.'
+              : confirmation()}
           </span>
         )
       }
       <div
         role="group"
-        aria-label="Copy resized image"
+        aria-label="Image export options"
         style:display={() =>
           hasOptions() && (lightboxCopy()?.expanded() || touchOptionsVisible)
             ? 'flex'
@@ -170,15 +233,33 @@ export const CopyImageButton = () => {
               surface="viewer"
               stopPropagation
               onBefore={lightboxShowControlsFromPointer}
-              label={`Copy at ${label}`}
+              label={() =>
+                `${lightboxJpegCopyUnavailable() ? 'Copy PNG up to' : 'Copy at'} ${label}${sizeSuffix(longEdge)}`
+              }
               title=""
               disabled={disabled}
               onClick={() => copy(longEdge)}
-              css="min-width: 62px; font-size: 12px; font-weight: 700;"
+              css={exportButtonCss}
             >
-              {label}
+              {() =>
+                `${lightboxJpegCopyUnavailable() ? 'PNG · ' : ''}${label}${sizeSuffix(longEdge)}`
+              }
             </IconButton>
           ))
+        }
+        {() =>
+          lightboxJpegCopyUnavailable() && (
+            <IconButton
+              surface="viewer"
+              stopPropagation
+              onBefore={lightboxShowControlsFromPointer}
+              label="Download original JPEG"
+              onClick={() => void downloadLightboxImage().catch(() => {})}
+              css={exportButtonCss}
+            >
+              Download original{() => sizeSuffix()}
+            </IconButton>
+          )
         }
       </div>
     </div>

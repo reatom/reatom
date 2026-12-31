@@ -8,6 +8,7 @@ import {
 } from '@reatom/core'
 
 import { parseImagePreviewMeta } from '../image-engine'
+import { readCaptureTime } from '../image-engine/captureTime'
 import type { ImageFile } from '../types'
 import { acquireThumbnailSlot } from './thumbnailConcurrency'
 
@@ -95,6 +96,14 @@ export function reatomImageMetadata(name: string) {
       type,
       lastModified,
     })),
+    taken: reatomReader('taken', async (file, _source, signal) => {
+      try {
+        return await readCaptureTime(file, signal)
+      } catch (error) {
+        if (signal.aborted) throw error
+        return file.lastModified
+      }
+    }),
     area: reatomReader('area', async (file, source, signal) => {
       const meta = await parseImagePreviewMeta(file, {
         filename: source.name,

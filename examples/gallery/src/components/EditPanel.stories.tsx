@@ -191,3 +191,35 @@ export const AnimatedNotOffered: StoryObj = {
     await I.seeDisabled(button('Edit photo'))
   },
 }
+
+export const FilmAfterEditing: StoryObj = {
+  name: 'Film export follows the edits when the editor reopens',
+  play: async (context) => {
+    const I = createEditingActor(context)
+    const file = 'Landscape_1.jpg'
+    await I.openPhoto(file)
+    const filmBrightness = async (exposure: number) => {
+      await I.openEditor(file)
+      await I.drag('Exposure', exposure)
+      if (exposure < 0) {
+        await I.click(button('Crop'))
+        await I.click(button('1:1'))
+        await I.click(button('Light'))
+      }
+      await I.click(button('Close editor'))
+      await I.click(button('Portra 160').wait())
+      await I.see(button('Download film image').wait())
+      const { name, blob } = await I.download('Download film image')
+      await expect(name).toBe('Landscape_1-film.jpg')
+      const bitmap = await createImageBitmap(blob)
+      await expect([bitmap.width, bitmap.height]).toEqual([1200, 1200])
+      const pixel = new OffscreenCanvas(1, 1).getContext('2d')!
+      pixel.imageSmoothingQuality = 'high'
+      pixel.drawImage(bitmap, 0, 0, 1, 1)
+      bitmap.close()
+      return pixel.getImageData(0, 0, 1, 1).data[1]!
+    }
+    const dark = await filmBrightness(-100)
+    await expect(await filmBrightness(100)).toBeGreaterThan(dark + 30)
+  },
+}

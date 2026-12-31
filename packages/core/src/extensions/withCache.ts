@@ -105,8 +105,8 @@ export type WithCacheOptions<Target extends AtomLike = AtomLike> = {
     | boolean
     | {
         /**
-         * Success revalidation should trigger `onFulfill` to notify about the
-         * fresh data
+         * Success revalidation should trigger `onFulfill` to notify about the fresh
+         * data
          *
          * @default true
          */
@@ -134,8 +134,8 @@ export type WithCacheOptions<Target extends AtomLike = AtomLike> = {
     }
   | {
       /**
-       * Check the equality of a cache record and passed params to find the
-       * cache. Alternative to `paramsToKey`.
+       * Check the equality of a cache record and passed params to find the cache.
+       * Alternative to `paramsToKey`.
        *
        * @default `isDeepEqual` from @reatom/utils
        */

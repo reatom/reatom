@@ -1,18 +1,24 @@
 import { clearStack, context, wrap } from '@reatom/core'
-import { beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
 import { createMockImage } from '../__fixtures__/mockData'
-import { copyImageAsJpegToClipboard } from '../copyImage'
+import { copyImageToClipboard } from '../copyImage'
 import { reatomGalleryImage } from './image'
 import {
   closeLightbox,
   lightboxCopy,
   lightboxCopySizes,
   lightboxCopyState,
+  lightboxJpegCopyUnavailable,
 } from './lightbox'
 import { lightboxImage } from './lightboxState'
 
-vi.mock('../copyImage', () => ({ copyImageAsJpegToClipboard: vi.fn() }))
+vi.mock('../copyImage', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../copyImage')>()),
+  copyImageToClipboard: vi.fn(),
+}))
+
+type CopyResult = Awaited<ReturnType<typeof copyImageToClipboard>>
 
 beforeEach(() => {
   clearStack()
@@ -21,17 +27,18 @@ beforeEach(() => {
 
 test('shows pending until the clipboard finishes, then success only for the copied image', () =>
   context.start(async () => {
-    const { promise, resolve } = Promise.withResolvers<void>()
-    vi.mocked(copyImageAsJpegToClipboard).mockReturnValueOnce(promise)
+    const { promise, resolve } = Promise.withResolvers<CopyResult>()
+    vi.mocked(copyImageToClipboard).mockReturnValueOnce(promise)
     const image = reatomGalleryImage(createMockImage())
     lightboxImage.set(image)
 
     const pending = lightboxCopy()!.copy(3840)
     expect(lightboxCopyState()).toBe('pending')
-    expect(copyImageAsJpegToClipboard).toHaveBeenCalledWith(image, 3840)
-    resolve()
+    expect(copyImageToClipboard).toHaveBeenCalledWith(image, 3840)
+    resolve('PNG')
     await wrap(pending)
     expect(lightboxCopyState()).toBe('success')
+    expect(lightboxCopy()?.convertedTo()).toBe('PNG')
 
     lightboxImage.set(reatomGalleryImage(createMockImage()))
     expect(lightboxCopyState()).toBe('idle')
@@ -40,9 +47,7 @@ test('shows pending until the clipboard finishes, then success only for the copi
 test('a denied clipboard write shows failure instead of success and can be retried', () =>
   context.start(async () => {
     lightboxImage.set(reatomGalleryImage(createMockImage()))
-    vi.mocked(copyImageAsJpegToClipboard).mockRejectedValueOnce(
-      new Error('Denied'),
-    )
+    vi.mocked(copyImageToClipboard).mockRejectedValueOnce(new Error('Denied'))
 
     await wrap(
       lightboxCopy()!
@@ -51,7 +56,7 @@ test('a denied clipboard write shows failure instead of success and can be retri
     )
     expect(lightboxCopyState()).toBe('error')
 
-    vi.mocked(copyImageAsJpegToClipboard).mockResolvedValueOnce(undefined)
+    vi.mocked(copyImageToClipboard).mockResolvedValueOnce(undefined)
     await wrap(lightboxCopy()!.copy())
     expect(lightboxCopyState()).toBe('success')
   }))
@@ -73,8 +78,8 @@ test.each([
 
 test('switching images cancels the previous copy and leaves the new controls independent', () =>
   context.start(async () => {
-    const { promise, resolve } = Promise.withResolvers<void>()
-    vi.mocked(copyImageAsJpegToClipboard).mockReturnValueOnce(promise)
+    const { promise, resolve } = Promise.withResolvers<CopyResult>()
+    vi.mocked(copyImageToClipboard).mockReturnValueOnce(promise)
     lightboxImage.set(reatomGalleryImage(createMockImage()))
     const stop = lightboxCopyState.subscribe()
     const old = lightboxCopy()!
@@ -83,7 +88,7 @@ test('switching images cancels the previous copy and leaves the new controls ind
     lightboxImage.set(reatomGalleryImage(createMockImage()))
     expect(lightboxCopyState()).toBe('idle')
     expect(lightboxCopy()!.expanded()).toBe(false)
-    resolve()
+    resolve(undefined)
     expect(await wrap(pending)).toMatchObject({ name: 'AbortError' })
     expect(lightboxCopyState()).toBe('idle')
     stop()
@@ -91,8 +96,8 @@ test('switching images cancels the previous copy and leaves the new controls ind
 
 test('closing a copy and reopening the same image starts with a fresh command', () =>
   context.start(async () => {
-    const { promise, resolve } = Promise.withResolvers<void>()
-    vi.mocked(copyImageAsJpegToClipboard).mockReturnValueOnce(promise)
+    const { promise, resolve } = Promise.withResolvers<CopyResult>()
+    vi.mocked(copyImageToClipboard).mockReturnValueOnce(promise)
     const image = reatomGalleryImage(createMockImage())
     lightboxImage.set(image)
     const previous = lightboxCopy()!
@@ -100,7 +105,7 @@ test('closing a copy and reopening the same image starts with a fresh command', 
     closeLightbox()
     lightboxImage.set(image)
     const next = lightboxCopy()
-    resolve()
+    resolve(undefined)
     expect(next).not.toBe(previous)
     expect(await wrap(pending)).toMatchObject({ name: 'AbortError' })
     expect(lightboxCopyState()).toBe('idle')
@@ -108,8 +113,8 @@ test('closing a copy and reopening the same image starts with a fresh command', 
 
 test('closing the viewer cancels a copy even if the toolbar disconnects in the same tick', () =>
   context.start(async () => {
-    const { promise, resolve } = Promise.withResolvers<void>()
-    vi.mocked(copyImageAsJpegToClipboard).mockReturnValueOnce(promise)
+    const { promise, resolve } = Promise.withResolvers<CopyResult>()
+    vi.mocked(copyImageToClipboard).mockReturnValueOnce(promise)
     lightboxImage.set(reatomGalleryImage(createMockImage()))
     const stop = lightboxCopyState.subscribe()
     const pending = lightboxCopy()!
@@ -117,6 +122,26 @@ test('closing the viewer cancels a copy even if the toolbar disconnects in the s
       .catch((error: unknown) => error)
     closeLightbox()
     stop()
-    resolve()
+    resolve(undefined)
     expect(await wrap(pending)).toMatchObject({ name: 'AbortError' })
+  }))
+
+afterEach(() => vi.unstubAllGlobals())
+
+test('small JPEGs still offer a bounded PNG and switching to PNG restores normal copy', () =>
+  context.start(() => {
+    vi.stubGlobal('navigator', { clipboard: { write: vi.fn() } })
+    vi.stubGlobal('ClipboardItem', {
+      supports: (type: string) => type === 'image/png',
+    })
+    const image = reatomGalleryImage(
+      createMockImage({ name: 'photo.JPG', type: '' }),
+    )
+    vi.spyOn(image.media, 'width').mockReturnValue(1200)
+    vi.spyOn(image.media, 'height').mockReturnValue(800)
+    lightboxImage.set(image)
+    expect(lightboxJpegCopyUnavailable()).toBe(true)
+    expect(lightboxCopySizes()).toEqual([{ label: '4K', longEdge: 3840 }])
+    lightboxImage.set(reatomGalleryImage(createMockImage()))
+    expect(lightboxJpegCopyUnavailable()).toBe(false)
   }))

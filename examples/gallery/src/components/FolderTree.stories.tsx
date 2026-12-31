@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/html'
 
-import { expect, userEvent, within } from 'storybook/test'
+import { expect, userEvent, waitFor, within } from 'storybook/test'
 
 import { mockEmptyFolder, mockFolderTree } from '../__fixtures__/mockData'
 import { Button } from '../design-system'
@@ -181,5 +181,58 @@ export const ScanKeepsNavigation: StoryObj = {
     await userEvent.click(canvas.getByRole('button', { name: 'Update count' }))
     await expect(reset).toBeInTheDocument()
     await expect(parent).toBeInTheDocument()
+  },
+}
+
+export const RestoredSelection: StoryObj = {
+  name: 'A restored folder is visible in a long nested sidebar',
+  render: () => {
+    const target = {
+      ...mockEmptyFolder,
+      name: '20260511',
+      path: 'yadisk/digital photo/20260511',
+    }
+    const photos = {
+      ...mockEmptyFolder,
+      name: 'digital photo',
+      path: 'yadisk/digital photo',
+      children: [target],
+    }
+    const disk = {
+      ...mockEmptyFolder,
+      name: 'yadisk',
+      path: 'yadisk',
+      children: [photos],
+    }
+    const siblings = Array.from({ length: 20 }, (_, i) => ({
+      ...mockEmptyFolder,
+      name: String(i),
+      path: String(i),
+    }))
+    loadGalleryState({
+      tree: { ...mockEmptyFolder, children: [...siblings, disk] },
+      currentFolderNode: target,
+    })
+    folderTreeSidebarVisible.setTrue()
+    return (
+      <StoryWrapper pack="polaroid" mode="dark">
+        <div css="height:320px;">
+          <FolderTree />
+        </div>
+      </StoryWrapper>
+    )
+  },
+  play: async ({ canvasElement }) => {
+    const item = await within(canvasElement).findByRole('treeitem', {
+      name: /^20260511,/,
+      selected: true,
+    })
+    const sidebar = canvasElement.querySelector('#gallery-folder-sidebar')!
+    await waitFor(() => {
+      const row = item.getBoundingClientRect()
+      const bounds = sidebar.getBoundingClientRect()
+      expect(row.top).toBeGreaterThanOrEqual(bounds.top - 1)
+      expect(row.bottom).toBeLessThanOrEqual(bounds.bottom + 1)
+    })
   },
 }

@@ -23,7 +23,12 @@ import {
   parseImagePreviewMeta,
   revokeThumbnail,
 } from './image-engine'
-import { longEdge, megapixels } from './image-engine/decodePolicy'
+import {
+  fitsPinBudget,
+  longEdge,
+  MAX_DECODE_MEGAPIXELS,
+  megapixels,
+} from './image-engine/decodePolicy'
 import { extractRawPreview } from './image-engine/formats/raw'
 import { developRawToJpegBlob } from './image-engine/formats/rawDevelop'
 import { type Edits, sameEdits } from './image-engine/edits'
@@ -42,7 +47,6 @@ import {
 import type { BitmapDecodePriority } from './models/bitmapDecodeLane'
 import { acquireBitmapDecodeSlot } from './models/bitmapDecodeLane'
 import type { PreviewLoadPriority } from './models/contracts'
-import { canBrowserDecodeImageType } from './models/formatCapability'
 import { acquireImageDecodeSlot } from './models/imageDecodeConcurrency'
 import {
   resolveOrientedMetaDimensions,
@@ -50,7 +54,7 @@ import {
   shouldUpgradeSizedImage,
 } from './models/lightboxDisplayTarget'
 import { acquireThumbnailSlot } from './models/thumbnailConcurrency'
-import type { ImageFileInfo } from './types'
+import { imageExtension, type ImageFileInfo } from './types'
 
 export type DisplayTargetSize = {
   width: number
@@ -81,7 +85,6 @@ export type ReatomImageOptions = {
   readSizedImageActive?: () => boolean
   readBitmapDecodePriority?: () => BitmapDecodePriority
   readPreloadCount?: () => number
-  readHeicDecodeSupported?: () => boolean | null
 }
 
 function isRawImageMeta(meta: ImageMeta | null): meta is ImageMeta & {
@@ -112,8 +115,6 @@ function isImageDecodeError(error: unknown): boolean {
   return error instanceof DOMException && error.name === 'EncodingError'
 }
 
-const CANCELLED_DECODE_MS = 1000
-
 function waitForImageLoad(image: HTMLImageElement): Promise<boolean> {
   if (image.complete) return Promise.resolve(image.naturalWidth > 0)
   return new Promise((resolve) => {
@@ -122,6 +123,25 @@ function waitForImageLoad(image: HTMLImageElement): Promise<boolean> {
     })
     image.addEventListener('error', () => resolve(false), { once: true })
   })
+}
+
+// Chromium can leave decode() pending indefinitely after src is cleared.
+// Normally retain the single native slot until settlement. Bound that wait
+// only after cancellation, so an abandoned image cannot stall later zooms.
+const CANCELLED_DECODE_GRACE_MS = 1000
+
+async function waitForCancelledDecode(decoding: Promise<void>) {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    await Promise.race([
+      decoding.catch(() => undefined),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, CANCELLED_DECODE_GRACE_MS)
+      }),
+    ])
+  } finally {
+    clearTimeout(timer)
+  }
 }
 
 async function decodeImageFromUrl(
@@ -149,12 +169,7 @@ async function decodeImageFromUrl(
       image = candidate
     } catch (error) {
       if (signal.aborted) {
-        // The slot stays taken while the browser finishes. But a decode that
-        // lost its source at once may never settle, so the wait has a limit.
-        await Promise.race([
-          decoding.catch(() => null),
-          new Promise((resolve) => setTimeout(resolve, CANCELLED_DECODE_MS)),
-        ])
+        await waitForCancelledDecode(decoding)
         throwAbort('image decode aborted')
       }
       if (!isImageDecodeError(error)) throw error
@@ -470,11 +485,7 @@ export function reatomImage(
   // only for a viewer, a preload, or an export, and release them as one unit.
   const viewer = computed(() => {
     if (!active()) return null
-    return reatomImageViewer(
-      { file, fileInfo, meta, thumbnailMeta },
-      name,
-      options,
-    )
+    return reatomImageViewer({ file, meta, thumbnailMeta }, name, options)
   }, `${name}.viewer`).extend(
     withAbort(),
     withDisconnectHook((target) => {
@@ -536,14 +547,15 @@ export type ReatomImage = ReturnType<typeof reatomImage>
 function reatomImageViewer(
   {
     file,
-    fileInfo,
     meta,
     thumbnailMeta,
   }: {
     file(): Promise<Blob>
-    fileInfo(): ImageFileInfo | null
     meta(): Promise<ImageMeta | null>
-    thumbnailMeta(): Promise<ImageMeta | null>
+    thumbnailMeta: {
+      (): Promise<ImageMeta | null>
+      data(): ImageMeta | null | undefined
+    }
   },
   name: string,
   options?: ReatomImageOptions,
@@ -609,12 +621,19 @@ function reatomImageViewer(
     if (!developRawEnabled()) return null
     const ignoreOrientation = ignoreExifOrientation()
     const [blob, details] = await wrap(Promise.all([file(), meta()]))
-    if (!isRawImageMeta(details)) return null
+    if (
+      !isRawImageFormat(
+        details?.format ?? imageExtension(options?.filename ?? ''),
+      )
+    )
+      return null
     return wrap(
       developRawToJpegBlob(blob, {
-        exif: details.exif,
+        exif: details?.exif,
         ignoreOrientation,
-        sourceLongEdge: Math.max(details.width, details.height),
+        sourceLongEdge: details
+          ? Math.max(details.width, details.height)
+          : undefined,
         signal: abortVar.require().signal,
       }),
     )
@@ -663,31 +682,27 @@ function reatomImageViewer(
     }
 
     const displayTarget = options.readDisplayTarget()
-    if (!displayTarget) return null
 
-    const fileInfoState = fileInfo()
-    const heicSupported = options.readHeicDecodeSupported?.() ?? null
     const ignoreOrientation = ignoreExifOrientation()
     const preloadCount = options.readPreloadCount?.() ?? 0
-    const priority = peek(
-      () => options.readBitmapDecodePriority?.() ?? 'current',
-    )
+    // A neighbor can become current without changing its target size. Track
+    // priority before awaiting metadata only when native HDR is possible.
+    const known = peek(thumbnailMeta.data)
+    const hdrDisplay =
+      (known === undefined || known?.hasGainMap) &&
+      globalThis.matchMedia?.('(dynamic-range: high)').matches
+    const readPriority = () => options.readBitmapDecodePriority?.() ?? 'current'
+    const priority = hdrDisplay ? readPriority() : peek(readPriority)
     const sourceKey = String(ignoreOrientation)
 
     const metaState = await wrap(thumbnailMeta())
     // Native image decoding can support files our header parser cannot size.
     if (!metaState) return wrap(fullImage())
+    if (!displayTarget) return null
 
     // RAW has its own preview and full-size layers. A sized canvas would
     // cover the developed image and may upscale the embedded JPEG on zoom.
     if (isRawImageMeta(metaState)) return null
-
-    if (
-      fileInfoState &&
-      !canBrowserDecodeImageType(fileInfoState.type, heicSupported)
-    ) {
-      return null
-    }
 
     const oriented = resolveOrientedMetaDimensions(
       metaState.width,
@@ -703,16 +718,30 @@ function reatomImageViewer(
       preloadCount,
     )
 
-    if (decodeTarget === 'original') {
+    // A resized SDR canvas loses the gain map. Only the current image can
+    // opt into a native HDR decode, within the same pin and pixel budgets.
+    const preferHdr =
+      metaState.hasGainMap &&
+      fitsPinBudget(oriented, preloadCount) &&
+      megapixels(oriented.width, oriented.height) <= MAX_DECODE_MEGAPIXELS &&
+      hdrDisplay &&
+      priority === 'current'
+    if (decodeTarget === 'original' || preferHdr) {
       try {
         const original = await wrap(fullImage())
-        clearSizedImage()
-        return original
+        if (original) {
+          clearSizedImage()
+          return original
+        }
       } catch (error) {
         if (abortVar.require().signal.aborted) throw error
       }
-      clearSizedImage()
-      return null
+      if (decodeTarget === 'original') {
+        const previous = peek(sizedImageArtifact)
+        if (previous && peek(sizedImageSourceKey) === sourceKey) return previous
+        clearSizedImage()
+        return null
+      }
     }
 
     const nextLongEdge = longEdge(decodeTarget)
@@ -748,7 +777,21 @@ function reatomImageViewer(
       try {
         canvas = await wrap(canvasPromise)
       } catch (error) {
-        if (!signal.aborted) throw error
+        if (!signal.aborted) {
+          // Some codecs are available to <img> but not createImageBitmap.
+          if (
+            !(error instanceof DOMException) ||
+            ![
+              'InvalidStateError',
+              'EncodingError',
+              'NotSupportedError',
+            ].includes(error.name)
+          )
+            throw error
+          const original = await wrap(fullImage())
+          if (original) clearSizedImage()
+          return original
+        }
 
         const lateCanvas = await canvasPromise.catch(() => null)
         if (lateCanvas) clearCanvasElement(lateCanvas)

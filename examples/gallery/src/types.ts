@@ -1,3 +1,5 @@
+import { RAW_IMAGE_FORMATS } from './image-engine/types'
+
 export type ImageFileInfo = {
   name: string
   size: number
@@ -35,7 +37,8 @@ export type FolderNode = {
 export const VIEW_MODES = ['grid', 'list', 'table'] as const
 
 export type ViewMode = (typeof VIEW_MODES)[number]
-export type SortField = 'name' | 'size' | 'date' | 'type' | 'dimensions'
+export type SortField =
+  'name' | 'size' | 'date' | 'taken' | 'type' | 'dimensions'
 export type SortOrder = 'asc' | 'desc'
 export type ImageFit = 'contain' | 'cover' | 'fill' | 'none'
 export type GridGap = 'none' | 'small' | 'medium' | 'large' | 'xl'
@@ -53,22 +56,40 @@ export type ThemePack =
   | 'retroOs'
   | 'cartoon'
 
+const imageMimeTypes: Record<string, string> = {
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  jfif: 'image/jpeg',
+  jpe: 'image/jpeg',
+  png: 'image/png',
+  apng: 'image/apng',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  svg: 'image/svg+xml',
+  avif: 'image/avif',
+  bmp: 'image/bmp',
+  tif: 'image/tiff',
+  tiff: 'image/tiff',
+  heic: 'image/heic',
+  heif: 'image/heif',
+  jxl: 'image/jxl',
+  ico: 'image/x-icon',
+}
+
 export const IMAGE_EXTENSIONS = [
-  '.jpg',
-  '.jpeg',
-  '.png',
-  '.gif',
-  '.webp',
-  '.svg',
-  '.avif',
-  '.bmp',
-  '.dng',
-  '.arw',
-  '.cr2',
-  '.nef',
-  '.orf',
-  '.sr2',
-]
+  ...Object.keys(imageMimeTypes),
+  ...RAW_IMAGE_FORMATS,
+].map((ext) => '.' + ext)
+
+export function imageExtension(name: string) {
+  const dot = name.lastIndexOf('.')
+  return dot < 0 ? '' : name.slice(dot + 1).toLowerCase()
+}
+
+export function imageMimeType(extension: string) {
+  return imageMimeTypes[extension] ?? `image/x-${extension}`
+}
+
 export const GRID_GAP_VALUES: Record<GridGap, number> = {
   none: 0,
   small: 4,
