@@ -17,6 +17,9 @@ overrides:
   'gallery>@reatom/jsx': 'workspace:*'
   'lens-calculator>@reatom/core': 'workspace:*'
   'lens-calculator>@reatom/jsx': 'workspace:*'
+  'stockroom>@reatom/core': 'workspace:*'
+  'stockroom>@reatom/jsx': 'workspace:*'
+  'stockroom>@reatom/sync': 'workspace:*'
   'winamp>@reatom/core': 'workspace:*'
   'winamp>@reatom/jsx': 'workspace:*'
 
