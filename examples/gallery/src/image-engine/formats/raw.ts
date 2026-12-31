@@ -993,9 +993,11 @@ export async function extractRawPreviewData(
   const view = new DataView(buffer)
 
   const header = parseTiffHeader(view)
-  if (!header) return null
+  if (!header && !preferredFormat) return null
 
-  const ranges = collectPreviewRangesFromIfd(view, header, blob.size)
+  const ranges = header
+    ? collectPreviewRangesFromIfd(view, header, blob.size)
+    : []
   const tagCandidates = await measurePreviewCandidates(
     blob,
     ranges,

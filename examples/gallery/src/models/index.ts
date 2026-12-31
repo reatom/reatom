@@ -2,6 +2,7 @@ export { setViewMode } from './appActions'
 export {
   clearSelection,
   currentImages,
+  imageTypeOptions,
   favoriteImages,
   favoritesCount,
   resetGallerySession,
@@ -23,7 +24,6 @@ export {
   filterSizeMinKb,
   filterTypes,
   groupByFolder,
-  IMAGE_TYPE_OPTIONS,
   includeSubfolders,
   searchQuery,
   setFilterSizeMaxKb,
@@ -58,11 +58,6 @@ export {
   selectFolder,
 } from './folderRoute'
 export { type FolderRow, folderTreeRoot } from './folderTree'
-export {
-  browserCanDecodeHeic,
-  ensureHeicDecodeSupportProbed,
-  heicDecodeSupported,
-} from './formatCapability'
 export { activeGalleryScope } from './galleryScope'
 export { imageGrid } from './gridLayout'
 export { reatomGalleryImage } from './image'
@@ -87,6 +82,7 @@ export {
   lightboxCopy,
   lightboxCopySizes,
   lightboxCopyState,
+  lightboxJpegCopyUnavailable,
   lightboxCounter,
   lightboxImage,
   lightboxNavigationDirection,

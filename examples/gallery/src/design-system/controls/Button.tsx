@@ -19,6 +19,7 @@ export type ButtonProps = {
   surface?: ControlSurface
   size?: ControlSize
   disabled?: ReactiveBoolean
+  ariaDisabled?: ReactiveBoolean
   selected?: ReactiveBoolean
   selection?: ChoiceSelection
   title?: ReactiveString
@@ -42,6 +43,7 @@ export const Button = ({
   surface = 'app',
   size = 'md',
   disabled,
+  ariaDisabled,
   selected,
   selection,
   title,
@@ -57,12 +59,17 @@ export const Button = ({
   ref,
   children,
 }: ButtonProps) => {
-  const handlers = createActivationHandlers(onClick, {
-    mode: activation,
-    disabled: () => resolveReactiveBoolean(disabled),
-    stopPropagation,
-    onBefore,
-  })
+  const handlers = createActivationHandlers(
+    () => {
+      if (!resolveReactiveBoolean(ariaDisabled)) onClick()
+    },
+    {
+      mode: activation,
+      disabled: () => resolveReactiveBoolean(disabled),
+      stopPropagation,
+      onBefore,
+    },
+  )
   const selectedValue =
     selected === undefined ? undefined : () => resolveReactiveBoolean(selected)
   const selectionMode =
@@ -86,6 +93,11 @@ export const Button = ({
         selectionMode === 'current'
           ? () => (selectedValue?.() ? 'true' : undefined)
           : undefined
+      }
+      aria-disabled={
+        ariaDisabled === undefined
+          ? undefined
+          : () => resolveReactiveBoolean(ariaDisabled)
       }
       aria-label={label}
       title={title ?? (size === 'icon' ? label : undefined)}

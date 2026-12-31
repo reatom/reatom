@@ -12,7 +12,7 @@ A modern, feature-rich Progressive Web App (PWA) image gallery built with **Reat
 - **Grid, list, and table views** with configurable columns, preview fit, gap, names, and file sizes.
 - **Virtual scrolling** in all three views keeps the viewport and four extra rows on each side mounted. The grid and list use [inverse sticky positioning](https://pierre.computer/writing/on-rendering-diffs) to keep cards on screen during large jumps. The grid skips intermediate ranges during fast drags. Mounted images get priority for thumbnail loading. The gallery prefetches up to 64 more images on each side, starting with the closest, and releases distant previews. Scrolling back may require decoding them again. Table columns appear as EXIF fields are discovered.
 - **Sorting and filtering** by name, size, date modified, type, dimensions, file type, size range, filename, and subfolder scope.
-- **Lightbox** with zoom, pan, fullscreen, details panel, thumbnail strip, filtered navigation, folder scrubber, slideshow, download, and copy-as-JPEG.
+- **Lightbox** with zoom, pan, fullscreen, details panel, thumbnail strip, filtered navigation, folder scrubber, slideshow, download, and image copying.
 - **Light and colour editing** in the lightbox: exposure, contrast, highlights, shadows, temperature and saturation, with undo, redo, reset and hold to compare. The files on disk never change. Edited photos look edited in the grid, the filmstrip and the viewer, also after a reload. Download and copy give the edited photo at full resolution.
 - **Navigation preferences** for folder-end wrapping, keeping zoom/pan while navigating, and showing the folder scrubber.
 - **Metadata-aware thumbnails** through JPEG EXIF previews, RAW embedded previews, generated browser thumbnails, EXIF orientation handling, and camera detail display.
@@ -28,20 +28,23 @@ A modern, feature-rich Progressive Web App (PWA) image gallery built with **Reat
 
 ## Supported image formats
 
-| Extensions                                                                             | Thumbnail & display                                                                                                                                                                                                                                  |
-| -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `.jpg`, `.jpeg`                                                                        | EXIF embedded preview when available; EXIF orientation; camera metadata in details                                                                                                                                                                   |
-| `.png`, `.gif`, `.webp`, `.avif`, `.bmp`                                               | Browser `createImageBitmap`/canvas thumbnail when no format-specific preview; optional EXIF in PNG/WebP chunks; AVIF via BMFF header parse                                                                                                           |
-| `.svg`                                                                                 | Parsed dimensions; rendered in grid and lightbox                                                                                                                                                                                                     |
-| `.dng` (Adobe), `.arw`/`.sr2` (Sony), `.cr2` (Canon), `.nef` (Nikon), `.orf` (Olympus) | Embedded JPEG previews from TIFF IFD (64 MB scan). **Develop RAW at Full Size** (on by default) develops a full-resolution JPEG in a worker for lightbox zoom and copy. Not all camera models; exotic RAW suffixes outside this list are not scanned |
+| Extensions                                                                        | Thumbnail & display                                                                                                                                                                                  |
+| --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `.jpg`, `.jpeg`                                                                   | EXIF embedded preview when available; EXIF orientation; camera metadata in details                                                                                                                   |
+| `.png`, `.gif`, `.webp`, `.avif`, `.bmp`                                          | Browser `createImageBitmap`/canvas thumbnail when no format-specific preview; optional EXIF in PNG/WebP chunks; AVIF via BMFF header parse                                                           |
+| `.svg`                                                                            | Parsed dimensions; rendered in grid and lightbox                                                                                                                                                     |
+| `.tif`, `.tiff`, `.heic`, `.heif`, `.jxl`, `.ico`, `.apng`, `.jfif`, `.jpe`       | Scanned and filterable. Display and conversion depend on browser decoding support.                                                                                                                   |
+| Camera RAW, including ARW, DNG, CR2/CR3, NEF/NRW, RAF, RW2, ORF, PEF, SRW and X3F | The scanner and decoder share the extension list in `src/image-engine/types.ts`. Gallery looks for TIFF previews and embedded JPEGs. Full-size development depends on LibRaw support for the camera. |
+
+File Types lists extensions in the current folder view before filtering. JPG includes JPEG and TIFF includes TIF.
 
 Full-resolution RAW development requires cross-origin isolation. Serve the gallery with `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`, as configured for Vite and the docs deployment.
 
 **Pipeline:** JPEG → EXIF thumbnail; RAW → embedded preview or optional full develop; raster/SVG → browser thumbnail — all feed grid and lightbox.
 
-**Copy-as-JPEG** (`src/copyImage.ts`): JPEG originals as-is; full-size RAW copy requires successful development when the setting is on. With development off, RAW copy uses the largest available embedded preview; other formats rasterize to JPEG (PNG clipboard fallback if `image/jpeg` is unsupported).
+**Copy image** keeps JPEG bytes intact. If the browser cannot write JPEG, the button stays focusable and skips the full-size copy. Hover or focus to download the original JPEG or copy a PNG up to 4K (3,840 pixels on the long edge), even for smaller photos. For a smaller PNG, choose **2560px**. This keeps full color and uses about 44% of the pixels of a 4K copy at the same aspect ratio. A failed JPEG write never triggers a full-size PNG conversion. For RAW conversion, **Develop RAW at Full Size** requires full-resolution development by default. Turning it off uses the largest available embedded preview.
 
-The copy button copies the original image, shows a spinner while working, and confirms success with a checkmark for three seconds. Hover over the copy button or focus it with the keyboard to reveal resized copies. Touch devices show the options directly. If width plus height exceeds 5,000 pixels, **FullHD** limits the long edge to 1,920 pixels. Above 8,000 combined pixels, **4K** appears above FullHD and limits the long edge to 3,840 pixels. Resizing preserves the aspect ratio and never enlarges smaller previews.
+Hover over the copy button or focus it with the keyboard to reveal resized copies. Touch devices show the options directly. If width plus height exceeds 5,000 pixels, **FullHD** limits the long edge to 1,920 pixels. Above 8,000 combined pixels, **4K** appears above FullHD and limits the long edge to 3,840 pixels. Resizing preserves the aspect ratio and never enlarges smaller previews.
 
 **Filtering:** Toolbar type chips match these extensions (`src/models/filters.ts`), plus size range, subfolder scope, and filename search.
 
@@ -114,7 +117,8 @@ To pick up files added, removed, or renamed outside the app, click **Open** and 
 
 1. Open a photo and press **Edit photo** in its toolbar, or `E`.
 2. Move the sliders. A double click on a slider returns it to 0. Hold **Original** to compare.
-3. Use **Download image** or **Copy as JPEG** for the result.
+3. Use **Download image** or **Copy image** for the result.
+4. Close the editor to try **Street** or **Portra 160** on the edited photo. Copy or download the result while the filter is active. Reopening the editor clears the temporary filter.
 
 Animated files, SVG and photos longer than 16,384 pixels cannot be edited. The exported file has sRGB colours and no EXIF data. [How it works](docs/photo-editing.md).
 

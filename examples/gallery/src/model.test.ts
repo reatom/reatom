@@ -17,6 +17,7 @@ import {
   galleryContentMode,
   galleryRoute,
   groupByFolder,
+  imageTypeOptions,
   includeSubfolders,
   keepLightboxView,
   lightboxImage,
@@ -571,4 +572,40 @@ test('folder counts reuse the sorted rows and new siblings preserve expansion', 
     expect(tree.children().map((row) => row.name())).toEqual(['2', '10'])
     expect(tree.children()[1]).toBe(rows[0])
     expect(tree.children()[1]!.expanded()).toBe(false)
+  }))
+
+test('file types reflect loaded images before filtering and group TIFF and JPEG aliases', () =>
+  context.start(() => {
+    const images = ['a.TIF', 'b.tiff', 'c.JPEG', 'd.jpg', 'e.CR3', 'f.RAF'].map(
+      (name) => createMockImage({ name }),
+    )
+    loadGalleryState({
+      tree: {
+        ...mockFolderTree,
+        images,
+        children: [],
+        imageCount: images.length,
+      },
+    })
+    filterTypes.set(new Set(['tiff']))
+    expect(visibleImages().map((image) => image.source.name)).toEqual([
+      'a.TIF',
+      'b.tiff',
+    ])
+    searchQuery.set('missing')
+    expect(imageTypeOptions().map((option) => option.label)).toEqual([
+      'CR3',
+      'JPG',
+      'RAF',
+      'TIFF',
+    ])
+    loadGalleryState({
+      tree: {
+        ...mockFolderTree,
+        images: [createMockImage({ name: 'only.PNG' })],
+        children: [],
+        imageCount: 1,
+      },
+    })
+    expect(imageTypeOptions()).toEqual([{ ext: 'png', label: 'PNG' }])
   }))

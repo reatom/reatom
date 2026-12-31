@@ -47,6 +47,8 @@ import {
 } from '../model'
 import { reatomList } from '../shared/reatomList'
 import { CopyImageButton } from './CopyImageButton'
+import { lightboxFilm } from '../models/lightboxState'
+import { FilmEffect, FilmComparison } from './FilmEffect'
 import {
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -83,6 +85,7 @@ const navLayoutCss = `
 const fullscreenExitGuardMs = 500
 
 const lightboxImageFrameCss = `
+  position: relative;
   display: flex;
   pointer-events: auto;
   > img,
@@ -196,6 +199,13 @@ const LightboxImageFrame = ({
                 style:image-orientation={lightboxDisplayOrientationStyle}
               />
             )
+          }}
+          {() => {
+            const film = lightboxFilm()
+            const image = film?.preview.data()
+            return film && image ? (
+              <FilmComparison image={image} active={film.active} />
+            ) : null
           }}
         </div>
       )
@@ -410,6 +420,8 @@ const LightboxContent = () => {
         css={`
           ${lightboxChromeCss}
           &[data-copy-pending='true'],
+          &:has([aria-busy='true']),
+          &:has([data-film-open='true']),
           &:has([data-copy-options-open='true']) {
             opacity: 1;
             pointer-events: auto;
@@ -419,9 +431,21 @@ const LightboxContent = () => {
           left: 0;
           right: 0;
           display: flex;
-          justify-content: space-between;
+          gap: 12px;
           align-items: center;
           padding: 12px 16px;
+          & > [role='group'] {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+          }
+          @container viewer (max-width: 560px) {
+            flex-wrap: wrap;
+            gap: 4px;
+            & > [role='group'] {
+              gap: 4px;
+            }
+          }
           z-index: 1010;
           background: linear-gradient(
             to bottom,
@@ -437,17 +461,18 @@ const LightboxContent = () => {
         >
           {() => lightboxCounter()}
         </span>
+        {() =>
+          lightboxFilm() ? (
+            <div role="group" aria-label="Film filters" css="flex-shrink: 0;">
+              <FilmEffect filter="street" />
+              <FilmEffect filter="portra" />
+            </div>
+          ) : null
+        }
         <div
-          css={`
-            display: flex;
-            flex-wrap: wrap;
-            justify-content: flex-end;
-            align-items: center;
-            gap: 8px;
-            @container viewer (max-width: 560px) {
-              gap: 4px;
-            }
-          `}
+          role="group"
+          aria-label="Photo controls"
+          css="margin-inline-start: auto; flex-wrap: wrap; justify-content: flex-end;"
         >
           <IconButton
             {...lightboxActivation}
@@ -476,9 +501,13 @@ const LightboxContent = () => {
               if (downloadLightboxImage.pending()) return 'Preparing download…'
               return downloadLightboxImage.error()
                 ? 'Download failed. Try again'
-                : 'Download image'
+                : lightboxFilm()?.result()
+                  ? 'Download film image'
+                  : 'Download image'
             }}
-            disabled={() => downloadLightboxImage.pending() > 0}
+            disabled={() =>
+              downloadLightboxImage.pending() > 0 || !!lightboxFilm()?.busy()
+            }
             onClick={() => void downloadLightboxImage().catch(() => {})}
           >
             <DownloadIcon />

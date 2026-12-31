@@ -114,7 +114,7 @@
     "playwright": "catalog:",
     "msw": "^3.0.13",
     "msw-storybook-addon": "^3.0.4",
-    "storybook": "^11.1.0",
+    "storybook": "^11.1.2",
     "tsdown": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:",

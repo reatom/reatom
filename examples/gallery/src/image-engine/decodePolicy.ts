@@ -78,7 +78,7 @@ function computeNeeded(
   }
 }
 
-function fitsPinBudget(original: Size, preloadCount: number): boolean {
+export function fitsPinBudget(original: Size, preloadCount: number): boolean {
   const bytes = rgbaBytes(original.width, original.height)
   return bytes * (1 + preloadCount) <= PIN_BUDGET_BYTES
 }
