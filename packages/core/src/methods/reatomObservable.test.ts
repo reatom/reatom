@@ -59,6 +59,78 @@ test('subscription', async () => {
   expect(observable.listeners.length).toBe(0)
 })
 
+test('a connected observable sends a write to its store only once', async () => {
+  const store = new Observable()
+  let calls = 0
+  const source = reatomObservable({
+    initState: 0,
+    getState: () => store.state,
+    subscribe: (fn) => store.subscribe(fn),
+    next: (value) => {
+      // Bound the loop if the atom sends the store's own value back.
+      if (++calls <= 20) store.next(value)
+    },
+  })
+  const off = source.subscribe()
+  await wrap(sleep())
+
+  source.set(1)
+  await wrap(sleep())
+  off()
+
+  expect(calls).toBe(1)
+  expect(store.state).toBe(1)
+  expect(source()).toBe(1)
+})
+
+test.each([false, true])(
+  'forwards an undo with connected = %s',
+  (connected) => {
+    const store = new Observable()
+    const writes: number[] = []
+    const source = reatomObservable({
+      getState: () => store.state,
+      subscribe: (fn) => store.subscribe(fn),
+      next(value) {
+        if (writes.push(value) <= 10) store.next(value)
+      },
+    })
+    const off = connected && source.subscribe()
+    notify()
+
+    source.set(1)
+    source.set(0)
+    notify()
+    if (off) off()
+
+    expect(writes).toEqual([1, 0])
+    expect(store.state).toBe(0)
+  },
+)
+
+test('a listener can write during delivery of two queued changes', () => {
+  const store = new Observable()
+  const writes: number[] = []
+  const source = reatomObservable<number>({
+    getState: () => store.state,
+    subscribe: (fn) => store.subscribe(fn),
+    next(value) {
+      if (writes.push(value) > 10) return
+      store.next(value)
+      if (value === 1) source.set(3)
+    },
+  })
+  const off = source.subscribe()
+  notify()
+
+  source.set(1)
+  source.set(2)
+  notify()
+  off()
+
+  expect(writes).toEqual([1, 2, 3])
+})
+
 test('trigger rereads getState', async () => {
   const observable = new Observable()
 
