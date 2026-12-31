@@ -3,6 +3,7 @@ export type RawEncodeRequest = {
   rgb: ArrayBuffer
   width: number
   height: number
+  film?: boolean
   quality: number
   degrees: number
   mirrored: boolean

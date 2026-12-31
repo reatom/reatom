@@ -22,7 +22,8 @@ export let _wrapVar = /* @__PURE__ */ variable<((callback: Fn) => Fn) | null>(
  *
  * Wrap handles two scenarios:
  *
- * 1. Function wrapping: Returns a new function that preserves context when called
+ * 1. Function wrapping: Returns a new function that preserves context when
+ *    called
  * 2. Promise wrapping: Returns a new promise that preserves context through its
  *    chain
  *

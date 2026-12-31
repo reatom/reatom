@@ -375,7 +375,7 @@ export const DownloadIcon = () => (
   </svg:svg>
 )
 
-export const CopyJpegIcon = () => (
+export const CopyImageIcon = () => (
   <svg:svg
     viewBox="0 0 24 24"
     css={iconSizeCss}
@@ -518,5 +518,37 @@ export const InstantCameraIcon = () => (
     <svg:rect x="4" y="28" width="32" height="5" rx="1.5" fill="#30332f" />
     <svg:path d="M12 30h16l2 8H10l2-8Z" fill="#fff9ed" stroke="#b9ad93" />
     <svg:path d="M14 31h12l1 4H13l1-4Z" fill="#88a49a" />
+  </svg:svg>
+)
+
+export const StreetIcon = () => (
+  <svg:svg
+    viewBox="0 0 24 24"
+    css={iconSizeCss}
+    fill="none"
+    stroke="currentColor"
+    attr:stroke-width="1.6"
+    attr:stroke-linecap="round"
+    attr:stroke-linejoin="round"
+    attr:aria-hidden="true"
+  >
+    <svg:path d="M2 21h20M3 21V10h6v11M9 21V5l7-3v19M16 9h5v12M6 13v1m0 3v1M12.5 8v1m0 3v1m0 3v1M18.5 12v1m0 3v1" />
+  </svg:svg>
+)
+
+export const PortraitIcon = () => (
+  <svg:svg
+    viewBox="0 0 24 24"
+    css={iconSizeCss}
+    fill="none"
+    stroke="currentColor"
+    attr:stroke-width="1.6"
+    attr:stroke-linecap="round"
+    attr:stroke-linejoin="round"
+    attr:aria-hidden="true"
+  >
+    <svg:rect x="4" y="2.5" width="16" height="19" rx="2.5" />
+    <svg:circle cx="12" cy="9.5" r="3.2" />
+    <svg:path d="M6.5 21v-1a5.5 5.5 0 0 1 11 0v1" />
   </svg:svg>
 )

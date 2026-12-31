@@ -15,7 +15,7 @@ import {
   moveLightboxPan,
   startLightboxPan,
 } from './lightboxSession'
-import { keepLightboxView, lightboxImage } from './lightboxState'
+import { keepLightboxView, lightboxFilm, lightboxImage } from './lightboxState'
 import {
   slideshowInterval,
   slideshowPlaying,
@@ -129,4 +129,43 @@ test('a connected slideshow advances once, pauses on hiding, and stops on close'
     expect(lightboxImage()).toBe(first)
     stop()
     closeLightbox()
+  }))
+
+test('film reuses each modified image across all ten intensity steps', () =>
+  context.start(() => {
+    lightboxImage.set(reatomGalleryImage(createMockImage()))
+    const film = lightboxFilm()!
+    film.selected.set('street')
+    const stop = film.result.subscribe()
+    const renders = Array.from({ length: 10 }, (_, index) => {
+      film.street.intensity.set((index + 1) * 20)
+      const blob = new Blob([String(index)])
+      film.street.modified().blob.set(blob)
+      return blob
+    })
+    film.street.intensity.set(0)
+    expect(film.result()).toBeNull()
+    renders.forEach((blob, index) => {
+      film.street.intensity.set((index + 1) * 20)
+      expect(film.result()).toBe(blob)
+    })
+    stop()
+  }))
+
+test('film export follows the selected filter at the same intensity', () =>
+  context.start(() => {
+    lightboxImage.set(reatomGalleryImage(createMockImage()))
+    const film = lightboxFilm()!
+    const street = new Blob(['street'])
+    const portrait = new Blob(['portrait'])
+    film.selected.set('street')
+    film.street.modified().blob.set(street)
+    expect(film.result()).toBe(street)
+    film.selected.set('portra')
+    expect(film.busy()).toBe(true)
+    expect(film.result()).toBeNull()
+    film.portra.modified().blob.set(portrait)
+    expect(film.result()).toBe(portrait)
+    film.selected.set('street')
+    expect(film.result()).toBe(street)
   }))

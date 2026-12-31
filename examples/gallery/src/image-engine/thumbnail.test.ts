@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, test, vi } from 'vitest'
 
+import * as probe from './bitmapOrientationProbe'
+import { extractExifPreviewFromView } from './formats/jpeg'
 import * as orientation from './orientation'
 import { loadThumbnailWithMeta, revokeThumbnail } from './thumbnail'
 import { DEFAULT_QUALITY, type ImageMeta, type ThumbnailResult } from './types'
@@ -274,6 +276,138 @@ describe('progressive embedded JPEG previews', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
+  })
+
+  test('reads the IFD1 orientation independently from the main JPEG', () => {
+    const bytes = new Uint8Array([
+      0xff, 0xd8, 0xff, 0xe1, 0, 80, 69, 120, 105, 102, 0, 0, 73, 73, 42, 0, 8,
+      0, 0, 0, 1, 0, 0x12, 1, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0, 26, 0, 0, 0, 3, 0,
+      0x12, 1, 3, 0, 1, 0, 0, 0, 2, 0, 0, 0, 1, 2, 4, 0, 1, 0, 0, 0, 68, 0, 0,
+      0, 2, 2, 4, 0, 1, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xd8, 0xff, 0xd9,
+    ])
+    const preview = extractExifPreviewFromView(new DataView(bytes.buffer))
+    expect(preview?.orientation).toBe(2)
+    expect(preview?.blob.size).toBe(4)
+  })
+
+  test.each([
+    { width: 120, height: 160, ifd1: undefined, expected: null },
+    { width: 160, height: 120, ifd1: undefined, expected: 6 },
+    { width: 160, height: 120, ifd1: 1, expected: null },
+    { width: 160, height: 120, ifd1: 2, expected: 2 },
+  ])(
+    'orients an embedded $width × $height JPEG with IFD1 $ifd1',
+    async ({ width, height, ifd1, expected }) => {
+      stubThumbnailCanvas()
+      const bitmap = { width, height, close: vi.fn() }
+      vi.stubGlobal(
+        'createImageBitmap',
+        vi.fn(async () => bitmap),
+      )
+      const apply = vi
+        .spyOn(orientation, 'applyOrientationToImageBitmap')
+        .mockImplementation(async (bitmap) => bitmap)
+      const result = await loadThumbnailWithMeta(
+        new Blob(),
+        {
+          width: 4000,
+          height: 3000,
+          format: 'jpeg',
+          isProgressive: false,
+          hasExifThumbnail: true,
+          exif: { Orientation: '6' },
+          embeddedPreview: { blob: new Blob(['preview']), orientation: ifd1 },
+        },
+        { maxSize: 160 },
+      )
+      expect(result.source).toBe('exif')
+      if (expected === null) expect(apply).not.toHaveBeenCalled()
+      else
+        expect(apply).toHaveBeenCalledExactlyOnceWith(
+          bitmap,
+          expect.objectContaining({ value: expected }),
+        )
+    },
+  )
+
+  test.each([false, true])(
+    'applies the nested JPEG mirror once when browser orientation is %s',
+    async (browserOriented) => {
+      stubThumbnailCanvas()
+      vi.spyOn(probe, 'browserAppliesExifToBitmaps').mockResolvedValue(
+        browserOriented,
+      )
+      const bitmap = { width: 160, height: 120, close: vi.fn() }
+      vi.stubGlobal(
+        'createImageBitmap',
+        vi.fn(async () => bitmap),
+      )
+      const apply = vi
+        .spyOn(orientation, 'applyOrientationToImageBitmap')
+        .mockImplementation(async (bitmap) => bitmap)
+      const blob = new Blob([
+        new Uint8Array([
+          0xff, 0xd8, 0xff, 0xe1, 0, 34, 69, 120, 105, 102, 0, 0, 73, 73, 42, 0,
+          8, 0, 0, 0, 1, 0, 0x12, 1, 3, 0, 1, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0,
+          0xff, 0xc0, 0, 11, 8, 0, 120, 0, 160, 1, 1, 0x11, 0,
+        ]),
+      ])
+      const result = await loadThumbnailWithMeta(
+        new Blob(),
+        {
+          width: 4000,
+          height: 3000,
+          format: 'jpeg',
+          isProgressive: false,
+          hasExifThumbnail: true,
+          exif: { Orientation: '2' },
+          embeddedPreview: { blob, orientation: 6 },
+        },
+        { maxSize: 160 },
+      )
+      expect(result).toMatchObject({ source: 'exif', orientationBaked: true })
+      if (browserOriented) expect(apply).not.toHaveBeenCalled()
+      else
+        expect(apply).toHaveBeenCalledExactlyOnceWith(
+          bitmap,
+          expect.objectContaining({ value: 2 }),
+        )
+    },
+  )
+
+  test('ignoring orientation skips a preview already stored upright', async () => {
+    stubThumbnailCanvas()
+    vi.stubGlobal('ImageDecoder', undefined)
+    const preview = new Blob(['preview'])
+    const close = vi.fn()
+    vi.stubGlobal(
+      'createImageBitmap',
+      vi.fn(async (blob: Blob) =>
+        blob === preview
+          ? { width: 120, height: 160, close }
+          : { width: 160, height: 120, close: vi.fn() },
+      ),
+    )
+    vi.spyOn(probe, 'browserAppliesExifToBitmaps').mockResolvedValue(false)
+    const result = await loadThumbnailWithMeta(
+      new Blob(),
+      {
+        width: 4000,
+        height: 3000,
+        format: 'jpeg',
+        isProgressive: false,
+        hasExifThumbnail: true,
+        exif: { Orientation: '6' },
+        embeddedPreview: { blob: preview, orientation: 1 },
+      },
+      { maxSize: 160, ignoreExifOrientation: true },
+    )
+    expect(result).toMatchObject({
+      source: 'generated',
+      width: 160,
+      height: 120,
+    })
+    expect(close).toHaveBeenCalledOnce()
   })
 
   test('delivers a small embedded preview before the full decode resolves', async () => {
