@@ -1,6 +1,9 @@
 export const settingsPanelWidth = '380px'
 export const filterPanelWidth = '300px'
 export const detailsPanelWidth = '300px'
+/** On narrow screens the editor lies below the photo. */
+export const editSheetHeight = '48dvh'
+export const editSheetMedia = '(max-width: 699px)'
 
 export const panelMotionDuration = '0.3s'
 export const panelMotionEasing = 'cubic-bezier(0.4, 0, 0.2, 1)'

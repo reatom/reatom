@@ -22,6 +22,7 @@ import {
   lightboxZoom,
 } from './lightboxSession'
 import {
+  editorOpen,
   lightboxFilm,
   lightboxImage,
   lightboxNavigationDirection,
@@ -105,18 +106,21 @@ export const closeLightbox = action(() => {
   // End the session even when the same image reopens before the next render.
   lightboxSession()
   imageInfoPanelOpen.setFalse()
+  editorOpen.setFalse()
 }, 'closeLightbox')
+
+/** Escape leaves the editor first and the preview second. */
+export const leaveLightboxLayer = action(() => {
+  if (editorOpen()) editorOpen.setFalse()
+  else closeLightbox()
+}, 'lightbox.leaveLayer')
 
 export const downloadLightboxImage = action(async () => {
   const image = lightboxImage()
   if (!image) return
 
-  try {
-    if (lightboxFilm()?.busy()) return
-    await wrap(downloadPreparedGalleryImage(image, lightboxFilm()?.result()))
-  } catch (error: unknown) {
-    console.error('Failed to download image:', error)
-  }
+  if (lightboxFilm()?.busy()) return
+  await wrap(downloadPreparedGalleryImage(image, lightboxFilm()?.result()))
 }, 'lightbox.downloadImage').extend(withAsync(), withAbort())
 
 export const lightboxJpegCopyUnavailable = computed(() => {
@@ -206,7 +210,7 @@ export const handleLightboxKeyDown = action((event: KeyboardEvent) => {
   switch (event.key) {
     case 'Escape':
       event.stopPropagation()
-      closeLightbox()
+      leaveLightboxLayer()
       break
     case 'ArrowLeft':
     case 'ArrowUp':
@@ -238,7 +242,8 @@ export const handleLightboxKeyDown = action((event: KeyboardEvent) => {
       lightboxZoomReset()
       break
     case ' ':
-      if (event.defaultPrevented) return
+      // The editor hides the controls of the slideshow.
+      if (event.defaultPrevented || editorOpen()) return
       if (isNativeActivationTarget(event.target)) return
       event.preventDefault()
       event.stopPropagation()

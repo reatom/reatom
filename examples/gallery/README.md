@@ -13,6 +13,7 @@ A modern, feature-rich Progressive Web App (PWA) image gallery built with **Reat
 - **Virtual scrolling** in all three views keeps the viewport and four extra rows on each side mounted. The grid and list use [inverse sticky positioning](https://pierre.computer/writing/on-rendering-diffs) to keep cards on screen during large jumps. The grid skips intermediate ranges during fast drags. Mounted images get priority for thumbnail loading. The gallery prefetches up to 64 more images on each side, starting with the closest, and releases distant previews. Scrolling back may require decoding them again. Table columns appear as EXIF fields are discovered.
 - **Sorting and filtering** by name, size, date modified, type, dimensions, file type, size range, filename, and subfolder scope.
 - **Lightbox** with zoom, pan, fullscreen, details panel, thumbnail strip, filtered navigation, folder scrubber, slideshow, download, and image copying.
+- **Light and colour editing** in the lightbox: exposure, contrast, highlights, shadows, temperature and saturation, with undo, redo, reset and hold to compare. The files on disk never change. Edited photos look edited in the grid, the filmstrip and the viewer, also after a reload. Download and copy give the edited photo at full resolution.
 - **Navigation preferences** for folder-end wrapping, keeping zoom/pan while navigating, and showing the folder scrubber.
 - **Metadata-aware thumbnails** through JPEG EXIF previews, RAW embedded previews, generated browser thumbnails, EXIF orientation handling, and camera detail display.
 - **Selection and favorites** persisted per image id.
@@ -112,6 +113,15 @@ To pick up files added, removed, or renamed outside the app, click **Open** and 
 - **Lightbox**: Use arrow keys, side buttons, thumbnail strip, or folder scrubber to navigate the filtered visible set.
 - **Slideshow**: Click play and choose 1s, 3s, 5s, 10s, or 30s intervals.
 
+### Editing a Photo
+
+1. Open a photo and press **Edit photo** in its toolbar, or `E`.
+2. Move the sliders. A double click on a slider returns it to 0. Hold **Original** to compare.
+3. Use **Download image** or **Copy image** for the result.
+4. Close the editor to try **Street** or **Portra 160** on the edited photo. Copy or download the result while the filter is active. Reopening the editor clears the temporary filter.
+
+Animated files, SVG and photos longer than 16,384 pixels cannot be edited. The exported file has sRGB colours and no EXIF data. [How it works](docs/photo-editing.md).
+
 ### Customizing the Grid
 
 Use the **Settings** panel (toolbar gear icon) to adjust:
@@ -132,8 +142,10 @@ Use the toolbar controls to:
 ### Keyboard Shortcuts
 
 - `←` / `→` - Previous/next image (in lightbox)
-- `Escape` - Close lightbox or exit slideshow
+- `Escape` - Close the editor, the lightbox or exit slideshow
 - `Space` - Play/pause slideshow
+- `E` - Open or close the editor (in lightbox)
+- `Ctrl`/`Cmd` + `Z`, `Shift` + `Ctrl`/`Cmd` + `Z` - Undo, redo (in editor)
 - `F` - Toggle favorites for selected grid images
 - `T` - Toggle light/dark theme
 

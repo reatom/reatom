@@ -1,3 +1,5 @@
+import type { Edits } from './edits'
+
 export const RAW_IMAGE_FORMATS = [
   '3fr',
   'ari',
@@ -89,6 +91,7 @@ export type ThumbnailOptions = {
   maxSize?: number
   quality?: number
   signal?: AbortSignal
+  edits?: Edits | null
   /**
    * Receives an undersized embedded preview before the full decode finishes.
    * The receiver owns the preview URL and must revoke it when no longer used.

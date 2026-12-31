@@ -93,6 +93,47 @@ test('background loading advances past a failed image without activating every c
   }
 })
 
+// The loader picks a photo and waits a few microtasks. The grid can claim the
+// photo at any of them.
+test.each([0, 1, 2, 3, 4, 5, 6, 7])(
+  'a photo that becomes visible at microtask %i of the background loader stays visible',
+  async (turn) => {
+    clearStack()
+    vi.useFakeTimers()
+    vi.spyOn(imageEngine, 'parseImagePreviewMeta').mockResolvedValue(null)
+    vi.spyOn(imageEngine, 'loadThumbnailWithMeta').mockResolvedValue({
+      url: 'blob:visible',
+      width: 192,
+      height: 128,
+      source: 'generated',
+    })
+    vi.spyOn(imageEngine, 'revokeThumbnail').mockImplementation(() => {})
+    try {
+      await context.start(async () => {
+        loadGalleryState({ tree: mockFolderTree })
+        viewMode.setList()
+        const [first] = currentImages()
+        const stop = bindBackgroundPreviewLoader()
+        try {
+          await wrap(Promise.resolve())
+          vi.advanceTimersByTime(1)
+          let step = Promise.resolve()
+          for (let i = 0; i < turn; i++) step = step.then(() => {})
+          step.then(wrap(() => first!.previewLoadPriority.set('high')))
+          await wrap(vi.advanceTimersByTimeAsync(100))
+          expect(first!.previewLoadPriority()).toBe('high')
+        } finally {
+          stop()
+          resetGallerySession()
+        }
+      })
+    } finally {
+      vi.useRealTimers()
+      vi.restoreAllMocks()
+    }
+  },
+)
+
 test('background waits for visible work and stops on unmount', async () => {
   clearStack()
   vi.useFakeTimers()

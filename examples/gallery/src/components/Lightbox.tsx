@@ -7,6 +7,8 @@ import {
   bindLightboxPreload,
   closeLightbox,
   downloadLightboxImage,
+  editedView,
+  editorOpen,
   endLightboxPan,
   type GalleryImageModel,
   handleLightboxKeyDown,
@@ -18,6 +20,7 @@ import {
   lightboxDetailsButtonLabel,
   lightboxDialogLabel,
   lightboxDisplayOrientationStyle,
+  lightboxEditable,
   lightboxFavoriteButtonLabel,
   lightboxFullscreenButtonLabel,
   lightboxImage,
@@ -38,6 +41,7 @@ import {
   showLightboxScrubber,
   startLightboxPan,
   thumbnailWindow,
+  toggleEditor,
   toggleLightboxImageFavorite,
   visibleImages,
 } from '../model'
@@ -50,6 +54,7 @@ import {
   ChevronRightIcon,
   CloseIcon,
   DownloadIcon,
+  EditIcon,
   FitIcon,
   FullscreenIcon,
   HeartIcon,
@@ -58,7 +63,12 @@ import {
   PlusIcon,
 } from './Icons'
 import { lightboxChromeCss } from './lightboxChrome'
-import { detailsPanelWidth, panelMotionTransition } from './panelLayout'
+import {
+  detailsPanelWidth,
+  editSheetHeight,
+  editSheetMedia,
+  panelMotionTransition,
+} from './panelLayout'
 import { imageInfoPanelOpen } from './panelState'
 import { Slideshow } from './Slideshow'
 
@@ -129,15 +139,23 @@ const LightboxImageFrame = ({
           css={lightboxImageFrameCss}
         >
           {() => {
-            const thumbnailUrl = model.media.thumbnail.data()?.url
             const viewer = model.media.viewer()
             if (!viewer) return null
+
+            const edited = editedView()
+            if (edited?.ready()) {
+              onImageElement(edited.element)
+              return edited.element
+            }
 
             // Subscribe to async data to keep the decode pipeline alive, but paint
             // from the artifact: disconnect wipes the canvas in place while
             // `.data()` can still hold that blank node until the next fulfill.
-            const decodedImage = viewer.sizedImage.data()
-            const sizedCanvas = viewer.sizedImageArtifact()
+            const plain = edited
+              ? editorOpen()
+              : lightboxEditable() === false || !model.edits()
+            const decodedImage = plain && viewer.sizedImage.data()
+            const sizedCanvas = plain && viewer.sizedImageArtifact()
             if (
               sizedCanvas &&
               sizedCanvas.width > 0 &&
@@ -160,13 +178,16 @@ const LightboxImageFrame = ({
               return decodedImage
             }
 
-            const developed = viewer.rawDevelopedImage.data()
-            const preview = developed ?? viewer.rawEmbeddedPreviewImage.data()
+            const developed = plain && viewer.rawDevelopedImage.data()
+            const preview =
+              developed || (plain && viewer.rawEmbeddedPreviewImage.data())
             if (preview) {
               onImageElement(prepareImageElement(model, preview, !!developed))
               return preview
             }
 
+            // Read last: a new thumbnail must not rebuild a finished picture.
+            const thumbnailUrl = model.media.thumbnail.data()?.url
             if (!thumbnailUrl) return null
             return (
               <img
@@ -197,6 +218,8 @@ const LightboxContent = () => {
   let lightboxElement: HTMLDivElement | null = null
   let lightboxImageElement: HTMLElement | null = null
   let focusFrame: number | null = null
+  // The panels lie beside the viewer, so the whole app goes fullscreen.
+  let fullscreenRoot: Element | null = null
   let fullscreenTransition: Promise<void> | null = null
   let fullscreenEnteredAt = 0
   let closeOnBackdropClick = false
@@ -205,6 +228,10 @@ const LightboxContent = () => {
     if (focusFrame !== null) cancelAnimationFrame(focusFrame)
     focusFrame = requestAnimationFrame(() => {
       focusFrame = null
+      // A sharper picture must not take the focus from a slider.
+      const focused = document.activeElement
+      if (focused !== document.body && !lightboxElement?.contains(focused))
+        return
       lightboxImageElement?.focus({ preventScroll: true })
     })
   }
@@ -225,7 +252,7 @@ const LightboxContent = () => {
   const handleFullscreenToggle = () => {
     if (fullscreenTransition) return
 
-    const fullscreenOpened = document.fullscreenElement === lightboxElement
+    const fullscreenOpened = document.fullscreenElement === fullscreenRoot
     if (
       fullscreenOpened &&
       performance.now() - fullscreenEnteredAt < fullscreenExitGuardMs
@@ -235,7 +262,7 @@ const LightboxContent = () => {
 
     const fullscreenPromise = fullscreenOpened
       ? document.exitFullscreen()
-      : lightboxElement?.requestFullscreen()
+      : fullscreenRoot?.requestFullscreen()
 
     if (!fullscreenPromise) return
 
@@ -258,8 +285,9 @@ const LightboxContent = () => {
       tabindex={-1}
       ref={(el) => {
         lightboxElement = el
+        fullscreenRoot = el.closest('[data-theme-pack]')
         const updateFullscreenState = wrap(() => {
-          const fullscreenOpened = document.fullscreenElement === el
+          const fullscreenOpened = document.fullscreenElement === fullscreenRoot
           lightboxSession()?.fullscreen.set(fullscreenOpened)
           if (fullscreenOpened) {
             fullscreenEnteredAt = performance.now()
@@ -288,12 +316,15 @@ const LightboxContent = () => {
           stopFullscreenListener()
           stopBackdropPointer()
           if (focusFrame !== null) cancelAnimationFrame(focusFrame)
+          if (document.fullscreenElement === fullscreenRoot)
+            document.exitFullscreen().catch(() => {})
           lightboxElement = null
           lightboxImageElement = null
         }
       }}
       attr:data-controls-visible={lightboxControlsVisible}
-      attr:data-details-open={() => String(imageInfoPanelExpanded())}
+      attr:data-aside-open={() => imageInfoPanelExpanded() || editorOpen()}
+      attr:data-editing={editorOpen}
       on:keydown={handleLightboxKeyDown}
       on:click={(event: MouseEvent & { currentTarget: HTMLDivElement }) => {
         if (closeOnBackdropClick && event.target === event.currentTarget) {
@@ -327,10 +358,47 @@ const LightboxContent = () => {
         transition: --lightbox-aside ${panelMotionTransition};
         /* On phones the modal panel overlays the viewer. */
         @media (min-width: 700px) and (min-height: 501px), (min-width: 800px) {
-          &[data-details-open='true'] {
+          &[data-aside-open='true'] {
             --lightbox-aside: calc(
               ${detailsPanelWidth} + var(--panel-end-gap, 0px)
             );
+          }
+        }
+        /* Outweigh the paddings of the themes. */
+        &#gallery-lightbox[data-editing='true'][data-editing][data-editing] {
+          #slideshow-controls,
+          #lightbox-scrubber {
+            display: none;
+          }
+          #lightbox-stage {
+            padding: 88px 72px 96px;
+            /* The toolbar takes two rows. */
+            @container viewer (max-width: 560px) {
+              padding-top: 128px;
+            }
+          }
+          @media (max-height: 500px) {
+            #lightbox-filmstrip {
+              display: none;
+            }
+            #lightbox-stage {
+              padding-bottom: 16px;
+            }
+          }
+          @media (min-width: 700px) {
+            --lightbox-aside: calc(
+              ${detailsPanelWidth} + var(--panel-end-gap, 0px)
+            );
+          }
+          @media ${editSheetMedia} {
+            bottom: ${editSheetHeight};
+            #lightbox-filmstrip,
+            > [data-ui='button'] {
+              display: none;
+            }
+            #lightbox-stage {
+              padding: 128px 16px 16px;
+            }
           }
         }
         &[data-controls-visible='false'] {
@@ -420,13 +488,27 @@ const LightboxContent = () => {
           </IconButton>
           <IconButton
             {...lightboxActivation}
-            label={() =>
-              lightboxFilm()?.result()
-                ? 'Download film image'
-                : 'Download image'
+            label="Edit photo"
+            expanded={editorOpen}
+            disabled={() => !editorOpen() && !lightboxEditable()}
+            onClick={toggleEditor}
+          >
+            <EditIcon />
+          </IconButton>
+          <IconButton
+            {...lightboxActivation}
+            label={() => {
+              if (downloadLightboxImage.pending()) return 'Preparing download…'
+              return downloadLightboxImage.error()
+                ? 'Download failed. Try again'
+                : lightboxFilm()?.result()
+                  ? 'Download film image'
+                  : 'Download image'
+            }}
+            disabled={() =>
+              downloadLightboxImage.pending() > 0 || !!lightboxFilm()?.busy()
             }
-            disabled={() => !!lightboxFilm()?.busy()}
-            onClick={downloadLightboxImage}
+            onClick={() => void downloadLightboxImage().catch(() => {})}
           >
             <DownloadIcon />
           </IconButton>
@@ -466,7 +548,10 @@ const LightboxContent = () => {
             label={lightboxDetailsButtonLabel}
             title={lightboxDetailsButtonLabel}
             expanded={imageInfoPanelOpen}
-            onClick={imageInfoPanelOpen.toggle}
+            onClick={() => {
+              editorOpen.setFalse()
+              imageInfoPanelOpen.toggle()
+            }}
           >
             <InfoIcon />
           </IconButton>

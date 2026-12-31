@@ -1,3 +1,9 @@
+import {
+  createEditRenderer,
+  type EditRenderer,
+  supportsEditing,
+} from './editRenderer'
+import type { Edits } from './edits'
 import { extractExifPreview } from './formats/jpeg'
 import { extractRawPreview } from './formats/raw'
 import { parseImageMeta, parseImagePreviewMeta } from './header'
@@ -60,6 +66,17 @@ const ALPHA_CAPABLE_FORMATS: ReadonlySet<ImageFormat> = new Set([
   'avif',
 ])
 
+// Thumbnails share one GPU context, because browsers allow only a few.
+let editRenderer: EditRenderer | undefined
+
+function applyEdits(bitmap: ImageBitmap, edits: Edits): ImageBitmap {
+  if (!supportsEditing()) return bitmap
+  if (!editRenderer || editRenderer.isLost())
+    editRenderer = createEditRenderer()
+  editRenderer.load(bitmap)
+  return editRenderer.draw(edits).transferToImageBitmap()
+}
+
 async function bitmapToThumbnailResult(
   bitmap: ImageBitmap,
   maxSize: number,
@@ -68,11 +85,13 @@ async function bitmapToThumbnailResult(
   orientationBaked = false,
   signal?: AbortSignal,
   preserveAlpha = false,
+  edits?: Edits | null,
 ): Promise<ThumbnailResult> {
   if (signal?.aborted) {
     bitmap.close()
     throw createThumbnailAbortError(signal)
   }
+  if (edits) bitmap = applyEdits(bitmap, edits)
 
   const { width: origWidth, height: origHeight } = bitmap
 
@@ -113,6 +132,7 @@ async function generateThumbnailFromBlob(
   meta: ImageMeta | null,
   ignoreExifOrientation: boolean,
   signal?: AbortSignal,
+  edits?: Edits | null,
 ): Promise<ThumbnailResult> {
   throwIfThumbnailAborted(signal)
 
@@ -170,6 +190,7 @@ async function generateThumbnailFromBlob(
     orientationBaked,
     signal,
     preserveAlpha,
+    edits,
   )
 }
 
@@ -181,6 +202,7 @@ async function tryEmbeddedJpegPreviewPath(
   ignoreExifOrientation: boolean,
   signal?: AbortSignal,
   onPreview?: ThumbnailOptions['onPreview'],
+  edits?: Edits | null,
 ): Promise<ThumbnailResult | null> {
   if (!preview || !meta) return null
 
@@ -248,6 +270,8 @@ async function tryEmbeddedJpegPreviewPath(
       'exif',
       orientationBaked,
       signal,
+      false,
+      edits,
     )
   } catch (error) {
     if (isThumbnailAbortError(error)) throw error
@@ -273,6 +297,7 @@ async function tryExifPath(
   ignoreExifOrientation: boolean,
   signal?: AbortSignal,
   onPreview?: ThumbnailOptions['onPreview'],
+  edits?: Edits | null,
 ): Promise<ThumbnailResult | null> {
   throwIfThumbnailAborted(signal)
   const preview =
@@ -287,6 +312,7 @@ async function tryExifPath(
     ignoreExifOrientation,
     signal,
     onPreview,
+    edits,
   )
 }
 
@@ -297,6 +323,7 @@ async function tryRawPreviewPath(
   meta: ImageMeta | null,
   ignoreExifOrientation: boolean,
   signal?: AbortSignal,
+  edits?: Edits | null,
 ): Promise<ThumbnailResult | null> {
   const rawFormat = isRawImageFormat(meta?.format) ? meta.format : undefined
   throwIfThumbnailAborted(signal)
@@ -325,6 +352,8 @@ async function tryRawPreviewPath(
     'exif',
     orientationBaked,
     signal,
+    false,
+    edits,
   )
 }
 
@@ -350,7 +379,7 @@ export async function loadThumbnailWithMeta(
   const maxSize = options?.maxSize ?? DEFAULT_MAX_SIZE
   const quality = options?.quality ?? DEFAULT_QUALITY
   const ignoreExifOrientation = options?.ignoreExifOrientation ?? false
-  const signal = options?.signal
+  const { signal, edits } = options ?? {}
 
   throwIfThumbnailAborted(signal)
 
@@ -363,6 +392,7 @@ export async function loadThumbnailWithMeta(
       ignoreExifOrientation,
       signal,
       options?.onPreview,
+      edits,
     )
     if (exifResult) return exifResult
   }
@@ -375,6 +405,7 @@ export async function loadThumbnailWithMeta(
       meta,
       ignoreExifOrientation,
       signal,
+      edits,
     )
     if (rawPreviewResult) return rawPreviewResult
     throw new Error('No embedded preview found in RAW file')
@@ -387,6 +418,7 @@ export async function loadThumbnailWithMeta(
     meta,
     ignoreExifOrientation,
     signal,
+    edits,
   )
 }
 

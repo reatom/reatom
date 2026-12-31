@@ -12,7 +12,12 @@ import {
 } from '@reatom/core'
 
 import { resolveImageOrientationStyle } from '../image-engine/orientation'
-import { keepLightboxView, lightboxImage, lightboxOpen } from './lightboxState'
+import {
+  editorOpen,
+  keepLightboxView,
+  lightboxImage,
+  lightboxOpen,
+} from './lightboxState'
 import { imageInfoPanelOpen } from './panels'
 import { ignoreExifOrientation } from './preferences'
 
@@ -59,7 +64,7 @@ export const lightboxZoom = computed(
 )
 
 export const lightboxControlsVisible = computed(
-  () => lightboxSession()?.controlsVisible() ?? true,
+  () => editorOpen() || (lightboxSession()?.controlsVisible() ?? true),
   'lightbox.controlsVisible',
 )
 

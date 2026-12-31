@@ -14,7 +14,8 @@ import { createMockImage } from '../__fixtures__/mockData'
 import { keyboardActivate } from '../a11y'
 import { reatomGalleryImage } from './image'
 import { handleKeyboardShortcut } from './keyboardShortcuts'
-import { lightboxImage, lightboxOpen } from './lightboxState'
+import { handleLightboxKeyDown } from './lightbox'
+import { editorOpen, lightboxImage, lightboxOpen } from './lightboxState'
 import { themePack } from './preferences'
 import { slideshowPlaying } from './slideshow'
 
@@ -56,6 +57,29 @@ test('document Space shortcut honors defaultPrevented', () =>
     } as unknown as KeyboardEvent)
 
     expect(slideshowPlaying()).toBe(false)
+  }))
+
+test('Space does not start the slideshow behind the open editor', () =>
+  context.start(() => {
+    lightboxImage.set(reatomGalleryImage(createMockImage()))
+    const press = (handle: (event: KeyboardEvent) => void) =>
+      handle({
+        key: ' ',
+        defaultPrevented: false,
+        target: {},
+        preventDefault: vi.fn(),
+        stopPropagation: vi.fn(),
+      } as unknown as KeyboardEvent)
+
+    editorOpen.setTrue()
+    press(handleLightboxKeyDown)
+    expect(slideshowPlaying()).toBe(false)
+    press(handleKeyboardShortcut)
+    expect(slideshowPlaying()).toBe(false)
+
+    editorOpen.setFalse()
+    press(handleLightboxKeyDown)
+    expect(slideshowPlaying()).toBe(true)
   }))
 
 test('P cycles theme pack', () =>

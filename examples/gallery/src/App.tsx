@@ -1,4 +1,5 @@
 import { AppShell } from './components/AppShell'
+import { EditPanel } from './components/EditPanel'
 import { FilterPanel } from './components/FilterPanel'
 import { GalleryBootstrap } from './components/GalleryBootstrap'
 import { GalleryWorkspace } from './components/GalleryWorkspace'
@@ -20,5 +21,6 @@ export const App = () => (
     <SettingsPanel />
     <FilterPanel />
     <ImageInfoPanel />
+    <EditPanel />
   </AppShell>
 )

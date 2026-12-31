@@ -2,12 +2,13 @@ import { clearStack, context, sleep, wrap } from '@reatom/core'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
 import { createMockDirHandle } from '../__fixtures__/fixtureLoader'
-import { mockFolderTree } from '../__fixtures__/mockData'
+import { createMockImage, mockFolderTree } from '../__fixtures__/mockData'
 import { loadGalleryState } from '../shared/testSetup'
 import type { FolderNode } from '../types'
 import { activeGalleryScope } from './galleryScope'
 import { currentImages } from './collection'
 import { currentFolder, folderTree, selectedFolderHandle } from './folder'
+import { galleryRoute } from './folderRoute'
 import {
   openFolder,
   pickAndOpenFolder,
@@ -16,11 +17,19 @@ import {
   pendingFolderRestore,
   resetOpenedFolder,
 } from './folderOpen'
+import { reatomGalleryImage } from './image'
 import { galleryContentMode } from './lifecycle'
 
 const filesystem = vi.hoisted(() => ({
   pickDirectory: vi.fn(),
   scanDirectoryRecursive: vi.fn(),
+}))
+
+const saved = vi.hoisted(() => new Map<string, unknown>())
+vi.mock('idb-keyval', () => ({
+  get: async (key: string) => saved.get(key),
+  set: async (key: string, value: unknown) => void saved.set(key, value),
+  createStore: vi.fn(),
 }))
 
 vi.mock('../filesystem', () => ({
@@ -31,6 +40,7 @@ vi.mock('../filesystem', () => ({
 
 beforeEach(() => {
   clearStack()
+  saved.clear()
 })
 
 afterEach(() => {
@@ -59,6 +69,60 @@ test('cancelling the folder picker keeps a running scan alive', () =>
     await wrap(scan)
 
     expect(activeGalleryScope()?.source()).toBe(mockFolderTree)
+  }))
+
+test('a folder opens after an empty one while the gallery is on screen', () =>
+  context.start(async () => {
+    const empty = { ...mockFolderTree, images: [], children: [], imageCount: 0 }
+    filesystem.scanDirectoryRecursive.mockImplementation(
+      async (handle: FileSystemDirectoryHandle) => ({
+        tree: handle.name === 'empty' ? empty : mockFolderTree,
+      }),
+    )
+    // Reading the saved folder keys takes time in a browser.
+    vi.stubGlobal('navigator', {
+      locks: {
+        request: async (_name: string, run: () => Promise<unknown>) => {
+          await new Promise((resolve) => setTimeout(resolve, 10))
+          return run()
+        },
+      },
+    })
+    const stop = galleryRoute.loader.data.subscribe()
+    await wrap(openFolder(createMockDirHandle('empty')))
+    await wrap(sleep(5))
+    expect(currentImages()).toEqual([])
+    await wrap(openFolder(createMockDirHandle('full')))
+    await wrap(sleep(5))
+    expect(currentImages().length).toBeGreaterThan(0)
+    stop()
+    vi.unstubAllGlobals()
+  }))
+
+test('folders with one name keep their favorites and get separate edits', () =>
+  context.start(async () => {
+    vi.stubGlobal('navigator', {
+      locks: { request: (_: string, run: () => Promise<unknown>) => run() },
+    })
+    filesystem.scanDirectoryRecursive.mockResolvedValue({
+      tree: mockFolderTree,
+    })
+    for (const _ of ['A', 'B'])
+      await wrap(openFolder(createMockDirHandle('Photos')))
+    const [a, b] = filesystem.scanDirectoryRecursive.mock.calls.map(
+      ([, { rootName, rootKey }]) =>
+        reatomGalleryImage({
+          ...createMockImage({ name: 'a.jpg' }),
+          rootName,
+          rootKey,
+        }),
+    )
+    // Favorites that were saved under the folder name must not disappear.
+    a!.favorite.setTrue()
+    expect(b!.favorite()).toBe(true)
+    a!.editHistory.apply({ exposure: 40 })
+    expect(b!.edits()).toBe(null)
+    vi.unstubAllGlobals()
   }))
 
 test('opening a folder clears the previous gallery while scanning', () =>
