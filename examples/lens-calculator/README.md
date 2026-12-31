@@ -69,6 +69,8 @@ Language resolution:
 ## Run
 
 ```sh
-pnpm install
+pnpm install # from the repository root
+cd examples/lens-calculator
+pnpm --filter "{.}^..." build # local Reatom packages
 pnpm dev
 ```

@@ -5,16 +5,9 @@ import {
   withIndexedDb,
   withLocalStorage,
   withSessionStorage,
+  wrap,
 } from '@reatom/core'
 import { reatomComponent } from '@reatom/react'
-
-// Create BroadcastChannel for cross-tab synchronization demo
-// BroadcastChannel allows real-time communication between tabs/windows of the same origin
-// If not available (e.g., in SSR), we fallback to null and use memory storage
-const demoChannel =
-  typeof BroadcastChannel !== 'undefined'
-    ? new BroadcastChannel('persist-demo')
-    : null
 
 // Create atoms with different storage adapters
 const dataWithLocalStorage = atom('', 'localStorageValue').extend(
@@ -26,7 +19,7 @@ const dataWithSessionStorage = atom('', 'sessionStorageValue').extend(
 )
 
 const dataWithBroadcastChannel = atom('', 'broadcastChannelValue').extend(
-  demoChannel ? withBroadcastChannel(demoChannel) : () => ({}),
+  withBroadcastChannel('broadcast-channel-demo'),
 )
 
 const dataWithIndexedDb = atom('', 'indexedDbValue').extend(
@@ -85,7 +78,7 @@ const StorageDemo = reatomComponent<{
       <input
         type="text"
         value={value}
-        onChange={(e) => model.set(e.target.value)}
+        onChange={wrap((e) => model.set(e.target.value))}
         placeholder={placeholder}
         style={{
           width: '100%',

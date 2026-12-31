@@ -9,6 +9,10 @@
     "preview": "vite preview",
     "test": "vitest run"
   },
+  "stackblitz": {
+    "installDependencies": false,
+    "startCommand": "npm pkg delete devDependencies.typescript && npm install && npm run dev"
+  },
   "dependencies": {
     "@mantine/core": "^9.9.1",
     "@mantine/hooks": "^9.9.1",
@@ -24,9 +28,9 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.4.0",
-    "@vitest/browser-playwright": "catalog:",
+    "@vitest/browser-playwright": "^5.1.2",
     "typescript": "^7.1.2",
     "vite": "^8.4.5",
-    "vitest": "catalog:"
+    "vitest": "^5.1.2"
   }
 }

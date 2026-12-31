@@ -59,11 +59,9 @@ Hover over the copy button or focus it with the keyboard to reveal resized copie
 ### Installation
 
 ```bash
-# Navigate to the project directory
+pnpm install # from the repository root
 cd examples/gallery
-
-# Install dependencies from the workspace root
-pnpm install
+pnpm --filter "{.}^..." build # local Reatom packages
 ```
 
 ### Development
