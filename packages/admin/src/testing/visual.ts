@@ -22,10 +22,13 @@ export async function matchElementScreenshot(
   screenshotName: string,
   maskSelectors: readonly string[] = [],
 ): Promise<void> {
-  const [{ page }, { expect: vitestExpect }] = await Promise.all([
+  const [{ page, server }, { expect: vitestExpect }] = await Promise.all([
     import('vitest/browser'),
     import('vitest'),
   ])
+
+  // The references exist only for macOS.
+  if (server.platform !== 'darwin') return
 
   const masks = maskSelectors.flatMap((selector) =>
     [...element.querySelectorAll(selector)].flatMap((node) =>
