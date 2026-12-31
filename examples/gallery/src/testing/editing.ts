@@ -159,6 +159,27 @@ export function createEditingActor(context: StoryContext) {
       )
       await expect(print.querySelector('canvas')).toBe(null)
     },
+    async rememberThumbnail(file: string) {
+      remembered = await waitFor(() => thumbnailPixels(file))
+    },
+    async seeThumbnailChanged(file: string) {
+      await waitFor(
+        async () =>
+          expect(
+            averageDifference(remembered, await thumbnailPixels(file)),
+          ).toBeGreaterThan(8),
+        { timeout: 5000 },
+      )
+    },
+    async seeThumbnailAsRemembered(file: string) {
+      await waitFor(
+        async () =>
+          expect(
+            averageDifference(remembered, await thumbnailPixels(file)),
+          ).toBeLessThan(1),
+        { timeout: 5000 },
+      )
+    },
     async download(label = 'Download image') {
       const click = HTMLAnchorElement.prototype.click
       const saved = Promise.withResolvers<{ name: string; blob: Blob }>()

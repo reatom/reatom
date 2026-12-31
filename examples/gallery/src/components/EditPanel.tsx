@@ -2,11 +2,14 @@ import { Button, ChoiceButton, IconButton, Slider } from '../design-system'
 import { type Adjustment, ADJUSTMENTS, noEdits } from '../image-engine/edits'
 import {
   comparing,
+  copiedLook,
+  copyEdits,
   editedView,
   editorOpen,
   editorTab,
   lightboxEditable,
   lightboxImage,
+  pasteEdits,
 } from '../model'
 import { CropControls } from './CropControls'
 import { RedoIcon, UndoIcon } from './Icons'
@@ -75,6 +78,23 @@ const LightControls = () => {
           onCommit={() => history()?.commit()}
         />
       ))}
+      <div css="display: flex; flex-wrap: wrap; gap: 8px;">
+        <Button
+          appearance="quiet"
+          size="sm"
+          label="Copy edits"
+          title="Copy light and colour"
+          onClick={copyEdits}
+        />
+        <Button
+          appearance="quiet"
+          size="sm"
+          label="Paste edits"
+          title="Paste light and colour"
+          disabled={() => !copiedLook() || !lightboxEditable()}
+          onClick={() => void pasteEdits().catch(() => {})}
+        />
+      </div>
     </div>
   )
 }

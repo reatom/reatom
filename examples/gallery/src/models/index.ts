@@ -161,6 +161,14 @@ export {
   thumbnailCacheMB,
   toggleResolvedThemeMode,
 } from './preferences'
+export {
+  canUndoPaste,
+  copiedLook,
+  copyEdits,
+  pasteEdits,
+  pasteStatus,
+  undoPaste,
+} from './pasteEdits'
 export { bindBackgroundPreviewLoader } from './previewLoad'
 export {
   slideshowInterval,

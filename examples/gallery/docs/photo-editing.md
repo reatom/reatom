@@ -43,6 +43,13 @@ Use `frameSize` for that view and `editedSize` for the result. The
 [pixel checks](../src/image-engine/geometry.stories.tsx) compare the preview
 with the export and exercise all eight EXIF orientations.
 
+## Copy to many
+
+`copyEdits` takes the light and colour of the open or the selected photo.
+`pasteEdits` writes them to every selected photo through its own `editHistory`, so
+each photo can undo the paste alone. `undoPaste` undoes it for all of them, except
+for photos that got other light or colour since. A crop stays with its photo.
+
 ## One renderer
 
 `createEditRenderer` draws a decoded photo with a recipe in one WebGL2 shader.

@@ -14,6 +14,7 @@ A modern, feature-rich Progressive Web App (PWA) image gallery built with **Reat
 - **Sorting and filtering** by name, size, date modified, type, dimensions, file type, size range, filename, and subfolder scope.
 - **Lightbox** with zoom, pan, fullscreen, details panel, thumbnail strip, filtered navigation, folder scrubber, slideshow, download, and image copying.
 - **Photo editing** in the lightbox: exposure, contrast, highlights, shadows, temperature, saturation, crop with aspect ratios, straighten, rotate and flip, with undo, redo, reset and hold to compare. The files on disk never change. Edited photos look edited in the grid, the filmstrip and the viewer, also after a reload. Download and copy give the edited photo at full resolution.
+- **Copy and paste of edits**: take light and colour from one photo and paste them to all selected photos, with one undo.
 - **Navigation preferences** for folder-end wrapping, keeping zoom/pan while navigating, and showing the folder scrubber.
 - **Metadata-aware thumbnails** through JPEG EXIF previews, RAW embedded previews, generated browser thumbnails, EXIF orientation handling, and camera detail display.
 - **Selection and favorites** persisted per image id.
@@ -118,8 +119,9 @@ To pick up files added, removed, or renamed outside the app, click **Open** and 
 1. Open a photo and press **Edit photo** in its toolbar, or `E`.
 2. Move the sliders. A double click on a slider returns it to 0. Hold **Original** to compare.
 3. Under **Crop**, drag the frame or its handles, choose a ratio, straighten, rotate or flip. With the keyboard, the arrow keys move the frame and `Shift` with an arrow key resizes it.
-4. Use **Download image** or **Copy image** for the result.
-5. Close the editor to try **Street** or **Portra 160** on the edited photo. Copy or download the result while the filter is active. Reopening the editor clears the temporary filter.
+4. Select more photos in the grid and press **Paste edits** to give them the light and colour that you copied with **Copy edits**. Animated files and SVG are skipped. A crop is not copied.
+5. Use **Download image** or **Copy image** for the result.
+6. Close the editor to try **Street** or **Portra 160** on the edited photo. Copy or download the result while the filter is active. Reopening the editor clears the temporary filter.
 
 Animated files, SVG and photos longer than 16,384 pixels cannot be edited. The exported file has sRGB colours and no EXIF data. [How it works](docs/photo-editing.md).
 
@@ -146,8 +148,9 @@ Use the toolbar controls to:
 - `Escape` - Close the editor, the lightbox or exit slideshow
 - `Space` - Play/pause slideshow
 - `E` - Open or close the editor (in lightbox)
-- `Ctrl`/`Cmd` + `Z`, `Shift` + `Ctrl`/`Cmd` + `Z` - Undo, redo (in editor)
+- `Ctrl`/`Cmd` + `Z`, `Shift` + `Ctrl`/`Cmd` + `Z` - Undo, redo (in editor); undo the last paste (in the grid)
 - `F` - Toggle favorites for selected grid images
+- `C` / `V` - Copy the light and colour of a photo, paste them to the selected photos or to the open one
 - `T` - Toggle light/dark theme
 
 ## 🛠️ Tech Stack
