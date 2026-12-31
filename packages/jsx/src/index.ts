@@ -465,17 +465,24 @@ let walkLinkedList = (
 ) => {
   let lastState: undefined | LinkedList<LLNode<JSX.Element>>
   let mounted = new Set<JSX.Element>()
+  // A fragment gives its nodes away, so a marker keeps the place of the list.
+  let start =
+    element.nodeType === 11
+      ? element.appendChild(dom.document.createComment(list.name))
+      : undefined
+  const parent = () => (start ? start.parentNode : element)
+  const head = () => (start ? start.nextSibling : element.firstChild)
   const first = (node: JSX.Element): Node =>
     isLiveFragment(node) ? node.__reatomFragment.start : node
   const last = (node: JSX.Element): Node =>
     isLiveFragment(node) ? node.__reatomFragment.end : node
   const remove = (node: JSX.Element) => {
     if (isLiveFragment(node)) {
-      const range = node.__reatomFragment
-      range.update()
-      range.start.remove()
-      range.end.remove()
-    } else if (node.parentNode === element) element.removeChild(node)
+      takeBack(dom, node)
+    } else if (parent() && node.parentNode === parent()) {
+      // Not `node.remove()`: a form can have a control with this name.
+      parent()!.removeChild(node)
+    }
     mounted.delete(node)
   }
   const place = (nodes: readonly JSX.Element[], anchor: Node | null) => {
@@ -483,6 +490,7 @@ let walkLinkedList = (
     for (const node of nodes) {
       throwNativeFragment(node)
       let current: Node | null = first(node)
+      if (isLiveFragment(node)) fragmentRows.set(current, node)
       const end = last(node)
       while (current) {
         const next: Node | null = current.nextSibling
@@ -492,10 +500,11 @@ let walkLinkedList = (
       }
       mounted.add(node)
     }
-    element.insertBefore(fragment, anchor)
+    parent()!.insertBefore(fragment, anchor)
   }
   const cb = (state: LinkedList<LLNode<JSX.Element>>) => {
-    if (lastState === state) return
+    // The range is already removed, the observer unsubscribes it later.
+    if (lastState === state || !parent()) return
     const focused = dom.document.activeElement as HTMLInputElement | null
     const selection =
       focused && 'selectionStart' in focused
@@ -512,7 +521,7 @@ let walkLinkedList = (
         desired.push(node)
       const wanted = new Set(desired)
       for (const node of mounted) if (!wanted.has(node)) remove(node)
-      let anchor = element.firstChild
+      let anchor = head()
       for (const node of desired) {
         if (first(node) !== anchor) place([node], anchor)
         anchor = last(node).nextSibling
@@ -524,9 +533,7 @@ let walkLinkedList = (
           case 'move':
             place(
               change.nodes,
-              change.after
-                ? last(change.after).nextSibling
-                : element.firstChild,
+              change.after ? last(change.after).nextSibling : head(),
             )
             break
           case 'remove':
@@ -536,7 +543,7 @@ let walkLinkedList = (
             // When the rows are all the children (a live fragment adds its
             // markers to the count), empty the element at once: one DOM
             // operation and one mutation record instead of one per row.
-            if (mounted.size === element.childNodes.length) {
+            if (!start && mounted.size === element.childNodes.length) {
               element.textContent = ''
               mounted.clear()
             } else for (const node of mounted) remove(node)
@@ -567,7 +574,7 @@ let walkLinkedList = (
     }
     lastState = state
   }
-  unlink(element, () =>
+  unlink(start ?? element, () =>
     list.subscribe((state) => cb(state as LinkedList<LLNode<JSX.Element>>)),
   )
   if (!lastState) cb(peek(list) as LinkedList<LLNode<JSX.Element>>)
@@ -586,6 +593,18 @@ interface LiveDocumentFragment extends DocumentFragment {
      */
     recipe?: JSX.ElementChildren
   }
+}
+
+/** The fragment rows of lists, by their start marker. */
+let fragmentRows = new WeakMap<Node, LiveDocumentFragment>()
+
+/** Moves the nodes of a live fragment back into it, so it can be shown again. */
+let takeBack = (dom: DomApis, fragment: LiveDocumentFragment) => {
+  let { start, end } = fragment.__reatomFragment
+  let range = dom.document.createRange()
+  range.setStartBefore(start)
+  range.setEndAfter(end)
+  fragment.append(range.extractContents())
 }
 
 let isLiveFragment = (node: Node): node is LiveDocumentFragment =>
@@ -660,7 +679,23 @@ let createLiveFragment = (dom: DomApis, name: string): LiveDocumentFragment => {
       let staleRange = dom.document.createRange()
       staleRange.setStartAfter(start)
       staleRange.setEndBefore(end)
-      staleRange.deleteContents()
+      // One operation on the page, the rest is outside of it.
+      let stale = staleRange.extractContents()
+      // A row can be shown again, so its nodes must stay together.
+      let node = stale.firstChild
+      while (node) {
+        let row = fragmentRows.get(node)
+        let next: Node | null = (row?.__reatomFragment.end ?? node).nextSibling
+        if (row)
+          for (let current: Node | null = node; current !== next;) {
+            let after: Node | null = current!.nextSibling
+            row.appendChild(current!)
+            current = after
+          }
+        node = next as ChildNode | null
+      }
+      // Without a parent, the markers tell their lists to stop.
+      stale.replaceChildren()
     }
 
     try {
@@ -1250,8 +1285,10 @@ export let mount = (
     unmount: bind(() => {
       processMutations(observer.takeRecords())
       observer.disconnect()
+      let isFragment = isLiveFragment(child)
+      if (isLiveFragment(child)) takeBack(dom, child)
       cleanupNodes([child], symbol)
-      child.remove()
+      if (!isFragment) child.remove()
     }),
   }
 }
