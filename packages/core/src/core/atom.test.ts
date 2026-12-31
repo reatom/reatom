@@ -1,6 +1,7 @@
 import { catalog, expect, subscribe, test, vi } from 'test'
 
-import { withComputed } from '../extensions'
+import { withComputed, withConnectHook } from '../extensions'
+import { effect, wrap } from '../methods'
 import { identity } from '../utils'
 import {
   _read,
@@ -50,6 +51,60 @@ test('linking', () => {
   expect(offsetFrame.subs.length).toBe(0)
   expect(testEffectFrame.subs.length).toBe(0)
 })
+
+test.each(['check', 'compute'])(
+  'unsubscribe during %s releases dependencies not yet read',
+  (phase) => {
+    const close = atom(false, 'close')
+    const source = atom(1, 'source')
+    const gate = computed(() => {
+      if (close() && phase === 'check') unsubscribe()
+      return close()
+    }, 'gate')
+    const item = computed(() => {
+      if (gate() && phase === 'compute') unsubscribe()
+      return source()
+    }, 'item')
+    const unsubscribe = computed((): number => item(), 'view').subscribe()
+
+    close.set(true)
+    item()
+    expect(isConnected(source)).toBe(false)
+  },
+)
+
+test.each(['action', 'effect'])(
+  'cleanup from an old %s keeps the connection after context.reset',
+  async (kind) => {
+    const disconnect = vi.fn()
+    const source = atom(1, 'source').extend(withConnectHook(() => disconnect))
+    const enabled = atom(false, 'enabled')
+    const visible = atom(true, 'visible')
+    const item = computed(() => enabled() && source(), 'item')
+    const view = effect(() => visible() && item(), 'view')
+    const hide = action(async () => {
+      try {
+        await wrap(Promise.resolve())
+      } finally {
+        visible.set(false)
+        view()
+      }
+    }, 'hide')
+
+    enabled.set(true)
+    item()
+    const pending = kind === 'action' && hide().catch(identity)
+    context.reset()
+    const stop = source.subscribe()
+    notify()
+    if (pending) await wrap(pending)
+    else view.unsubscribe()
+    notify()
+
+    expect(disconnect).not.toHaveBeenCalled()
+    stop()
+  },
+)
 
 test('reading', () => {
   const bFn = vi.fn(() => catalog.page())

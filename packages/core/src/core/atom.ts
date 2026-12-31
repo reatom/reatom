@@ -643,6 +643,8 @@ function unlink(sub: AtomLike, oldPubs: Frame['pubs']) {
   }
 }
 
+export { unlink as _unlink }
+
 function relink(frame: Frame, oldPubs: Frame['pubs']) {
   let changed = oldPubs.length !== frame.pubs.length
   for (let i = 1; !changed && i < oldPubs.length; i++) {
