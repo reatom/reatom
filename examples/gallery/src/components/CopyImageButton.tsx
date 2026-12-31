@@ -253,7 +253,7 @@ export const CopyImageButton = () => {
               stopPropagation
               onBefore={lightboxShowControlsFromPointer}
               label="Download original JPEG"
-              onClick={downloadLightboxImage}
+              onClick={() => void downloadLightboxImage().catch(() => {})}
               css={exportButtonCss}
             >
               Download original{() => sizeSuffix()}

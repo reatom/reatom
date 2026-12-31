@@ -10,6 +10,7 @@ import {
 } from '@reatom/core'
 
 import type { GalleryImageModel } from './contracts'
+import { developRawFullSize, ignoreExifOrientation } from './preferences'
 
 export const lightboxImage = atom<GalleryImageModel | null>(
   null,
@@ -44,12 +45,15 @@ export const filmPreset = atom<'amber' | 'classic'>(
   'film.preset',
 ).extend(withLocalStorage('gallery.filmPreset'))
 
-// A film render belongs to one edited photo. The comparison overlay would
-// cover the crop handles, so leave film mode while the editor is open.
+// A render belongs to one photo. Leaving the photo also drops its export.
 export const lightboxFilm = computed(() => {
   const image = lightboxImage()
   if (!image || editorOpen()) return null
+  // Film is a temporary comparison with the current edited picture.
+  // Never reuse a render after its source changes, even from another tab.
   image.edits()
+  developRawFullSize()
+  ignoreExifOrientation()
   const selected = atom<'street' | 'portra' | null>(null, 'film.selected')
   const createFilter = (
     id: 'street' | 'portra',

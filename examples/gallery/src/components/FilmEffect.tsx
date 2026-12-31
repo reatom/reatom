@@ -2,6 +2,7 @@ import { abortVar, atom, bind, onEvent } from '@reatom/core'
 
 import { IconButton } from '../design-system'
 import { prepareDownload } from '../download'
+import FilmWorker from '../film.worker?worker'
 import { lightboxSession, lightboxZoom } from '../model'
 import { lightboxFilm } from '../models/lightboxState'
 import { StreetIcon, PortraitIcon } from './Icons'
@@ -104,10 +105,7 @@ export const FilmEffect = ({ filter }: { filter: 'street' | 'portra' }) => {
                 // Coalesce slider movement before decoding a full-size photo.
                 const timer = setTimeout(
                   bind(() => {
-                    const worker = new Worker(
-                      new URL('../film.worker.ts', import.meta.url),
-                      { type: 'module' },
-                    )
+                    const worker = new FilmWorker()
                     abortVar.subscribe(() => worker.terminate())
                     const fail = bind(() => {
                       if (signal.aborted) return

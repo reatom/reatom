@@ -120,9 +120,8 @@ export const downloadLightboxImage = action(async () => {
   const image = lightboxImage()
   if (!image) return
 
-  const film = lightboxFilm()
-  if (film?.busy()) return
-  await wrap(downloadPreparedGalleryImage(image, film?.result()))
+  if (lightboxFilm()?.busy()) return
+  await wrap(downloadPreparedGalleryImage(image, lightboxFilm()?.result()))
 }, 'lightbox.downloadImage').extend(withAsync(), withAbort())
 
 export const lightboxJpegCopyUnavailable = computed(() => {

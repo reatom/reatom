@@ -44,15 +44,11 @@ async function rasterizeBlob(
 
 async function convertedImage(
   image: GalleryImageModel,
-  file: Promise<Blob> | undefined,
+  file: Promise<Blob>,
   type: typeof JPEG_MIME | typeof PNG_MIME,
   maxLongEdge?: number,
 ) {
-  if (!file) {
-    const edited = await wrap(exportEditedImage(image, { type, maxLongEdge }))
-    if (edited) return edited
-  }
-  let source = await wrap(file ?? image.media.file())
+  let source = await wrap(file)
   const extension = imageExtension(image.source.name)
   const details = image.media.details()
   const meta = isRawImageFormat(extension)
@@ -100,6 +96,7 @@ export function estimateCopyBytes(
   const mime = originalMime(image)
   if (
     !maxLongEdge &&
+    !image.edits() &&
     (mime === JPEG_MIME ||
       mime === PNG_MIME ||
       globalThis.ClipboardItem?.supports?.(mime))
@@ -121,6 +118,7 @@ export function estimateCopyBytes(
 
 export function jpegCopyUnavailable(image: GalleryImageModel) {
   return (
+    !image.edits() &&
     originalMime(image) === JPEG_MIME &&
     (typeof ClipboardItem === 'undefined' ||
       !navigator.clipboard?.write ||
@@ -155,13 +153,32 @@ export async function copyImageToClipboard(
     return type === JPEG_MIME ? 'JPEG' : 'PNG'
   }
   const mime = originalMime(image)
+  if (image.edits()) {
+    const type = convertedMime(mime)
+    const data = exportEditedImage(image, { type, maxLongEdge }).then(
+      wrap((edited) => {
+        if (edited) return edited
+        // An animated replacement can still have an old recipe.
+        if (!maxLongEdge && mime === JPEG_MIME && type !== JPEG_MIME)
+          throw new Error(
+            'This browser cannot copy JPEG. Download the original instead.',
+          )
+        const file = image.media.file()
+        return !maxLongEdge && mime === type
+          ? file
+          : convertedImage(image, file, type, maxLongEdge)
+      }),
+    )
+    await wrap(write(type, data))
+    return type === JPEG_MIME ? 'JPEG' : 'PNG'
+  }
   if (!maxLongEdge && jpegCopyUnavailable(image)) {
     throw new Error(
       'This browser cannot copy JPEG. Download the original instead.',
     )
   }
-  const file = image.edits() ? undefined : image.media.file()
-  if (!maxLongEdge && file) {
+  const file = image.media.file()
+  if (!maxLongEdge) {
     try {
       const original = file.then((blob) =>
         blob.type === mime ? blob : blob.slice(0, blob.size, mime),

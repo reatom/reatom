@@ -2,11 +2,14 @@ import { clearStack, context, wrap } from '@reatom/core'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
 import { copyImageToClipboard, estimateCopyBytes } from './copyImage'
+import { exportEditedImage } from './editExport'
+import { noEdits } from './image-engine/edits'
 import type { ImageMeta } from './image-engine/types'
 import type { GalleryImageModel } from './models/contracts'
 import { developRawFullSize } from './models/preferences'
 import { resolveRawExportBlob } from './rawExport'
 
+vi.mock('./editExport', () => ({ exportEditedImage: vi.fn() }))
 vi.mock('./rawExport', { spy: true })
 
 const meta: ImageMeta = {
@@ -290,4 +293,32 @@ test('copies the rendered film instead of decoding the RAW again', () =>
     const film = new Blob(['film'], { type: 'image/png' })
     await wrap(copyImageToClipboard(image, undefined, film))
     expect(copiedBlob()).toBe(film)
+  }))
+
+test('starts a full edited copy during the click and writes the rendered PNG', () =>
+  context.start(async () => {
+    const clipboard = stubClipboard('image/png')
+    const image = fakeImage(new Blob(['original'], { type: 'image/jpeg' }))
+    const rendered = new Blob(['edited'], { type: 'image/png' })
+    Object.assign(image, { edits: () => ({ ...noEdits, exposure: 20 }) })
+    vi.mocked(exportEditedImage).mockResolvedValueOnce(rendered)
+    const pending = copyImageToClipboard(image)
+    expect(clipboard.write).toHaveBeenCalledOnce()
+    await wrap(pending)
+    expect(exportEditedImage).toHaveBeenCalledWith(image, {
+      type: 'image/png',
+      maxLongEdge: undefined,
+    })
+    expect(clipboard.copiedBlob()).toBe(rendered)
+  }))
+
+test('copy preserves an animated PNG that replaced an edited photo', () =>
+  context.start(async () => {
+    const clipboard = stubClipboard('image/png')
+    const file = new Blob(['animation'], { type: 'image/png' })
+    const image = fakeImage(file, { ...meta, format: 'png' })
+    Object.assign(image, { edits: () => ({ ...noEdits, exposure: 20 }) })
+    vi.mocked(exportEditedImage).mockResolvedValueOnce(null)
+    await wrap(copyImageToClipboard(image))
+    expect(clipboard.copiedBlob()).toBe(file)
   }))
