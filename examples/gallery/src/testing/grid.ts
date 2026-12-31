@@ -17,6 +17,8 @@ export function bindGalleryViewport(element: HTMLElement) {
 }
 
 const card = (file: string) => button(`Open ${file}`)
+const photoCard = (openButton: HTMLElement) =>
+  openButton.closest<HTMLElement>('[data-selected]')!
 const preview = (file: string) => role('dialog', `Image preview: ${file}`)
 const checkbox = (file: string) => role('checkbox', `Select ${file}`)
 
@@ -27,10 +29,8 @@ async function focus(element: HTMLElement) {
 
 export function createGridActor(context: StoryContext) {
   const actor = createGalleryActor(context)
-  const seeCard = async (file: string) => {
-    const photo = await actor.see(card(file).wait())
-    return photo.closest<HTMLElement>('[data-selected]')!
-  }
+  const seeCard = async (file: string) =>
+    photoCard(await actor.see(card(file).wait()))
   return actor.extend((I) => ({
     async checkGalleryViewports() {
       const { page } = await import('vitest/browser')
@@ -103,10 +103,8 @@ export function createGridActor(context: StoryContext) {
       // thumbnail loads. Resolve the card and the image together on each try.
       const root = within(context.canvasElement)
       await waitFor(async () => {
-        const card = root.getByRole('button', { name: `Open ${file}` })
-        const image = within(
-          card.closest<HTMLElement>('[data-selected]')!,
-        ).getByRole('img', { name: file })
+        const open = root.getByRole('button', { name: `Open ${file}` })
+        const image = within(photoCard(open)).getByRole('img', { name: file })
         await expect(image).toBeVisible()
         await expect((image as HTMLImageElement).naturalWidth).toBeGreaterThan(
           0,
