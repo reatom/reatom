@@ -29,10 +29,12 @@ function isFileHandle(entry: FileSystemHandle): entry is FileSystemFileHandle {
   return entry.kind === 'file'
 }
 
-function isDirectoryHandle(
+const systemDirectories = new Set(['.fseventsd', '.Spotlight-V100', '.Trashes'])
+
+export function isGalleryDirectory(
   entry: FileSystemHandle,
 ): entry is FileSystemDirectoryHandle {
-  return entry.kind === 'directory'
+  return entry.kind === 'directory' && !systemDirectories.has(entry.name)
 }
 
 export type ScanDirectoryOptions = {
@@ -124,7 +126,8 @@ export async function scanDirectoryRecursive(
       if (abortVar.require().signal.aborted) throwAbort()
       const { value: entry, done } = await wrap(iterator.next())
       if (done) break
-      if (isFileHandle(entry)) {
+      // AppleDouble metadata on removable disks inherits the photo's extension.
+      if (isFileHandle(entry) && !entry.name.startsWith('._')) {
         const extension = getFileExtension(entry.name)
         if (IMAGE_EXTENSIONS.includes(extension)) {
           const image: ImageFile = {
@@ -145,7 +148,7 @@ export async function scanDirectoryRecursive(
             dirtyFolders.add(folder)
           }
         }
-      } else if (isDirectoryHandle(entry)) {
+      } else if (isGalleryDirectory(entry)) {
         subdirectoryHandles.push(entry)
       }
 

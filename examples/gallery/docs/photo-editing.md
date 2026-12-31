@@ -86,5 +86,8 @@ viewer and the file are exact.
 
 A download that has started also finishes after the preview is closed.
 
-The result has sRGB colours and no EXIF data. Copy gives a JPEG on white, as for
-a photo without edits.
+The result has sRGB colours and no EXIF data. Copy uses PNG for a PNG
+source or a clipboard without JPEG support. JPEG uses a white background.
+
+Film filters use the edited export as their source. Reopening the editor or
+changing the recipe in another tab discards the temporary film comparison.

@@ -180,7 +180,7 @@ export function createEditingActor(context: StoryContext) {
         { timeout: 5000 },
       )
     },
-    async download() {
+    async download(label = 'Download image') {
       const click = HTMLAnchorElement.prototype.click
       const saved = Promise.withResolvers<{ name: string; blob: Blob }>()
       HTMLAnchorElement.prototype.click = function () {
@@ -189,7 +189,7 @@ export function createEditingActor(context: StoryContext) {
           .then((blob) => saved.resolve({ name: this.download, blob }))
       }
       try {
-        await I.click(button('Download image'))
+        await I.click(button(label))
         return await saved.promise
       } finally {
         HTMLAnchorElement.prototype.click = click

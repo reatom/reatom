@@ -4,18 +4,22 @@ import {
   supportsEditing,
 } from './editRenderer'
 import type { Edits } from './edits'
-import { extractExifThumbnail } from './formats/jpeg'
+import { extractExifPreview } from './formats/jpeg'
 import { extractRawPreview } from './formats/raw'
 import { parseImageMeta, parseImagePreviewMeta } from './header'
 import {
   applyOrientationToImageBitmap,
   getOrientationFromExif,
+  orientationNeedsTransform,
+  orientationSwapsAxes,
+  parseOrientationTagValue,
   resolveDisplayDimensions,
 } from './orientation'
 import type { OrientedBitmap } from './resizeBitmap'
 import { decodeOrientedBitmap } from './resizeBitmap'
 import { createTaskLimit } from './taskLimit'
 import type {
+  EmbeddedPreview,
   ImageFormat,
   ImageMeta,
   ThumbnailOptions,
@@ -191,7 +195,7 @@ async function generateThumbnailFromBlob(
 }
 
 async function tryEmbeddedJpegPreviewPath(
-  previewBlob: Blob | null,
+  preview: EmbeddedPreview | null,
   maxSize: number,
   quality: number,
   meta: ImageMeta | null,
@@ -200,13 +204,20 @@ async function tryEmbeddedJpegPreviewPath(
   onPreview?: ThumbnailOptions['onPreview'],
   edits?: Edits | null,
 ): Promise<ThumbnailResult | null> {
-  if (!previewBlob) return null
+  if (!preview || !meta) return null
 
   let result: ThumbnailResult
   let enoughSize: boolean
   try {
     throwIfThumbnailAborted(signal)
-    let bitmap = await createImageBitmap(previewBlob)
+    // Only the inner JPEG's own EXIF can have been applied by the browser.
+    const inner = await parseImagePreviewMeta(preview.blob, { signal })
+    throwIfThumbnailAborted(signal)
+    const decoded = await decodeOrientedBitmap(preview.blob, inner, {
+      ignoreExifOrientation,
+      signal,
+    })
+    let { bitmap, orientationBaked } = decoded
     if (signal?.aborted) {
       bitmap.close()
       throw createThumbnailAbortError(signal)
@@ -220,20 +231,36 @@ async function tryEmbeddedJpegPreviewPath(
       return null
     }
 
-    let orientationBaked = false
-    if (!ignoreExifOrientation) {
-      const orientation = getOrientationFromExif(meta?.exif)
-      const needsTransform =
-        orientation.state === 'valid' &&
-        (orientation.degrees !== 0 || orientation.mirrored)
-      if (needsTransform) {
-        bitmap = await applyOrientationToImageBitmap(bitmap, orientation)
-        if (signal?.aborted) {
-          bitmap.close()
-          throw createThumbnailAbortError(signal)
-        }
-        orientationBaked = true
+    const parent = getOrientationFromExif(meta.exif)
+    const own = getOrientationFromExif(inner?.exif)
+    const ifd1 = parseOrientationTagValue(preview.orientation?.toString())
+    // An untagged thumbnail may already have the parent's display aspect.
+    // Avoid guessing for square images or a differently cropped preview.
+    const upright =
+      orientationSwapsAxes(parent) &&
+      (width - height) * (meta.width - meta.height) < 0 &&
+      Math.abs(width - (height * meta.height) / meta.width) <= 1
+    let orientation = parent
+    if (own.state === 'valid') orientation = own
+    else if (ifd1.state === 'valid') orientation = ifd1
+    else if (upright) orientation = parseOrientationTagValue('1')
+
+    if (ignoreExifOrientation && orientation.value !== parent.value) {
+      // A differently oriented preview cannot stand in for the stored pixels.
+      bitmap.close()
+      return null
+    }
+    if (
+      !ignoreExifOrientation &&
+      own.state !== 'valid' &&
+      orientationNeedsTransform(orientation)
+    ) {
+      bitmap = await applyOrientationToImageBitmap(bitmap, orientation)
+      if (signal?.aborted) {
+        bitmap.close()
+        throw createThumbnailAbortError(signal)
       }
+      orientationBaked = true
     }
 
     result = await bitmapToThumbnailResult(
@@ -273,11 +300,12 @@ async function tryExifPath(
   edits?: Edits | null,
 ): Promise<ThumbnailResult | null> {
   throwIfThumbnailAborted(signal)
-  const exifBlob =
-    meta?.embeddedPreview?.blob ?? (await extractExifThumbnail(source))
+  const preview =
+    meta?.embeddedPreview ??
+    (meta?.hasExifThumbnail ? await extractExifPreview(source) : null)
   throwIfThumbnailAborted(signal)
   return tryEmbeddedJpegPreviewPath(
-    exifBlob,
+    preview,
     maxSize,
     quality,
     meta,
@@ -338,7 +366,7 @@ export async function loadThumbnail(
   options?: ThumbnailOptions,
 ): Promise<ThumbnailResult> {
   throwIfThumbnailAborted(options?.signal)
-  const meta = await parseImageMeta(source)
+  const meta = await parseImageMeta(source, { signal: options?.signal })
   throwIfThumbnailAborted(options?.signal)
   return loadThumbnailWithMeta(source, meta, options)
 }

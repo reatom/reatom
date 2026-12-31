@@ -12,8 +12,8 @@ const frameKey = (sourceId: string, frameId: string) => `${sourceId}:${frameId}`
  * - A `reatom.computed.update` with no causes. A recompute always lists the
  *   dependency that changed, so a log without causes is a first read or a
  *   reconnect.
- * - A `reatom.atom.update` whose every cause is a `*.withConnectHook` frame, such
- *   as a storage restore on connect. A plain atom read emits no log.
+ * - A `reatom.atom.update` whose every cause is a `*.withConnectHook` frame,
+ *   such as a storage restore on connect. A plain atom read emits no log.
  *
  * A record whose name ends with `.set` is a write and never a mount log. Spans
  * are never mount logs, so the connect hook span itself stays visible.

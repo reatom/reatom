@@ -7,6 +7,7 @@ import {
 } from '@reatom/core'
 
 import type { GalleryImageModel } from './contracts'
+import { filterExtension } from './filters'
 import { galleryView } from './galleryScope'
 import { visibleSlot } from './image'
 import {
@@ -21,6 +22,17 @@ export const currentImages = computed(
   () => galleryView()?.images() ?? [],
   'currentImages',
 )
+
+export const imageTypeOptions = computed(() => {
+  const extensions = new Set<string>()
+  for (const { source } of currentImages()) {
+    const ext = filterExtension(source.name)
+    if (ext) extensions.add(ext)
+  }
+  return [...extensions]
+    .sort()
+    .map((ext) => ({ ext, label: ext === 'webp' ? 'WebP' : ext.toUpperCase() }))
+}, 'gallery.imageTypeOptions')
 
 // A count does not need an index. Only stamp positions when a row,
 // selection or navigation actually needs to look up a handle.
