@@ -8,7 +8,13 @@ import {
   wrap,
 } from '@reatom/core'
 import type { App, Ref } from 'vue'
-import { customRef, inject, onScopeDispose } from 'vue'
+import {
+  customRef,
+  hasInjectionContext,
+  inject,
+  onScopeDispose,
+  ssrContextKey,
+} from 'vue'
 
 const ReatomContextKey = 'ReatomContextKey'
 
@@ -50,6 +56,16 @@ export function reatomRef<T>(
   // TODO fix type inference
   if (!isAtom(target)) throw 42
 
+  // The context of the app, see `createReatomVue`.
+  const canInject = hasInjectionContext()
+  const frame = canInject ? inject<Frame | null>(ReatomContextKey, null) : null
+
+  // Vue renders and calls handlers later, outside of the context of the app.
+  const run = <I extends any[], O>(fn: (...params: I) => O, ...params: I): O =>
+    frame && STACK[STACK.length - 1]?.root !== frame.root
+      ? frame.run(fn, ...params)
+      : fn(...params)
+
   let trigger: () => void
 
   const ref = customRef<T>((track, _trigger) => {
@@ -58,17 +74,20 @@ export function reatomRef<T>(
     return {
       get() {
         track()
-        return target()
+        return run(target)
       },
       set(next) {
         // @ts-expect-error
-        target.set(next)
+        run(target.set, next)
         _trigger()
       },
     }
   })
 
-  const unsubscribe = target.subscribe(() => trigger())
+  // Vue does not unmount components after a server render.
+  if (canInject && inject(ssrContextKey, null)) return ref
+
+  const unsubscribe = run(() => target.subscribe(() => trigger()))
 
   onScopeDispose(unsubscribe)
 
