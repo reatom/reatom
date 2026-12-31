@@ -3,6 +3,7 @@ import {
   GPS_TAG_NAMES,
   INTEROP_TAG_NAMES,
 } from './exifTagNames'
+import { readJpegMarker } from './jpegMarker'
 
 export { EXIF_TAG_NAME_COUNT } from './exifTagNames'
 
@@ -357,65 +358,36 @@ function readIfd(
   return { exifIfd, gpsIfd, interopIfd }
 }
 
-type App1ExifCandidate = {
-  tiffBase: number
-  payloadSize: number
+// A corrupt IFD must not borrow entries from a subsequent APP segment.
+function hasPrimaryIfd(view: DataView, base: number, end: number): boolean {
+  if (base + 8 > end) return false
+  const byteOrder = view.getUint16(base)
+  if (byteOrder !== 0x4949 && byteOrder !== 0x4d4d) return false
+  const littleEndian = byteOrder === 0x4949
+  if (view.getUint16(base + 2, littleEndian) !== 42) return false
+  const offset = view.getUint32(base + 4, littleEndian)
+  const ifd = base + offset
+  if (offset < 8 || ifd + 2 > end) return false
+  const count = view.getUint16(ifd, littleEndian)
+  const next = ifd + 2 + count * 12
+  if (next + 4 > end) return false
+  // An empty directory can still link to a thumbnail.
+  const link = view.getUint32(next, littleEndian)
+  return count > 0 || (link >= 8 && base + link + 2 <= end)
 }
 
-function collectJpegApp1ExifCandidates(view: DataView): App1ExifCandidate[] {
-  if (view.byteLength < 4 || view.getUint16(0) !== 0xffd8) return []
-
-  const candidates: App1ExifCandidate[] = []
+function* jpegExifTiffBases(view: DataView) {
+  if (view.byteLength < 4 || view.getUint16(0) !== 0xffd8) return
   let offset = 2
-
-  while (offset + 2 <= view.byteLength) {
-    if (view.getUint8(offset) !== 0xff) return candidates
-
-    while (offset + 1 < view.byteLength && view.getUint8(offset + 1) === 0xff) {
-      offset++
-    }
-    if (offset + 2 > view.byteLength) break
-
-    const marker = view.getUint8(offset + 1)
-
-    if (
-      marker === 0xd8 ||
-      marker === 0xd9 ||
-      marker === 0x01 ||
-      (marker >= 0xd0 && marker <= 0xd7)
-    ) {
-      offset += 2
-      continue
-    }
-
-    if (offset + 4 > view.byteLength) break
-    const segmentLength = view.getUint16(offset + 2)
-    if (segmentLength < 2) return candidates
-
-    if (marker === 0xe1) {
-      const dataStart = offset + 4
-      if (dataStart + 6 <= view.byteLength) {
-        const isExif =
-          view.getUint8(dataStart) === 0x45 &&
-          view.getUint8(dataStart + 1) === 0x78 &&
-          view.getUint8(dataStart + 2) === 0x69 &&
-          view.getUint8(dataStart + 3) === 0x66 &&
-          view.getUint8(dataStart + 4) === 0x00 &&
-          view.getUint8(dataStart + 5) === 0x00
-
-        if (isExif) {
-          candidates.push({
-            tiffBase: dataStart + 6,
-            payloadSize: segmentLength - 2 - 6,
-          })
-        }
-      }
-    }
-
-    offset += 2 + segmentLength
+  while (true) {
+    const segment = readJpegMarker(view, offset)
+    if (!segment) return
+    const end = offset + segment.size
+    if (end > view.byteLength) return
+    if (segment.isExif && hasPrimaryIfd(view, offset + 10, end))
+      yield offset + 10
+    offset = end
   }
-
-  return candidates
 }
 
 export function findPngExifTiffBase(view: DataView): number | null {
@@ -463,11 +435,7 @@ export function findWebpExifTiffBase(view: DataView): number | null {
 }
 
 export function collectExifTiffBases(view: DataView): number[] {
-  const bases: number[] = []
-
-  for (const candidate of collectJpegApp1ExifCandidates(view)) {
-    bases.push(candidate.tiffBase)
-  }
+  const bases = [...jpegExifTiffBases(view)]
 
   const pngBase = findPngExifTiffBase(view)
   if (pngBase !== null) bases.push(pngBase)
@@ -488,14 +456,9 @@ export function collectExifTiffBases(view: DataView): number[] {
 }
 
 export function findApp1ExifTiffBase(view: DataView): number | null {
-  const candidates = collectJpegApp1ExifCandidates(view)
-  if (candidates.length === 0) return null
-
-  let best = candidates[0]
-  for (const candidate of candidates) {
-    if (candidate.payloadSize > best.payloadSize) best = candidate
-  }
-  return best.tiffBase
+  // Duplicates may be stale editor metadata, even if they are larger.
+  for (const base of jpegExifTiffBases(view)) return base
+  return null
 }
 
 export function parseExifTagsAtTiffBase(

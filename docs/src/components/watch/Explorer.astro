@@ -1,0 +1,38 @@
+---
+import Icon from './Icon.astro'
+---
+
+<div id="explorer" hidden>
+  <section id="api-panel" aria-label="API details">
+    <div class="backline">
+      <button class="back" id="api-back" title="Go up one level (Esc)">
+        <Icon name="back" />
+        Up one level
+      </button>
+      <button id="api-close" class="small" aria-label="Return to map">
+        <Icon name="close" />
+      </button>
+    </div>
+    <div class="scroll">
+      <nav id="crumbs" aria-label="Architecture path"></nav>
+      <div id="api-bio" aria-live="polite">
+        <div class="label" id="api-package"></div>
+        <h2 id="api-title"></h2>
+        <p id="api-description"></p>
+      </div>
+      <div id="api-modes" role="group" aria-label="Graph view">
+        <button data-view="links">Direct</button>
+        <button data-view="uses">Uses</button>
+        <button data-view="users">Used by</button>
+      </div>
+      <footer id="api-legend"></footer>
+      <div id="api-size"></div>
+      <div id="api-impact"></div>
+      <label class="label" for="api-jump">
+        Explore a module
+      </label>
+      <select id="api-jump"></select>
+      <div id="api-siblings"></div>
+    </div>
+  </section>
+</div>

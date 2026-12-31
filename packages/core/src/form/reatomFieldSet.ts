@@ -135,10 +135,10 @@ export interface FieldSetAtom<
  *
  * **Use cases:**
  *
- * - **Reusable field groups** — create compound fields like `addressFieldSet` to
- *   reuse across forms
- * - **Lenses over form** — split a large form into logical sections (e.g., wizard
- *   steps) with independent validation/focus tracking
+ * - **Reusable field groups** — create compound fields like `addressFieldSet`
+ *   to reuse across forms
+ * - **Lenses over form** — split a large form into logical sections (e.g.,
+ *   wizard steps) with independent validation/focus tracking
  * - **Aggregated state** — track combined `focus`, `validation`, and values of
  *   multiple fields
  *

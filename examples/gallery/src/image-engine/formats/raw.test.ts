@@ -698,3 +698,22 @@ test.each([false, true])(
     }
   },
 )
+
+test.each(['CR3', 'RAF', 'RW2'])(
+  'finds embedded JPEG in a %s container without a TIFF header',
+  async (extension) => {
+    const blob = new Blob([
+      'container',
+      new Uint8Array(jpegWithFrame(2048, 1536, 9000)),
+    ])
+    const options = { filename: 'photo.' + extension }
+    for (const parse of [parseImageMeta, parseImagePreviewMeta]) {
+      expect(await parse(blob, options)).toMatchObject({
+        format: extension.toLowerCase(),
+        width: 2048,
+        height: 1536,
+        hasExifThumbnail: true,
+      })
+    }
+  },
+)

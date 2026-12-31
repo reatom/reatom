@@ -11,7 +11,7 @@ import {
 } from '@reatom/core'
 
 import { isNativeActivationTarget } from '../a11y'
-import { copyImageAsJpegToClipboard } from '../copyImage'
+import { copyImageToClipboard, jpegCopyUnavailable } from '../copyImage'
 import { downloadPreparedGalleryImage } from '../download'
 import { visibleImages } from './collection'
 import type { GalleryImageModel } from './contracts'
@@ -21,7 +21,11 @@ import {
   lightboxShowControlsFromPointer,
   lightboxZoom,
 } from './lightboxSession'
-import { lightboxImage, lightboxNavigationDirection } from './lightboxState'
+import {
+  lightboxFilm,
+  lightboxImage,
+  lightboxNavigationDirection,
+} from './lightboxState'
 import { imageInfoPanelOpen } from './panels'
 
 export {
@@ -108,23 +112,44 @@ export const downloadLightboxImage = action(async () => {
   if (!image) return
 
   try {
-    await wrap(downloadPreparedGalleryImage(image))
+    if (lightboxFilm()?.busy()) return
+    await wrap(downloadPreparedGalleryImage(image, lightboxFilm()?.result()))
   } catch (error: unknown) {
     console.error('Failed to download image:', error)
   }
 }, 'lightbox.downloadImage').extend(withAsync(), withAbort())
 
+export const lightboxJpegCopyUnavailable = computed(() => {
+  const image = lightboxImage()
+  return !!image && !lightboxFilm()?.active() && jpegCopyUnavailable(image)
+}, 'lightbox.jpegCopyUnavailable')
+
+const fourK = { label: '4K', longEdge: 3840 }
+const compact = { label: '2560px', longEdge: 2560 }
 const fullHD = { label: 'FullHD', longEdge: 1920 }
 const copySizes = {
   none: [],
   fullHD: [fullHD],
-  both: [{ label: '4K', longEdge: 3840 }, fullHD],
+  fourK: [fourK],
+  both: [fourK, fullHD],
+  pngSizes: [fourK, compact, fullHD],
 } as const
 
 export const lightboxCopySizes = computed(() => {
   const image = lightboxImage()
   if (!image) return copySizes.none
   const sum = image.media.width() + image.media.height()
+  if (lightboxJpegCopyUnavailable()) {
+    if (
+      typeof ClipboardItem === 'undefined' ||
+      !navigator.clipboard?.write ||
+      ClipboardItem.supports?.('image/png') === false
+    )
+      return copySizes.none
+    if (Math.max(image.media.width(), image.media.height()) > compact.longEdge)
+      return copySizes.pngSizes
+    return sum > 5000 ? copySizes.both : copySizes.fourK
+  }
   if (sum > 8000) return copySizes.both
   if (sum > 5000) return copySizes.fullHD
   return copySizes.none
@@ -135,9 +160,19 @@ export const lightboxCopy = computed(() => {
   const image = lightboxImage()!
   const name = `lightbox#${image.source.relativePath}.copy`
   const expanded = atom(false, `${name}.expanded`)
+  const convertedTo = atom<string | undefined>(undefined, `${name}.convertedTo`)
   const copy = action(async (maxLongEdge?: number) => {
     try {
-      await wrap(copyImageAsJpegToClipboard(image, maxLongEdge))
+      const film = lightboxFilm()
+      if (film?.busy()) throw new Error('Film is still rendering')
+      const result = film?.result()
+      convertedTo.set(
+        await wrap(
+          result
+            ? copyImageToClipboard(image, maxLongEdge, result)
+            : copyImageToClipboard(image, maxLongEdge),
+        ),
+      )
     } finally {
       if (!abortVar.require().signal.aborted) lightboxShowControlsFromPointer()
     }
@@ -150,7 +185,7 @@ export const lightboxCopy = computed(() => {
     copy.status.reset()
   }, `${name}.resetSuccess`)
 
-  return { copy, expanded }
+  return { copy, expanded, convertedTo }
 }, 'lightbox.copy').extend(withAbort())
 
 export const lightboxCopyState = computed(() => {

@@ -210,8 +210,10 @@ export const recordNameAttributes = (
   return attributes
 }
 
+// All SDK instances share FRAME_ID_SLOT, so they must also share its sequence.
+let seq = 0
+
 export const createCauseStore = () => {
-  let seq = 0
   let changeSeq = 0
   let changed = new WeakSet<Frame>()
   let traces = new WeakMap<Frame, TracedCause>()

@@ -5,19 +5,16 @@ import {
   computed,
   peek,
   reatomBoolean,
+  withComputed,
   withMemo,
 } from '@reatom/core'
 
 import { formatImageCount } from '../imageFormat'
 import type { FolderNode } from '../types'
-import { currentFolder, folderTree } from './folder'
+import { compareFolders, currentFolder, folderTree } from './folder'
 import { discoverFolderChildren, selectFolder } from './folderRoute'
 import { galleryRootGeneration } from './galleryScope'
 
-const names = new Intl.Collator(undefined, {
-  numeric: true,
-  sensitivity: 'base',
-})
 const selectedPath = computed(
   () => currentFolder()?.path,
   'folderTree.selectedPath',
@@ -54,6 +51,16 @@ function reatomFolderRow(
       (depth === 1 &&
         (initial.loaded !== false || initial.children.length > 0)),
     `${id}.expanded`,
+  ).extend(
+    // The route can finish restoring after the sidebar rows already exist.
+    // Track the path alone so scan updates don't undo a manual collapse.
+    withComputed((previous) => {
+      const selected = selectedPath()
+      return (
+        (selected?.startsWith(path ? path + '/' : '') && selected !== path) ||
+        previous
+      )
+    }),
   )
   const childNodes = computed(() => node().children, `${id}.childNodes`)
   const byPath = computed(
@@ -73,9 +80,7 @@ function reatomFolderRow(
         (key) =>
           rows.get(key) ?? reatomFolderRow(() => byPath().get(key), depth + 1),
       )
-      .sort((a, b) =>
-        names.compare(nodes.get(a.path)!.name, nodes.get(b.path)!.name),
-      )
+      .sort((a, b) => compareFolders(nodes.get(a.path)!, nodes.get(b.path)!))
   }, `${id}.children`)
 
   const name = computed(() => node().name, `${id}.name`)

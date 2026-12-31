@@ -307,27 +307,31 @@ test('thumbnail survives subscriber disconnect and is revoked on dispose', async
   })
 })
 
-test('sizedImage uses native decoding when image metadata is unavailable', async () => {
-  class NativeImage {
-    src = ''
-    naturalWidth = 100
-    naturalHeight = 100
-    style = { imageOrientation: '', removeProperty() {} }
-    decode = vi.fn(async () => {})
-  }
-  vi.stubGlobal('Image', NativeImage)
-  await context.start(async () => {
-    const image = reatomImage(makeJpegBlob(), 'small-image', {
-      readDisplayTarget: () => ({ width: 800, height: 600, zoom: 1 }),
-      readSizedImageActive: () => true,
-    })
+test.each([null, { width: 800, height: 600, zoom: 1 }])(
+  'sizedImage uses native decoding without metadata for target %j',
+  async (target) => {
+    class NativeImage {
+      src = ''
+      naturalWidth = 100
+      naturalHeight = 100
+      style = { imageOrientation: '', removeProperty() {} }
+      decode = vi.fn(async () => {})
+    }
+    vi.stubGlobal('Image', NativeImage)
+    vi.spyOn(imageEngine, 'parseImagePreviewMeta').mockResolvedValue(null)
+    await context.start(async () => {
+      const image = reatomImage(makeJpegBlob(), 'small-image', {
+        readDisplayTarget: () => target,
+        readSizedImageActive: () => true,
+      })
 
-    const original = await wrap(image.viewer()!.sizedImage())
-    expect(original).toBeInstanceOf(NativeImage)
-    expect(original).toBe(image.viewer()!.fullImage.data())
-    image.dispose()
-  })
-})
+      const original = await wrap(image.viewer()!.sizedImage())
+      expect(original).toBeInstanceOf(NativeImage)
+      expect(original).toBe(image.viewer()!.fullImage.data())
+      image.dispose()
+    })
+  },
+)
 
 test('sizedImage upgrades monotonically and clears on deactivation', async () => {
   class FakeCanvas {
@@ -505,6 +509,44 @@ test('aborted full image keeps its decode slot until the browser settles', async
     expect(callsBeforeSettlement).toBe(1)
     expect(calls).toBe(2)
   })
+})
+
+test('a cancelled browser decode that never settles cannot block later originals', async () => {
+  vi.useFakeTimers()
+  try {
+    const started = Promise.withResolvers<void>()
+    let calls = 0
+    vi.stubGlobal(
+      'Image',
+      class {
+        src = ''
+        style = {}
+        decode() {
+          if (++calls > 1) return Promise.resolve()
+          started.resolve()
+          return new Promise<void>(() => {})
+        }
+      },
+    )
+    await context.start(async () => {
+      const first = reatomImage(makeJpegBlob(), 'abandoned')
+      const next = reatomImage(makeJpegBlob(), 'next')
+      void first
+        .viewer()!
+        .fullImage()
+        .catch(() => null)
+      await wrap(started.promise)
+      first.deactivate()
+      const original = next.viewer()!.fullImage()
+      await wrap(vi.advanceTimersByTimeAsync(2000))
+      expect(calls).toBe(2)
+      expect(await wrap(original)).not.toBeNull()
+      first.dispose()
+      next.dispose()
+    })
+  } finally {
+    vi.useRealTimers()
+  }
 })
 
 test('dispose revokes object URLs that were never replaced', async () => {
@@ -1101,5 +1143,98 @@ test('deactivation immediately clears a pending native image source before decod
     })
   } finally {
     vi.restoreAllMocks()
+  }
+})
+
+test('RAW zoom and export share the uncapped development without a covering canvas', () =>
+  context.start(async () => {
+    const raw = await wrap(import('./image-engine/formats/rawDevelop'))
+    const meta = {
+      format: 'arw' as const,
+      width: 6000,
+      height: 4000,
+      isProgressive: false,
+      hasExifThumbnail: false,
+      embeddedPreview: { blob: makeJpegBlob(), width: 1920, height: 1280 },
+    }
+    using _preview = vi
+      .spyOn(imageEngine, 'parseImagePreviewMeta')
+      .mockResolvedValue(meta)
+    using _details = vi
+      .spyOn(imageEngine, 'parseImageMeta')
+      .mockResolvedValue(meta)
+    const developed = { blob: makeJpegBlob(), width: 6000, height: 4000 }
+    using develop = vi
+      .spyOn(raw, 'developRawToJpegBlob')
+      .mockResolvedValue(developed)
+    vi.stubGlobal(
+      'Image',
+      class {
+        style = {}
+        decode = async () => {}
+      },
+    )
+    const zoom = atom(1, 'zoom')
+    const image = reatomImage(new Blob(['raw']), 'sony.arw', {
+      readDisplayTarget: () => ({
+        width: 900 * zoom(),
+        height: 600 * zoom(),
+        zoom: zoom(),
+      }),
+      readSizedImageActive: () => true,
+    })
+    const viewer = image.viewer()!
+    const displayed = await wrap(viewer.rawDevelopedImage())
+    expect(displayed).toBeTruthy()
+    for (const scale of [1, 3, 8, 2]) {
+      zoom.set(scale)
+      expect(await wrap(viewer.sizedImage())).toBeNull()
+      expect(await wrap(viewer.rawDevelopedImage())).toBe(displayed)
+    }
+    expect(await wrap(viewer.rawDevelopedFullSize())).toBe(developed)
+    expect(develop).toHaveBeenCalledOnce()
+    expect(develop.mock.calls[0]![1]?.maxDimension).toBeUndefined()
+    image.dispose()
+  }))
+
+test('a HEIC bitmap rejection falls back to native image decoding', async () => {
+  const resize = await import('./image-engine/resizeBitmap')
+  const decode = vi
+    .spyOn(resize, 'decodeBlobToCanvas')
+    .mockRejectedValueOnce(
+      new DOMException('Bitmap codec unavailable', 'InvalidStateError'),
+    )
+  const parse = vi
+    .spyOn(imageEngine, 'parseImagePreviewMeta')
+    .mockResolvedValue({
+      width: 6000,
+      height: 4000,
+      format: 'heic',
+      isProgressive: false,
+      hasExifThumbnail: false,
+    })
+  class NativeImage {
+    src = ''
+    style = {}
+    async decode() {}
+  }
+  vi.stubGlobal('Image', NativeImage)
+  try {
+    await context.start(async () => {
+      const file = new File(['test'], 'photo.heic', { type: 'image/heic' })
+      const image = reatomImage(file, file.name, {
+        readDisplayTarget: () => ({ width: 900, height: 600, zoom: 1 }),
+        readSizedImageActive: () => true,
+      })
+      const viewer = image.viewer()!
+      const result = await wrap(viewer.sizedImage())
+      expect(decode).toHaveBeenCalledOnce()
+      expect(result).toBeInstanceOf(NativeImage)
+      expect(result).toBe(viewer.fullImage.data())
+      image.dispose()
+    })
+  } finally {
+    decode.mockRestore()
+    parse.mockRestore()
   }
 })

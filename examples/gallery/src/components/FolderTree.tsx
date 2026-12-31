@@ -148,6 +148,21 @@ const FolderTreeNode = ({ row, depth }: { row: FolderRow; depth: number }) => {
         role="treeitem"
         aria-label={row.label}
         aria-selected={isSelected}
+        ref={(item) => {
+          let frame = 0
+          const unsubscribe = isSelected.subscribe((selected) => {
+            cancelAnimationFrame(frame)
+            if (selected) {
+              frame = requestAnimationFrame(() => {
+                item.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+              })
+            }
+          })
+          return () => {
+            cancelAnimationFrame(frame)
+            unsubscribe()
+          }
+        }}
         aria-expanded={() => (hasChildren() ? expanded() : undefined)}
         tabindex={0}
         on:click={row.select}

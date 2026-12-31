@@ -7,6 +7,7 @@ import {
   orientationMirrored,
 } from '../orientation'
 import type { ExifData } from '../types'
+import { filmRawSettings } from './filmRaw'
 import type { RawEncodeRequest, RawEncodeResponse } from './rawDevelop.types'
 import RawDevelopEncodeWorker from './rawDevelop.worker?worker'
 
@@ -35,6 +36,7 @@ type DevelopJob = {
   externalSignal: AbortSignal | undefined
   maxDimension?: number
   sourceLongEdge?: number
+  film?: boolean
   resolve: (result: RawDevelopResult | null) => void
   reject: (error: Error) => void
   releaseQueueAbort?: () => void
@@ -192,6 +194,7 @@ function encodeRgbToJpeg(
   orientation: DevelopOrientation,
   signal: AbortSignal,
   maxDimension?: number,
+  film?: boolean,
 ): Promise<Blob> {
   const worker = getEncodeWorker()
   const id = nextEncodeId++
@@ -225,6 +228,7 @@ function encodeRgbToJpeg(
       width,
       height,
       quality: JPEG_DEVELOP_QUALITY,
+      film,
       degrees: orientation.degrees,
       mirrored: orientation.mirrored,
       maxDimension,
@@ -316,6 +320,7 @@ async function developInSlot(
     await raceAbort(
       instance.open(fileBytes, {
         ...BASE_DEVELOP_SETTINGS,
+        ...(job.film && filmRawSettings),
         halfSize: shouldDevelopAtHalfSize(job.maxDimension, job.sourceLongEdge),
       }),
       signal,
@@ -339,6 +344,7 @@ async function developInSlot(
       job.orientation,
       signal,
       job.maxDimension,
+      job.film,
     )
 
     const swapDimensions =
@@ -461,6 +467,7 @@ function developWithPool(
   externalSignal: AbortSignal | undefined,
   maxDimension?: number,
   sourceLongEdge?: number,
+  film?: boolean,
 ): Promise<RawDevelopResult | null> {
   ensurePool()
 
@@ -471,6 +478,7 @@ function developWithPool(
       externalSignal,
       maxDimension,
       sourceLongEdge,
+      film,
       resolve,
       reject,
     })
@@ -512,6 +520,7 @@ export async function developRawToJpegBlob(
     ignoreOrientation?: boolean
     maxDimension?: number
     sourceLongEdge?: number
+    film?: boolean
     signal?: AbortSignal
   },
 ): Promise<RawDevelopResult | null> {
@@ -529,6 +538,7 @@ export async function developRawToJpegBlob(
       options?.signal,
       options?.maxDimension,
       options?.sourceLongEdge,
+      options?.film,
     )
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') {
