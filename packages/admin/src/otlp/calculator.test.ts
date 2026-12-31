@@ -1,4 +1,5 @@
-import { expect, test } from 'test'
+import { action } from '@reatom/core'
+import { expect, test, vi } from 'test'
 
 import type { AdminRecord } from './ingest.ts'
 import { LOCAL_VALUES } from './ingest.ts'
@@ -472,4 +473,20 @@ test('session matches session.id or service.instance.id', () => {
   })
   expect(matches(analyticsLog, 'session:sess')).toBe(true)
   expect(matches(analyticsLog, 'session:inst')).toBe(false)
+})
+
+test('state matcher reads an action as text without running it', () => {
+  const run = vi.fn()
+  const state = parseCalculator('state:save')
+  expect(state.ok).toBe(true)
+  if (!state.ok) return
+
+  expect(
+    evaluateRecordExpression(
+      record({ body: action(run, 'save') }),
+      state.expression,
+      state.tags,
+    ),
+  ).toBe(true)
+  expect(run).toHaveBeenCalledTimes(0)
 })

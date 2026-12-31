@@ -1,8 +1,9 @@
-import { catalog, expect, subscribe, test } from 'test'
+import { catalog, expect, subscribe, test, vi } from 'test'
 
+import { withAsync } from '../async'
 import { getStackTrace } from '../methods'
 import type { Frame } from './'
-import { _read, action, computed, notify, withMiddleware } from './'
+import { _read, action, atom, computed, notify, withMiddleware } from './'
 
 test('action', () => {
   const name = 'action'
@@ -75,6 +76,37 @@ test('subscribe', () => {
   notify()
   expect(sub).toHaveBeenCalledTimes(2)
   expect(sub).toHaveBeenCalledWith(1, [1])
+})
+
+test('JSON.stringify leaves actions out and does not run them', () => {
+  const name = 'actionJson'
+  const remove = vi.fn()
+  const rename = vi.fn((title: { trim(): string }) => title.trim())
+  const todos = atom(
+    [
+      {
+        id: 1,
+        title: atom('milk', `${name}.title`),
+        remove: action(remove, `${name}.remove`),
+        rename: action(rename, `${name}.rename`),
+        save: action(async () => remove(), `${name}.save`).extend(withAsync()),
+      },
+    ],
+    `${name}.todos`,
+  )
+
+  expect(JSON.stringify(todos)).toBe('[{"id":1,"title":"milk"}]')
+  expect(remove).toHaveBeenCalledTimes(0)
+  expect(rename).toHaveBeenCalledTimes(0)
+})
+
+test('an action can still define its own JSON', () => {
+  const run = vi.fn()
+  const save = action(run, 'customJson.save')
+  save.toJSON = () => 'save'
+
+  expect(JSON.stringify({ save })).toBe('{"save":"save"}')
+  expect(run).toHaveBeenCalledTimes(0)
 })
 
 action(() => 123).extend(

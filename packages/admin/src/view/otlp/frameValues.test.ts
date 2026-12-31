@@ -1,4 +1,5 @@
-import { expect, test } from 'test'
+import { action } from '@reatom/core'
+import { expect, test, vi } from 'test'
 
 import { LOCAL_VALUES, type AdminRecord } from '../../otlp'
 import {
@@ -530,4 +531,16 @@ test('equal-state warnings handle undefined, cycles, collections and missing cap
       { ...records[5]!, id: 'after-missing', start: 7 },
     ]),
   ]).toEqual(['1', '3', '5'])
+})
+
+test('event overview labels an action without running it', () => {
+  const run = vi.fn()
+  const sections = overviewEventSections(
+    record({ attributes: { custom: action(run, 'save') } }),
+  )
+
+  expect(
+    sections.flatMap(({ entries }) => entries.map(({ display }) => display)),
+  ).toEqual(['[Atom save]'])
+  expect(run).toHaveBeenCalledTimes(0)
 })
