@@ -18,15 +18,18 @@ const meta: ImageMeta = {
 }
 
 function fakeImage(file: Blob, imageMeta = meta) {
+  const details = {
+    meta: Object.assign(
+      vi.fn(async () => imageMeta),
+      { data: () => imageMeta },
+    ),
+  }
   return {
     source: { name: `photo.${imageMeta.format}` },
     media: {
       fileInfo: () => ({ type: file.type }),
       file: () => Promise.resolve(file),
-      meta: Object.assign(
-        vi.fn(async () => imageMeta),
-        { data: () => imageMeta },
-      ),
+      details: vi.fn(() => details),
     },
   } as unknown as GalleryImageModel
 }
@@ -110,8 +113,10 @@ test.each([
       const raster = stubRaster(width, height)
       const file = new Blob(['jpeg'], { type: 'image/jpeg' })
 
-      await wrap(copyImageToClipboard(fakeImage(file), longEdge))
+      const image = fakeImage(file)
+      await wrap(copyImageToClipboard(image, longEdge))
 
+      expect(image.media.details().meta).not.toHaveBeenCalled()
       expect(raster.sizes).toEqual([[outputWidth, outputHeight]])
       expect(raster.drawImage).toHaveBeenCalledWith(
         expect.anything(),
@@ -208,7 +213,7 @@ test.each(['image/png', 'image/webp', 'image/tiff', 'image/x-nikon-nef'])(
       })
       await wrap(copyImageToClipboard(image))
       expect(clipboard.copiedBlob()).toBe(file)
-      expect(image.media.meta).not.toHaveBeenCalled()
+      expect(image.media.details).not.toHaveBeenCalled()
     }),
 )
 
@@ -260,9 +265,9 @@ test.each(['raf', 'cr3', 'rw2', 'nef', 'dng', 'pef'] as const)(
       const clipboard = stubClipboard()
       const jpeg = new Blob(['developed'], { type: 'image/jpeg' })
       vi.mocked(resolveRawExportBlob).mockResolvedValueOnce(jpeg)
-      await wrap(
-        copyImageToClipboard(fakeImage(new Blob(['raw']), { ...meta, format })),
-      )
+      const image = fakeImage(new Blob(['raw']), { ...meta, format })
+      await wrap(copyImageToClipboard(image))
+      expect(image.media.details().meta).toHaveBeenCalledOnce()
       expect(clipboard.copiedBlob()).toBe(jpeg)
       expect(clipboard.write).toHaveBeenCalledTimes(2)
     }),
@@ -274,7 +279,7 @@ test('estimates resized PNGs without upscaling or decoding the JPEG', () => {
   Object.assign(image.media, { width: () => 4000, height: () => 3000 })
   expect(estimateCopyBytes(image, 2560)).toBe(2560 * 1920 * 1.5)
   expect(estimateCopyBytes(image, 5000)).toBe(4000 * 3000 * 1.5)
-  expect(image.media.meta).not.toHaveBeenCalled()
+  expect(image.media.details).not.toHaveBeenCalled()
 })
 
 test('copies the rendered film instead of decoding the RAW again', () =>

@@ -28,7 +28,7 @@ export async function prepareDownload(
   { filmSignal }: { filmSignal?: AbortSignal } = {},
 ): Promise<{ blob: Blob; filename: string }> {
   const [fileBlob, meta] = await wrap(
-    Promise.all([image.media.file(), image.media.meta()]),
+    Promise.all([image.media.file(), image.media.details().meta()]),
   )
 
   if (meta && isRawImageFormat(meta.format)) {
