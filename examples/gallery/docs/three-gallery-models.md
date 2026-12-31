@@ -44,20 +44,20 @@ flowchart LR
   R2 --> R3
 ```
 
-| Metric (8,000-photo folder unless noted) | `Refactor` | `Refactor+OaH` | `Combined` |
-| --- | ---: | ---: | ---: |
-| Production model lines (base: 4,901) | 4,549 (−352) | **4,374 (−527)** | 4,465 (−436) |
-| Model heap before subscriptions · MiB | 1.44 | 8.97 | **1.35** |
-| Model heap with visible & selected counts · MiB | 12.91 | 13.06 | **1.40** |
-| Build folder only · CPU ms | **8.53** | 15.04 | 9.61 |
-| Build + connect counts · CPU ms | 25.67 | 27.88 | **10.52** |
-| 40 search edits, 0 selected · CPU ms | 21.17 | 17.98 | **13.48** |
-| 40 search edits, 8,000 selected · CPU ms | 28.60 | 111.57 | **13.14** |
-| Select all 8,000 · CPU ms | 23.62 | 19.94 | **2.30** |
-| 125 incremental scan updates (64 files each) · CPU ms | 499.64 | 478.42 | **170.16** |
-| Sort 1,024 files by size · extra MiB / CPU ms | **1.22** / **18.59** | 22.34 / 90.79 | 1.23 / 19.74 |
-| 8,000 waiting thumbnails · MiB | 13.75 | **5.51** | **5.51** |
-| Filmstrip: 1,000 disjoint jumps · CPU ms | 87.48 | 17.30 | **16.57** |
+| Metric (8,000-photo folder unless noted)              |           `Refactor` |   `Refactor+OaH` |   `Combined` |
+| ----------------------------------------------------- | -------------------: | ---------------: | -----------: |
+| Production model lines (base: 4,901)                  |         4,549 (−352) | **4,374 (−527)** | 4,465 (−436) |
+| Model heap before subscriptions · MiB                 |                 1.44 |             8.97 |     **1.35** |
+| Model heap with visible & selected counts · MiB       |                12.91 |            13.06 |     **1.40** |
+| Build folder only · CPU ms                            |             **8.53** |            15.04 |         9.61 |
+| Build + connect counts · CPU ms                       |                25.67 |            27.88 |    **10.52** |
+| 40 search edits, 0 selected · CPU ms                  |                21.17 |            17.98 |    **13.48** |
+| 40 search edits, 8,000 selected · CPU ms              |                28.60 |           111.57 |    **13.14** |
+| Select all 8,000 · CPU ms                             |                23.62 |            19.94 |     **2.30** |
+| 125 incremental scan updates (64 files each) · CPU ms |               499.64 |           478.42 |   **170.16** |
+| Sort 1,024 files by size · extra MiB / CPU ms         | **1.22** / **18.59** |    22.34 / 90.79 | 1.23 / 19.74 |
+| 8,000 waiting thumbnails · MiB                        |                13.75 |         **5.51** |     **5.51** |
+| Filmstrip: 1,000 disjoint jumps · CPU ms              |                87.48 |            17.30 |    **16.57** |
 
 Every design still wins somewhere: `Refactor` has the fastest cold folder build and the cheapest single-item clear; `Refactor+OaH` has the smallest codebase; `Combined` dominates the workloads people repeat throughout a browsing session.
 
@@ -75,7 +75,7 @@ Notice what changes and what doesn't. The photo's **position** changes. Its **vi
 
 That pattern also forced a 39-line custom linked-list synchronizer (`reatomList`) that wrapped every visible item in a row node and reconciled wrapper objects whenever the filmstrip moved. It worked — and having a separate map per view makes multiple simultaneous sort orders trivial — but every search edit paid to rebuild a parallel index.
 
-### In `Refactor+OaH` and `Combined`: the object *is* the handle
+### In `Refactor+OaH` and `Combined`: the object _is_ the handle
 
 With Object-as-Handle, the filmstrip simply passes the reference it already holds:
 
@@ -132,36 +132,36 @@ We ran two controlled 18-round A/B experiments on otherwise identical `Combined`
 
 ### Experiment A: `Symbol` slot on the photo vs. separate `Map`
 
-Both variants waited lazily until something requested a position, and both visited every visible photo when the order changed. The *only* difference was where the index lived: `image[visibleSlot] = i` vs. `map.set(image, i)`.
+Both variants waited lazily until something requested a position, and both visited every visible photo when the order changed. The _only_ difference was where the index lived: `image[visibleSlot] = i` vs. `map.set(image, i)`.
 
-| Workload (8,000 photos, 18 paired rounds) | Separate `Map` | Photo `Symbol` slot | Slot wins | Difference |
-| --- | ---: | ---: | ---: | ---: |
-| **40 search edits, 10 selected + row lookups** | 20.66 ms | **16.29 ms** | **18 / 18** | **−21.2%** |
-| **40 search edits, 1,000 selected (counts only)** | 19.46 ms | **15.65 ms** | **18 / 18** | **−19.6%** |
-| Control: 40 edits, 0 selected (counts only) | 13.31 ms | 13.45 ms | 6 / 18 | ~0% (noise) |
-| Control: 96,000 lookups in a fixed order | 16.09 ms | 15.51 ms | 16 / 18 | −3.6% |
+| Workload (8,000 photos, 18 paired rounds)         | Separate `Map` | Photo `Symbol` slot |   Slot wins |  Difference |
+| ------------------------------------------------- | -------------: | ------------------: | ----------: | ----------: |
+| **40 search edits, 10 selected + row lookups**    |       20.66 ms |        **16.29 ms** | **18 / 18** |  **−21.2%** |
+| **40 search edits, 1,000 selected (counts only)** |       19.46 ms |        **15.65 ms** | **18 / 18** |  **−19.6%** |
+| Control: 40 edits, 0 selected (counts only)       |       13.31 ms |            13.45 ms |      6 / 18 | ~0% (noise) |
+| Control: 96,000 lookups in a fixed order          |       16.09 ms |            15.51 ms |     16 / 18 |       −3.6% |
 
-The two control cases tell you *why* the slot wins:
+The two control cases tell you _why_ the slot wins:
 
 - **When nothing needs positions** (0 selected, counts only), neither version builds an index — so they tie.
 - **When the order never changes** (96,000 static lookups), both have a warm index — the difference is tiny.
 - **When the order keeps changing** (live search, filtering, sorting), stamping an integer onto an existing property beats hashing and inserting 8,000 object keys into a `Map` every time — cutting CPU by **20–21%** in every single run, while also retaining slightly less memory once indexed (**1.44 MiB** vs. **1.59 MiB**, with only **0.06 MiB** upfront for the slot property).
 
-> **The honest caveat:** An intrusive `Symbol` slot belongs to *one* active ordering. If your app renders two simultaneous grids over the same photo objects in *different* sort orders, you need separate position maps (or one slot per named view). OaH is a sharp tool, not a universal law.
+> **The honest caveat:** An intrusive `Symbol` slot belongs to _one_ active ordering. If your app renders two simultaneous grids over the same photo objects in _different_ sort orders, you need separate position maps (or one slot per named view). OaH is a sharp tool, not a universal law.
 
 ### Experiment B: Decomposing the filmstrip's 81% win
 
 In the three-way comparison, `Combined` cut disjoint filmstrip jumps from 87.48 ms to 16.57 ms (**−81%**). Was that OaH? Only partly.
 
-We kept the old linked-list synchronization loop and swapped *only* wrapper rows for direct photo nodes, then compared both against `reatomListView`:
+We kept the old linked-list synchronization loop and swapped _only_ wrapper rows for direct photo nodes, then compared both against `reatomListView`:
 
-| Filmstrip workload (18 paired rounds) | Old loop + wrapper rows | Old loop + photo nodes | `reatomListView` |
-| --- | ---: | ---: | ---: |
-| 1,000 adjacent moves | 36.30 ms | 36.05 ms | **13.82 ms** |
-| 1,000 disjoint jumps | 87.03 ms | 77.08 ms (−11%) | **16.48 ms (−81%)** |
-| 20 reversals of 512 rows | 41.31 ms | 41.79 ms | **6.44 ms** |
+| Filmstrip workload (18 paired rounds) | Old loop + wrapper rows | Old loop + photo nodes |    `reatomListView` |
+| ------------------------------------- | ----------------------: | ---------------------: | ------------------: |
+| 1,000 adjacent moves                  |                36.30 ms |               36.05 ms |        **13.82 ms** |
+| 1,000 disjoint jumps                  |                87.03 ms |        77.08 ms (−11%) | **16.48 ms (−81%)** |
+| 20 reversals of 512 rows              |                41.31 ms |               41.79 ms |         **6.44 ms** |
 
-Direct photo nodes alone saved **11%** on disjoint jumps by avoiding wrapper allocations. The remaining **70 percentage points** came from `reatomListView`'s reconciliation algorithm — which is enabled *because* items carry stable identity instead of transient wrappers. That's often how OaH pays off in practice: a modest direct win plus the ability to delete an entire layer of adapter code.
+Direct photo nodes alone saved **11%** on disjoint jumps by avoiding wrapper allocations. The remaining **70 percentage points** came from `reatomListView`'s reconciliation algorithm — which is enabled _because_ items carry stable identity instead of transient wrappers. That's often how OaH pays off in practice: a modest direct win plus the ability to delete an entire layer of adapter code.
 
 ---
 
@@ -173,19 +173,19 @@ In `Refactor`, building 8,000 image models took only **1.44 MiB** because each p
 
 The moment `selectedCount()` read selection across the folder, every single image instantiated its lazy boolean atom, and retained model heap jumped **9×** — from **1.44 MiB to 12.91 MiB**. `Refactor+OaH` created those booleans eagerly and landed in almost the exact same place (**13.06 MiB**).
 
-| Retained model heap · MiB | `Refactor` | `Refactor+OaH` | `Combined` |
-| --- | ---: | ---: | ---: |
-| Before subscriptions | 1.44 | 8.97 | **1.35** |
-| **With visible & selected counts connected** | 12.91 | 13.06 | **1.40 (−89%)** |
-| + 128 mounted thumbnail pipelines (pre-decode) | +13.09 | +11.89 | +11.89 |
+| Retained model heap · MiB                      | `Refactor` | `Refactor+OaH` |      `Combined` |
+| ---------------------------------------------- | ---------: | -------------: | --------------: |
+| Before subscriptions                           |       1.44 |           8.97 |        **1.35** |
+| **With visible & selected counts connected**   |      12.91 |          13.06 | **1.40 (−89%)** |
+| + 128 mounted thumbnail pipelines (pre-decode) |     +13.09 |         +11.89 |          +11.89 |
 
-*(Note the last row for perspective: the 89% saving is on the connected JS model. Mounting 128 thumbnail pipelines still adds 11.89 MiB before decoding starts.)*
+_(Note the last row for perspective: the 89% saving is on the connected JS model. Mounting 128 thumbnail pipelines still adds 11.89 MiB before decoding starts.)_
 
 ### The fix: selection as sets of handles
 
 Once every photo is already a stable handle, why does a photo need its own reactive `selected` atom at all?
 
-This also highlights the difference between **Atomization** and **Object-as-Handle**. Atomization lives *inside* an entity: it turns mutable fields into atoms so edits preserve the object's reference. Object-as-Handle lives *outside* the entity: it is the container/API contract that passes and indexes by that reference instead of an index or ID. They pair naturally on editable models, but OaH does **not** require per-item atoms — in fact, skipping per-item atoms while keeping photos as handles is what produced the 89% memory drop here.
+This also highlights the difference between **Atomization** and **Object-as-Handle**. Atomization lives _inside_ an entity: it turns mutable fields into atoms so edits preserve the object's reference. Object-as-Handle lives _outside_ the entity: it is the container/API contract that passes and indexes by that reference instead of an index or ID. They pair naturally on editable models, but OaH does **not** require per-item atoms — in fact, skipping per-item atoms while keeping photos as handles is what produced the 89% memory drop here.
 
 In `Combined`, photos in a directory are partitioned into groups of up to **256 handles**, each sharing a single `reatomSet<GalleryImage>()`. An 8,000-photo folder needs just **32 sets** instead of **8,000 atoms**:
 
@@ -224,15 +224,15 @@ export const selectedCount = computed(() => {
 2. **Everything selected (`count === currentImages().length`)** → return `visibleImages().length` immediately.
 3. **Partial selection** → check only the cached selected handles against `positionIn(rows(), item) !== undefined`.
 
-| 40 search edits · CPU ms | `Refactor` | `Refactor+OaH` | `Combined` |
-| --- | ---: | ---: | ---: |
-| 0 selected | 21.17 | 17.98 | **13.48** |
-| 10 selected | 22.05 | 30.20 | **15.52** |
-| 100 selected | 21.98 | 43.85 | **15.39** |
-| 1,000 selected | 23.18 | 65.22 | **16.23** |
-| **8,000 selected (Select All)** | 28.60 | **111.57** | **13.14** |
+| 40 search edits · CPU ms        | `Refactor` | `Refactor+OaH` | `Combined` |
+| ------------------------------- | ---------: | -------------: | ---------: |
+| 0 selected                      |      21.17 |          17.98 |  **13.48** |
+| 10 selected                     |      22.05 |          30.20 |  **15.52** |
+| 100 selected                    |      21.98 |          43.85 |  **15.39** |
+| 1,000 selected                  |      23.18 |          65.22 |  **16.23** |
+| **8,000 selected (Select All)** |      28.60 |     **111.57** |  **13.14** |
 
-Hidden photos remain selected when filtered out, and `clearSelection()` clears every active group directly. The only minor tradeoff: repeatedly selecting *one* photo and clearing it 40 times is slightly faster in `Refactor` (**1.19 ms** vs. **2.43 ms** in `Combined`, **29.33 ms** in `Refactor+OaH`) because `Combined` loops over the 32 group atoms to find non-empty sets. And each group must stay scoped to a single directory so clearing a subfolder never touches its siblings.
+Hidden photos remain selected when filtered out, and `clearSelection()` clears every active group directly. The only minor tradeoff: repeatedly selecting _one_ photo and clearing it 40 times is slightly faster in `Refactor` (**1.19 ms** vs. **2.43 ms** in `Combined`, **29.33 ms** in `Refactor+OaH`) because `Combined` loops over the 32 group atoms to find non-empty sets. And each group must stay scoped to a single directory so clearing a subfolder never touches its siblings.
 
 ---
 
@@ -240,11 +240,11 @@ Hidden photos remain selected when filtered out, and `clearSelection()` clears e
 
 When a user sorts or filters 1,024 photos by file size or dimensions, the gallery has to read file metadata asynchronously. Here, naive OaH hit its second major scaling cliff:
 
-| File metadata (1,024 files) | `Refactor` | `Refactor+OaH` | `Combined` |
-| --- | ---: | ---: | ---: |
-| Sort by size · CPU ms / extra MiB | **18.59 ms** / **1.22 MiB** | 90.79 ms / 22.34 MiB | 19.74 ms / 1.23 MiB |
+| File metadata (1,024 files)         |                  `Refactor` |        `Refactor+OaH` |          `Combined` |
+| ----------------------------------- | --------------------------: | --------------------: | ------------------: |
+| Sort by size · CPU ms / extra MiB   | **18.59 ms** / **1.22 MiB** |  90.79 ms / 22.34 MiB | 19.74 ms / 1.23 MiB |
 | Filter by size · CPU ms / extra MiB | **19.73 ms** / **1.25 MiB** | 114.70 ms / 22.27 MiB | 20.49 ms / 1.26 MiB |
-| Ready out of 64 when 1 file stalls | 32 | **63** | **63** |
+| Ready out of 64 when 1 file stalls  |                          32 |                **63** |              **63** |
 
 Giving every file its own reactive async query (`Refactor+OaH`) worked great for responsiveness — when 1 of 64 files stalled, the other 63 appeared immediately — but it burned **22.34 MiB** and **5–6× more CPU** across 1,024 files.
 
@@ -268,10 +268,10 @@ Object-as-Handle is often associated with intrusive linked lists, but linked lis
 
 In the gallery, that showed up most clearly in cancellable async queues:
 
-- **Thumbnail decode queue (`createDecodeQueue`):** Instead of allocating a job object *plus* closure callbacks for every queued request, the `Job` instance implements the DOM `EventListener` interface (`handleEvent()`) and passes `this` directly to `signal.addEventListener('abort', this)`. Lease callbacks are only allocated when a job actually reaches a decoder, and a persistent `SetIterator` avoids re-scanning deleted FIFO slots.
+- **Thumbnail decode queue (`createDecodeQueue`):** Instead of allocating a job object _plus_ closure callbacks for every queued request, the `Job` instance implements the DOM `EventListener` interface (`handleEvent()`) and passes `this` directly to `signal.addEventListener('abort', this)`. Lease callbacks are only allocated when a job actually reaches a decoder, and a persistent `SetIterator` avoids re-scanning deleted FIFO slots.
   - Result: 8,000 waiting thumbnails dropped from **13.75 MiB** (`Refactor`) to **5.51 MiB** (`Refactor+OaH` & `Combined`, **−60%**), and enqueue-and-drain CPU dropped from **26.52 ms** to **14.68 ms** (**−45%**).
 - **RAW preview worker pool (`rawPreviewScanPool`):** `Combined` keeps one `RawPreviewScanJob` handle from enqueue through worker dispatch, storing `job.worker` directly on the job instead of searching arrays and matching promise callbacks on abort.
-  - Result: in a synthetic 8,000-job backlog stress test with half cancelled, cancellation + drain CPU fell from **24.26 ms** to **13.63 ms** (**−44%**) at a cost of **0.16 MiB**. *(At realistic queues of ~32 jobs, timings overlap — this is a backlog stress optimization, plus cleaner code.)*
+  - Result: in a synthetic 8,000-job backlog stress test with half cancelled, cancellation + drain CPU fell from **24.26 ms** to **13.63 ms** (**−44%**) at a cost of **0.16 MiB**. _(At realistic queues of ~32 jobs, timings overlap — this is a backlog stress optimization, plus cleaner code.)_
 
 Outside this gallery, the same pattern removes lookup plumbing in **forms** (passing `FieldAtom` instead of `'users.0.email'` paths), **trees** (`expanded = Set<Node>` and direct `parent` links instead of path strings), **transient UI** (returning a toast/modal handle with `.dismiss()` instead of generating IDs), and **DOM observers** (`WeakMap<Element, Model>` instead of `data-id` attributes).
 
@@ -282,13 +282,15 @@ Outside this gallery, the same pattern removes lookup plumbing in **forms** (pas
 After measuring all three versions across 1,251 benchmark runs, here is the practical rule of thumb we actually use now:
 
 **Use Object-as-Handle when:**
+
 - **Callers already hold the item** (click handlers, drag-and-drop, filmstrip navigation, cancellation). Accept `image` or `job` directly — never force callers to convert it to an index or ID and look it up again.
 - **One active ordering dominates** and changes frequently (live search, filter, sort). Stamping a `Symbol` slot on the item and verifying `items[index] === item` beats rebuilding a parallel `Map` by ~20% CPU.
 - **Derived lists reconcile by identity.** Passing stable handles into `reatomListView` / `reatomListMap` deletes wrapper-row synchronization loops altogether.
 - **Membership matters more than per-item reactive state.** Storing handles in bounded `Set` groups beats thousands of per-item boolean atoms by an order of magnitude in memory.
 - **Pending async jobs need cancellation.** Let the job object own its abort listener (`handleEvent`) and active resource handle (`job.worker`).
 
-**Do *not* reach for naive OaH when:**
+**Do _not_ reach for naive OaH when:**
+
 - **Crossing process or serialization boundaries.** URLs, `localStorage`, network payloads, and worker `postMessage` still need IDs or keys — resolve them to handles once at the boundary instead of threading IDs through the model.
 - **Entities are immutable value objects recreated on every edit.** Cloning `{ ...item, title }` breaks identity; pair editable handle models with Atomization so field updates keep the same reference.
 - **Multiple simultaneous views need different positions for the same objects.** A single intrusive `Symbol` slot belongs to one ordering; use separate `Map`/`WeakMap`s when two grids show different sorts side by side.
