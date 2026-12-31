@@ -47,8 +47,8 @@ export type EnumAtomOptions<
  *   - Rejects invalid values at runtime.
  *   - Generates setter actions like `setOpen()` or `set_open()`.
  *   - Exposes `reset()` to return to the configured initial variant.
- *   - Exposes `myEnum.enum` so UI code, comparisons, and integrations can reuse the
- *       same canonical values without repeating raw strings.
+ *   - Exposes `myEnum.enum` so UI code, comparisons, and integrations can reuse
+ *     the same canonical values without repeating raw strings.
  *
  *   By default the first variant becomes the initial state. Setter names use
  *   `camelCase`, or `snake_case` when requested.

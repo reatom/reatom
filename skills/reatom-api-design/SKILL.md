@@ -261,7 +261,7 @@ signal.addEventListener('abort', job) // job implements handleEvent()
 
 ### Relationship to Atomization
 
-**Atomization** lives *inside* the entity: mutable fields become atoms so editing a property keeps the same object reference instead of cloning. **Object-as-handle** lives *outside* the entity: containers, observers, and actions accept and index by that reference instead of `id` or `index`.
+**Atomization** lives _inside_ the entity: mutable fields become atoms so editing a property keeps the same object reference instead of cloning. **Object-as-handle** lives _outside_ the entity: containers, observers, and actions accept and index by that reference instead of `id` or `index`.
 
 They reinforce each other on editable domain models, yet remain independent:
 
@@ -283,21 +283,21 @@ They reinforce each other on editable domain models, yet remain independent:
 
 ## Smells
 
-| Signal                                                                  | Usually means                                            |
-| ----------------------------------------------------------------------- | -------------------------------------------------------- |
-| The designed entry point is unused and an escape hatch carries the load | The tool solves a different problem than designed        |
-| A combiner appears (`mergeRefs`, `composeHandlers`)                     | The tool does not compose with the existing API          |
-| User code goes in as nested string or callback arguments                | Specifics wrapped, generics repeated                     |
-| Every call site repeats the same plumbing (`wrap`, cleanup)             | The tool skipped the hard part                           |
-| The tool has its own `register` / `subscribe` / `on` API                | It should be an atom or action, so general methods apply |
-| One listener, observer, or subscription per call site for shared state  | A host mechanism is being rebuilt                        |
-| A forgotten step or misspelled value fails silently                     | Needs types, a DEBUG check, or a structural guarantee    |
-| Native code must be translated into the helper's dialect                | Compatibility is lost                                    |
-| A module configures behavior for state it does not own                  | Ownership problem                                        |
-| Workarounds remain that the tool cannot remove                          | The real problem is elsewhere                            |
-| `let done = false` in a closure, or a module-level cache                | Breaks with a second context, document, or package copy  |
-| Callers convert a held object to an index, ID, or path (`indexOf`, `Map`, `data-id`) | The API discards identity the caller already has |
-| A rejected option returns under a new name                              | The log lacks rejection reasons                          |
+| Signal                                                                               | Usually means                                            |
+| ------------------------------------------------------------------------------------ | -------------------------------------------------------- |
+| The designed entry point is unused and an escape hatch carries the load              | The tool solves a different problem than designed        |
+| A combiner appears (`mergeRefs`, `composeHandlers`)                                  | The tool does not compose with the existing API          |
+| User code goes in as nested string or callback arguments                             | Specifics wrapped, generics repeated                     |
+| Every call site repeats the same plumbing (`wrap`, cleanup)                          | The tool skipped the hard part                           |
+| The tool has its own `register` / `subscribe` / `on` API                             | It should be an atom or action, so general methods apply |
+| One listener, observer, or subscription per call site for shared state               | A host mechanism is being rebuilt                        |
+| A forgotten step or misspelled value fails silently                                  | Needs types, a DEBUG check, or a structural guarantee    |
+| Native code must be translated into the helper's dialect                             | Compatibility is lost                                    |
+| A module configures behavior for state it does not own                               | Ownership problem                                        |
+| Workarounds remain that the tool cannot remove                                       | The real problem is elsewhere                            |
+| `let done = false` in a closure, or a module-level cache                             | Breaks with a second context, document, or package copy  |
+| Callers convert a held object to an index, ID, or path (`indexOf`, `Map`, `data-id`) | The API discards identity the caller already has         |
+| A rejected option returns under a new name                                           | The log lacks rejection reasons                          |
 
 ## Design log
 

@@ -208,8 +208,8 @@ After a quantity edit, the aggregate checks the cached contributions in one pass
 
 Atomization and **Object-as-Handle** complement each other, but solve different problems:
 
-- **Atomization** lives *inside* the entity: mutable fields become atoms so updating a property never recreates the object or its parent array.
-- **Object-as-Handle** lives *outside* the entity: containers, actions, and observers accept the object reference itself (`select(user)`, `basket.remove(tea)`, `reatomSet<User>()`, `WeakMap<Element, User>`) instead of numeric indices, string IDs, or parallel lookup maps.
+- **Atomization** lives _inside_ the entity: mutable fields become atoms so updating a property never recreates the object or its parent array.
+- **Object-as-Handle** lives _outside_ the entity: containers, actions, and observers accept the object reference itself (`select(user)`, `basket.remove(tea)`, `reatomSet<User>()`, `WeakMap<Element, User>`) instead of numeric indices, string IDs, or parallel lookup maps.
 
 Because atomized models keep a stable reference across field edits, you can safely pass them as handles everywhere inside your app — for selection, focus, drag-and-drop, form fields, trees, and linked lists — and resolve external string IDs only once at process boundaries (URLs, storage, API payloads).
 

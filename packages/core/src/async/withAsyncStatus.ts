@@ -110,7 +110,8 @@ export const asyncStatusInitState: AsyncStatus<any, any, any> = {
  *   settlement)
  * - {@link AsyncStatusFulfilled} - Last operation completed successfully
  * - {@link AsyncStatusRejected} - Last operation failed with an error
- * - {@link AsyncStatusFirstAborted} - First operation was aborted before settling
+ * - {@link AsyncStatusFirstAborted} - First operation was aborted before
+ *   settling
  * - {@link AsyncStatusAbortedPending} - Pending after a previous abort
  * - {@link AsyncStatusAbortedFulfill} - Fulfilled state restored after abort
  * - {@link AsyncStatusAbortedReject} - Rejected state restored after abort
@@ -143,13 +144,13 @@ export const asyncStatusInitState: AsyncStatus<any, any, any> = {
  *   const status = fetchUser.status()
  *
  *   if (status.isFirstPending) {
- *   return <Skeleton /> // Show skeleton only on first load
+ *     return <Skeleton /> // Show skeleton only on first load
  *   }
  *   if (status.isPending) {
- *   return <Spinner /> // Show spinner on subsequent loads
+ *     return <Spinner /> // Show spinner on subsequent loads
  *   }
  *   if (status.isRejected) {
- *   return <ErrorMessage />
+ *     return <ErrorMessage />
  *   }
  *
  * @example

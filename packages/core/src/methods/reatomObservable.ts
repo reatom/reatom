@@ -105,8 +105,8 @@ export const withObservable =
  * - `initState` — static initial value
  * - `getState` — pull current value from the external source
  * - `next` — called when the atom is set, to push values back to the source
- * - `subscribe` — called on connect, receives a callback to push values into the
- *   atom
+ * - `subscribe` — called on connect, receives a callback to push values into
+ *   the atom
  *
  * Function-based producers receive a `trigger` callback that re-reads
  * `getState`.
