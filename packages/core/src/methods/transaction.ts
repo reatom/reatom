@@ -89,7 +89,8 @@ interface TransactionVariable extends Variable<Rollbacks, [Rollbacks?]> {
    * 2. A rollback function is registered in the current transaction
    * 3. If `rollback()` is called, all registered functions execute in reverse
    *    order
-   * 4. Changes caused by `rollback()` itself don't register new rollback functions
+   * 4. Changes caused by `rollback()` itself don't register new rollback
+   *    functions
    *
    * @example
    *   const counter = atom(0, 'counter').extend(
@@ -159,7 +160,8 @@ interface TransactionVariable extends Variable<Rollbacks, [Rollbacks?]> {
    *
    * **How it works:**
    *
-   * - For actions with `withAsync()`: hooks into `onReject` to call `rollback()`
+   * - For actions with `withAsync()`: hooks into `onReject` to call
+   *   `rollback()`
    * - For plain actions returning promises: catches rejections and calls
    *   `rollback()`
    * - For synchronous errors: catches and calls `rollback()`, then re-throws

@@ -117,3 +117,43 @@ test('a late read cannot publish a stale sort order after a folder switch', () =
       scope.dispose()
     }
   }))
+
+test('date taken opens files only on demand and shares cached keys across sort changes', () =>
+  context.start(async () => {
+    const { scope, reads } = openFiles(3)
+    const stop = currentImages.subscribe()
+    try {
+      const tiff = new Uint8Array(46)
+      tiff.set([
+        73, 73, 42, 0, 8, 0, 0, 0, 1, 0, 3, 144, 2, 0, 20, 0, 0, 0, 26, 0, 0, 0,
+      ])
+      tiff.set(new TextEncoder().encode('2023:01:01 00:00:00'), 26)
+      const modified = Date.UTC(2024, 0, 1)
+      for (const [i, read] of reads.entries()) {
+        vi.mocked(read).mockResolvedValue(
+          new File([i === 2 ? tiff : 'no date'], 'sample.tif', {
+            lastModified: modified + i,
+          }),
+        )
+        expect(read).not.toHaveBeenCalled()
+      }
+      sortField.setTaken()
+      const order = () => currentImages().map((image) => image.source.name)
+      await wrap(
+        vi.waitFor(
+          wrap(() =>
+            expect(order()).toEqual(['file-2.jpg', 'file-0.jpg', 'file-1.jpg']),
+          ),
+        ),
+      )
+      sortField.setName()
+      expect(order()[0]).toBe('file-0.jpg')
+      sortField.setTaken()
+      expect(order()[0]).toBe('file-2.jpg')
+      for (const read of reads) expect(read).toHaveBeenCalledOnce()
+    } finally {
+      stop()
+      activeGalleryScope.set(null)
+      scope.dispose()
+    }
+  }))

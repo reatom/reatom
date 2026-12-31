@@ -16,6 +16,8 @@ import {
   folderTreeRoot,
   galleryContentMode,
   galleryRoute,
+  groupByFolder,
+  imageTypeOptions,
   includeSubfolders,
   keepLightboxView,
   lightboxImage,
@@ -61,6 +63,38 @@ test.afterEach(() => {
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
+
+test('Group follows sidebar order and toggles global sorting without replacing images', () =>
+  context.start(() => {
+    function album(path: string, names: string[]): FolderNode {
+      return {
+        name: path,
+        path,
+        handle: createMockDirHandle(path),
+        images: names.map((name) => createMockImage({ path, name })),
+        children: [],
+        imageCount: names.length,
+      }
+    }
+    const tree = album('', ['c.jpg'])
+    tree.children = [
+      album('Album 10', ['a.jpg']),
+      album('Album 2', ['d.jpg', 'b.jpg']),
+    ]
+    tree.imageCount = 4
+    loadGalleryState({ tree })
+
+    const names = () => currentImages().map((image) => image.source.name)
+    expect(names()).toEqual(['c.jpg', 'b.jpg', 'd.jpg', 'a.jpg'])
+    const first = currentImages()[0]
+    groupByFolder.toggle()
+    expect(names()).toEqual(['a.jpg', 'b.jpg', 'c.jpg', 'd.jpg'])
+    expect(currentImages()[2]).toBe(first)
+    sortOrder.setDesc()
+    expect(names()).toEqual(['d.jpg', 'c.jpg', 'b.jpg', 'a.jpg'])
+    groupByFolder.toggle()
+    expect(names()).toEqual(['c.jpg', 'd.jpg', 'b.jpg', 'a.jpg'])
+  }))
 
 test('imagesList sorts each folder by name ascending', () =>
   context.start(() => {
@@ -538,4 +572,40 @@ test('folder counts reuse the sorted rows and new siblings preserve expansion', 
     expect(tree.children().map((row) => row.name())).toEqual(['2', '10'])
     expect(tree.children()[1]).toBe(rows[0])
     expect(tree.children()[1]!.expanded()).toBe(false)
+  }))
+
+test('file types reflect loaded images before filtering and group TIFF and JPEG aliases', () =>
+  context.start(() => {
+    const images = ['a.TIF', 'b.tiff', 'c.JPEG', 'd.jpg', 'e.CR3', 'f.RAF'].map(
+      (name) => createMockImage({ name }),
+    )
+    loadGalleryState({
+      tree: {
+        ...mockFolderTree,
+        images,
+        children: [],
+        imageCount: images.length,
+      },
+    })
+    filterTypes.set(new Set(['tiff']))
+    expect(visibleImages().map((image) => image.source.name)).toEqual([
+      'a.TIF',
+      'b.tiff',
+    ])
+    searchQuery.set('missing')
+    expect(imageTypeOptions().map((option) => option.label)).toEqual([
+      'CR3',
+      'JPG',
+      'RAF',
+      'TIFF',
+    ])
+    loadGalleryState({
+      tree: {
+        ...mockFolderTree,
+        images: [createMockImage({ name: 'only.PNG' })],
+        children: [],
+        imageCount: 1,
+      },
+    })
+    expect(imageTypeOptions()).toEqual([{ ext: 'png', label: 'PNG' }])
   }))

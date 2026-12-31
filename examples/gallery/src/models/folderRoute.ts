@@ -13,7 +13,7 @@ import {
   wrap,
 } from '@reatom/core'
 
-import { scanDirectoryRecursive } from '../filesystem'
+import { isGalleryDirectory, scanDirectoryRecursive } from '../filesystem'
 import type { FolderNode } from '../types'
 import { includeSubfolders } from './filters'
 import {
@@ -71,12 +71,9 @@ async function listChildFolders(folder: FolderNode) {
   while (true) {
     const { value: entry, done } = await wrap(iterator.next())
     if (done) return children
-    if (entry.kind === 'directory') {
+    if (isGalleryDirectory(entry)) {
       children.push(
-        shell(
-          entry as FileSystemDirectoryHandle,
-          folder.path ? `${folder.path}/${entry.name}` : entry.name,
-        ),
+        shell(entry, folder.path ? `${folder.path}/${entry.name}` : entry.name),
       )
     }
   }

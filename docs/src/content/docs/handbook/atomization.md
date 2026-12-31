@@ -204,6 +204,17 @@ When the quantity changes, only the tea's callback reruns. The total drops the s
 
 After a quantity edit, the aggregate checks the cached contributions in one pass. For a custom order-independent aggregate, pass `{ initial, add, remove }` as the third argument. Both functions receive the current accumulator and one contribution. Return a new accumulator when it changes, and make `remove` undo `add`.
 
+## Object-as-Handle
+
+Atomization and **Object-as-Handle** complement each other, but solve different problems:
+
+- **Atomization** lives _inside_ the entity: mutable fields become atoms so updating a property never recreates the object or its parent array.
+- **Object-as-Handle** lives _outside_ the entity: containers, actions, and observers accept the object reference itself (`select(user)`, `basket.remove(tea)`, `reatomSet<User>()`, `WeakMap<Element, User>`) instead of numeric indices, string IDs, or parallel lookup maps.
+
+Because atomized models keep a stable reference across field edits, you can safely pass them as handles everywhere inside your app — for selection, focus, drag-and-drop, form fields, trees, and linked lists — and resolve external string IDs only once at process boundaries (URLs, storage, API payloads).
+
+At the same time, Object-as-Handle does **not** require atomizing every field. On large collections (see below), you can skip per-item atoms and still use lightweight objects as handles in `Set`/`WeakMap`, `Symbol` position slots, or cancellable job queues.
+
 ## Reasonability
 
 "Mutable properties could be an atom, readonly properties should stay a primitive" is a general rule, but exceptions exist.

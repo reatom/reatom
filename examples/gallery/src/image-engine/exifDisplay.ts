@@ -228,48 +228,69 @@ export function formatFocalLength(exif: ExifData): string {
   return `${value} mm`
 }
 
-export function formatGpsCoordinateParts(coordString: string): string {
-  const entries = coordString.trim().split(/\s*,\s*|\s+/)
-  if (entries.length > 3 || entries.includes('')) return coordString
-  const [degrees, minutes = 0, seconds = 0] = entries.map(rationalToNumber)
-  if (degrees === null || minutes === null || seconds === null)
-    return coordString
+function gpsNumber(raw: string): number | null {
+  if (!/^\d+(?:\.\d+|\/\d+)?$/.test(raw)) return null
+  const value = rationalToNumber(raw)
+  return value !== null && Number.isFinite(value) ? value : null
+}
 
-  if (degrees < 0 || minutes < 0 || seconds < 0) return coordString
+function gpsParts(coordString: string, limit: number): string | null {
+  const entries = coordString.trim().split(/\s*,\s*|\s+/)
+  if (entries.length > 3) return null
+  const [degrees, minutes = 0, seconds = 0] = entries.map(gpsNumber)
+  if (
+    degrees === null ||
+    minutes === null ||
+    seconds === null ||
+    minutes >= 60 ||
+    seconds >= 60
+  )
+    return null
 
   // Some cameras store fractional minutes and leave the seconds field at zero.
   const totalSeconds = (degrees * 60 + minutes) * 60 + seconds
-  const rounded = Number(totalSeconds.toFixed(6))
+  if (totalSeconds > limit * 3600) return null
+  const rounded = Math.round(totalSeconds * 1_000_000)
   const parts = [
-    `${Math.floor(rounded / 3600)}°`,
-    `${Math.floor(rounded / 60) % 60}'`,
-    `${(rounded % 60).toFixed(6)}''`,
+    `${Math.floor(rounded / 3_600_000_000)}°`,
+    `${Math.floor(rounded / 60_000_000) % 60}'`,
+    `${((rounded % 60_000_000) / 1_000_000).toFixed(6)}''`,
   ]
   const precision =
     Number.isInteger(minutes) && Number.isInteger(degrees) ? entries.length : 3
   return parts.slice(0, precision).join(' ')
 }
 
+export function formatGpsCoordinateParts(coordString: string): string {
+  return gpsParts(coordString, 180) ?? coordString
+}
+
 export function formatGpsAltitude(exif: ExifData): string {
-  const raw = exif[GPS_ALTITUDE]
-  if (!raw) return ''
-  const meters = rationalToNumber(raw.split(',')[0]?.trim() ?? raw)
-  if (meters === null) return raw
-  return `${meters} m`
+  const meters = gpsNumber(exif[GPS_ALTITUDE]?.trim() ?? '')
+  const ref = exif['GPS Altitude Ref']?.trim()
+  if (meters === null || !ref || !/^[0-3]$/.test(ref)) return ''
+  // EXIF 3.0 adds refs 2 and 3 measured relative to sea level.
+  return `${ref === '1' || ref === '3' ? -meters : meters} m`
+}
+
+function gpsRow(exif: ExifData): CameraHudRow | null {
+  const latRef = exif[GPS_LATITUDE_REF]?.trim().toUpperCase()
+  const lonRef = exif[GPS_LONGITUDE_REF]?.trim().toUpperCase()
+  if ((latRef !== 'N' && latRef !== 'S') || (lonRef !== 'E' && lonRef !== 'W'))
+    return null
+  const lat = gpsParts(exif[GPS_LATITUDE] ?? '', 90)
+  const lon = gpsParts(exif[GPS_LONGITUDE] ?? '', 180)
+  if (!lat || !lon) return null
+  const query = `${latRef} ${lat} ${lonRef} ${lon}`.replaceAll(' ', '+')
+  return {
+    label: 'GPS',
+    value: `${latRef} ${lat}, ${lonRef} ${lon}`,
+    href: `https://maps.google.com/maps?q=+${query}`,
+  }
 }
 
 export function buildGpsMapsUrl(exif: ExifData): string {
-  const lat = exif[GPS_LATITUDE]
-  const latRef = exif[GPS_LATITUDE_REF] ?? 'N'
-  const lon = exif[GPS_LONGITUDE]
-  const lonRef = exif[GPS_LONGITUDE_REF] ?? 'E'
-  if (!lat || !lon) return ''
-
-  const latParts = formatGpsCoordinateParts(lat).split(' ').join('+')
-  const lonParts = formatGpsCoordinateParts(lon).split(' ').join('+')
-  if (!latParts || !lonParts) return ''
-
-  return `https://maps.google.com/maps?q=+${latRef}+${latParts}+${lonRef}+${lonParts}`
+  return gpsRow(exif)?.href ?? ''
 }
 
 export function formatExifDisplayValue(
@@ -301,6 +322,7 @@ export function formatExifDisplayValue(
     case 'FocalLength':
       return formatFocalLength(exif) || rawValue
     case GPS_LATITUDE:
+      return gpsParts(rawValue, 90) ?? rawValue
     case GPS_LONGITUDE:
       return formatGpsCoordinateParts(rawValue)
     case GPS_ALTITUDE:
@@ -348,18 +370,8 @@ export function buildCameraHudRows(exif: ExifData | undefined): CameraHudRow[] {
     rows.push({ label: 'Orientation', value: orientation.label })
   }
 
-  const mapsUrl = buildGpsMapsUrl(exif)
-  if (mapsUrl) {
-    const latRef = exif[GPS_LATITUDE_REF] ?? ''
-    const lonRef = exif[GPS_LONGITUDE_REF] ?? ''
-    const lat = exif[GPS_LATITUDE]
-    const lon = exif[GPS_LONGITUDE]
-    const coordLabel =
-      lat && lon
-        ? `${latRef} ${formatGpsCoordinateParts(lat)}, ${lonRef} ${formatGpsCoordinateParts(lon)}`
-        : 'View on map'
-    rows.push({ label: 'GPS', value: coordLabel, href: mapsUrl })
-  }
+  const gps = gpsRow(exif)
+  if (gps) rows.push(gps)
 
   const altitude = formatGpsAltitude(exif)
   if (altitude) rows.push({ label: 'Altitude', value: altitude })
