@@ -576,3 +576,16 @@ test('mock atom intercepts set', () => {
   counter.set(2)
   expect(counter()).toBe(2)
 })
+
+test('withTap passes the new state first', () => {
+  const calls: Array<[state: number, prevState: number]> = []
+  const count = atom(0, 'count').extend(
+    withTap((_, state, prevState) => calls.push([state, prevState])),
+  )
+  count.set(1)
+  count.set(2)
+  expect(calls).toEqual([
+    [1, 0],
+    [2, 1],
+  ])
+})
